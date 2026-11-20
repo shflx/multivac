@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, rm, writeFile, symlink, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { taskBranchName, taskDirectoryName } from '../src/application/task-directory-names.js';
 import { TaskGitService } from '../src/application/task-git-service.js';
@@ -23,6 +23,8 @@ async function fixture(legacy = false) {
     env: { PATH: '/usr/bin:/bin', HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
   })).stdout.trim();
   await git(source, ['init', '-b', 'main']);
+  await git(source, ['config', '--local', 'user.name', 'Project Test']);
+  await git(source, ['config', '--local', 'user.email', 'project@localhost']);
   await writeFile(join(source, 'code.txt'), 'baseline\n');
   await writeFile(join(source, 'other.txt'), 'other baseline\n');
   await git(source, ['add', '.']); await git(source, ['commit', '-m', 'baseline']);
@@ -61,7 +63,7 @@ test('真实受控 Git 可查看并提交恢复后的任务 worktree，主分支
     assert.equal(await f.git(f.directory, ['show', 'HEAD:other.txt']), 'other baseline');
     assert.equal(await f.git(f.directory, ['show', 'HEAD:new.txt']), 'new file');
     assert.equal(await f.git(f.directory, ['diff', '--cached', '--name-only']), 'other.txt');
-    assert.equal(await f.git(f.directory, ['show', '-s', '--format=%an <%ae>', 'HEAD']), 'Multivac <multivac@localhost>');
+    assert.equal(await f.git(f.directory, ['show', '-s', '--format=%an <%ae>', 'HEAD']), 'Project Test <project@localhost>');
     await rm(join(f.directory, 'new.txt'));
     await f.service.commit('session', { paths: ['new.txt'], message: 'fix: 提交文件删除' }, signal());
     assert.equal(await f.git(f.directory, ['ls-tree', '--name-only', 'HEAD', 'new.txt']), '');
@@ -160,7 +162,9 @@ test('真实受控 Git 不继承服务端 Git 环境，并在输出额度耗尽�
 
 test('任务会话实际注入受控 Git：真实提交记入共享额度，重放不重复提交，暂停后拒绝执行', { skip: process.platform !== 'darwin' }, async () => {
   const f = await fixture();
-  const environment = testApplicationEnvironment(f.root);
+  const environment = { ...testApplicationEnvironment(f.root), HOME: f.root, XDG_CONFIG_HOME: join(f.root, 'xdg') };
+  const globalConfig = join(f.root, '.gitconfig');
+  await writeFile(globalConfig, '[user]\n name = Global Test\n email = global@localhost\n');
   const seed = new SqliteAssistantStore(join(environment.MULTIVAC_DATA_DIR!, 'multivac.sqlite'));
   seed.projects.create({ projectId: 'project', name: '测试仓库', directories: [{ kind: 'mounted', path: f.source }], defaultConstraints: '', createdAt: new Date().toISOString() });
   seed.close();
@@ -197,6 +201,12 @@ test('任务会话实际注入受控 Git：真实提交记入共享额度，重�
     assert.equal(await f.git(run.directory!.path, ['rev-list', '--count', 'HEAD']), '2');
     assert.equal(await f.git(run.directory!.path, ['show', '--pretty=format:', '--name-only', 'HEAD']), 'code.txt');
     assert.equal(await f.git(f.source, ['rev-parse', 'HEAD']), f.baseline);
+    const directory = run.directory!.path;
+    const assertIdentity = async (name: string, email: string) => {
+      assert.equal(await f.git(directory, ['show', '-s', '--format=%an <%ae>%n%cn <%ce>', 'HEAD']),
+        `${name} <${email}>\n${name} <${email}>`);
+    };
+    await assertIdentity('Project Test', 'project@localhost');
     const accounted = app.tasks.detail(task.taskId).runs![0]!;
     assert.ok(accounted.outputBytes! > 0);
     assert.deepEqual(accounted.nativePendingIds, []);
@@ -216,7 +226,48 @@ test('任务会话实际注入受控 Git：真实提交记入共享额度，重�
     await adapter.waitForPromptCompletionBarrierEntry();
     assert.equal(app.tasks.detail(task.taskId).runs![0]!.directory!.path, run.directory!.path);
     assert.equal((await invoke('inspect_task_git', 'inspect-after-rename', {})).ok, true);
-    assert.match(await f.git(run.directory!.path, ['branch', '--show-current']), /^multivac-task-提交代码-[a-f0-9]{20}$/u);
+    assert.match(await f.git(directory, ['branch', '--show-current']), /^multivac-task-提交代码-[a-f0-9]{20}$/u);
+
+    const commitChange = async (id: string, name: string, email: string) => {
+      await writeFile(join(directory, 'code.txt'), `${id}\n`);
+      const result = await invoke('commit_task_code', id, args);
+      assert.equal(result.ok, true, JSON.stringify(result));
+      await assertIdentity(name, email);
+    };
+    // 强制区分三层来源，并核对 author/committer 配置不能覆盖解析后的身份。
+    await f.git(f.source, ['config', '--local', 'extensions.worktreeConfig', 'true']);
+    await f.git(f.source, ['config', '--local', 'author.name', 'Other Author']);
+    await f.git(f.source, ['config', '--local', 'committer.email', 'other@localhost']);
+    await f.git(directory, ['config', '--worktree', 'user.name', 'Worktree Test']);
+    await commitChange('worktree-name', 'Worktree Test', 'project@localhost');
+    await f.git(directory, ['config', '--worktree', '--unset', 'user.name']);
+    await f.git(f.source, ['config', '--local', '--unset', 'user.email']);
+    await commitChange('project-name', 'Project Test', 'global@localhost');
+    await f.git(f.source, ['config', '--local', '--unset', 'user.name']);
+    await commitChange('global-only', 'Global Test', 'global@localhost');
+
+    await mkdir(join(environment.XDG_CONFIG_HOME, 'git'), { recursive: true });
+    const xdgConfig = join(environment.XDG_CONFIG_HOME, 'git', 'config');
+    await writeFile(xdgConfig, '[user]\n name = XDG Test\n email = xdg@localhost\n');
+    await writeFile(globalConfig, '[user]\n name = Home Test\n');
+    await commitChange('home-and-xdg', 'Home Test', 'xdg@localhost');
+    await rm(xdgConfig);
+
+    await writeFile(join(directory, 'other.txt'), 'unrelated staged\n');
+    await f.git(directory, ['add', 'other.txt']);
+    const headBefore = await f.git(directory, ['rev-parse', 'HEAD']);
+    const indexPath = resolve(directory, await f.git(directory, ['rev-parse', '--git-path', 'index']));
+    const indexBefore = await readFile(indexPath);
+    await writeFile(join(directory, 'code.txt'), 'must not stage\n');
+    for (const [field, config] of [['email', 'name = Global Test'], ['name', 'email = global@localhost']]) {
+      await writeFile(globalConfig, `[user]\n ${config}\n`);
+      const result = await invoke('commit_task_code', `missing-${field}`, args);
+      assert.ok(!result.ok);
+      assert.match(result.reason, new RegExp(`缺少 user\\.${field}。`));
+      assert.match(result.reason, /git config --local.*--global/);
+      assert.equal(await f.git(directory, ['rev-parse', 'HEAD']), headBefore);
+      assert.deepEqual(await readFile(indexPath), indexBefore);
+    }
   } finally { adapter.releasePromptCompletionBarrier(); await app.taskExecution.idle(); await app.close(); await f.close(); }
 });
 

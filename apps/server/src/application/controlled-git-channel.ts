@@ -1,16 +1,34 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
 
 export interface GitBoundary { directory: string; gitDirectory: string; commonDirectory: string; branch?: string; identity?: string }
-export type ControlledGit = (args: string[], allowMissing?: boolean) => Promise<string>;
+export interface GitCommitIdentity { name: string; email: string }
+export type ControlledGit = (args: string[], allowMissing?: boolean, identity?: GitCommitIdentity) => Promise<string>;
+type GitIdentityValues = { name?: string | undefined; email?: string | undefined };
+export type ReadGlobalGitIdentity = () => Promise<GitIdentityValues>;
+export const gitIdentityQuery = ['--null', '--get-regexp', '^user\\.(name|email)$'];
+
+export function parseGitIdentity(output: string): GitIdentityValues {
+  const identity: GitIdentityValues = {};
+  for (const entry of output.split('\0')) {
+    const [key, ...value] = entry.split('\n');
+    if (key === 'user.name' || key === 'user.email') {
+      identity[key === 'user.name' ? 'name' : 'email'] = value.join('\n').trim() || undefined;
+    }
+  }
+  return identity;
+}
+
 interface GitOperationOptions {
   boundary: () => Promise<GitBoundary>;
   lease: (phase: 'starting' | 'settled', marker: string, bytes: number) => number;
   inputBytes?: number;
   readOnly?: boolean;
+  defaultIdentity?: GitCommitIdentity;
 }
 const fail = (message: string): never => { throw new TaskServiceError('INVALID_REQUEST', message); };
 
@@ -22,7 +40,8 @@ export class ControlledGitChannel {
   private disposed = false;
   private readonly operations = new Set<Promise<void>>();
   get hasOperations(): boolean { return this.operations.size > 0; }
-  constructor(private readonly protectedPaths: readonly string[] = []) {}
+  constructor(private readonly protectedPaths: readonly string[] = [],
+    private readonly globalConfigEnvironment: NodeJS.ProcessEnv = process.env) {}
   processesStopped(sessionId: string): boolean { return ![...this.children.values()].includes(sessionId); }
   async dispose(): Promise<void> {
     this.disposed = true;
@@ -39,7 +58,7 @@ export class ControlledGitChannel {
   }
 
   async run<T>(sessionId: string, signal: AbortSignal, options: GitOperationOptions,
-    action: (git: ControlledGit, boundary: GitBoundary) => Promise<T>): Promise<T> {
+    action: (git: ControlledGit, boundary: GitBoundary, readGlobalIdentity: ReadGlobalGitIdentity) => Promise<T>): Promise<T> {
     signal.throwIfAborted();
     if (this.disposed) fail('受控 Git 通道已停止。');
     let settled!: () => void;
@@ -60,7 +79,9 @@ export class ControlledGitChannel {
         protectedRoots.push(resolve(path));
         try { protectedRoots.push(await realpath(path)); } catch { /* 缺失目录也按声明路径拒绝。 */ }
       }
-      const reads = ['/usr', '/bin', '/System', '/Library/Apple/System', dirname(executable), join(dirname(dirname(executable)), 'lib'), boundary.directory, boundary.commonDirectory];
+      const runtimeReads = ['/usr', '/bin', '/System', '/Library/Apple/System', dirname(executable), join(dirname(dirname(executable)), 'lib')];
+      const reads = [...runtimeReads, boundary.directory, boundary.commonDirectory];
+      const protectedDenials = protectedRoots.map(path => `(deny file-read* file-write* (subpath ${quote(path)}))`).join(' ');
       const profile = `(version 1) (deny default) (allow process-exec) (deny process-fork)
         (allow file-read-metadata (vnode-type DIRECTORY))
         (allow file-read* (literal "/") ${reads.map(path => `(subpath ${quote(path)})`).join(' ')} (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
@@ -69,11 +90,12 @@ export class ControlledGitChannel {
           (literal ${quote(join(boundary.commonDirectory, boundary.branch!))}) (literal ${quote(join(boundary.commonDirectory, `${boundary.branch}.lock`))})
           (literal ${quote(join(boundary.commonDirectory, 'logs', boundary.branch!))}) (literal ${quote(join(boundary.commonDirectory, 'logs', `${boundary.branch}.lock`))})
           (literal "/dev/null"))`}
-        ${protectedRoots.map(path => `(deny file-read* file-write* (subpath ${quote(path)}))`).join(' ')}`;
+        ${protectedDenials}`;
       const fixed = ['--no-optional-locks', '--no-replace-objects', '--literal-pathspecs', `--git-dir=${boundary.gitDirectory}`, `--work-tree=${boundary.directory}`,
         '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.attributesFile=/dev/null', '-c', 'core.logAllRefUpdates=false',
-        '-c', 'commit.gpgSign=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'user.name=Multivac', '-c', 'user.email=multivac@localhost'];
-      const git = async (args: string[], allowMissing = false): Promise<string> => {
+        '-c', 'commit.gpgSign=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false'];
+      if (options.defaultIdentity) fixed.push('-c', `user.name=${options.defaultIdentity.name}`, '-c', `user.email=${options.defaultIdentity.email}`);
+      const execute = async (args: string[], allowMissing: boolean, sandbox: string, cwd: string, identity?: GitCommitIdentity): Promise<string> => {
         signal.throwIfAborted();
         if (this.disposed) fail('受控 Git 通道已停止。');
         const checked = await options.boundary();
@@ -82,9 +104,11 @@ export class ControlledGitChannel {
         // 边界读取会让出执行权；关闭后不能在这段等待结束时再启动新进程。
         if (this.disposed) fail('受控 Git 通道已停止。');
         const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolveResult, reject) => {
-          const child = spawn('/usr/bin/sandbox-exec', ['-p', profile, executable, ...fixed, ...args], {
-            cwd: boundary.directory, env: { PATH: '/usr/bin:/bin', HOME: boundary.directory, TMPDIR: boundary.directory,
-              LANG: 'en_US.UTF-8', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' },
+          const child = spawn('/usr/bin/sandbox-exec', ['-p', sandbox, executable, ...args], {
+            cwd, env: { PATH: '/usr/bin:/bin', HOME: boundary.directory, TMPDIR: boundary.directory,
+              LANG: 'en_US.UTF-8', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
+              ...(identity && { GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email,
+                GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email }) },
             stdio: ['ignore', 'pipe', 'pipe'],
           });
           this.children.set(child, sessionId);
@@ -108,13 +132,37 @@ export class ControlledGitChannel {
         if (result.code !== 0 && !(allowMissing && result.code === 1)) fail(`Git 操作未成功：${(result.stderr || result.stdout).trim().slice(0, 2000) || '执行已停止，请先检查当前状态。'}`);
         return result.stdout;
       };
+      const git: ControlledGit = (args, allowMissing = false, identity) =>
+        execute([...fixed, ...args], allowMissing, profile, boundary.directory, identity);
+      const readGlobalIdentity: ReadGlobalGitIdentity = async () => {
+        const home = this.globalConfigEnvironment.HOME || homedir();
+        const xdg = this.globalConfigEnvironment.XDG_CONFIG_HOME;
+        const readIdentity = async (file: string) => {
+          const config = await realpath(file).catch(error => {
+            if (error.code === 'ENOENT') return undefined;
+            throw error;
+          });
+          if (!config) return {};
+          // 全局配置只在独立的只读查询中可见。暂存和提交进程仅接收解析后的身份。
+          const sandbox = `(version 1) (deny default) (allow process-exec) (deny process-fork)
+            (allow file-read-metadata (vnode-type DIRECTORY))
+            (allow file-read* (literal "/") (literal "/dev/null") (literal ${quote(config)})
+              ${runtimeReads.map(path => `(subpath ${quote(path)})`).join(' ')})
+            (allow file-write* (literal "/dev/null")) ${protectedDenials}`;
+          return parseGitIdentity(await execute(['config', '--file', config, '--no-includes', ...gitIdentityQuery], true, sandbox, '/'));
+        };
+        const user = await readIdentity(join(home, '.gitconfig'));
+        if (user.name && user.email) return user;
+        const xdgUser = await readIdentity(join(xdg && isAbsolute(xdg) ? xdg : join(home, '.config'), 'git', 'config'));
+        return { name: user.name ?? xdgUser.name, email: user.email ?? xdgUser.email };
+      };
       // 禁用仓库声明的 clean/process 过滤器，避免暂存时启动任意外部程序。
       const filters = await git(['config', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|process|required)$'], true);
       for (const key of filters.trim().split('\n').filter(Boolean)) {
         if (!/^filter\.[^=\r\n]+\.(clean|process|required)$/u.test(key)) fail('仓库过滤器配置无效。');
         fixed.push('-c', `${key}=${key.endsWith('.required') ? 'false' : ''}`);
       }
-      return await action(git, boundary);
+      return await action(git, boundary, readGlobalIdentity);
     } finally {
       try { if (leased) options.lease('settled', marker, outputBytes); }
       finally { if (directory) this.busy.delete(directory); this.operations.delete(completion); settled(); }

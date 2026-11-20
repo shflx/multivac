@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { isPathWithin } from '../modules/sessions/working-directory.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
 import { taskBranchName } from './task-directory-names.js';
-import { ControlledGitChannel, type GitBoundary } from './controlled-git-channel.js';
+import { ControlledGitChannel, gitIdentityQuery, parseGitIdentity, type ControlledGit, type GitBoundary, type ReadGlobalGitIdentity } from './controlled-git-channel.js';
 
 export interface TaskGitSource { runId: string; directory: string; sourceDirectory: string }
 export interface TaskGitOptions {
@@ -12,6 +12,7 @@ export interface TaskGitOptions {
   source: (sessionId: string) => TaskGitSource;
   lease: (sessionId: string, phase: 'starting' | 'settled', marker: string, bytes: number) => number;
   protectedPaths?: readonly string[];
+  globalConfigEnvironment?: NodeJS.ProcessEnv;
 }
 const fail = (message: string): never => { throw new TaskServiceError('INVALID_REQUEST', message); };
 
@@ -36,7 +37,9 @@ export async function validateGitPaths(boundary: GitBoundary, paths: readonly st
 /** Git 专用进程只访问固定 worktree 与所需元数据；共用 shell 也能操作 Git 元数据，本通道仍提供固定边界的可核对入口。 */
 export class TaskGitService {
   readonly channel: ControlledGitChannel;
-  constructor(private readonly options: TaskGitOptions) { this.channel = new ControlledGitChannel(options.protectedPaths); }
+  constructor(private readonly options: TaskGitOptions) {
+    this.channel = new ControlledGitChannel(options.protectedPaths, options.globalConfigEnvironment);
+  }
   processesStopped(sessionId: string): boolean { return this.channel.processesStopped(sessionId); }
   dispose(): Promise<void> { return this.channel.dispose(); }
   async readBoundary(sessionId: string): Promise<GitBoundary> {
@@ -87,7 +90,7 @@ export class TaskGitService {
 
 
   private async operation<T>(sessionId: string, signal: AbortSignal, inputBytes: number,
-    action: (git: (args: string[], allowMissing?: boolean) => Promise<string>, boundary: GitBoundary) => Promise<T>): Promise<T> {
+    action: (git: ControlledGit, boundary: GitBoundary, readGlobalIdentity: ReadGlobalGitIdentity) => Promise<T>): Promise<T> {
     const source = this.options.source(sessionId);
     return this.channel.run(sessionId, signal, {
       inputBytes,
@@ -112,10 +115,24 @@ export class TaskGitService {
 
   async commit(sessionId: string, input: { paths: string[]; message: string }, signal: AbortSignal): Promise<string> {
     if (!input.paths.length || input.paths.length > 100 || !input.message.trim() || input.message.length > 16000) fail('提交须指定 1–100 个文件和非空提交信息。');
-    return this.operation(sessionId, signal, Buffer.byteLength(input.message, 'utf8'), async (git, boundary) => {
+    return this.operation(sessionId, signal, Buffer.byteLength(input.message, 'utf8'), async (git, boundary, readGlobalIdentity) => {
       const paths = await validateGitPaths(boundary, input.paths);
+      const worktreeEnabled = (await git(['config', '--local', '--includes', '--bool', '--get', 'extensions.worktreeConfig'], true)).trim() === 'true';
+      const worktree = worktreeEnabled
+        ? parseGitIdentity(await git(['config', '--worktree', '--includes', ...gitIdentityQuery], true)) : {};
+      const project = worktree.name && worktree.email ? {}
+        : parseGitIdentity(await git(['config', '--local', '--includes', ...gitIdentityQuery], true));
+      const name = worktree.name ?? project.name;
+      const email = worktree.email ?? project.email;
+      const global = name && email ? {} : await readGlobalIdentity();
+      const identity = { name: name ?? global.name, email: email ?? global.email };
+      if (!identity.name || !identity.email) {
+        const missing = [!identity.name && 'user.name', !identity.email && 'user.email'].filter(Boolean).join('、');
+        return fail(`Git 提交身份缺少 ${missing}。请在项目仓库运行 git config --local user.name "姓名" 或 git config --local user.email "邮箱" 配置缺失项，也可将 --local 换成 --global 配置全局身份。`);
+      }
       await git(['add', '--', ...paths]);
-      await git(['commit', '--only', '--no-gpg-sign', '--no-verify', '-m', input.message, '--', ...paths]);
+      await git(['commit', '--only', '--no-gpg-sign', '--no-verify', '-m', input.message, '--', ...paths], false,
+        { name: identity.name, email: identity.email });
       const head = (await git(['rev-parse', '--verify', 'HEAD'])).trim();
       const summary = await git(['show', '--no-ext-diff', '--no-textconv', '--format=short', '--stat', '--no-renames', head]);
       return `本地提交已创建：${head}\n${summary}\n尚未发布远端。`;

@@ -1257,6 +1257,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const taskScheduler = new TaskScheduler(tasks, taskExecution, store.taskRuns, store.taskRuntime);
   const taskGit: TaskGitService = new TaskGitService({
     workRoot: workPaths.workRoot,
+    globalConfigEnvironment: environment,
     protectedPaths: taskProtectedPaths,
     lease: (id, phase, marker, bytes) => taskExecution.nativeLease(id, phase, marker, bytes),
     source: (id) => {

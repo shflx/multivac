@@ -58,7 +58,10 @@ export class SubagentGitService {
     const release = this.guard.acquire(id, 'commit_subagent_code');
     let commitAttempted = false;
     try {
-      return await this.channel.run(id, signal, { boundary: () => this.boundary(id), lease: (phase, marker, bytes) => this.lease(id, phase, marker, bytes) }, async (git, boundary) => {
+      return await this.channel.run(id, signal, {
+        boundary: () => this.boundary(id), lease: (phase, marker, bytes) => this.lease(id, phase, marker, bytes),
+        defaultIdentity: { name: 'Multivac', email: 'multivac@localhost' },
+      }, async (git, boundary) => {
         const paths = await this.paths(id, boundary, input.paths);
         const snapshot = await this.snapshot(git, paths), inspected = this.inspected.get(id);
         if (!snapshot.status.trim()) return '没有相关改动，未创建空提交。';
