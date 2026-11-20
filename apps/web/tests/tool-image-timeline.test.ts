@@ -22,25 +22,24 @@ test('完整历史含工具和最终回复锚点：工具图片保留原消息�
   const timeline = buildAssistantTimeline([
     message('user', 'user', 0), message('note', 'assistant', 1), ...images, message('reply', 'assistant', 6),
   ], [tool('read-a', 1), tool('read-b', 3)], anchors, []);
-  assert.deepEqual(shape(timeline), ['user', 'trace', 'image-a', 'image-b', 'reply']);
+  assert.deepEqual(shape(timeline), ['user', 'trace', 'reply']);
   const trace = timeline.find(item => item.kind === 'trace');
   assert.deepEqual(trace?.notes?.map(note => note.id), ['note']);
   assert.equal(trace?.tools.length, 2);
   assert.equal(trace?.replyFollows, true);
-  assert.deepEqual(timeline.flatMap(item => item.kind === 'message' && item.message.toolName ? [item.message] : []), images);
-  assert.deepEqual(toolImageGroup(timeline, 2, () => false), [2, 3]);
+  assert.deepEqual(trace?.images, images);
 });
 
 test('没有过程正文的已完成轮次仍显示两条工具图片，不产生只含模型提示的说明', () => {
   const timeline = buildAssistantTimeline([message('user', 'user', 0), image('image-a', 2), image('image-b', 4),
     message('reply', 'assistant', 6, { runtimeMessageId: 'assistant:reply' })],
   [tool('read-a', 1), tool('read-b', 3)], anchors, []);
-  assert.deepEqual(shape(timeline), ['user', 'image-a', 'image-b', 'trace', 'reply']);
+  assert.deepEqual(shape(timeline), ['user', 'trace', 'reply']);
   assert.ok(timeline.filter(item => item.kind === 'trace').every(item => !item.notes?.length));
-  assert.deepEqual(toolImageGroup(timeline, 1, () => false), [1, 2]);
+  assert.deepEqual(timeline.find(item => item.kind === 'trace')?.images?.map(image => image.id), ['image-a', 'image-b']);
 });
 
-test('带正文水位的工具图片也不能收进轨迹，普通说明按工具开始水位折叠', () => {
+test('带正文水位的旧图集归入轨迹，但与过程说明分开', () => {
   const trace: RunTrace = {
     commandId: 'command', cursor: '8', status: 'succeeded', thinkingTruncated: false, startedAt: at(0), endedAt: at(8),
     entries: [
@@ -56,23 +55,25 @@ test('带正文水位的工具图片也不能收进轨迹，普通说明按工�
     { ...image('image-a', 3), runtimeMessageId: 'assistant:image' },
     message('reply', 'assistant', 7, { runtimeMessageId: 'assistant:reply' }),
   ], [tool('read-a', 2), tool('read-b', 4)], anchors, [trace]);
-  assert.deepEqual(shape(timeline), ['user', 'trace', 'image-a', 'reply']);
+  assert.deepEqual(shape(timeline), ['user', 'trace', 'reply']);
   assert.deepEqual(timeline.find(item => item.kind === 'trace')?.notes?.map(note => note.id), ['note']);
 });
 
-test('运行中追加工具仍把先前正文收进轨迹，图片始终独立可见', () => {
-  const history = [message('user', 'user', 0), image('image-a', 2),
+test('运行中追加工具按调用 ID 归入图集，并把先前正文收进轨迹', () => {
+  const history = [message('user', 'user', 0, { imageIds: ['user-upload'] }), { ...image('image-a', 2), toolCallId: 'read-a' },
     message('stream', 'assistant', 3, { commandId: 'command', streamCursor: 3 })];
   const running: RunTrace = { commandId: 'command', cursor: '3', status: 'running', thinkingTruncated: false,
     startedAt: at(0), endedAt: null, entries: [] };
   const first = buildAssistantTimeline(history, [tool('read-a', 1)], [], [running]);
   assert.ok(shape(first).includes('stream'));
-  const next = buildAssistantTimeline([...history, image('image-b', 5)], [tool('read-a', 1), tool('read-b', 4)], [], [running]);
-  assert.deepEqual(shape(next), ['user', 'trace', 'image-a', 'image-b']);
+  const next = buildAssistantTimeline([...history, { ...image('image-b', 5), toolCallId: 'read-b' }], [tool('read-a', 1), tool('read-b', 4)], [], [running]);
+  assert.deepEqual(shape(next), ['user', 'trace']);
+  assert.deepEqual(next.find(item => item.kind === 'trace')?.images?.map(image => image.id), ['image-a', 'image-b']);
+  assert.equal(next[0]?.kind === 'message' && next[0].message.imageIds?.[0], 'user-upload');
   assert.deepEqual(next.find(item => item.kind === 'trace')?.notes?.map(note => note.id), ['stream']);
 });
 
-test('分页窗口没有用户消息时也保留工具图片及顺序', () => {
+test('分页窗口没有用户消息且无法核实归属时，保留独立图集', () => {
   const timeline = buildAssistantTimeline([image('image-a', 2), image('image-b', 4), message('reply', 'assistant', 6)],
     [tool('read-a', 1), tool('read-b', 3)], anchors, []);
   assert.deepEqual(shape(timeline), ['image-a', 'image-b', 'trace', 'reply']);

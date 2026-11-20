@@ -118,7 +118,7 @@ export function mapPiActiveBranch(
       runtimeSessionId,
       runtimeEntryId: entry.id,
       role: entry.message.role === 'user' ? 'user' : 'assistant',
-      ...(entry.message.role === 'toolResult' ? { toolName: entry.message.toolName } : {}),
+      ...(entry.message.role === 'toolResult' ? { toolName: entry.message.toolName, ...(entry.message.toolCallId ? { toolCallId: entry.message.toolCallId } : {}) } : {}),
       text: text ?? '',
       ...(entry.message.role === 'user' && pendingAttachments ? { attachments: pendingAttachments } : {}),
       ...(imageIds.length ? { imageIds } : {}),

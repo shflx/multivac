@@ -2,6 +2,7 @@ import { useRemoteConversation } from './remote-context.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type {
+  AssistantQuote,
   AssistantToolObjectRef,
   ManagementPageIdValue,
   MultivacObjectKind,
@@ -9,9 +10,9 @@ import type {
 } from '@multivac/contracts';
 import { useConfirm } from '../../components/confirm-card.js';
 import { restoreNoticeText } from '../workspace/temp-retention.js';
-import { useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
+import { useWorkspaceSessions, useWorkspaceStores, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { useTasks } from '../tasks/tasks-provider.js';
-import { validBookLocation, validBookReference, type BookReference, type BookLocation } from '@multivac/contracts';
+import { GLOBAL_ASSISTANT_SESSION_ID, validBookLocation, validBookReference, type BookReference, type BookLocation } from '@multivac/contracts';
 import { getBook } from '../../data/reading-api.js';
 
 /**
@@ -25,11 +26,14 @@ import { getBook } from '../../data/reading-api.js';
  */
 
 export type ObjectLinkTarget = { kind: MultivacObjectKind; id: string };
+export type MessageQuote = Extract<AssistantQuote, { sourceRuntimeEntryId: string }>;
+type QuoteLocation = MessageQuote & { sourceSessionId: string };
 
 /** 外壳提供的打开方式（与设置 · 归档页的“在工作区打开”、工作区菜单的“项目设置”、面板跳转同一路径）。 */
 export interface ObjectLinkOpeners {
   openBook?: (bookId: string, reference?: BookReference | BookLocation) => void | Promise<void>;
-  openSession: (session: WorkspaceSession) => void | Promise<void>;
+  openAssistant: () => Promise<boolean>;
+  openSession: (session: WorkspaceSession) => Promise<boolean>;
   openProject: (projectId: string) => void;
   openWorkspace: (workspaceId: string) => void | Promise<void>;
   openManagementPage: (page: ManagementPageIdValue) => void;
@@ -41,18 +45,29 @@ interface ObjectLinkContextValue {
   openBook: (reference: BookReference | BookLocation) => Promise<void>;
   open: (target: ObjectLinkTarget) => Promise<void>;
   openPage: (page: ManagementPageIdValue) => void;
+  openQuoteLocation: (location: QuoteLocation) => Promise<void>;
+  quoteLocation: QuoteLocation | null;
+  clearQuoteLocation: (location: QuoteLocation) => void;
 }
 
 const ObjectLinkContext = createContext<ObjectLinkContextValue | null>(null);
 
 /** 由应用外壳挂在对话之上：提供打开会话与项目的方式；已归档会话的恢复确认在这里统一处理。 */
 export function ObjectLinkProvider({
-  openSession, openProject, openWorkspace, openManagementPage, openTask, openBook, openInbox, children,
+  openAssistant, openSession, openProject, openWorkspace, openManagementPage, openTask, openBook, openInbox, children,
 }: ObjectLinkOpeners & { children: ReactNode }) {
   const confirm = useConfirm();
-  const { sessions, restore } = useWorkspaceSessions();
+  const { sessions } = useWorkspaceStores();
 
-  async function open(target: ObjectLinkTarget): Promise<void> {
+  const [quoteLocation, setQuoteLocation] = useState<QuoteLocation | null>(null);
+
+  function showSession(session: WorkspaceSession, location?: QuoteLocation) {
+    return openSession(session).then(opened => {
+      if (opened && location) setQuoteLocation(location);
+    });
+  }
+
+  async function open(target: ObjectLinkTarget, location?: QuoteLocation): Promise<void> {
     if (target.kind === 'book') { try { await getBook(target.id); await openBook?.(target.id); } catch { /* 失效对象保留文字，不伪造新的来源。 */ } return; }
     if (target.kind === 'inbox') { await openInbox?.(target.id); return; }
     if (target.kind === 'task') { await openTask?.(target.id); return; }
@@ -64,10 +79,18 @@ export function ObjectLinkProvider({
       await openWorkspace(target.id);
       return;
     }
-    const session = sessions?.find((candidate) => candidate.sessionId === target.id);
-    if (!session) return;
+    if (location && target.id === GLOBAL_ASSISTANT_SESSION_ID) {
+      if (await openAssistant()) setQuoteLocation(location);
+      return;
+    }
+    if (location) await sessions.ensureLoaded();
+    const session = sessions.snapshot()?.find((candidate) => candidate.sessionId === target.id);
+    if (!session) {
+      if (location) throw new Error('找不到来源会话。');
+      return;
+    }
     if (session.archivedAt === null) {
-      await openSession(session);
+      await showSession(session, location);
       return;
     }
     // 已归档：先说明需要恢复，用户确认后才恢复；恢复失败时原因留在卡上。
@@ -78,7 +101,7 @@ export function ObjectLinkProvider({
       details: ['恢复后它回到原来的工作区，对话历史、工作目录与父子关系照旧。'],
       confirmLabel: '恢复并打开',
       action: async () => {
-        restoredNotice = restoreNoticeText(session.title, await restore(session.sessionId));
+        restoredNotice = restoreNoticeText(session.title, await sessions.restore(session.sessionId));
       },
     });
     if (!restored) return;
@@ -89,10 +112,19 @@ export function ObjectLinkProvider({
       confirmLabel: '在工作区打开',
       cancelLabel: '留在这里',
     })) return;
-    await openSession({ ...session, archivedAt: null });
+    await showSession({ ...session, archivedAt: null }, location);
   }
 
-  return <ObjectLinkContext.Provider value={{ open, openPage: openManagementPage, openBook: async reference => { const book = await getBook(reference.bookId); if ('position' in reference ? validBookLocation(book, reference) : validBookReference(book, reference)) await openBook?.(book.id, reference); } }}>{children}</ObjectLinkContext.Provider>;
+  return <ObjectLinkContext.Provider value={{
+    open, openPage: openManagementPage,
+    openQuoteLocation: location => open({ kind: 'session', id: location.sourceSessionId }, location),
+    quoteLocation,
+    clearQuoteLocation: location => setQuoteLocation(current => current === location ? null : current),
+    openBook: async reference => {
+      const book = await getBook(reference.bookId);
+      if ('position' in reference ? validBookLocation(book, reference) : validBookReference(book, reference)) await openBook?.(book.id, reference);
+    },
+  }}>{children}</ObjectLinkContext.Provider>;
 }
 
 /**
@@ -101,6 +133,11 @@ export function ObjectLinkProvider({
  */
 export function useObjectOpener(): ((target: ObjectLinkTarget) => Promise<void>) | null {
   return useContext(ObjectLinkContext)?.open ?? null;
+}
+
+/** 跨会话引用跟随原有会话跳转；来源会话的主视图接收一次定位请求。 */
+export function useQuoteLocation() {
+  return useContext(ObjectLinkContext);
 }
 
 /** 对话中打开管理页的方式（回执上的“打开设置 · 模型”等）；不在 ObjectLinkProvider 内时为 null。 */

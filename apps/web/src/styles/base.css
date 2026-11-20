@@ -1390,6 +1390,9 @@ svg {
   animation: message-rise 160ms ease-out;
 }
 
+/* 旧图片定位在展开时测量坐标，图片容器不能同时位移。 */
+.run-trace-content:has(.message-images) { animation: none; }
+
 .run-trace-thought {
   margin: 0;
   /* 过程说明中的长路径须能换行，避免撑宽同列的说明与工具行。 */
@@ -1858,17 +1861,11 @@ svg {
   height: 15px;
 }
 
-.tool-image-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 29px;
-  height: 29px;
+.tool-image-row > summary > .tool-image-icon {
+  width: 15px;
+  height: 15px;
   flex: 0 0 auto;
-  color: var(--muted);
 }
-
-.tool-image-icon svg { width: 15px; height: 15px; }
-.multivac-panel .tool-image-icon { width: 24px; height: 24px; }
 
 /* 输入区卡片固定在会话底部，与消息列同宽。 */
 .assistant-composer {
@@ -2046,6 +2043,20 @@ svg {
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.message-quote .quote-location,
+.composer-quote .quote-location {
+  display: block;
+  width: auto;
+  height: auto;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* 输入区上方的未发送引用预览：紧凑展示两行，不挤掉发送控件。 */

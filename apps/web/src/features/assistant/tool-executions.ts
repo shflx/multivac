@@ -16,6 +16,7 @@ import { getAssistantToolExecution } from '../../data/assistant-api.js';
 import { AUTHORIZATION_OUTCOMES } from './tool-authorizations.js';
 import type { VisibleAssistantMessage } from './streaming-messages';
 import { isToolImageMessage } from './tool-image-timeline.js';
+import { messageBelongsToCommand } from './message-executor.js';
 
 /** 会话内的工具执行记录：摘要随快照/事件到达，明细按需补齐。 */
 export interface ToolExecution {
@@ -396,6 +397,8 @@ export type AssistantGroupedTimelineItem =
       trace?: RunTrace;
       /** 本轮最终回复之前的助手正文：作为过程说明收进轨迹，不单独成为回复。 */
       notes?: VisibleAssistantMessage[];
+      /** 只含图片来源，原消息身份用于阅读定位。 */
+      images?: VisibleAssistantMessage[];
       /** 本轮是否已有最终回复显示在轨迹之后；未按轮次整理时为 undefined。 */
       replyFollows?: boolean;
       /** 无法证明属于哪条历史消息的失败记录单独展示，不附着到最新轮次。 */
@@ -510,7 +513,9 @@ export function groupAssistantTimeline(
     });
     return false;
   });
-  return [...detached.values(), ...placeFailedTraces(foldTurns(positioned), anchorByCommand)];
+  const imageOrder = new Map<VisibleAssistantMessage, number>();
+  const withToolImages = attachToolImages(positioned, imageOrder);
+  return [...detached.values(), ...placeFailedTraces(foldTurns(withToolImages, commandAnchors, imageOrder), anchorByCommand)];
 }
 
 /** 失败属于本轮输出的收尾，按明确身份放在最后一条所属正文之后，不跟随全局最新回复。 */
@@ -546,6 +551,27 @@ function placeFailedTraces(
 
 type TraceItem = Extract<AssistantGroupedTimelineItem, { kind: 'trace' }>;
 
+/** 原工具调用可跨运行中交付的用户消息，按调用 ID 放回实际开始的那一段。 */
+function attachToolImages(items: readonly AssistantGroupedTimelineItem[], imageOrder: Map<VisibleAssistantMessage, number>) {
+  const byCallId = new Map<string, TraceItem>();
+  for (const item of items) {
+    if (item.kind !== 'trace') continue;
+    for (const entry of item.trace?.entries ?? []) {
+      if (entry.kind === 'tool' && !byCallId.has(entry.toolCallId)) byCallId.set(entry.toolCallId, item);
+    }
+    for (const tool of item.tools) byCallId.set(tool.toolCallId, item);
+  }
+  return items.filter((item, index) => {
+    if (item.kind !== 'message' || !isToolImageMessage(item.message)) return true;
+    const { message } = item;
+    imageOrder.set(message, index);
+    const owner = message.toolCallId ? byCallId.get(message.toolCallId) : undefined;
+    if (!owner) return true;
+    (owner.images ??= []).push(message);
+    return false;
+  });
+}
+
 /**
  * 按轮次整理：一条用户消息之后到下一条用户消息之前为一轮。
  *
@@ -554,12 +580,16 @@ type TraceItem = Extract<AssistantGroupedTimelineItem, { kind: 'trace' }>;
  * 合并为一个轨迹，放在回复之前。运行中正在输出的正文先作为回复，其后一旦调用工具就收进
  * 轨迹。窗口从一轮中间开始时，只按轨迹中的明确身份归类，不凭列表位置猜测。
  */
-function foldTurns(items: readonly AssistantGroupedTimelineItem[]): AssistantGroupedTimelineItem[] {
+function foldTurns(
+  items: readonly AssistantGroupedTimelineItem[],
+  anchors: readonly AssistantCommandAnchor[],
+  imageOrder: ReadonlyMap<VisibleAssistantMessage, number>,
+): AssistantGroupedTimelineItem[] {
   const result: AssistantGroupedTimelineItem[] = [];
   let turn: AssistantGroupedTimelineItem[] = [];
   let hasUser = false;
   const flush = () => {
-    result.push(...foldTurn(turn, hasUser));
+    result.push(...foldTurn(turn, hasUser, anchors, imageOrder));
     turn = [];
   };
   for (const item of items) {
@@ -575,7 +605,12 @@ function foldTurns(items: readonly AssistantGroupedTimelineItem[]): AssistantGro
   return result;
 }
 
-function foldTurn(items: readonly AssistantGroupedTimelineItem[], hasUser: boolean): AssistantGroupedTimelineItem[] {
+function foldTurn(
+  items: readonly AssistantGroupedTimelineItem[],
+  hasUser: boolean,
+  anchors: readonly AssistantCommandAnchor[],
+  imageOrder: ReadonlyMap<VisibleAssistantMessage, number>,
+): AssistantGroupedTimelineItem[] {
   // 工具摘要和轨迹分别分页；摘要已离开窗口时，轨迹仍保存真实的工具开始位置。
   const owner = items.findLast((item): item is TraceItem => item.kind === 'trace' &&
     (item.tools.length > 0 || Boolean(item.trace?.entries.some(entry => entry.kind === 'tool'))));
@@ -592,39 +627,57 @@ function foldTurn(items: readonly AssistantGroupedTimelineItem[], hasUser: boole
     entry.kind === 'tool' ? [cursorValue(entry.cursor)] : []) ?? []);
   const lastToolCursor = Math.max(...(toolCursors.length ? toolCursors
     : traces.flatMap((item) => item.tools.map((tool) => cursorValue(tool.cursor)))));
+  const trace = traces.find((item) => item.trace)?.trace;
+  const records = traces.flatMap((item) => item.tools);
+  const finalIndex = items.findLastIndex(item => item.kind === 'message' && !isToolImageMessage(item.message));
+  const finalItem = items[finalIndex];
+  const finalMatches = Boolean(owner.commandId && finalItem?.kind === 'message' &&
+    messageBelongsToCommand(finalItem.message, owner.commandId, trace, anchors));
+  const singleCommand = items.every(item => item.kind !== 'trace' || owns(item));
+  const images = new Set<AssistantGroupedTimelineItem>();
   const notes = new Set<AssistantGroupedTimelineItem>();
   let toolsAfter = false;
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index]!;
     if (item.kind === 'trace') toolsAfter ||= owns(item) && item.tools.length > 0;
     else {
-      // 工具图片保留为独立结果，避免收进只展示文字的过程说明并泄露模型提示。
-      if (isToolImageMessage(item.message)) continue;
+      if (isToolImageMessage(item.message)) {
+        // 旧投影缺调用 ID 时，用消息身份，或用有锚点的完整轮次与实际工具记录确认归属。
+        const message = item.message;
+        if (!message.toolCallId && owner.commandId &&
+            (messageBelongsToCommand(message, owner.commandId, trace, anchors) ||
+             !message.commandId && hasUser && singleCommand && finalMatches && index < finalIndex &&
+             records.some(tool => tool.toolName === message.toolName && tool.startedAt <= message.createdAt))) images.add(item);
+        continue;
+      }
       const cursor = item.message.runtimeMessageId ? messageCursors.get(item.message.runtimeMessageId) : undefined;
       if (cursor !== undefined ? cursor < lastToolCursor : hasUser && toolsAfter) notes.add(item);
     }
   }
-  if (notes.size === 0) return [...items];
+  const imageMessages = [...traces.flatMap(item => item.images ?? []),
+    ...[...images].flatMap(item => item.kind === 'message' ? [item.message] : [])];
+  if (notes.size === 0 && imageMessages.length === 0) return [...items];
+  imageMessages.sort((left, right) => imageOrder.get(left)! - imageOrder.get(right)!);
 
   const others = items.filter((item) => item.kind === 'trace' && !owns(item));
-  const replies = items.filter((item) => item.kind === 'message' && !notes.has(item));
+  const replies = items.filter((item) => item.kind === 'message' && !notes.has(item) && !images.has(item));
   const noteMessages = [...notes].flatMap((item) => item.kind === 'message' ? [item.message] : []).reverse();
-  const trace = traces.find((item) => item.trace)?.trace;
   // 键只取决于命令：正文从回复变为过程说明、工具陆续出现时轨迹不会重新挂载。
   const merged: TraceItem = {
     kind: 'trace',
     key: owner.commandId ? `run:${owner.commandId}` : owner.key,
     commandId: owner.commandId,
-    tools: traces.flatMap((item) => item.tools),
+    tools: records,
     ...(trace ? { trace } : {}),
     notes: noteMessages,
-    replyFollows: replies.length > 0,
+    ...(imageMessages.length ? { images: imageMessages } : {}),
+    replyFollows: replies.some(item => item.kind === 'message' && !isToolImageMessage(item.message)),
   };
   if (!hasUser) {
     // 分页前缀可能混有无法确定归属的回复，原位保留，仅合并身份明确的轨迹与过程说明。
     let inserted = false;
     return items.flatMap(item => {
-      if (!notes.has(item) && !(item.kind === 'trace' && owns(item))) return [item];
+      if (!notes.has(item) && !images.has(item) && !(item.kind === 'trace' && owns(item))) return [item];
       if (inserted) return [];
       inserted = true;
       return [merged];
@@ -803,6 +856,7 @@ export function buildAssistantTimeline(
       tools: item.tools.map((record) => originalTools.get(record.toolCallId) ?? record),
       ...(item.trace ? { trace: { ...item.trace, commandId: segment.commandId } } : {}),
       ...(item.notes ? { notes: item.notes.map(restoreMessage) } : {}),
+      ...(item.images ? { images: item.images.map(restoreMessage) } : {}),
       ...(segment.superseded ? { superseded: true } : {}),
     };
   });

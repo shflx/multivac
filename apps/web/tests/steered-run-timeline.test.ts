@@ -82,6 +82,17 @@ test('交付的调整消息把运行切成两段：各段跟在所属消息之�
   assert.deepEqual(renderableRunTraceEntries(second.trace, second.tools).map((entry) => entry.cursor), ['21', '22', '25']);
 });
 
+test('运行中交付调整消息后返回的图片仍属于发起该工具的过程', () => {
+  const image = message('late-image', 'assistant', '', '2026-10-12T08:00:03.500Z',
+    { toolName: 'read', toolCallId: 'tool-first', imageIds: ['image-id'] });
+  const timeline = buildAssistantTimeline([...history.slice(0, 3), image, history[3]!], tools,
+    [{ commandId: 'command-1', runtimeEntryId: 'reply' }], [trace]);
+  assert.deepEqual(shape(timeline), ['user-1', 'trace:tool-first', 'user-2', 'trace:tool-second', 'reply']);
+  const [first, second] = timeline.filter(item => item.kind === 'trace');
+  assert.deepEqual(first?.images, [image]);
+  assert.equal(second?.images, undefined);
+});
+
 test('运行中：调整后的在途工具与正文排在调整消息之下，只有最后一段仍在运行', () => {
   const running: RunTrace = { ...trace, status: 'running', endedAt: null, entries: trace.entries.slice(0, 7) };
   const streaming = message('stream-2', 'assistant', '正在看第二项', '2026-10-12T08:00:04.500Z',

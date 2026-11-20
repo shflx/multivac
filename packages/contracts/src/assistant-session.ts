@@ -105,6 +105,8 @@ export const AssistantMessageViewSchema = Type.Object(
     imageIds: Type.Optional(Type.Array(Type.String(), { maxItems: 4 })),
     imageReferences: Type.Optional(Type.Array(MessageImageReferenceSchema, { maxItems: 20 })),
     toolName: Type.Optional(Type.String()),
+    /** 图片工具结果与运行轨迹共用 Pi 工具调用身份。 */
+    toolCallId: Type.Optional(EntryId),
     createdAt: NonEmptyString,
     /** 与运行事件中的消息身份一致：助手消息用于校准在途正文，用户消息用于定位运行中交付的位置。 */
     runtimeMessageId: Type.Optional(EntryId),

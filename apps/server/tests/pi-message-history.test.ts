@@ -111,3 +111,14 @@ test('跨会话引用从 details 还原来源会话，上下文 custom message �
     text: '顶栏只保留两个入口', sourceSessionId: 'work-1', sourceTitle: '导航',
   });
 });
+
+
+test('旧 Pi 图片记录回读时保留既有的条目 ID 和调用 ID', () => {
+  const [image] = mapPiActiveBranch('pi-1', [entry({ type: 'message', id: 'old-image', timestamp,
+    message: { role: 'toolResult', toolName: 'read', toolCallId: 'read-call', timestamp: 10,
+      content: [{ type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' }] },
+  })], 'session-1');
+  assert.equal(image?.runtimeEntryId, 'old-image');
+  assert.equal(image?.toolCallId, 'read-call');
+  assert.equal(image?.imageIds?.length, 1);
+});

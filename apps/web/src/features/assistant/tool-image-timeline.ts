@@ -1,9 +1,9 @@
 import type { VisibleAssistantMessage } from './streaming-messages.js';
 import type { AssistantGroupedTimelineItem } from './tool-executions.js';
 
-/** 工具图片是可见结果，不属于可折叠的过程说明；附带文字仅供模型使用。 */
+/** 工具图片与普通消息附件分开呈现，附带文字仅供模型使用。 */
 export function isToolImageMessage(message: VisibleAssistantMessage): boolean {
-  return Boolean(message.toolName && message.imageIds?.length);
+  return message.role === 'assistant' && Boolean(message.toolName && message.imageIds?.length);
 }
 
 /** 只在组首返回连续图片的下标；文字、轨迹与插入的任务回应都会断开分组。 */

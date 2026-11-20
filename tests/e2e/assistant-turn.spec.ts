@@ -1848,7 +1848,8 @@ test('一条指令多轮调用工具：过程正文收进同一个轨迹，只�
     // 只看本场景的轨迹：E2E 重置不清理旧命令的锚点，旧记录可能挂到同 id 的回复上。
     return children.slice(userIndex + 1).flatMap((node) =>
       node.classList.contains('run-trace') ? node.querySelector('[data-tool-call-id^="tool-multi"]') ? ['trace'] : []
-        : node.classList.contains('chat-row') ? [`reply:${node.querySelector('.chat-content')?.textContent ?? ''}`] : []);
+        : node.classList.contains('chat-row') ? [`reply:${[...node.querySelectorAll('.message-author, .markdown-body')]
+          .map(element => element.textContent).join('')}`] : []);
   });
 
   // 运行中：两段过程正文都收进唯一的轨迹，没有单独的回复。

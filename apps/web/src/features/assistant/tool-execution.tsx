@@ -20,12 +20,14 @@ import {
 import type { VisibleAssistantMessage } from './streaming-messages.js';
 import { approvalLabel } from './tool-authorizations.js';
 import { ObjectRefLinks } from './object-links.js';
+import { ImageGallery, type ImageSource } from './image-gallery.js';
 
 interface ToolExecutionGroupProps {
   records: readonly ToolExecution[];
   trace?: RunTrace;
   /** 本轮最终回复之前的助手正文，作为过程说明与思考、工具按时间排列。 */
   notes?: readonly VisibleAssistantMessage[];
+  images?: ImageSource[];
   replyVisible: boolean;
   unanchored?: boolean;
   /** 尚无服务端轨迹时，由当前命令的运行反馈提供状态。 */
@@ -62,7 +64,7 @@ function RunTraceSummary({ timing }: { timing: RunTraceTiming }) {
 }
 
 /** 原型中的运行 Trace：摘要展示思考中或用时，展开后展示阶段说明和工具步骤。 */
-export function ToolExecutionGroup({ records, trace, notes = [], feedbackStatus, replyVisible, unanchored = false, toolLinks }: ToolExecutionGroupProps) {
+export function ToolExecutionGroup({ records, trace, notes = [], images = [], feedbackStatus, replyVisible, unanchored = false, toolLinks }: ToolExecutionGroupProps) {
   const running = records.some((record) =>
     record.status === 'running' || record.status === 'awaiting_authorization');
   const traceStatus = trace?.status ?? feedbackStatus ?? (running ? 'running' : 'unknown');
@@ -97,9 +99,9 @@ export function ToolExecutionGroup({ records, trace, notes = [], feedbackStatus,
   const recordsById = new Map(records.map((record) => [record.toolCallId, record]));
   const entries = interleaveRunTraceNotes(renderableRunTraceEntries(trace, records), notes, records);
   // 历史失败必须在所属轨迹内保留原因入口；进行中的提示仍由当前状态条负责。
-  const waitingForContent = entries.length === 0 && isRunning;
+  const waitingForContent = entries.length === 0 && images.length === 0 && isRunning;
   // 失败说明也是可展开内容，没有工具或思考时仍可查看原因。
-  const expandable = failed || runTraceExpandable({ running: isRunning, entryCount: entries.length });
+  const expandable = failed || runTraceExpandable({ running: isRunning, entryCount: entries.length + images.length });
 
   function toolEntry(record: ToolExecution) {
     const { className, Icon } = toolRowState(record);
@@ -155,6 +157,7 @@ export function ToolExecutionGroup({ records, trace, notes = [], feedbackStatus,
       <summary onClick={expandable ? undefined : (event) => event.preventDefault()}>
         {failed ? <span>{unanchored ? '历史处理失败 · 查看原因' : '处理失败 · 查看原因'}</span> : <RunTraceSummary timing={{ running: isRunning, awaitingAuthorization: waitingForAuthorization,
           startedAt: trace?.startedAt, endedAt: trace?.endedAt }} />}
+        {images.length > 0 && <small>{images.length} 张图片</small>}
         {expandable && <ChevronRight className="disclosure-chevron" aria-hidden="true" />}
       </summary>
       {expandable && <div className="run-trace-content">
@@ -174,6 +177,7 @@ export function ToolExecutionGroup({ records, trace, notes = [], feedbackStatus,
             {entry.message.text}
           </p>
         ) : toolEntry(recordsById.get(entry.toolCallId)!))}
+        {images.length > 0 && <ImageGallery sources={images} />}
       </div>}
     </details>
   );

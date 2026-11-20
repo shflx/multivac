@@ -14,6 +14,7 @@ import { useSkillPicker } from '../skills/skill-picker.js';
 import {
   ArrowRight,
   CircleCheck,
+  ChevronRight,
   ChevronUp,
   CircleAlert,
   CircleStop,
@@ -45,7 +46,7 @@ import { useAssistantSession, type AssistantSession, type RunFeedback } from './
 import { SessionModelContext } from './session-model.js';
 import { MarkdownBody } from './markdown-body';
 import { ImageDraftPreview } from './image-input.js';
-import { ImageGallery } from './image-gallery.js';
+import { ImageGallery, type ImageSource } from './image-gallery.js';
 import { isToolImageMessage, toolImageGroup } from './tool-image-timeline.js';
 import { imageContentUrl } from '@multivac/contracts';
 import {
@@ -60,6 +61,7 @@ import { messageBelongsToCommand, messageExecutor } from './message-executor.js'
 import { useRemoteConversation } from './remote-context.js';
 import { ToolExecutionGroup, type ToolLink } from './tool-execution';
 import type { AssistantGroupedTimelineItem } from './tool-executions.js';
+import type { VisibleAssistantMessage } from './streaming-messages.js';
 import { ToolReceipts } from './tool-receipt.js';
 import { AuthorizationCard } from './authorization-card.js';
 import type { MultivacFocus } from './multivac-focus.js';
@@ -72,7 +74,7 @@ import { SESSION_REQUEST_KINDS, TaskRequestReply, TaskSessionNotice, TaskSystemC
 import { ConversationConfirmations } from './conversation-confirmations.js';
 import { SessionTaskLink } from '../tasks/session-task-link.js';
 import { useProposals } from '../proposals/proposals-provider.js';
-import { BookReferenceLink } from './object-links.js';
+import { BookReferenceLink, useQuoteLocation, type MessageQuote } from './object-links.js';
 
 /** 距底部多少像素以内视为“贴近底部”，此时新内容会继续跟随。 */
 const FOLLOW_THRESHOLD_PX = 24;
@@ -80,6 +82,15 @@ const FOLLOW_THRESHOLD_PX = 24;
 const ATTENTION_PHASES = new Set<RunFeedback['phase']>(['authorization', 'retry', 'compaction', 'unknown', 'cancelled']);
 /** “处理完成”状态条的停留时长；之后淡出收起，失败与取消仍保持可见。 */
 const RUN_SUCCESS_VISIBLE_MS = 6000;
+
+/** 关闭的执行过程仍保留历史条目；先展开，再读取原图的布局坐标。 */
+function revealReadingEntry(container: HTMLElement, entryId: string): HTMLElement | null {
+  const entry = container.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(entryId)}"]`);
+  for (let parent = entry?.parentElement; parent && parent !== container; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
+  return entry;
+}
 
 /** 运行反馈映射为轨迹状态；轨迹只据此区分运行中与已结束，结果文案由状态条陈述。 */
 function runTraceStatus(feedback: RunFeedback, active: boolean) {
@@ -231,6 +242,9 @@ function AssistantSessionView({
   toolbarWidthRef.current = QUOTE_TOOLBAR_WIDTH_PX + (onHandToMultivac ? 112 : 0) + (onDrillDown ? 96 : 0);
   const [quoteSelection, setQuoteSelection] = useState<QuoteSelectionCandidate | null>(null);
   const [quoteError, setQuoteError] = useState('');
+  const quoteNavigation = useQuoteLocation();
+  const [quoteTarget, setQuoteTarget] = useState<MessageQuote | null>(null);
+  const [quoteLocationError, setQuoteLocationError] = useState('');
   const assistantRootRef = useRef<HTMLElement & HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
@@ -339,7 +353,7 @@ function AssistantSessionView({
     restoredGenerationRef.current = session.loadGeneration;
     prependRef.current = null;
     const anchor = writesAnchor && pageState.anchorEntryId
-      ? container.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(pageState.anchorEntryId)}"]`)
+      ? revealReadingEntry(container, pageState.anchorEntryId)
       : null;
     if (anchor) {
       const offset = anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
@@ -365,6 +379,33 @@ function AssistantSessionView({
     lastScrollTopRef.current = container.scrollTop;
     prependRef.current = null;
   }, [active, messages, session.renderedHistoryGeneration]);
+
+  const incomingLocation = quoteNavigation?.quoteLocation;
+  useLayoutEffect(() => {
+    if (!active || !writesAnchor || status !== 'ready' || incomingLocation?.sourceSessionId !== session.sessionId) return;
+    setQuoteLocationError('');
+    setQuoteTarget(incomingLocation);
+    quoteNavigation?.clearQuoteLocation(incomingLocation);
+  }, [active, incomingLocation, session.sessionId, status, writesAnchor]);
+
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (!quoteTarget || !active || status !== 'ready' || !container) return;
+    const source = messages.find(message => message.runtimeEntryId === quoteTarget.sourceRuntimeEntryId &&
+      message.runtimeSessionId === quoteTarget.sourceRuntimeSessionId);
+    const entry = source && revealReadingEntry(container, source.runtimeEntryId);
+    if (entry) {
+      pauseLatestFollow();
+      container.scrollTop += entry.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      lastScrollTopRef.current = container.scrollTop;
+      captureAnchor();
+      setQuoteTarget(null);
+    } else if (!loadingEarlier) {
+      if (!source && hasMore && !historyError && session.loadEarlier() !== null) return;
+      setQuoteLocationError('当前会话无法定位这条引用。');
+      setQuoteTarget(null);
+    }
+  }, [active, hasMore, historyError, loadingEarlier, messages, quoteTarget, status]);
 
   useLayoutEffect(() => {
     const container = scrollRef.current;
@@ -554,7 +595,8 @@ function AssistantSessionView({
         return;
       }
       const containerTop = container.getBoundingClientRect().top;
-      const persistedRows = [...container.querySelectorAll<HTMLElement>('[data-entry-id]')];
+      const persistedRows = [...container.querySelectorAll<HTMLElement>('[data-entry-id]')]
+        .filter(element => !element.closest('details:not([open])'));
       const anchor = persistedRows.find((element) => element.getBoundingClientRect().bottom > containerTop + 1)
         ?? persistedRows.at(-1);
       session.setReadingAnchor(
@@ -614,10 +656,14 @@ function AssistantSessionView({
     return false;
   }
 
-  /** 工具读取的图片（如 read 读图）只展示图片：工具返回的提示文字是给模型的，不展示也不提供复制。 */
-  function isToolImage(index: number): boolean {
-    const item = timeline[index];
-    return item?.kind === 'message' && isToolImageMessage(item.message);
+  /** 使用历史消息的首张图片作为原阅读锚点，组内各条消息仍可单独定位。 */
+  function toolImageSources(messages: readonly VisibleAssistantMessage[]): ImageSource[] {
+    let position = 0;
+    return messages.flatMap(message => (message.imageIds ?? []).map((id, member) => ({
+      url: imageContentUrl(session.sessionId, id),
+      alt: `图片 ${++position}`,
+      ...(member === 0 && message.streamCursor === undefined ? { entryId: message.runtimeEntryId } : {}),
+    })));
   }
 
   function renderToolImages(index: number) {
@@ -628,24 +674,32 @@ function AssistantSessionView({
     });
     const first = messages[0];
     if (!first) return null;
-    let position = 0;
-    const sources = messages.flatMap((message) => (message.imageIds ?? []).map((id, member) => ({
-      url: imageContentUrl(session.sessionId, id),
-      alt: `图片 ${++position}`,
-      // 每条历史消息的首张图片保留原锚点，合组后仍可恢复组内旧阅读位置。
-      ...(member === 0 && message.streamCursor === undefined ? { entryId: message.runtimeEntryId } : {}),
-    })));
-    return <article
-      className="chat-row assistant tool-image-row"
-      key={first.id}
-    >
-      <span className="tool-image-icon" aria-hidden="true"><Wrench /></span>
-      <div className="chat-content">
-        <span className="message-author">工具 · {first.toolName}</span>
+    const sources = toolImageSources(messages);
+    return <details className="run-trace tool-image-row" key={first.id}>
+      <summary>
+        <Wrench className="tool-image-icon" aria-hidden="true" />
+        <span className="message-note">工具读取了 {sources.length} 张图片</span>
+        <ChevronRight className="disclosure-chevron" aria-hidden="true" />
+      </summary>
+      <div className="run-trace-content">
         <ImageGallery sources={sources} />
-        <MessageActions note={`工具读取了 ${sources.length} 张图片`} />
       </div>
-    </article>;
+    </details>;
+  }
+
+  function quoteLocation(quote: AssistantQuote) {
+    if (quote.sourceKind !== undefined && quote.sourceKind !== 'message') return null;
+    const sourceSessionId = quote.sourceSessionId;
+    const crossSession = sourceSessionId && sourceSessionId !== session.sessionId;
+    if (crossSession && (!quoteNavigation || remote)) return null;
+    return <button className="quote-location" type="button" onClick={() => {
+      setQuoteLocationError('');
+      if (crossSession) {
+        void quoteNavigation?.openQuoteLocation({ ...quote, sourceSessionId }).catch(() => setQuoteLocationError('无法打开来源会话。'));
+      } else {
+        setQuoteTarget(quote);
+      }
+    }}>定位引用来源</button>;
   }
 
   const RunIcon = runFeedback.phase === 'authorization'
@@ -868,6 +922,7 @@ function AssistantSessionView({
                       <ExecutorLabel executor={traceTitles[index] ?? null} />
                       <ToolExecutionGroup
                         records={item.tools}
+                        {...(item.images ? { images: toolImageSources(item.images) } : {})}
                         {...(item.unanchored ? { unanchored: true } : {})}
                         {...(item.notes ? { notes: item.notes } : {})}
                         replyVisible={Boolean(item.superseded) || (item.replyFollows ??
@@ -883,7 +938,7 @@ function AssistantSessionView({
                       {/* Multivac 直接执行的管理动作（新建、改名、归档、恢复会话）的回执：跟在这一轮之后，轨迹收起后仍可见。 */}
                       {isCoordinator && !remote && <ToolReceipts records={item.tools} />}
                     </Fragment>
-                  ) : isToolImage(index) ? renderToolImages(index) : taskId && item.message.role === 'user' ? (
+                  ) : isToolImageMessage(item.message) ? renderToolImages(index) : taskId && item.message.role === 'user' ? (
                     <TaskSystemCommand key={item.message.id} message={item.message} first={item === firstTaskCommand} />
                   ) : (
                     <article
@@ -917,6 +972,7 @@ function AssistantSessionView({
                                 <cite>来自「{quoteSourceTitle(item.message.quote)}」</cite>
                               )}
                               {item.message.quote.sourceKind === 'file' && item.message.quote.quoteKind === 'source' ? '文件来源' : item.message.quote.text}{item.message.quote.sourceKind === 'book' && <BookReferenceLink reference={item.message.quote.sourceBook} />}
+                              {quoteLocation(item.message.quote)}
                             </span>
                           </blockquote>
                         )}
@@ -950,6 +1006,7 @@ function AssistantSessionView({
                       </div>
                     </article>
                   )])}
+                  {quoteLocationError && <p role="alert">{quoteLocationError}</p>}
                   {openedSubagentItem && <SubagentSessionView item={openedSubagentItem} onClose={() => setOpenedSubagent(null)} />}
                   {taskReplies?.tail.map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} />)}
                   {session.authorizations
@@ -1063,6 +1120,7 @@ function AssistantSessionView({
                       <small className="quote-source">来自「{quoteSourceTitle(pageState.quote)}」</small>
                     )}
                     <p>{pageState.quote.sourceKind === 'file' && pageState.quote.quoteKind === 'source' ? '文件来源（发送时核对，不附加全文）' : pageState.quote.text}</p>{pageState.quote.sourceKind === 'book' && <BookReferenceLink reference={pageState.quote.sourceBook} />}
+                    {quoteLocation(pageState.quote)}
                   </div>
                   <button type="button" aria-label="移除引用" title="移除引用" onClick={removeQuote}>
                     <X aria-hidden="true" />

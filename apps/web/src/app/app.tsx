@@ -375,9 +375,10 @@ export function App() {
   }
 
   /** Logo 即“回到 Multivac”：任何一层点它都回到首页；在管理中等同离开管理，经过同样的离开确认。 */
-  async function goHome(): Promise<void> {
-    if (managementMode && !await leaveManagement()) return;
+  async function goHome(): Promise<boolean> {
+    if (managementMode && !await leaveManagement()) return false;
     switchWorkSurface('assistant');
+    return true;
   }
 
   /**
@@ -399,15 +400,16 @@ export function App() {
    * 进入工作区：离开管理（同样经过离开确认），切到工作区面板与指定的工作区；给出会话时把输入焦点交给它
    * （layout 为 focus 时同时聚焦查看它）。
    */
-  async function enterWorkspace(request: Omit<WorkspaceOpenRequest, 'id'>): Promise<void> {
-    if (!await leaveManagement()) return;
+  async function enterWorkspace(request: Omit<WorkspaceOpenRequest, 'id'>): Promise<boolean> {
+    if (!await leaveManagement()) return false;
     switchWorkSurface('workspace');
     setWorkspaceOpenRequest((current) => ({ id: (current?.id ?? 0) + 1, ...request }));
+    return true;
   }
 
   /** 在工作区打开会话：切到会话所在的工作区并聚焦这个会话。 */
-  async function openSessionInWorkspace(session: { sessionId: string; workspaceId: string }): Promise<void> {
-    await enterWorkspace({ workspaceId: session.workspaceId, sessionId: session.sessionId, layout: 'focus' });
+  function openSessionInWorkspace(session: { sessionId: string; workspaceId: string }): Promise<boolean> {
+    return enterWorkspace({ workspaceId: session.workspaceId, sessionId: session.sessionId, layout: 'focus' });
   }
 
   async function openTask(taskId: string): Promise<void> {
@@ -522,6 +524,7 @@ export function App() {
   return (
     <CurrentViewContext.Provider value={readCurrentView}>
       <ObjectLinkProvider
+        openAssistant={goHome}
         openSession={openSessionInWorkspace}
         openProject={openProjectSettings}
         openWorkspace={openWorkspace}
