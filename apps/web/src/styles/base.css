@@ -1858,6 +1858,18 @@ svg {
   height: 15px;
 }
 
+.tool-image-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.tool-image-icon svg { width: 15px; height: 15px; }
+.multivac-panel .tool-image-icon { width: 24px; height: 24px; }
+
 /* 输入区卡片固定在会话底部，与消息列同宽。 */
 .assistant-composer {
   container: assistant-composer / inline-size;

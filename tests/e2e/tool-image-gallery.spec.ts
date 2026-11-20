@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import type { AssistantCommandAnchor, AssistantMessageView, AssistantToolExecutionView } from '@multivac/contracts';
+import type { AssistantCommandAnchor, AssistantMessageView, AssistantSessionPageResponse, AssistantToolExecutionView } from '@multivac/contracts';
 import sharp from 'sharp';
 import { fakeApiRoot, openPanel, resetE2eState, openTaskRequestInInbox } from './test-state.js';
 
@@ -24,13 +24,13 @@ async function uploadImages(request: APIRequestContext, sessionId = 'global-coor
 }
 
 /** 保留真实会话、图片资源和页面状态 API，只替换受测的历史投影，不改 DOM 或浏览器存储。 */
-async function history(page: Page, messages: AssistantMessageView[], toolExecutions: AssistantToolExecutionView[] = [], commandAnchors: AssistantCommandAnchor[] = [], sessionId = 'global-coordinator') {
+async function history(page: Page, messages: AssistantMessageView[], toolExecutions: AssistantToolExecutionView[] = [], commandAnchors: AssistantCommandAnchor[] = [], sessionId = 'global-coordinator', snapshot?: () => Partial<AssistantSessionPageResponse>) {
   const root = sessionId === 'global-coordinator' ? '/api/assistant' : `/api/sessions/${sessionId}`;
   await page.route(url => url.pathname === `${root}/session`, async route => {
     const response = await route.fetch();
     expect(response.ok()).toBe(true);
     const data = await response.json();
-    await route.fulfill({ response, json: { ...data, messages, hasMore: false, nextBefore: null, streamingMessages: [], toolExecutions, commandAnchors, runTraces: [] } });
+    await route.fulfill({ response, json: { ...data, messages, hasMore: false, nextBefore: null, streamingMessages: [], toolExecutions, commandAnchors, runTraces: [], ...snapshot?.() } });
   });
 }
 
@@ -49,6 +49,46 @@ test.beforeEach(async ({ request }) => {
   await resetE2eState(request);
   const state = await (await request.get(`${fakeApiRoot}/api/assistant/page-state`)).json();
   expect((await request.put(`${fakeApiRoot}/api/assistant/page-state`, { data: { draft: '', anchorEntryId: null, anchorOffsetPx: 0, quote: null, revision: state.revision } })).ok()).toBe(true);
+});
+
+test('maintainer 的标题与六张工具图片后的正文只显示一次助手头像', async ({ page, request }) => {
+  const ids = await uploadImages(request);
+  const commandId = 'maintainer-command';
+  const executor = { agentId: 'maintainer', name: 'maintainer', revision: 1, modelProfileId: 'fake',
+    modelName: 'Fake', provider: 'fake', modelId: 'fake', thinkingLevel: 'off' as const };
+  const result = '六张图片已检查。 [交付文件](https://example.com/result)';
+  const beforeReply = [message('user', 'user', '核对六张图片', 0),
+    message('note', 'assistant', '先核对图片。', 1, { runtimeMessageId: 'note-id' }),
+    ...Array.from({ length: 6 }, (_, index) => imageMessage(`tool-image-${index}`, ids[index % ids.length]!, index + 3))];
+  const tool: AssistantToolExecutionView = { toolCallId: 'read-images', toolName: 'read', displayName: '读取文件',
+    commandId, cursor: '3', status: 'succeeded', summary: '读取完成', detail: null, isError: false,
+    startedAt: time(2), endedAt: time(3), authorization: null };
+  let completed = false;
+  await history(page, beforeReply, [tool], [], 'global-coordinator', () => ({
+    messages: completed ? [...beforeReply, message('reply', 'assistant', result, 10, { runtimeMessageId: 'reply-id' }),
+      message('next-user', 'user', '下一轮', 11), message('next-reply', 'assistant', '普通回复。', 12)] : beforeReply,
+    commandAnchors: completed ? [{ commandId, runtimeEntryId: 'reply', executor }] : [],
+    streamingMessages: completed ? [] : [{ runtimeSessionId: 'gallery-runtime', messageId: 'reply-id', text: result, createdAt: time(10), commandId }],
+    runTraces: [{ commandId, executor, cursor: '7', status: completed ? 'succeeded' : 'running', startedAt: time(0),
+      endedAt: completed ? time(10) : null, thinkingTruncated: false,
+      entries: [{ kind: 'message', cursor: '1', messageId: 'note-id' }, { kind: 'tool', cursor: '2', toolCallId: tool.toolCallId },
+        { kind: 'message', cursor: '7', messageId: 'reply-id' }] }],
+  }));
+  await page.goto('/');
+  const reply = page.locator('.chat-row.assistant').filter({ hasText: '六张图片已检查。' });
+  const maintainer = page.locator('.assistant-executor[data-agent-id="maintainer"]');
+  const checkIdentity = async () => {
+    await expect(maintainer).toHaveCount(1);
+    await expect(maintainer.locator('.avatar')).toBeVisible();
+    await expect(reply.getByRole('link', { name: '交付文件' })).toBeVisible();
+    await expect(reply.locator('.avatar')).toBeHidden();
+    await expect(page.locator('.tool-image-row .avatar')).toHaveCount(0);
+  };
+  await checkIdentity();
+  completed = true;
+  await page.reload();
+  await checkIdentity();
+  await expect(page.locator('[data-entry-id="next-reply"] .avatar')).toBeVisible();
 });
 
 test('完整历史轮次：工具图片合组可见，折叠轨迹保留普通说明且不泄露模型提示', async ({ page, request }, info) => {

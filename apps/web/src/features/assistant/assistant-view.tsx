@@ -56,9 +56,10 @@ import {
 import { ModelSelector } from './model-selector';
 import { WorkSessionAgentPicker, type AgentPickerRequest } from './work-session-agent-picker.js';
 import { ExecutorLabel } from './executor-label.js';
-import { messageExecutor } from './message-executor.js';
+import { messageBelongsToCommand, messageExecutor } from './message-executor.js';
 import { useRemoteConversation } from './remote-context.js';
 import { ToolExecutionGroup, type ToolLink } from './tool-execution';
+import type { AssistantGroupedTimelineItem } from './tool-executions.js';
 import { ToolReceipts } from './tool-receipt.js';
 import { AuthorizationCard } from './authorization-card.js';
 import type { MultivacFocus } from './multivac-focus.js';
@@ -576,20 +577,41 @@ function AssistantSessionView({
     if (generation !== null && container) prependRef.current = { generation, height, top };
   }
 
-  /** 连续消息沿用头像；同轮轨迹已展示智能体身份时，正文也不重复头像。 */
+  function traceExecutor(item: Extract<AssistantGroupedTimelineItem, { kind: 'trace' }>) {
+    return item.trace?.executor ?? (item.commandId ? session.executors[item.commandId] : undefined);
+  }
+
+  const titledCommands = new Set<string>();
+  const traceTitles = timeline.map((item) => {
+    if (item.kind === 'message' && item.message.role === 'user') titledCommands.clear();
+    if (item.kind !== 'trace') return undefined;
+    const executor = traceExecutor(item);
+    if (!executor || !item.commandId) return executor;
+    if (titledCommands.has(item.commandId)) return undefined;
+    titledCommands.add(item.commandId);
+    return executor;
+  });
+
+  /** 图集不参与发言人分组。只有身份匹配的轨迹才能替代正文的头像。 */
   function continuesSpeaker(index: number): boolean {
     const current = timeline[index];
-    const previous = timeline[index - 1];
     if (current?.kind !== 'message') return false;
-    if (previous?.kind === 'message') return previous.message.role === current.message.role;
-    if (previous?.kind !== 'trace' || current.message.role !== 'assistant' || !previous.commandId ||
-      !(previous.trace?.executor ?? session.executors[previous.commandId])) return false;
     const message = current.message;
-    // 只按命令、正文位置或历史锚点确认同轮，不因相邻就隐藏其他回复的头像。
-    if (message.commandId) return message.commandId === previous.commandId;
-    return Boolean(message.runtimeMessageId && previous.trace?.entries.some(entry =>
-      entry.kind === 'message' && entry.messageId === message.runtimeMessageId)) ||
-      session.commandAnchors.some(anchor => anchor.commandId === previous.commandId && anchor.runtimeEntryId === message.runtimeEntryId);
+    for (let position = index - 1; position >= 0 && !taskReplies?.before.has(position + 1); position -= 1) {
+      const previous = timeline[position]!;
+      if (previous.kind === 'trace') {
+        if (message.role === 'assistant' && previous.commandId && traceExecutor(previous) &&
+            messageBelongsToCommand(message, previous.commandId, previous.trace, session.commandAnchors)) return true;
+        continue;
+      }
+      if (isToolImageMessage(previous.message)) continue;
+      if (position !== index - 1 || previous.message.role !== message.role) return false;
+      if (message.role === 'user') return true;
+      if (message.commandId && previous.message.commandId && message.commandId !== previous.message.commandId) return false;
+      return messageExecutor(previous.message, session.runTraces, session.commandAnchors, session.executors)?.agentId ===
+        messageExecutor(message, session.runTraces, session.commandAnchors, session.executors)?.agentId;
+    }
+    return false;
   }
 
   /** 工具读取的图片（如 read 读图）只展示图片：工具返回的提示文字是给模型的，不展示也不提供复制。 */
@@ -614,10 +636,10 @@ function AssistantSessionView({
       ...(member === 0 && message.streamCursor === undefined ? { entryId: message.runtimeEntryId } : {}),
     })));
     return <article
-      className={['chat-row', 'assistant', continuesSpeaker(index) && !taskReplies?.before.has(index) ? 'continued' : ''].filter(Boolean).join(' ')}
+      className="chat-row assistant tool-image-row"
       key={first.id}
     >
-      <span className="avatar" aria-hidden="true"><MultivacIcon /></span>
+      <span className="tool-image-icon" aria-hidden="true"><Wrench /></span>
       <div className="chat-content">
         <span className="message-author">工具 · {first.toolName}</span>
         <ImageGallery sources={sources} />
@@ -843,7 +865,7 @@ function AssistantSessionView({
                 <>
                   {timeline.flatMap((item, index) => [...(taskReplies?.before.get(index) ?? []).map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} />), item.kind === 'trace' ? (
                     <Fragment key={item.key}>
-                      <ExecutorLabel executor={item.trace?.executor ?? (item.commandId ? session.executors[item.commandId] : null) ?? null} />
+                      <ExecutorLabel executor={traceTitles[index] ?? null} />
                       <ToolExecutionGroup
                         records={item.tools}
                         {...(item.unanchored ? { unanchored: true } : {})}
