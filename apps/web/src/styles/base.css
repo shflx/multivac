@@ -262,7 +262,7 @@
 .task-board-column.waiting > h2 svg { color: var(--warn); }
 .task-board-column.done > h2 svg { color: var(--success); }
 .task-board-column > h2 span { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.task-board-card { position: relative; cursor: grab; margin-bottom: 10px; border: 1px solid rgb(27 32 35 / 9%); border-radius: var(--r-md); background: var(--surface); box-shadow: 0 1px 2px rgb(27 32 35 / 3%); }
+.task-board-card { position: relative; display: flex; flex-direction: column; cursor: grab; margin-bottom: 10px; border: 1px solid rgb(27 32 35 / 9%); border-radius: var(--r-md); background: var(--surface); box-shadow: 0 1px 2px rgb(27 32 35 / 3%); }
 .task-board-card:hover { border-color: var(--n-300); box-shadow: 0 3px 8px rgb(27 32 35 / 5%); }
 .task-board-card.selected { border-color: var(--n-400); box-shadow: inset 2px 0 var(--accent), 0 2px 6px rgb(27 32 35 / 4%); }
 /* 需要你处理的卡片只用左侧色条提示，异常优先显示危险色。 */
@@ -270,7 +270,7 @@
 .task-board-card.abnormal { border-left: 2px solid var(--danger-line); }
 .task-card-open { display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-width: 0; gap: 4px; padding: 12px 13px 6px; border: 0; text-align: left; background: transparent; }
 .task-card-open strong { font-size: var(--t-md); font-weight: 600; line-height: 1.55; overflow-wrap: anywhere; }
-.task-card-open p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; font-size: var(--t-sm); line-height: 1.65; color: var(--muted); overflow-wrap: anywhere; }
+.task-card-open p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; margin: 0; font-size: var(--t-sm); line-height: 1.65; color: var(--muted); overflow-wrap: anywhere; }
 /* 底部一行：左侧为弱化的属性与进度，右侧为动作；标题始终是卡片第一眼看到的内容。 */
 .task-card-footer { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 7px 7px 13px; }
 .task-card-footer > .task-actions { flex-shrink: 0; margin-left: auto; gap: 6px; }
@@ -6763,6 +6763,8 @@ svg {
 
 /* 任务卡片用于扫读，详情集中处理当前请求；低频信息按需展开。 */
 .task-card-open strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* 看板卡片等高：内容区固定预留两行标题与一行摘要，不足时留白在内容与底部之间，底部一行始终贴底。 */
+.task-board-card .task-card-open { box-sizing: border-box; flex: 1 0 auto; min-height: calc(12px + 6px + 2 * 1.55 * var(--t-md) + 4px + 1.65 * var(--t-sm)); }
 .task-card-primary { padding: 5px; }
 .task-card-primary.attention { color: var(--warn); }
 .task-board-card.abnormal .task-card-primary.attention { color: var(--danger); }
