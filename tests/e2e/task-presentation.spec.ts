@@ -58,6 +58,9 @@ test('概览精简关系并保留排队等待，详情保留长目标与完整�
   await expect(inspector).toHaveCount(0);
   await expect(card.getByText('等待「准备登录接口」进入审核中或已完成', { exact: true })).toHaveCount(1);
   await page.getByRole('button', { name: '任务列表', exact: true }).click();
+  // 父任务也在列表中时，子任务只在展开父任务后缩进出现。
+  await expect(page.locator('.task-list-row').filter({ hasText: child.title })).toHaveCount(0);
+  await page.getByRole('button', { name: `展开子任务：${parent.title}`, exact: true }).click();
   await expect(page.locator('.task-list-row').filter({ hasText: child.title })).toContainText('等待「准备登录接口」进入审核中或已完成');
   const current = (await (await request.get(`${fakeApiRoot}/api/tasks/${child.taskId}`)).json()).task;
   const cancelled = await request.post(`${fakeApiRoot}/api/tasks/${child.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: current.revision, action: 'cancel' } });

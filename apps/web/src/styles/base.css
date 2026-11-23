@@ -7293,3 +7293,5 @@ svg {
 .task-relations.single .task-relation-group-label { display: none; }
 .task-relations .task-section-header h3 > small { margin-left: 8px; color: var(--faint); font-size: var(--t-xs); font-weight: 400; }
 .task-relations .task-section-header h3 > small.warn { color: var(--warn); font-weight: 600; }
+/* 没有子任务的行不显示展开箭头，只保留占位以对齐标题。 */
+.task-tree-toggle:disabled { visibility: hidden; }

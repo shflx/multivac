@@ -81,6 +81,20 @@ test('列表展开按稳定身份去重，不丢深层子任务，筛选外关�
   assert.equal(moved.filter((row) => row.id === 'node-10').length, 1); assert.equal(moved.find((row) => row.id === 'node-10')?.depth, 0);
 });
 
+test('父任务在列表中时，子任务只在父任务展开后缩进出现，不在折叠时作为顶层行', () => {
+  const tasks = [task('parent'), task('c1', { parentTaskId: 'parent' }), task('c2', { parentTaskId: 'parent' }), task('other')];
+  const cache = new Map(tasks.map((item) => [item.taskId, item]));
+  const children = new Map([['parent', ['c1', 'c2']]]);
+  const visible = ['parent', 'c2', 'c1', 'other'];
+  assert.deepEqual(taskTreeRows(visible, cache, new Set(), children).map((row) => [row.id, row.depth]), [['parent', 0], ['other', 0]]);
+  assert.deepEqual(taskTreeRows(visible, cache, new Set(['parent']), children).map((row) => [row.id, row.depth]), [['parent', 0], ['c1', 1], ['c2', 1], ['other', 0]]);
+  // 父任务不在列表中（被筛选掉）时，子任务仍作为顶层行。
+  assert.deepEqual(taskTreeRows(['c1'], cache, new Set(), children).map((row) => row.id), ['c1']);
+  // 成环的损坏关系不让整组消失。
+  const loop = new Map([['a', task('a', { parentTaskId: 'b' })], ['b', task('b', { parentTaskId: 'a' })]]);
+  assert.equal(taskTreeRows(['a', 'b'], loop, new Set(), new Map()).length, 2);
+});
+
 test('同一事件水位的迟到查询不覆盖较新聚合与更高版本对象，空排除集合不发送无效参数', async (t) => {
   const store = new TasksStore(); const root = task('root'); store.apply(root);
   let resolve!: (value: Response) => void;
