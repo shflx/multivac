@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 export const fakeApiRoot = `http://127.0.0.1:${process.env.MULTIVAC_E2E_API_PORT ?? '4317'}`;
 
@@ -102,4 +102,20 @@ export async function railSessionAction(page: Page, title: string, action: '改�
   await currentWorkspaceGroup(page).getByRole('button', { name: `更多「${title}」`, exact: true }).click();
   const menu = page.getByRole('menu', { name: `会话操作：${title}` });
   await menu.getByRole('menuitem', { name: typeof action === 'number' ? `放进第 ${action} 栏` : action, exact: true }).click();
+}
+
+/** 任务详情默认是侧栏速览；关系编辑、附件管理、执行环境与完整进展需要先展开完整详情。 */
+export async function expandTaskDetail(page: Page): Promise<void> {
+  const inspector = page.getByRole('complementary', { name: '任务详情' });
+  if (await inspector.getByRole('button', { name: '返回待办', exact: true }).count()) return;
+  await inspector.getByRole('button', { name: '展开完整详情' }).first().click();
+  await expect(inspector.getByRole('button', { name: '返回待办', exact: true })).toBeVisible();
+}
+
+/** 任务中的待处理请求只做记录，经引导入口在 Inbox 抽屉中处理。 */
+export async function openTaskRequestInInbox(page: Page): Promise<Locator> {
+  await page.getByRole('complementary', { name: '任务详情' }).locator('.task-request-notice').first().click();
+  const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
+  await expect(drawer).toBeVisible();
+  return drawer;
 }

@@ -1,9 +1,12 @@
 import { taskViewStatus, type Task, type HumanRequest } from '@multivac/contracts';
+import { CheckCircle2, CircleAlert, CircleDashed, CircleX, LoaderCircle, Pause } from 'lucide-react';
 export const TASK_COLUMNS = [
   { id: 'idle', label: '未开始' }, { id: 'running', label: '执行中' }, { id: 'waiting', label: '阻塞' },
   { id: 'review', label: '审核中' }, { id: 'paused', label: '已暂停' }, { id: 'done', label: '已完成' }, { id: 'cancelled', label: '已取消' },
 ] as const;
 export type TaskColumn = typeof TASK_COLUMNS[number]['id'];
+/** 看板列头与任务详情共用的状态图标。 */
+export const STATUS_ICONS = { idle: CircleDashed, running: LoaderCircle, waiting: CircleAlert, review: CheckCircle2, paused: Pause, done: CheckCircle2, cancelled: CircleX } satisfies Record<TaskColumn, unknown>;
 export function taskColumn(task: Task, requests: readonly HumanRequest[] = []): TaskColumn {
   return taskViewStatus(task, requests);
 }

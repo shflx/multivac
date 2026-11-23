@@ -27,13 +27,13 @@ test('任务看板、详情与任务会话显示执行智能体，缺省为通�
 
   await page.getByRole('button', { name: `查看任务：${plain.title}`, exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
-  await expect(inspector.locator('.task-inspector-agent')).toHaveText('通用执行');
+  await expect(inspector.getByRole('button', { name: '任务处理方：通用执行', exact: true })).toBeVisible();
   await reviewedCard.getByRole('button', { name: `查看任务：${reviewed.title}`, exact: true }).click();
-  await expect(inspector.locator('.task-inspector-agent')).toHaveText('代码审查');
+  await expect(inspector.getByRole('button', { name: '任务处理方：代码审查', exact: true })).toBeVisible();
 
   // 改名经工作台事件同步到已打开的详情。
   await request.patch(`${fakeApiRoot}/api/agents/${agent.agentId}`, { data: { commandId: crypto.randomUUID(), revision: agent.revision, patch: { name: '安全审查' } } });
-  await expect(inspector.locator('.task-inspector-agent')).toHaveText('安全审查');
+  await expect(inspector.getByRole('button', { name: '任务处理方：安全审查', exact: true })).toBeVisible();
   await expect(reviewedCard.locator('.task-card-assignee.agent')).toHaveAttribute('aria-label', '执行智能体：安全审查');
   await page.screenshot({ path: testInfo.outputPath('task-agent-1440.png'), animations: 'disabled' });
 

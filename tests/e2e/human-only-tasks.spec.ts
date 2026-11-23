@@ -16,11 +16,13 @@ test('默认 Agent，明确勾选我来处理后可筛选、切换标记并由�
   await expect(dialog.getByText('完成后需要我验收', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: '创建任务', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
-  await expect(inspector).toContainText('由你完成，Agent 不会执行');
+  await expect(inspector.getByRole('button', { name: '任务处理方：我来处理', exact: true })).toBeVisible();
   await expect(inspector.getByRole('button', { name: '启动任务：参加项目评审', exact: true })).toHaveCount(0);
-  await inspector.getByRole('checkbox', { name: '我来处理', exact: true }).click();
+  await inspector.getByRole('button', { name: '任务处理方：我来处理', exact: true }).click();
+  await page.getByRole('listbox', { name: '任务处理方' }).getByRole('option', { name: '通用执行', exact: true }).click();
   await expect(inspector.getByRole('button', { name: '启动任务：参加项目评审', exact: true })).toBeVisible();
-  await inspector.getByRole('checkbox', { name: '我来处理', exact: true }).click();
+  await inspector.getByRole('button', { name: /^任务处理方：/ }).click();
+  await page.getByRole('listbox', { name: '任务处理方' }).getByRole('option', { name: '我来处理', exact: true }).click();
   await expect(inspector.getByRole('button', { name: '标记完成：参加项目评审', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '任务处理方式：全部任务', exact: true }).click();
   await page.getByRole('option', { name: '我来处理', exact: true }).click();
@@ -29,7 +31,7 @@ test('默认 Agent，明确勾选我来处理后可筛选、切换标记并由�
   await expect(page.locator('.task-list-row')).toHaveCount(1);
   await expect(page.locator('.task-list-row')).toContainText('我来处理');
   await inspector.getByRole('button', { name: '标记完成：参加项目评审', exact: true }).click();
-  await expect(inspector.getByRole('region', { name: '当前情况' })).toContainText('已完成');
+  await expect(inspector.locator('.task-state-control .task-status')).toHaveText('已完成');
   await expect(inspector.getByRole('region', { name: '任务人工请求' })).toHaveCount(0);
   const tasks = (await (await request.get(`${fakeApiRoot}/api/tasks?humanOnly=true`)).json()).tasks;
   expect(tasks).toHaveLength(1);

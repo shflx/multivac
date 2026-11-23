@@ -283,10 +283,12 @@ test('Inbox 一次验收整体、后台成果和工作会话完成说明', async
   const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
   await drawer.locator('.inbox-item').click();
   await expect(drawer.locator('.inbox-evidence').getByText('整体结果已整合，交付汇总报告。', { exact: false })).toBeVisible();
-  await drawer.getByText('后台数据 · 服务端自检通过', { exact: true }).click();
-  await expect(drawer.getByText('有效 JSON：通过', { exact: false })).toBeVisible();
+  await drawer.locator('summary', { hasText: '后台数据' }).click();
+  await expect(drawer.locator('summary', { hasText: '后台数据' })).toContainText('服务端自检通过');
+  await expect(drawer.locator('.task-artifact-checks li.success', { hasText: '有效 JSON' })).toBeVisible();
   await expect(drawer.getByText('{"quality":42}', { exact: true })).toBeVisible();
-  await drawer.getByText('来源判断 · 需要人工判断', { exact: true }).click();
+  await drawer.locator('summary', { hasText: '来源判断' }).click();
+  await expect(drawer.locator('summary', { hasText: '来源判断' })).toContainText('需要人工判断');
   await expect(drawer.getByText('已核对三份来源，资料取舍需要人工判断。', { exact: true })).toBeVisible();
   await drawer.getByRole('button', { name: '接受成果', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Inbox，0 项待处理', exact: true })).toBeVisible();

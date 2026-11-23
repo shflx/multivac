@@ -1,6 +1,6 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { Task } from '@multivac/contracts';
-import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
+import { fakeApiRoot, resetE2eState, openPanel, expandTaskDetail } from './test-state.js';
 
 async function create(request: APIRequestContext, title: string, fields: Partial<Task> = {}): Promise<Task> {
   const result = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title, goal: title, ...fields } });
@@ -13,6 +13,8 @@ async function openTasks(page: Page) {
 async function select(page: Page, title: string) {
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill(title);
   await page.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
+  // 关系编辑、子任务列表与分页在完整详情中。
+  await expandTaskDetail(page);
 }
 
 test('创建日常子任务固定父项目，按身份选择同名多前置，关系导航返回来源且不启动', async ({ page, request }, testInfo) => {
@@ -46,7 +48,7 @@ test('创建日常子任务固定父项目，按身份选择同名多前置，�
   expect(child.acceptanceMode).toBe('top-level');
   expect(child.parentTaskId).toBe(parent.taskId); expect(child.projectId).toBeNull();
   expect(new Set(child.dependencyIds)).toEqual(new Set([first.taskId, second.taskId])); expect(child.status).toBe('idle'); expect(child.currentRunId).toBeNull();
-  await expect(inspector.getByText('还有 2 个前置任务未满足条件；这是执行条件。尚未申请执行。', { exact: true })).toBeVisible();
+  await expect(inspector.getByText('2 项未满足', { exact: true })).toBeVisible();
   await inspector.getByRole('button', { name: `返回「${parent.title}」`, exact: true }).click();
   await expect(inspector.getByRole('heading', { name: parent.title, exact: true })).toBeVisible();
   await expect(inspector.getByText('已完成 0 / 1', { exact: true })).toBeVisible();

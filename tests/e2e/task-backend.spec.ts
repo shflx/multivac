@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
+import { fakeApiRoot, resetE2eState, openPanel, openTaskRequestInInbox } from './test-state.js';
 
 async function openTasks(page: Page) {
   await page.goto('/');
@@ -52,11 +52,13 @@ test('首屏之外的旧人工请求可回应，分页不丢失待处理事实',
   await openTasks(page);
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill('旧澄清任务');
   await page.getByRole('button', { name: '查看任务：旧澄清任务', exact: true }).click();
-  const card = page.getByRole('complementary', { name: '任务详情' }).getByRole('region', { name: '任务人工请求' });
-  await expect(card).toContainText('旧任务应采用哪份资料？');
-  await card.getByRole('textbox', { name: '澄清回应', exact: true }).fill('采用资料 A，并保留引用。');
-  await card.getByRole('button', { name: '提交回应', exact: true }).click();
-  await expect(card).toHaveCount(0);
+  // 任务中只记录待回应的请求，经引导入口在 Inbox 中回应。
+  const notice = page.getByRole('complementary', { name: '任务详情' }).locator('.task-request-notice');
+  await expect(notice).toContainText('旧任务应采用哪份资料？');
+  const drawer = await openTaskRequestInInbox(page);
+  await drawer.getByRole('textbox', { name: '澄清回应', exact: true }).fill('采用资料 A，并保留引用。');
+  await drawer.getByRole('button', { name: '提交回应', exact: true }).click();
+  await expect(notice).toHaveCount(0);
   const decided = (await (await request.get(`${fakeApiRoot}/api/task-requests/${old.question.requestId}`)).json()).request;
   expect(decided.status).toBe('answered');
   expect(decided.answer).toBe('采用资料 A，并保留引用。');

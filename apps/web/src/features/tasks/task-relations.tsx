@@ -58,7 +58,6 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
   const facts = context.value;
   const currentFacts = facts && facts.revision === task.revision && facts.version === relationVersion ? facts : null;
   const ready = !!currentFacts && !context.loading && !context.error;
-  const parentTitle = task.parentTaskId ? cache.get(task.parentTaskId)?.title ?? (currentFacts?.summary.parent?.taskId === task.parentTaskId ? currentFacts.summary.parent.title : null) : null;
   const invalid = [parent, ...dependencies].some((id) => id && (!cache.has(id) || cache.get(id)!.projectId !== task.projectId));
   const parentInvalid = !!facts?.parentChangeReason && parent !== task.parentTaskId;
   const patch = { parentTaskId: parent, dependencyIds: [...dependencies].sort() };
@@ -81,29 +80,68 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
     return item ? <RelationTaskButton task={item} onOpen={onOpen} />
       : <span className="task-muted">任务已失效或尚未读取</span>;
   }
+  const parentTitle = task.parentTaskId ? cache.get(task.parentTaskId)?.title ?? (currentFacts?.summary.parent?.taskId === task.parentTaskId ? currentFacts.summary.parent.title : null) : null;
   const unmet = facts && ready ? facts.summary.dependencies.total - facts.summary.dependencies.done : 0;
-  return <>
-    {(!currentFacts || currentFacts.summary.children.total > 0) && <section aria-label="直属子任务"><div className="task-relation-heading"><h3>直属子任务</h3><button type="button" className="inline-link" onClick={onCreateChild}><Plus />创建子任务</button></div>
-      {!!currentFacts?.summary.children.total && <p className="task-child-progress">已完成 {currentFacts.summary.children.done} / {currentFacts.summary.children.total}{currentFacts.summary.children.cancelled > 0 && ` · 已取消 ${currentFacts.summary.children.cancelled}`}</p>}
-      {(!currentFacts || currentFacts.summary.children.total > 0) && <ChildTasks taskId={task.taskId} onOpen={onOpen} />}
-    </section>}
-    <section ref={region} tabIndex={-1} className="task-relations" aria-label="任务关系"><div className="task-relation-heading"><h3>任务关系</h3>{currentFacts?.summary.children.total === 0 && <button type="button" className="inline-link" onClick={onCreateChild}><Plus />创建子任务</button>}<button ref={editButton} type="button" className="inline-link" disabled={!ready || !!facts?.editReason || !!editing} onClick={begin}>编辑关系</button></div>
-      {context.loading && <p role="status">正在核对任务关系…</p>}
-      {context.error && <p role="alert">{context.error}<button type="button" className="inline-link" onClick={() => void reader?.refresh()}>重试任务关系</button></p>}
-      {currentFacts?.editReason && <details open={!!editing || undefined}><summary>关系修改限制</summary><p className="task-muted">{currentFacts.editReason}</p></details>}
-      {editing ? <div className="task-relation-editor" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape' && !busy) { event.preventDefault(); end(); } }}>
-        <TaskRelationshipFields taskId={task.taskId} projectId={task.projectId} parentTaskId={parent} dependencyIds={dependencies} onParent={setParent} onDependencies={setDependencies} disabled={busy || !ready || !!facts?.editReason} parentReason={facts?.parentChangeReason ?? null} />
-        {parentInvalid && <p className="task-muted">当前父关系不可更改，待保存的选择仍保留。<button type="button" className="inline-link" disabled={busy || !ready} onClick={() => setParent(task.parentTaskId)}>恢复当前父任务</button></p>}
-        {error && <p role="alert" className="task-create-error">{error}</p>}
-        {(conflict || editing.revision !== task.revision) && <div className="task-relation-conflict"><p>任务已更新，你的选择仍保留。当前父任务：{task.parentTaskId ? cache.get(task.parentTaskId)?.title ?? task.parentTaskId : '无'}；当前前置任务：{task.dependencyIds.map((id) => cache.get(id)?.title ?? id).join('、') || '无'}。核对后再保存。</p><button type="button" className="inline-link" disabled={!ready || busy || !!facts?.editReason} onClick={() => { setEditing(task); setConflict(false); setError(''); command.current = null; }}>使用最新版本重新核对</button></div>}
-        <div className="task-relation-controls"><button ref={saveButton} type="button" className="primary-button" disabled={busy || conflict || (!retryable && (!ready || !!facts?.editReason || editing.revision !== task.revision || invalid || parentInvalid))} onClick={() => void save()}>{busy ? '保存中…' : retryable ? '重试保存' : '保存关系'}</button><button type="button" className="secondary-button" disabled={busy} onClick={end}>取消编辑</button></div>
-      </div> : <>
-        {task.parentTaskId && <><h4>父任务</h4>{parentTitle ? <button type="button" className="task-relation-link" onClick={() => onOpen(task.parentTaskId!)}><strong>{parentTitle}</strong></button> : <p className="task-muted">{context.loading ? '正在读取父任务' : '父任务暂不可用'}</p>}</>}
-        {task.dependencyIds.length > 0 && <details open={unmet > 0 || undefined}><summary>前置任务 · {task.dependencyIds.length}{ready && !unmet ? " · 已满足" : ""}</summary><ul className="task-relation-items">{task.dependencyIds.map((id) => <li key={id}>{facts?.missingDependencyIds.includes(id) ? <span className="task-muted">前置任务已失效</span> : link(id)}</li>)}</ul></details>}
-        {!!unmet && <p className="task-dependency-note">{task.status === 'queued' ? `已申请执行，等待 ${unmet} 个前置任务进入审核中或已完成。` : `还有 ${unmet} 个前置任务未满足条件；这是执行条件。${task.status === 'idle' ? '尚未申请执行。' : ''}`}</p>}
-      </>}
-      {editing && <p className="task-muted">父子关系只组织目标，不隐含依赖、先后顺序或自动执行、自动完成。</p>}
-    </section>
+  const hasChildren = !currentFacts || currentFacts.summary.children.total > 0;
+  const dependencyList = <ul className="task-relation-items">{task.dependencyIds.map((id) => <li key={id}>{facts?.missingDependencyIds.includes(id) ? <span className="task-muted">前置任务已失效</span> : link(id)}</li>)}</ul>;
+  return <section ref={region} tabIndex={-1} className="task-relations" aria-label="任务关系">
+    <div className="task-section-header">
+      <h3>任务关系</h3>
+      {!editing && <div className="task-section-actions">
+        <button type="button" className="inline-link task-section-action" onClick={onCreateChild}><Plus aria-hidden="true" />创建子任务</button>
+        <button ref={editButton} type="button" className="inline-link task-section-action" title={facts?.editReason ?? undefined} disabled={!ready || !!facts?.editReason} onClick={begin}>编辑关系</button>
+      </div>}
+    </div>
+    {editing ? <div className="task-relation-editor" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape' && !busy) { event.preventDefault(); end(); } }}>
+      <TaskRelationshipFields taskId={task.taskId} projectId={task.projectId} parentTaskId={parent} dependencyIds={dependencies} onParent={setParent} onDependencies={setDependencies} disabled={busy || !ready || !!facts?.editReason} parentReason={facts?.parentChangeReason ?? null} />
+      {parentInvalid && <p className="task-muted">当前父关系不可更改，待保存的选择仍保留。<button type="button" className="inline-link" disabled={busy || !ready} onClick={() => setParent(task.parentTaskId)}>恢复当前父任务</button></p>}
+      {error && <p role="alert" className="task-create-error">{error}</p>}
+      {(conflict || editing.revision !== task.revision) && <div className="task-relation-conflict"><p>任务已更新，你的选择仍保留。当前父任务：{task.parentTaskId ? cache.get(task.parentTaskId)?.title ?? task.parentTaskId : '无'}；当前前置任务：{task.dependencyIds.map((id) => cache.get(id)?.title ?? id).join('、') || '无'}。核对后再保存。</p><button type="button" className="inline-link" disabled={!ready || busy || !!facts?.editReason} onClick={() => { setEditing(task); setConflict(false); setError(''); command.current = null; }}>使用最新版本重新核对</button></div>}
+      {/* 编辑中途任务进入不可修改状态时，在保存按钮上方说明原因。 */}
+      {facts?.editReason && <p className="task-muted">{facts.editReason}</p>}
+      <div className="task-relation-controls"><button ref={saveButton} type="button" className="primary-button" disabled={busy || conflict || (!retryable && (!ready || !!facts?.editReason || editing.revision !== task.revision || invalid || parentInvalid))} onClick={() => void save()}>{busy ? '保存中…' : retryable ? '重试保存' : '保存关系'}</button><button type="button" className="secondary-button" disabled={busy} onClick={end}>取消编辑</button></div>
+      <p className="task-muted">父子关系只组织目标，不隐含依赖、先后顺序或自动执行、自动完成。</p>
+    </div> : <>
+      {/* 与速览一致：左侧为关系类别及其汇总，右侧为可打开的任务行；未满足用提醒色表示，不另写说明句。 */}
+      {task.parentTaskId && <div className="task-relation-group">
+        <div className="task-relation-group-label"><span>父任务</span></div>
+        <div className="task-relation-group-body">{parentTitle ? <button type="button" className="task-relation-link task-relation-card" onClick={() => onOpen(task.parentTaskId!)}><strong>{parentTitle}</strong></button> : <span className="task-muted">{context.loading ? '正在读取父任务' : '父任务暂不可用'}</span>}</div>
+      </div>}
+      {task.dependencyIds.length > 0 && <div className="task-relation-group">
+        <div className="task-relation-group-label"><span>前置任务</span>{ready && <small className={unmet ? 'warn' : ''}>{unmet ? `${unmet} 项未满足` : '已满足'}</small>}</div>
+        <div className="task-relation-group-body">{dependencyList}</div>
+      </div>}
+      {hasChildren && <section className="task-relation-group" aria-label="直属子任务">
+        <div className="task-relation-group-label"><span>子任务</span>{!!currentFacts?.summary.children.total && <small className="task-child-progress">已完成 {currentFacts.summary.children.done} / {currentFacts.summary.children.total}{currentFacts.summary.children.cancelled > 0 && ` · 已取消 ${currentFacts.summary.children.cancelled}`}</small>}</div>
+        <div className="task-relation-group-body"><ChildTasks taskId={task.taskId} onOpen={onOpen} /></div>
+      </section>}
+      {/* 不可编辑的原因只放在“编辑关系”按钮的提示里，不作为区块正文，避免像报错。 */}
+      {ready && !task.parentTaskId && !task.dependencyIds.length && !currentFacts!.summary.children.total && <p className="task-muted">暂无关联任务</p>}
+      {(context.loading || context.error) && <div className="task-relation-meta">
+        {context.loading && <p role="status" className="task-muted">正在核对任务关系…</p>}
+        {context.error && <p role="alert">{context.error}<button type="button" className="inline-link" onClick={() => void reader?.refresh()}>重试任务关系</button></p>}
+      </div>}
+    </>}
+  </section>;
+}
 
-  </>;
+/** 侧栏速览中的关系汇总：父任务、前置任务与子任务各一行；能定位到具体任务时直接跳转，否则展开完整详情。 */
+export function TaskRelationOverview({ task, onOpen, onExpand }: { task: Task; onOpen: (id: string) => void; onExpand: () => void }) {
+  const { relations } = useTasks();
+  const summary = relations[task.taskId];
+  if (!summary) return null;
+  const { parent, dependencies, children } = summary;
+  const unmet = dependencies.total - dependencies.done;
+  if (!parent && !dependencies.total && !children.total) return null;
+  const row = (label: string, value: string, state: string, onClick: () => void, tone = '') => <button type="button" className="task-overview-row" onClick={onClick}>
+    <span className="task-overview-label">{label}</span><span className="task-overview-value" title={value}>{value}</span><span className={`task-overview-state ${tone}`}>{state}</span>
+  </button>;
+
+  return <section className="task-relations task-relation-overview" aria-label="任务关系">
+    <div className="task-section-header"><h3>任务关系</h3></div>
+    {parent && row('父任务', parent.title, '', () => onOpen(parent.taskId))}
+    {!!dependencies.total && row('前置任务', unmet && dependencies.firstUnmet ? dependencies.firstUnmet.title + (unmet > 1 ? ` 等 ${unmet} 项` : '') : `${dependencies.total} 项`, unmet ? '未满足' : '已满足',
+      () => unmet && dependencies.firstUnmet ? onOpen(dependencies.firstUnmet.taskId) : onExpand(), unmet ? 'warn' : '')}
+    {!!children.total && row('子任务', `${children.total} 项`, `已完成 ${children.done} / ${children.total}`, onExpand)}
+  </section>;
 }

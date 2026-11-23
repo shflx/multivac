@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, expandTaskDetail } from './test-state.js';
 
 async function jump(page: Page, title: string) {
   await page.keyboard.press('ControlOrMeta+K');
@@ -54,8 +54,11 @@ test('查看和切换任务不改工作区现场，刷新后返回与快速跳�
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
   await page.getByRole('button', { name: '查看任务：独占任务甲', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
-  await inspector.getByText('范围、目录与执行信息', {exact:true}).click();
-  await expect(inspector).toContainText('与工作会话共用执行后端');
+  await expandTaskDetail(page);
+  // 现行执行方式不在界面展示，由服务端运行记录核对；界面只展示执行目录。
+  expect((await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs[0].executionMode).toBe('workspace');
+  await expect(inspector.locator('.task-exec-path')).toBeVisible();
+  await expect(inspector).not.toContainText('旧原生隔离方式');
   await page.getByRole('button', { name: '打开任务会话：独占任务甲', exact: true }).click();
   await expect(taskView(page).getByRole('heading', { name: task.title, exact: true })).toBeVisible();
   await expect(workTitles(page)).toHaveCount(0);

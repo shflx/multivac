@@ -1,6 +1,6 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { Task } from '@multivac/contracts';
-import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
+import { fakeApiRoot, resetE2eState, openPanel, expandTaskDetail } from './test-state.js';
 
 async function create(request: APIRequestContext, title: string, fields: object = {}): Promise<Task> {
   const response = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title, goal: title, ...fields } });
@@ -11,6 +11,8 @@ async function select(page: Page, title: string) {
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
   await page.getByLabel('搜索任务', { exact: true }).fill(title);
   await page.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
+  // 关系读取失败的重试与关系编辑在完整详情中。
+  await expandTaskDetail(page);
 }
 
 test('两个窗口更新旧新父进度，查询失败可重试，排队与安全暂停保留未保存的关系草稿', async ({ page, context, request }) => {

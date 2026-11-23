@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useRef, type CSSProperties } from 'react';
-import { UserRound, Columns3, List, Search, Plus, X, Play, Pause, CircleX, MessageSquare, Trash2, ChevronDown, ChevronUp, Folder, CircleDashed, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight } from 'lucide-react';
-import { type Task, type TaskDetail, type TaskControl, type TaskViewStatus } from '@multivac/contracts';
+import { UserRound, Columns3, List, Search, Plus, X, Play, Pause, CircleX, Trash2, ChevronDown, ChevronUp, Folder, CircleDashed, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
+import { type Task, type TaskDetail, type TaskControl, type TaskViewStatus, type HumanRequest } from '@multivac/contracts';
 import { useConfirm } from '../../components/confirm-card.js';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
@@ -10,15 +10,17 @@ import { useTaskRequests } from './task-requests-provider.js';
 import { TaskInspectorContent } from './task-inspector.js';
 import { TaskFilter } from './task-filter.js';
 import { TaskIconButton } from './task-icon-button.js';
-import { TaskRelations } from './task-relations.js';
+import { TaskRelationOverview, TaskRelations } from './task-relations.js';
+import { useObjectOpener } from '../assistant/object-links.js';
 import { TaskTreeList } from './task-tree-list.js';
 import { TaskChildProgress } from './task-child-progress.js';
 import { TaskAssignee } from './task-assignee.js';
 import { NewTaskDialog } from './new-task-dialog.js';
-import { TASK_COLUMNS, columnLabel, taskColumn, taskLabel, splitCompleted, matchesTask, taskDropAction, reorderTasks, type TaskColumn } from './task-panel-state.js';
+import { TASK_COLUMNS, STATUS_ICONS, columnLabel, taskColumn, taskLabel, splitCompleted, matchesTask, taskDropAction, reorderTasks, type TaskColumn } from './task-panel-state.js';
 
 const STATUS_TONES: Partial<Record<TaskColumn, string>> = { running: 'info', waiting: 'warn', review: 'info', done: 'success' };
-const STATUS_ICONS = { idle: CircleDashed, running: LoaderCircle, waiting: CircleAlert, review: CheckCircle2, paused: Pause, done: CheckCircle2, cancelled: CircleX };
+/** 卡片上待你处理的请求直接说明要做什么，不再另用状态标签和摘要重复表达。 */
+const PENDING_ACTIONS: Record<HumanRequest['kind'], string> = { review: '验收成果', clarification: '回答问题', recovery: '确认恢复', authorization: '处理授权' };
 const abnormalTask = (task: Task) => ['failed', 'recovery'].includes(task.status);
 /** 人工回应待继续时仍可保持暂停，不把慢准入当成已开始执行。 */
 const pendingHumanResume = (task: Task) => Boolean(task.humanResumeIntent && task.pauseSource === 'human' && ['paused', 'waiting'].includes(task.status));
@@ -46,6 +48,9 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
   const [creating, setCreating] = useState(false);
   const [creatingParent, setCreatingParent] = useState<Task | null>(null);
   const [sources, setSources] = useState<string[]>([]);
+  // 完整详情在待办区域内原地展开，看板保持挂载以保留筛选、滚动与分页。
+  const [expanded, setExpanded] = useState(false);
+  const openObject = useObjectOpener();
   const navigation = useRef(0);
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [notice, setNotice] = useState('');
@@ -104,18 +109,27 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
   const chosen = tasks.find((task) => task.taskId === visibleSelected);
   // 原型常驻六列；存在暂停任务或移动执行中任务时补充暂停列。
   const boardColumns = TASK_COLUMNS.filter((column) => column.id !== 'paused' || dragging?.status === 'running' || visible.some((task) => taskColumn(task, requests) === 'paused'));
+  // 摘要只补充卡片上尚未表达的信息：待验收与待授权已由动作说明，执行中只看下一步，常规过程说明留在详情。
+  const hasPending = (task: Task) => requests.some((request) => request.taskId === task.taskId && request.status === 'pending');
   const summary = (task: Task) => {
     const pending = requests.find((request) => request.taskId === task.taskId && request.status === 'pending');
-    if (pending) return pending.kind === 'review' ? '成果待验收' : pending.kind === 'authorization' ? '等待你的授权' : pending.question;
-    if (['failed', 'recovery', 'paused', 'cancelled'].includes(task.status)) return task.reason;
+    if (pending) return ['review', 'authorization'].includes(pending.kind) ? '' : pending.question;
+    if (['failed', 'recovery', 'paused', 'cancelled', 'waiting'].includes(task.status)) return task.reason;
     const dependencies = relations[task.taskId]?.dependencies;
     if (task.status === 'queued' && dependencies && dependencies.done < dependencies.total) {
       const count = dependencies.total - dependencies.done;
       return `等待「${dependencies.firstUnmet?.title ?? '前置任务'}」进入审核中或已完成${count > 1 ? `，另有 ${count - 1} 项` : ''}`;
     }
-    return task.status === 'idle' ? (task.goal.trim() === task.title.trim() ? '' : task.goal) : task.reason;
+    if (task.status === 'queued') return task.reason;
+    if (task.status === 'running') return task.nextStep;
+    return task.status === 'idle' && task.goal.trim() !== task.title.trim() ? task.goal : '';
   };
   useEffect(() => { onSelectionChange?.(selected); }, [selected, onSelectionChange]);
+  useEffect(() => { if (!selected) setExpanded(false); }, [selected]);
+  // 切换看板与列表表示要回到任务集合，收起完整详情。
+  useEffect(() => { setExpanded(false); }, [mode]);
+  // 侧栏与完整详情共用同一滚动容器；展开为完整详情时回到顶部，避免沿用侧栏滚动位置。
+  useEffect(() => { if (expanded) inspectorRef.current?.scrollTo({ top: 0 }); }, [expanded]);
   useEffect(() => {
     let current = true;
     setDetail(null); setDetailError('');
@@ -229,38 +243,41 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     catch (failure) { setNotice(failure instanceof Error ? failure.message : '完成确认失败，请刷新后重试。'); }
     finally { setBusy(null); }
   }
+  const resumable = (task: Task) => !pendingHumanResume(task) && (task.status === 'paused' || (['waiting', 'recovery'].includes(task.status) && detail?.task.taskId === task.taskId && !!detail.runs?.[0]?.stopConfirmed));
+  /** 卡片与列表返回动作组；详情只返回一个主要动作，放在标题栏。 */
   const actions = (task: Task, compact = false) => {
     const pending = requests.find((request) => request.taskId === task.taskId && request.status === 'pending');
-    const canResume = !pendingHumanResume(task) && (task.status === 'paused' || (['waiting', 'recovery'].includes(task.status) && detail?.task.taskId === task.taskId && detail.runs?.[0]?.stopConfirmed));
-    // 卡片上需要你处理的动作保留文字；常规动作只留图标，悬停或聚焦卡片时浮现。
+    const canResume = resumable(task);
+    // 卡片上需要你处理的动作保留文字；常规动作只留图标，悬停或聚焦卡片时浮现。详情顶栏的动作统一用描边样式，不与标题争夺视觉焦点。
     const button = (label: string, Icon: typeof Play, onClick: () => void, { attention = false, requiresInputs = false } = {}) => {
       const disabled = busy === task.taskId || requiresInputs && attachmentBlocks.has(task.taskId);
       return compact && !attention
         ? <button type="button" className="icon-button task-card-primary" aria-label={`${label}：${task.title}`} title={label} disabled={disabled} onClick={onClick}><Icon /></button>
-        : <button type="button" className={compact ? 'inline-link task-card-primary attention' : 'primary-button'} aria-label={`${label}：${task.title}`} disabled={disabled} onClick={onClick}><Icon />{label}</button>;
+        // 详情标题栏空间有限，可见文字省去“任务”后缀，无障碍名称保持完整。
+        : <button type="button" className={compact ? 'inline-link task-card-primary attention' : 'secondary-button compact'} aria-label={`${label}：${task.title}`} disabled={disabled} onClick={onClick}><Icon />{compact ? label : label.replace(/任务$/, '')}</button>;
     };
-    return <div className={`task-actions ${compact ? 'compact' : 'task-detail-actions'}`}>
-      {task.executionTaskId && !['done', 'review', 'cancelled'].includes(task.status) ? button('查看父任务执行', ArrowRight, () => { void navigateTask(task.executionTaskId!); })
-        : compact && pending ? button(pending.kind === 'review' ? '查看成果并验收' : '处理请求', pending.kind === 'review' ? CheckCircle2 : CircleAlert, () => selectTask(task), { attention: true })
+    const primary = task.executionTaskId && !['done', 'review', 'cancelled'].includes(task.status) ? button('查看父任务执行', ArrowRight, () => { void navigateTask(task.executionTaskId!); })
+        // 人工请求集中在 Inbox 处理；授权经原任务会话处理，会话未就绪时先打开任务。
+        : compact && pending ? button(PENDING_ACTIONS[pending.kind], pending.kind === 'review' ? CheckCircle2 : CircleAlert, () => pending.kind === 'authorization' ? task.sessionId ? onOpenSession(task.sessionId) : selectTask(task) : openObject ? void openObject({ kind: 'inbox', id: pending.requestId }) : selectTask(task), { attention: true })
         : compact && abnormalTask(task) ? button('查看原因', CircleAlert, () => selectTask(task), { attention: true })
         : !compact && pending ? (pending.kind === 'authorization' && task.sessionId ? button('处理授权', CircleAlert, () => onOpenSession(task.sessionId!)) : null)
         : task.humanOnly && !['done', 'cancelled'].includes(task.status) ? button('标记完成', CheckCircle2, () => void confirmHumanCompletion(task))
         : ['idle', 'failed'].includes(task.status) ? button('启动任务', Play, () => void act(task, 'start'), { requiresInputs: true })
         : canResume ? button('继续任务', Play, () => void act(task, 'resume'), { requiresInputs: true })
-        // 阻塞卡片先了解卡在哪里；暂停仍可在详情里操作。
-        : compact && taskColumn(task, requests) === 'waiting' ? button('查看原因', CircleAlert, () => selectTask(task), { attention: true })
+        // 阻塞原因已在摘要中展示，打开卡片即可查看详情，不再重复放置查看入口。
         : pendingHumanResume(task) || ['queued', 'running', 'waiting'].includes(task.status) ? button('暂停任务', Pause, () => void act(task, 'pause'))
-        : compact ? button('查看详情', ArrowRight, () => selectTask(task)) : null}
-      {!compact && canResume && !task.humanOnly && !pending && <small className="task-resume-hint">继续任务会按当前偏好补充执行额度，已有工作和历史记录保留。{task.parentTaskId && '父子任务共享补充后的额度。'}</small>}
-      {!compact && task.sessionId && <button type="button" className="inline-link" aria-label={`打开任务会话：${task.title}`} onClick={() => onOpenSession(task.sessionId!)}><MessageSquare />打开任务会话</button>}
-    </div>;
+        : null;
+    return compact ? <div className="task-actions compact">{primary}</div> : primary;
   };
+  const resumeHint = (task: Task) => resumable(task) && !task.humanOnly && !hasPending(task)
+    ? <small className="task-resume-hint">继续任务会按当前偏好补充执行额度，已有工作和历史记录保留。{task.parentTaskId && '父子任务共享补充后的额度。'}</small>
+    : null;
   const management = (task: Task) => <>
     {(pendingHumanResume(task) || ['queued', 'running', 'waiting'].includes(task.status)) && <button type="button" disabled={busy === task.taskId} onClick={() => void act(task, 'pause')}><Pause />暂停任务</button>}
     {!['done', 'cancelled'].includes(task.status) && <button type="button" className="task-cancel-action" aria-label={`取消任务：${task.title}`} disabled={busy === task.taskId} onClick={() => void act(task, 'cancel')}><CircleX />取消任务</button>}
     <button type="button" className="task-cancel-action" title={['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status) ? '删除任务' : '请先取消任务并等待执行停止'} aria-label={`删除任务：${task.title}`} disabled={busy === task.taskId || !['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status)} onClick={() => void removeTask(task)}><Trash2 />删除任务</button>
   </>;
-  const card = (task: Task) => <article key={task.taskId} className={`task-board-card ${selected === task.taskId ? 'selected' : ''} ${dragging?.taskId === task.taskId ? 'dragging' : ''} ${abnormalTask(task) ? 'abnormal' : ''}`} data-task-id={task.taskId} draggable onDragStart={(event) => { returnFocus.current = event.currentTarget; setDragging(task); setTarget(taskColumn(task, requests)); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', task.taskId); }} onDragEnd={endDrag} onDragOver={(event) => dragOver(event, taskColumn(task, requests))} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void drop(taskColumn(task, requests), task.taskId); }} onKeyDown={(event) => {
+  const card = (task: Task) => <article key={task.taskId} className={`task-board-card ${selected === task.taskId ? 'selected' : ''} ${dragging?.taskId === task.taskId ? 'dragging' : ''} ${abnormalTask(task) ? 'abnormal' : ''} ${hasPending(task) ? 'attention' : ''}`} data-task-id={task.taskId} draggable onDragStart={(event) => { returnFocus.current = event.currentTarget; setDragging(task); setTarget(taskColumn(task, requests)); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', task.taskId); }} onDragEnd={endDrag} onDragOver={(event) => dragOver(event, taskColumn(task, requests))} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void drop(taskColumn(task, requests), task.taskId); }} onKeyDown={(event) => {
     if (!dragging && event.key === ' ' && event.target === event.currentTarget) { event.preventDefault(); returnFocus.current = event.currentTarget; setDragging(task); setTarget(taskColumn(task, requests)); }
     else if (dragging && ['ArrowLeft', 'ArrowRight'].includes(event.key)) { event.preventDefault(); const index = boardColumns.findIndex((item) => item.id === target); const column = boardColumns[(index + (event.key === 'ArrowRight' ? 1 : -1) + boardColumns.length) % boardColumns.length]!; setTarget(column.id); boardRef.current?.querySelector(`[data-column="${column.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
     else if (dragging && event.key === 'Enter' && target) { event.preventDefault(); void drop(target); }
@@ -268,9 +285,13 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     else if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); const members = visible.filter((item) => taskColumn(item, requests) === taskColumn(task, requests)); const index = members.findIndex((item) => item.taskId === task.taskId); const before = event.key === 'ArrowUp' ? members[index - 1]?.taskId : members[index + 2]?.taskId; const next = reorderTasks(order, tasks.map((item) => item.taskId), task.taskId, before); setOrder(next); localStorage.setItem('multivac.tasks.order.v1', JSON.stringify(next)); }
   }} tabIndex={0} aria-label={`移动任务：${task.title}`}>
     <button type="button" className="task-card-open" aria-label={`查看任务：${task.title}`} aria-pressed={selected === task.taskId} onClick={() => selectTask(task)}>
-      <span className="task-card-meta"><span className="task-card-attrs"><TaskAssignee task={task} agents={agents} />{(opening || project === 'all') && <span><Folder />{projectName(task)}</span>}</span><span className="task-card-state">{taskLabel(task, requests) !== columnLabel(taskColumn(task, requests)) && <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>}<TaskChildProgress progress={relations[task.taskId]?.children} /></span></span>
       <strong title={task.title}>{task.title}</strong>{summary(task) && <p title={summary(task)}>{summary(task)}</p>}
-    </button><div className="task-card-actions">{actions(task, true)}</div>
+    </button>
+    {/* 属性与动作共用底部一行；空白处点击同样打开详情，键盘仍走标题按钮。 */}
+    <div className="task-card-footer" onClick={(event) => { if (!(event.target as HTMLElement).closest('button')) selectTask(task); }}>
+      <span className="task-card-meta"><TaskAssignee task={task} agents={agents} />{(opening || project === 'all') && <span><Folder />{projectName(task)}</span>}{!hasPending(task) && taskLabel(task, requests) !== columnLabel(taskColumn(task, requests)) && <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>}<TaskChildProgress progress={relations[task.taskId]?.children} /></span>
+      {actions(task, true)}
+    </div>
   </article>;
   return <div ref={panelRef} tabIndex={-1} className={`task-panel ${mode === 'board' ? 'board-mode' : ''} ${dragging ? 'is-dragging' : ''}`}>
     <ManagementPageActions>
@@ -324,11 +345,17 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
           </div>
         </div>}
       </div>
-      {chosen && <aside ref={inspectorRef} tabIndex={-1} className="task-inspector" aria-label="任务详情">
-        <TaskInspectorContent key={chosen.taskId} task={chosen} detail={detail?.task.taskId === chosen.taskId ? detail : null} requests={requests} project={projectName(chosen)} agent={agentName(agents, chosen.agentId)}
-          parent={<>{chosen.parentTaskId && <button type="button" className="inline-link task-parent-path" onClick={() => void navigateTask(chosen.parentTaskId!)}>{taskById.get(chosen.parentTaskId)?.title ?? relations[chosen.taskId]?.parent?.title ?? '查看父任务'} /</button>}{sources.length > 0 && <button type="button" className="inline-link task-relation-back" onClick={() => void navigateTask(sources[sources.length - 1]!, true)}>返回「{taskById.get(sources[sources.length - 1]!)?.title ?? '来源任务'}」</button>}</>}
-          navigation={<TaskIconButton label="关闭任务详情" onClick={() => { ++navigation.current; setSources([]); store.select(null); }}><X /></TaskIconButton>}
-          actions={actions(chosen)} management={management(chosen)}
+      {/* 完整详情覆盖待办区域，Esc 或“返回待办”一步关闭详情回到看板或列表；看板在下方保持挂载。 */}
+      {chosen && <aside ref={inspectorRef} tabIndex={-1} className={`task-inspector ${expanded ? 'task-detail-page' : ''}`} aria-label="任务详情"
+        onKeyDown={expanded ? (event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); ++navigation.current; setSources([]); setExpanded(false); store.select(null); } } : undefined}>
+        <TaskInspectorContent key={chosen.taskId} layout={expanded ? 'page' : 'peek'} task={chosen} detail={detail?.task.taskId === chosen.taskId ? detail : null} requests={requests} project={projectName(chosen)} agent={agentName(agents, chosen.agentId)}
+          back={sources.length > 0 && <button type="button" className="task-relation-back" onClick={() => void navigateTask(sources[sources.length - 1]!, true)}><ArrowLeft aria-hidden="true" />返回「{taskById.get(sources[sources.length - 1]!)?.title ?? '来源任务'}」</button>}
+          navigation={<TaskIconButton label="关闭任务详情" onClick={() => { ++navigation.current; setSources([]); setExpanded(false); store.select(null); }}><X /></TaskIconButton>}
+          actions={actions(chosen)} hint={resumeHint(chosen)} management={management(chosen)}
+          parent={chosen.parentTaskId && <button type="button" className="task-page-parent" onClick={() => void navigateTask(chosen.parentTaskId!)}>{taskById.get(chosen.parentTaskId)?.title ?? relations[chosen.taskId]?.parent?.title ?? '查看父任务'}</button>}
+          onExpand={() => setExpanded(true)}
+          onClose={() => { ++navigation.current; setSources([]); setExpanded(false); store.select(null); }}
+          relationOverview={<TaskRelationOverview task={chosen} onOpen={(id) => void navigateTask(id)} onExpand={() => setExpanded(true)} />}
           relations={<TaskRelations key={chosen.taskId} task={chosen} onOpen={(id) => void navigateTask(id)} onCreateChild={() => { setCreatingParent(chosen); setCreating(true); }} />}
           error={detailError} retry={() => setDetailAttempt((attempt) => attempt + 1)} earlier={() => void earlierProgress()} loadingEarlier={progressLoading === chosen.taskId}
           onAttachmentsBlocked={attachmentStatus} humanOnlyBusy={busy === chosen.taskId} onHumanOnly={(humanOnly) => void updateHumanOnly(chosen, humanOnly)} onOpenSession={onOpenSession} onPriority={(priority) => void store.update(chosen, { priority }).catch((failure) => setNotice(failure.message))} />

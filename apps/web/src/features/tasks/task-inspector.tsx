@@ -1,38 +1,84 @@
 import { SubagentActivity } from '../subagents/subagent-activity.js';
 import { TaskAttachments } from './task-attachments.js';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Bot, CircleAlert, FileText, MoreHorizontal } from 'lucide-react';
+import { ArrowRight, Bot, ChevronDown, ChevronLeft, CircleAlert, FileText, Folder, Maximize2, MessageSquare, MoreHorizontal, UserRound } from 'lucide-react';
 import type { Task, TaskDetail, HumanRequest } from '@multivac/contracts';
-import { TaskRequestCard } from './task-request-card.js';
 import { ArtifactPreview } from './artifact-preview.js';
-import { taskColumn, taskLabel } from './task-panel-state.js';
+import { STATUS_ICONS, taskColumn, taskLabel } from './task-panel-state.js';
 import { TaskFilter } from './task-filter.js';
+import { TaskIconButton } from './task-icon-button.js';
+import { TaskProperty } from './task-property.js';
+import { Disclosure } from '../../components/disclosure.js';
+import { ExpandableContent } from '../../components/expandable-content.js';
+import { MarkdownBody } from '../assistant/markdown-body.js';
+import { formatEventTime, presentTaskEvents } from './task-event-presentation.js';
+import { useObjectOpener } from '../assistant/object-links.js';
 
-/** 详情先呈现当前需要处理的事；长目标、历史版本和进展按需展开。 */
-export function TaskInspectorContent({ task, detail, requests, project, agent, parent, navigation, actions, management, relations, error, retry, earlier, loadingEarlier, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onAttachmentsBlocked }: {
+/** 待处理请求在任务里只做记录，处理统一引导到 Inbox；授权仍经原任务会话处理。 */
+const REQUEST_NOTICES: Record<Exclude<HumanRequest['kind'], 'authorization'>, string> = { review: '成果待验收', clarification: '需要你回应', recovery: '恢复待确认' };
+
+/**
+ * 任务详情分两层：peek 为看板旁的侧栏速览，只回答“现在怎样、要我做什么”；
+ * page 为原地展开的完整详情，左栏为目标、成果与进展，右栏为属性、关系、附件与执行环境。
+ */
+export function TaskInspectorContent({ task, detail, requests, project, agent, layout, parent, back, navigation, actions, hint, management, relations, relationOverview, error, retry, earlier, loadingEarlier, onExpand, onClose, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onAttachmentsBlocked }: {
   task: Task; detail: TaskDetail | null; requests: readonly HumanRequest[]; project: string;
   /** 执行智能体的显示名。 */
   agent: string;
-  parent: ReactNode; navigation: ReactNode; actions: ReactNode; management: ReactNode; relations: ReactNode;
+  layout: 'peek' | 'page';
+  /** 完整详情顶栏中的父任务入口。 */
+  parent: ReactNode;
+  /** 返回来源任务入口，关系跳转后显示在标题上方。 */
+  back: ReactNode; navigation: ReactNode;
+  /** 顶栏上的主要动作，以及跟随当前情况展示的补充说明。 */
+  actions: ReactNode; hint: ReactNode;
+  management: ReactNode;
+  /** 完整详情中的关系区块与侧栏中的关系汇总。 */
+  relations: ReactNode; relationOverview: ReactNode;
   error: string; retry: () => void; earlier: () => void; loadingEarlier: boolean;
+  onExpand: () => void; onClose: () => void;
   humanOnlyBusy: boolean;
   onAttachmentsBlocked: (taskId: string, blocked: boolean) => void;
   onHumanOnly: (value: boolean) => void;
   onPriority: (priority: Task['priority']) => void; onOpenSession: (id: string) => void;
 }) {
+  const page = layout === 'page';
+  const openObject = useObjectOpener();
   const attachmentStatus = useCallback((blocked: boolean) => onAttachmentsBlocked(task.taskId, blocked), [onAttachmentsBlocked, task.taskId]);
-  const [goalExpanded, setGoalExpanded] = useState(false);
-  const longGoal = task.goal.length > 120 || task.goal.split('\n').length > 3;
-  const [allEvents, setAllEvents] = useState(false);
+  const [openEvents, setOpenEvents] = useState<ReadonlySet<number>>(() => new Set());
   const [output, setOutput] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  const eventsEnd = useRef<HTMLLIElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pending = requests.filter((request) => request.taskId === task.taskId && request.status === 'pending');
-  // 待验收版本只在对应请求中呈现，避免同一版本有两份预览和决定入口。
+  // 未开始的原因只是占位说明，审核中与已完成由状态和下方请求表达，其余状态的原因才值得单独一行。
+  const note = ['idle', 'review', 'done'].includes(task.status) ? '' : task.reason;
+  // 有子任务但尚未以任务树执行时，提示启动后的执行方式。
+  // 只在完整详情中说明，速览不常驻这类低频信息。
+  const treePending = page && !!detail?.totalChildren && !detail.runs?.[0]?.treeTasks;
+  const events = presentTaskEvents(detail?.events ?? []);
+  // 侧栏只看最近三条；完整详情展示全部已读取记录，列表过长时在区域内滚动。
+  const shownEvents = page ? events : events.slice(0, 3);
+  const StatusIcon = ['failed', 'recovery'].includes(task.status) ? CircleAlert : STATUS_ICONS[taskColumn(task, requests)];
+  const tone = `${taskColumn(task, requests)} ${['failed', 'recovery'].includes(task.status) ? 'danger' : ''}`;
+  // 待验收版本已由 Inbox 请求呈现，这里只列其他成果。
   const reviewIds = new Set(pending.filter((request) => request.kind === 'review').map((request) => request.artifactVersionId));
   const artifacts = [...(detail?.artifacts ?? [])].filter((version) => !reviewIds.has(version.versionId)).sort((a, b) => b.version - a.version);
-  const artifact = (version: NonNullable<TaskDetail['artifacts']>[number]) => <button type="button" className="task-output-link" key={version.versionId} onClick={() => setOutput(output === version.versionId ? null : version.versionId)}><FileText /><span><strong>{version.title}</strong><small>版本 {version.version} · {version.status === 'accepted' ? '已验收' : version.status === 'changes' ? '待修改' : '待核对'}</small></span><ArrowRight /></button>;
+  // 成果行在原地展开预览，用与其他展开区一致的下拉箭头，不用暗示跳转的右箭头。
+  const artifact = (version: NonNullable<TaskDetail['artifacts']>[number]) => <button type="button" className="task-output-link" key={version.versionId} aria-expanded={output === version.versionId} onClick={() => setOutput(output === version.versionId ? null : version.versionId)}><FileText /><span><strong>{version.title}</strong><small>版本 {version.version} · {version.status === 'accepted' ? '已验收' : version.status === 'changes' ? '待修改' : '待核对'}</small></span><ChevronDown className="disclosure-chevron" /></button>;
+  // 完整详情默认展示全部进展：列表末尾进入可见区域时自动读取更早一页，读完或失败后不再触发。
+  const nextEventBefore = page ? detail?.nextEventBefore ?? null : null;
+  const readEarlier = useRef(earlier);
+  readEarlier.current = earlier;
+  useEffect(() => {
+    const end = eventsEnd.current;
+    // 读取出错时停止自动读取，由错误提示中的重试恢复，避免失败后反复请求。
+    if (!end || !nextEventBefore || loadingEarlier || error) return;
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) readEarlier.current(); }, { root: end.closest('.task-events'), rootMargin: '120px' });
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [nextEventBefore, loadingEarlier, error, events.length]);
   useEffect(() => {
     if (!menuOpen) return;
     menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -40,41 +86,174 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, p
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
   }, [menuOpen]);
-  return <>
-    {parent}
-    <header className="task-inspector-heading"><h2>{task.title}</h2><div className="task-inspector-controls">
-      <button ref={trigger} type="button" className="icon-button" aria-label="更多任务操作" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><MoreHorizontal /></button>
-      {navigation}
-      {menuOpen && <div
-        ref={menu} className="task-management-popover" role="group" aria-label="更多任务操作"
-        onMouseDown={(event) => {
-          // Safari 点击按钮时可能先把焦点移出菜单；保留当前焦点，避免失焦关闭吞掉点击。
-          if (event.button === 0) event.preventDefault();
-        }}
-        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node) && event.relatedTarget !== trigger.current) setMenuOpen(false); }}
-        onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); setMenuOpen(false); trigger.current?.focus(); } }}
-        onClick={(event) => { if ((event.target as HTMLElement).closest('button:not(:disabled)')) { trigger.current?.focus(); setMenuOpen(false); } }}
-      >{management}</div>}
-    </div></header>
-    <div className="task-inspector-meta"><span>{project}</span>{!task.humanOnly && <span className="task-inspector-agent" title="执行智能体"><Bot />{agent}</span>}<span className="task-inspector-priority">优先级<TaskFilter label="优先级" name="任务优先级" icon={CircleAlert} appearance="field" floating disabled={['done', 'cancelled'].includes(task.status)} value={task.priority} onChange={(id) => onPriority(id as Task['priority'])} options={[{ id: 'high', label: '高' }, { id: 'medium', label: '中' }, { id: 'low', label: '低' }]} /></span></div>
-    <label className="task-create-acceptance"><input type="checkbox" checked={!!task.humanOnly} disabled={humanOnlyBusy || !['idle', 'paused', 'failed'].includes(task.status) || !detail || !!detail.runs?.length || pending.length > 0} onChange={(event) => onHumanOnly(event.target.checked)} /><span>我来处理</span></label>
-    {task.executionTaskId && <p className="task-muted">由父任务会话统一处理，没有独立子任务运行；暂停、继续请在父任务操作。</p>}
-    {!!detail?.totalChildren && !detail.runs?.[0]?.treeTasks && <p className="task-muted">启动后，由当前任务的一个会话完成全部子任务并进行整体核验。</p>}
-    {!!detail?.runs?.[0]?.treeTasks?.length && <section aria-label="任务树执行"><h3>同一会话执行子任务</h3><p>本次固定范围 {detail.runs[0].treeTasks.length} 项；本轮成果候选 {detail.runs[0].childResults?.length ?? 0} 项。候选在父运行停止后核对，登记不等于完成。</p><p className="task-muted">子任务交付状态见下方关系；整体成果最后核验。</p></section>}
-    {task.humanOnly && <p className="task-muted">由你完成，Agent 不会执行；处理后可标记完成。</p>}
+
+  const state = <div className={`task-state-control ${tone}`}><span className={`task-status ${tone}`}><StatusIcon aria-hidden="true" />{taskLabel(task, requests)}</span></div>;
+  const projectLabel = <span className="task-inspector-project" title={project}><Folder aria-hidden="true" /><span>{project}</span></span>;
+  const controls = <>
+    {actions}
+    {task.sessionId && <TaskIconButton label="打开任务会话" aria-label={`打开任务会话：${task.title}`} onClick={() => onOpenSession(task.sessionId!)}><MessageSquare /></TaskIconButton>}
+    {!page && <TaskIconButton label="展开完整详情" onClick={onExpand}><Maximize2 /></TaskIconButton>}
+    <button ref={trigger} type="button" className="icon-button" aria-label="更多任务操作" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><MoreHorizontal /></button>
+    {!page && navigation}
+    {menuOpen && <div
+      ref={menu} className="task-management-popover" role="group" aria-label="更多任务操作"
+      onMouseDown={(event) => {
+        // Safari 点击按钮时可能先把焦点移出菜单；保留当前焦点，避免失焦关闭吞掉点击。
+        if (event.button === 0) event.preventDefault();
+      }}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node) && event.relatedTarget !== trigger.current) setMenuOpen(false); }}
+      onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); setMenuOpen(false); trigger.current?.focus(); } }}
+      onClick={(event) => { if ((event.target as HTMLElement).closest('button:not(:disabled)')) { trigger.current?.focus(); setMenuOpen(false); } }}
+    >{management}</div>}
+  </>;
+
+  // 待处理请求（授权除外）在任务中只记录并引导到 Inbox；有请求时它就是当前情况，不再重复通用的等待原因。
+  const notices = pending.filter((request) => request.kind !== 'authorization');
+  const current = <>
+    {(notices.length > 0 || note || hint || task.executionTaskId || treePending) && <section className={`task-current-note ${notices.length ? 'waiting' : tone}`} aria-label="当前情况说明">
+      {notices.map((request) => <button key={request.requestId} type="button" className="task-request-notice" disabled={!openObject} onClick={() => void openObject?.({ kind: 'inbox', id: request.requestId })}>
+        <CircleAlert aria-hidden="true" />
+        <strong>{REQUEST_NOTICES[request.kind as keyof typeof REQUEST_NOTICES]}</strong>
+        <span className="task-request-notice-go">在 Inbox 中处理<ArrowRight aria-hidden="true" /></span>
+        {request.kind === 'clarification' && <small>{request.question}</small>}
+      </button>)}
+      {!notices.length && note && <p>{note}</p>}
+      {task.executionTaskId && <p className="task-muted">由父任务会话统一处理，没有独立子任务运行；暂停、继续请在父任务操作。</p>}
+      {treePending && <p className="task-muted">启动后，由当前任务的一个会话完成全部子任务并进行整体核验。</p>}
+      {hint}
+    </section>}
+    {!!detail?.runs?.[0]?.treeTasks?.length && <section className="task-current-note" aria-label="任务树执行"><p>同一会话执行子任务：本次固定范围 {detail.runs[0].treeTasks.length} 项；本轮成果候选 {detail.runs[0].childResults?.length ?? 0} 项。</p><p className="task-muted">候选在父运行停止后核对，登记不等于完成；整体成果最后核验。</p></section>}
     {error && <div className="task-panel-error" role="alert"><span>{error}</span><button type="button" className="inline-link" onClick={retry}>重试任务详情</button></div>}
-    <section className="task-current" aria-label="当前情况"><span className={`task-status ${taskColumn(task, requests)} ${['failed', 'recovery'].includes(task.status) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>{task.reason && <p>{task.reason}</p>}{actions}</section>
-    {pending.length > 1 && <p className="task-muted">有 {pending.length} 项需要处理</p>}
-    {pending.filter((request) => request.kind !== 'authorization').map((request) => <TaskRequestCard key={request.requestId} request={request} />)}
-    {task.completionReport && <section aria-label="工作会话完成说明"><h3>完成说明</h3>{!pending.some((request) => request.completionReportId === task.completionReport!.reportId) && <p className="task-goal">{task.completionReport.summary}</p>}{task.status === 'paused' && task.feedback && <p className="task-goal">修改意见：{task.feedback}</p>}<button type="button" className="inline-link" onClick={() => onOpenSession(task.completionReport!.sessionId)}>查看来源会话</button></section>}
-    <section className="task-goal-section"><h3>目标</h3><p className={goalExpanded || !longGoal ? 'task-goal' : 'task-goal collapsed'}>{task.goal}</p>{longGoal && <button type="button" className="inline-link" aria-expanded={goalExpanded} onClick={() => setGoalExpanded(!goalExpanded)}>{goalExpanded ? '收起目标' : '展开目标'}</button>}</section>
+  </>;
+
+  const goalBody = <MarkdownBody identity={`task-goal:${task.taskId}`} text={task.goal} />;
+  // 目标与标题相同时不重复展示，与看板卡片规则一致。
+  const goal = task.goal.trim() !== task.title.trim() && <section className="task-goal-section" aria-label="目标">
+    <h3>目标</h3>
+    {/* 速览中长目标限高渐隐，默认展示约 8 行（10 行以内完整展示），减少常规目标的折叠；完整详情展示全文。 */}
+    {page ? goalBody : <ExpandableContent maxHeight={180} expandLabel="展开目标" collapseLabel="收起目标">{goalBody}</ExpandableContent>}
+  </section>;
+
+  const handler = <TaskFilter label="处理方" name="任务处理方" icon={task.humanOnly ? UserRound : Bot} appearance="field" floating disabled={humanOnlyBusy || !['idle', 'paused', 'failed'].includes(task.status) || !detail || !!detail.runs?.length || pending.length > 0} value={task.humanOnly ? 'human' : 'agent'} onChange={(id) => onHumanOnly(id === 'human')} options={[{ id: 'agent', label: agent, icon: Bot }, { id: 'human', label: '我来处理', icon: UserRound }]} />;
+  const priority = <TaskFilter label="优先级" name="任务优先级" icon={CircleAlert} appearance="field" floating disabled={['done', 'cancelled'].includes(task.status)} value={task.priority} onChange={(id) => onPriority(id as Task['priority'])} options={[{ id: 'high', label: '高' }, { id: 'medium', label: '中' }, { id: 'low', label: '低' }]} />;
+  const acceptance = task.humanOnly ? '由你确认完成' : task.acceptanceMode === 'top-level' ? '随顶层任务验收' : task.acceptance ? '需要人工验收' : task.acceptanceCriteria || '待明确自检要求';
+
+  // 工作会话提交的完成说明是交付记录，验收本身在 Inbox 中进行。
+  const reportBody = task.completionReport && <MarkdownBody identity={`completion-report:${task.completionReport.reportId}`} text={task.completionReport.summary} />;
+  const report = task.completionReport && <section className="task-report-section" aria-label="工作会话完成说明"><h3>完成说明</h3>{page ? reportBody : <ExpandableContent maxHeight={180}>{reportBody}</ExpandableContent>}{task.status === 'paused' && task.feedback && <p className="task-goal">修改意见：{task.feedback}</p>}<button type="button" className="inline-link" onClick={() => onOpenSession(task.completionReport!.sessionId)}>查看来源会话</button></section>;
+  const outputs = artifacts.length > 0 && <section aria-label="成果"><h3>{reviewIds.size ? '其他成果' : '成果'}</h3>{artifact(artifacts[0]!)}{artifacts.length > 1 && <Disclosure summary="历史成果" meta={artifacts.length - 1}>{artifacts.slice(1).map(artifact)}</Disclosure>}{output && !reviewIds.has(output) && <ArtifactPreview versionId={output} embedded />}</section>;
+
+  const hasMoreEvents = events.length > shownEvents.length || !!detail?.nextEventBefore;
+  const activity = detail && <section className="task-activity">
+    <div className="task-section-header">
+      <h3>最近进展</h3>
+      {!page && hasMoreEvents && <button type="button" className="inline-link task-section-action" onClick={onExpand}>全部<ArrowRight aria-hidden="true" /></button>}
+    </div>
+    {!events.length && !detail.nextEventBefore && <p className="task-muted">暂无进展</p>}
+    {/* 时间线：正文在左、时间在右；长说明默认两行，可逐条展开。 */}
+    {!!events.length && <ol className={`task-events ${page ? 'scrollable' : ''}`}>{shownEvents.map((item) => {
+      const long = item.text.length > 80;
+      const open = openEvents.has(item.id);
+      return <li key={item.id} className={item.tone}>
+        <div className="task-event-body">
+          <p className={long && !open ? 'collapsed' : undefined}>{item.text}{item.count > 1 && <small className="task-event-count">×{item.count}</small>}</p>
+          {long && <button type="button" className="inline-link" aria-expanded={open} onClick={() => setOpenEvents((previous) => { const next = new Set(previous); if (!next.delete(item.id)) next.add(item.id); return next; })}>{open ? '收起' : '展开'}</button>}
+        </div>
+        <time dateTime={item.occurredAt}>{formatEventTime(item.occurredAt)}</time>
+      </li>;
+    })}{nextEventBefore && <li ref={eventsEnd} className="task-events-more" role="status">{loadingEarlier ? '正在读取更早进展…' : '继续滚动读取更早进展'}</li>}</ol>}
+    {/* 已读取的记录可能都是执行过程记录而被过滤，此时没有列表可滚动，直接提供读取入口。 */}
+    {page && !events.length && detail.nextEventBefore && <button type="button" className="inline-link" disabled={loadingEarlier} onClick={earlier}>{loadingEarlier ? '读取中…' : '读取更早进展'}</button>}
+    {page && <SubagentActivity taskId={task.taskId} />}
+  </section>;
+
+  const editableAttachments = !!detail && ['idle', 'paused', 'failed'].includes(task.status) && !task.executionTaskId && !detail.runs?.some(run => !run.stopConfirmed);
+  // 执行环境只放运行时的环境事实（方式、目录、输入快照）；运行状态由当前情况与最近进展表达，不在这里重复。
+  const run = detail?.runs?.[0];
+  const inputRuns = detail?.inputHistory ?? [];
+  const executionInfo = <section className="task-execution-info"><Disclosure variant="section" summary="执行环境" open>
+    <dl className="task-exec-list">
+      {/* 现行执行方式无需用户关注；只有旧原生隔离方式影响恢复，才单独说明。 */}
+      {run && run.executionMode !== 'workspace' && <div><dt>执行方式</dt><dd>旧原生隔离方式：保留原记录，恢复前需先核对停止。</dd></div>}
+      <div><dt>执行目录</dt><dd>{task.humanOnly ? '无需 Agent 执行目录' : run?.directory?.path ? <code className="task-exec-path">{run.directory.path}</code> : detail ? '尚未准备' : '读取中…'}</dd></div>
+      {/* 每轮启动时固定下来的附件版本：按轮次列出，有附件的轮次可展开下载，最近一轮默认展开。 */}
+      {inputRuns.length > 0 && <div><dt>每轮启动时的附件</dt><dd><section className="task-input-history" aria-label="每轮启动时的附件">{inputRuns.map((item, index) => {
+        const files = item.inputSnapshot!.attachments;
+        const when = `第 ${inputRuns.length - index} 轮 · ${formatEventTime(item.createdAt)}`;
+        return files.length ? <Disclosure key={item.runId} open={index === 0 || undefined} summary={when} meta={`${files.length} 个附件`}>
+          <ul className="task-exec-files">{files.map(file => <li key={file.id} title={`SHA-256：${file.sha256}`}><span>{file.name}</span>{file.taskId !== task.taskId && <small>来自其他任务</small>}<a className="inline-link" href={`/api/tasks/${task.taskId}/input-snapshots/${item.runId}/attachments/${file.id}/content`} download={file.name}>下载固定原件</a></li>)}</ul>
+        </Disclosure> : <p key={item.runId} className="task-exec-run"><span>{when}</span><small>无附件</small></p>;
+      })}</section></dd></div>}
+    </dl>
+  </Disclosure></section>;
+
+  if (page) return <>
+    {/* 完整详情顶栏：左侧返回待办并标明项目与父任务位置，右侧只保留任务操作。 */}
+    <header className="task-page-bar">
+      <div className="task-page-crumbs">
+        <button type="button" className="task-page-back" onClick={onClose}><ChevronLeft aria-hidden="true" />返回待办</button>
+        {projectLabel}
+        {parent}
+      </div>
+      <div className="task-inspector-controls">{state}{controls}</div>
+    </header>
+    <div className="task-page-body">
+      {back}
+      <h2 className="task-page-title">{task.title}</h2>
+      <div className="task-page-grid">
+        <div className="task-page-main">
+          {current}
+          {goal}
+          {/* 子任务等关系是任务内容的一部分，放在主栏目标之后。 */}
+          {relations}
+          {report}
+          {outputs}
+          {!detail && !error && <p className="task-muted" role="status">正在读取任务详情…</p>}
+          {activity}
+        </div>
+        <aside className="task-page-side" aria-label="任务信息">
+          {/* 范围属于执行约束，只在完整详情中作为属性展示。 */}
+          <section className="task-props" aria-label="任务属性">
+            <h3>属性</h3>
+            <dl className="task-prop-list">
+              <TaskProperty label="处理方">{handler}</TaskProperty>
+              <TaskProperty label="优先级"><span className="task-prop-priority" data-priority={task.priority}>{priority}</span></TaskProperty>
+              <TaskProperty label="范围">{task.scope || (task.humanOnly ? '未指定' : '本任务独立目录')}</TaskProperty>
+              <TaskProperty label="验收">{acceptance}</TaskProperty>
+            </dl>
+          </section>
+          <TaskAttachments taskId={task.taskId} layout="inline" onBlocked={attachmentStatus} editable={editableAttachments} />
+          {executionInfo}
+        </aside>
+      </div>
+    </div>
+  </>;
+
+  return <>
+    {/* 头部吸顶：第一层为项目、状态胶囊与操作按钮组成的顶栏，第二层为独占整行的任务标题。 */}
+    <header className="task-inspector-heading">
+      {back}
+      <div className="task-inspector-toolbar">
+        <div className="task-inspector-meta-bar">{projectLabel}{state}</div>
+        <div className="task-inspector-controls">{controls}</div>
+      </div>
+      <h2 className="task-inspector-title">{task.title}</h2>
+    </header>
+    {current}
+    {goal}
+    {report}
+    {outputs}
     {!detail && !error && <p className="task-muted" role="status">正在读取任务详情…</p>}
-    <TaskAttachments taskId={task.taskId} onBlocked={attachmentStatus} editable={!!detail && ['idle', 'paused', 'failed'].includes(task.status) && !task.executionTaskId && !detail.runs?.some(run => !run.stopConfirmed)} />
-    {!!detail?.inputHistory?.length && <section className="task-input-history" aria-label="执行输入历史"><details><summary>执行输入历史</summary>{detail.inputHistory.map(run => <details key={run.runId}><summary>{new Date(run.createdAt).toLocaleString()} · {run.inputSnapshot!.attachments.length} 个附件</summary><p className="task-muted">运行 {run.runId} · 快照 {run.inputSnapshot!.snapshotId} · 会话 {run.sessionId}</p>{run.inputSnapshot!.attachments.map(item => <p key={item.id}>{item.name} · 来源任务 {item.taskId} · SHA-256 {item.sha256} <a className="inline-link" href={`/api/tasks/${task.taskId}/input-snapshots/${run.runId}/attachments/${item.id}/content`} download={item.name}>下载固定原件</a></p>)}</details>)}</details></section>}
-    {artifacts.length > 0 && <section aria-label="成果"><h3>{reviewIds.size ? '其他成果' : '成果'}</h3>{artifact(artifacts[0]!)}{artifacts.length > 1 && <details><summary>历史成果 · {artifacts.length - 1}</summary>{artifacts.slice(1).map(artifact)}</details>}{output && !reviewIds.has(output) && <ArtifactPreview versionId={output} />}</section>}
-    {relations}
-    <section><details><summary>范围、目录与执行信息</summary><dl className="task-properties"><div><dt>范围</dt><dd>{task.scope || (task.humanOnly ? '未指定' : '本任务独立目录')}</dd></div><div><dt>目录</dt><dd>{task.humanOnly ? '无需 Agent 执行目录' : detail?.runs?.[0]?.directory?.path ?? (detail ? '尚未准备' : '读取中…')}</dd></div><div><dt>验收</dt><dd>{task.humanOnly ? '由你确认完成' : task.acceptanceMode === 'top-level' ? '随顶层任务验收' : task.acceptance ? '需要人工验收' : task.acceptanceCriteria || '待明确自检要求'}</dd></div><div><dt>下一步</dt><dd>{task.nextStep || '暂无'}</dd></div><div><dt>执行方式</dt><dd>{detail?.runs?.[0] ? detail.runs[0].executionMode === 'workspace' ? '与工作会话共用执行后端' : '旧原生隔离方式（保留原记录，恢复前核对停止）' : '尚未执行'}</dd></div><div><dt>运行</dt><dd>{detail?.runs?.[0]?.reason ?? (detail ? '暂无执行记录' : '读取中…')}</dd></div></dl></details></section>
-    <SubagentActivity taskId={task.taskId} />
-    {!!detail?.events.length && <section><h3>最近进展</h3><ol className="task-events">{(allEvents ? detail.events : detail.events.slice(0, 4)).map((event) => <li key={event.eventId}><time>{new Date(event.occurredAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</time><span>{event.summary}</span></li>)}</ol>{(detail.events.length > 4 || detail.nextEventBefore) && <button type="button" className="inline-link" aria-expanded={allEvents} onClick={() => setAllEvents(!allEvents)}>{allEvents ? '收起进展' : '查看全部进展'}</button>}{allEvents && detail.nextEventBefore && <button type="button" className="inline-link" disabled={loadingEarlier} onClick={earlier}>{loadingEarlier ? '读取中…' : '更早进展'}</button>}</section>}
+    <section className="task-props" aria-label="任务属性">
+      <dl className="task-prop-grid">
+        <div className="task-prop-cell"><dt>处理方</dt><dd>{handler}</dd></div>
+        <div className="task-prop-cell" data-priority={task.priority}><dt>优先级</dt><dd>{priority}</dd></div>
+        <div className="task-prop-cell"><dt>验收</dt><dd className="task-prop-text" title={acceptance}>{acceptance}</dd></div>
+      </dl>
+    </section>
+    {relationOverview}
+    {/* 侧栏只展示附件，添加与移除在完整详情中进行。 */}
+    <TaskAttachments taskId={task.taskId} layout="inline" hideEmpty onBlocked={attachmentStatus} editable={false} />
+    {activity}
   </>;
 }

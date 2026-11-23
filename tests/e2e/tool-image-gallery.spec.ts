@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { AssistantCommandAnchor, AssistantMessageView, AssistantToolExecutionView } from '@multivac/contracts';
 import sharp from 'sharp';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, openTaskRequestInInbox } from './test-state.js';
 
 const time = (second: number) => new Date(Date.UTC(2026, 10, 17, 0, 0, second)).toISOString();
 const message = (id: string, role: 'user' | 'assistant', text: string, second: number, extra: Partial<AssistantMessageView> = {}): AssistantMessageView =>
@@ -180,9 +180,11 @@ test('真实任务回应到达后断开图片组，已打开的第二张预览�
     await openPanel(responder, 'management');
     await responder.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
     await responder.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
-    const card = responder.getByRole('complementary', { name: '任务详情' }).getByRole('region', { name: '任务人工请求' }).filter({ hasText: '采用哪张图片？' });
-    await card.getByRole('textbox', { name: '澄清回应', exact: true }).fill('采用第二张图片。');
-    await card.getByRole('button', { name: '提交回应', exact: true }).click();
+    // 任务中只记录待回应的请求，经引导入口在 Inbox 中回应。
+    await expect(responder.getByRole('complementary', { name: '任务详情' }).locator('.task-request-notice')).toContainText('采用哪张图片？');
+    const drawer = await openTaskRequestInInbox(responder);
+    await drawer.getByRole('textbox', { name: '澄清回应', exact: true }).fill('采用第二张图片。');
+    await drawer.getByRole('button', { name: '提交回应', exact: true }).click();
     await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/task-requests/${question.requestId}`)).json()).request.status).toBe('answered');
     const decided = (await (await request.get(`${fakeApiRoot}/api/task-requests/${question.requestId}`)).json()).request;
     expect(decided.sessionId).toBe(sessionId);

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
+import { fakeApiRoot, resetE2eState, openPanel, openTaskRequestInInbox } from './test-state.js';
 
 test('工作会话完成任务后面板实时更新，说明可验收、要求修改并追溯来源', async ({ page, request }) => {
   await resetE2eState(request);
@@ -20,18 +20,28 @@ test('工作会话完成任务后面板实时更新，说明可验收、要求�
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
   const detail = page.getByRole('complementary', { name: '任务详情' });
   await complete('已核对两个来源，报告位于 report.md。');
-  const review = detail.getByRole('region', { name: '任务人工请求' });
-  await expect(review).toContainText('已核对两个来源');
-  await review.getByRole('textbox', { name: '修改意见' }).fill('补齐来源日期');
-  await review.getByRole('button', { name: '要求修改', exact: true }).click();
-  await expect(review).toHaveCount(0);
-  await expect(detail.getByRole('region', { name: '当前情况' })).toContainText('已暂停');
+  // 任务中只记录待验收，验收经引导入口在 Inbox 中进行。
+  const notice = detail.locator('.task-request-notice');
+  await expect(notice).toContainText('成果待验收');
+  await expect(detail.getByRole('region', { name: '工作会话完成说明' })).toContainText('已核对两个来源');
+  let drawer = await openTaskRequestInInbox(page);
+  await expect(drawer).toContainText('已核对两个来源');
+  await drawer.getByRole('button', { name: '提出修改', exact: true }).click();
+  await drawer.getByRole('textbox', { name: '修改意见' }).fill('补齐来源日期');
+  await drawer.getByRole('button', { name: '提交修改意见', exact: true }).click();
+  await expect(drawer).toContainText('回应已保存：补齐来源日期');
+  await page.keyboard.press('Escape'); await expect(drawer).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await expect(detail.locator('.task-state-control .task-status')).toHaveText('已暂停');
   await expect(detail.getByRole('region', { name: '工作会话完成说明' })).toContainText('补齐来源日期');
   await complete('已补齐两个来源日期并再次核对，报告位于 report.md。');
-  await expect(review).toContainText('已补齐两个来源日期');
-  await review.getByRole('button', { name: '接受成果', exact: true }).click();
-  await expect(review).toHaveCount(0);
-  await expect(detail.getByRole('region', { name: '当前情况' })).toContainText('已完成');
+  await expect(notice).toContainText('成果待验收');
+  drawer = await openTaskRequestInInbox(page);
+  await expect(drawer).toContainText('已补齐两个来源日期');
+  await drawer.getByRole('button', { name: '接受成果', exact: true }).click();
+  await page.keyboard.press('Escape'); await expect(drawer).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await expect(detail.locator('.task-state-control .task-status')).toHaveText('已完成');
   await expect(detail.getByRole('region', { name: '工作会话完成说明' })).toContainText('已补齐两个来源日期');
   await page.reload();
   await openPanel(page, 'management');
@@ -45,7 +55,7 @@ test('工作会话完成任务后面板实时更新，说明可验收、要求�
   expect(sessions.find((session: { sessionId: string }) => session.sessionId === sessionId).taskId).toBeUndefined();
 });
 
-test('连续交付的审核卡片只在任务详情显示，不堆积在来源对话', async ({ page, request }) => {
+test('连续交付的审核只在 Inbox 处理，任务详情只记录，不堆积在来源对话', async ({ page, request }) => {
   await resetE2eState(request);
   const sessionId = 'batch-completion';
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '连续交付会话' } })).ok()).toBeTruthy();
@@ -65,7 +75,8 @@ test('连续交付的审核卡片只在任务详情显示，不堆积在来源�
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
   await page.getByRole('button', { name: '查看任务：批量交付 0', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
-  await expect(inspector.getByRole('region', { name: '任务人工请求' })).toContainText('report-0.md');
+  await expect(inspector.locator('.task-request-notice')).toContainText('成果待验收');
+  await expect(inspector.getByRole('region', { name: '工作会话完成说明' })).toContainText('report-0.md');
   await inspector.getByRole('button', { name: '查看来源会话', exact: true }).click();
   const conversation = page.locator('.workspace-page .conversation-panel:visible');
   await expect(conversation).toContainText('连续交付会话');
@@ -74,8 +85,10 @@ test('连续交付的审核卡片只在任务详情显示，不堆积在来源�
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
   await page.getByRole('button', { name: '查看任务：批量交付 0', exact: true }).click();
-  await inspector.getByRole('button', { name: '接受成果', exact: true }).click();
-  await expect(inspector.getByRole('region', { name: '当前情况' })).toContainText('已完成');
+  const drawer = await openTaskRequestInInbox(page);
+  await drawer.getByRole('button', { name: '接受成果', exact: true }).click();
+  await page.keyboard.press('Escape'); await expect(drawer).toHaveCount(0);
+  await expect(inspector.locator('.task-state-control .task-status')).toHaveText('已完成');
   await inspector.getByRole('button', { name: '查看来源会话', exact: true }).click();
   await expect(conversation.getByText('回应已保存', { exact: true })).toHaveCount(0);
   await expect(conversation.getByRole('region', { name: '任务人工请求' })).toHaveCount(0);

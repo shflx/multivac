@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from '@playwright/test';
-import { fakeApiRoot, resetE2eState, openPanel, openCreationDialog } from './test-state.js';
+import { fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail } from './test-state.js';
 
 /** 回复出现后轨迹自动收起；展开后才能点到其中的委派行。 */
 async function expandTraces(scope: Locator) {
@@ -82,6 +82,8 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
   let relationReads = 0;
   page.on('request', request => { if (request.url().includes('/relations?') || request.url().includes('/api/tasks?parentTaskId=')) relationReads++; });
   const inspector = page.getByRole('complementary', { name: '任务详情' });
+  // 子智能体委派列在完整详情的进展中。
+  await expandTaskDetail(page);
   await expect(inspector.locator('.subagent-open')).toHaveCount(2);
   await inspector.getByRole('button', { name: `打开任务会话：${task.title}`, exact: true }).click();
   const timeline = page.getByRole('region', { name: '任务会话视图' });

@@ -23,7 +23,7 @@ test('额度耗尽显示具体原因，点击继续直接补充共享额度并�
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${root.title}`, exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
-  await expect(inspector.getByRole('region', { name: '当前情况' })).toContainText('执行次数已用完（已用 1 次，上限 1 次）');
+  await expect(inspector.getByRole('region', { name: '当前情况说明' })).toContainText('执行次数已用完（已用 1 次，上限 1 次）');
   await expect(inspector).toContainText('点击“继续任务”可补充额度并继续');
   await expect(inspector.locator('.task-resume-hint')).toContainText('按当前偏好补充执行额度');
   await inspector.getByRole('button', { name: `继续任务：${root.title}`, exact: true }).click();

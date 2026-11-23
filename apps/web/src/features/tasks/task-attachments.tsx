@@ -1,4 +1,4 @@
-import { Download, Eye, EyeOff, File, FileText, Image, LoaderCircle, Paperclip, RotateCcw, Trash2, Upload as UploadIcon, X } from 'lucide-react';
+import { Download, Eye, EyeOff, File, FileText, Image, LoaderCircle, Paperclip, Plus, RotateCcw, Trash2, Upload as UploadIcon, X } from 'lucide-react';
 import { TaskAttachmentPreview } from './task-attachment-preview.js';
 import { TaskIconButton } from './task-icon-button.js';
 import { formatBytes } from '../workspace/temp-retention.js';
@@ -9,6 +9,7 @@ import type { TaskAttachment } from '@multivac/contracts';
 const capability = { text: '可读取文本', image: '可读取图片（需模型支持）', download: '仅保存与下载' };
 const capabilityIcon = { text: FileText, image: Image, download: File };
 const MAX_FILES = 20;
+const LIMIT_HINT = '启动时固定本次版本，安全重做采用新版本。单文件 10 MiB，合计 50 MiB。';
 interface Upload { id: string; file: File; error: string; busy: boolean }
 async function jsonRequest(url: string, init?: RequestInit) {
   const response = await fetch(url, init);
@@ -17,9 +18,15 @@ async function jsonRequest(url: string, init?: RequestInit) {
   return result;
 }
 
-/** 每个组件实例固定归属；上传重试沿用原身份，迟到回执不作用于其他任务。 */
-export function TaskAttachments({ taskId, draftId, editable = false, disabled = false, onBlocked }: {
-  taskId?: string; draftId?: string; editable?: boolean; disabled?: boolean; onBlocked?: (blocked: boolean) => void;
+/**
+ * 每个组件实例固定归属；上传重试沿用原身份，迟到回执不作用于其他任务。
+ * inline 用于详情独立附件区块：顶部标题栏内嵌“添加附件”入口，附件以紧凑卡片展示，整块区域支持拖放上传。
+ */
+export function TaskAttachments({ taskId, draftId, editable = false, disabled = false, layout = 'block', hideEmpty = false, onBlocked }: {
+  taskId?: string; draftId?: string; editable?: boolean; disabled?: boolean; layout?: 'block' | 'inline';
+  /** 只读且没有附件时不渲染，用于侧栏速览。 */
+  hideEmpty?: boolean;
+  onBlocked?: (blocked: boolean) => void;
 }) {
   const base = taskId ? `/api/tasks/${taskId}/attachments` : `/api/task-attachment-drafts/${draftId}/attachments`;
   const [items, setItems] = useState<TaskAttachment[]>([]);
@@ -64,9 +71,23 @@ export function TaskAttachments({ taskId, draftId, editable = false, disabled = 
     for (const entry of entries) void upload(entry);
   }
   const blocked = disabled || !!removing;
-  return <section aria-label="输入附件" className="task-input-attachments">
-    <div className="task-attachments-heading"><h3>输入附件</h3>{(items.length > 0 || uploads.length > 0) && <span>{items.length} / {MAX_FILES}</span>}</div>
-    <p className="task-attachments-hint">启动时固定本次版本，安全重做采用新版本。单文件 10 MiB，合计 50 MiB。</p>
+  const inline = layout === 'inline';
+  if (hideEmpty && !editable && !loading && !items.length && !uploads.length && !error) return null;
+  const drop = {
+    onDragOver: (event: React.DragEvent) => { event.preventDefault(); if (!blocked) setDragging(true); },
+    onDragLeave: (event: React.DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); },
+    onDrop: (event: React.DragEvent) => { event.preventDefault(); setDragging(false); if (!blocked && event.dataTransfer.files.length) add(event.dataTransfer.files); },
+  };
+  const input = <input className="sr-only" aria-label="添加任务附件" type="file" multiple disabled={blocked} onChange={event => { add(event.target.files ?? []); event.target.value = ''; }} />;
+  return <section aria-label="输入附件" className={`task-input-attachments ${inline ? 'inline' : ''} ${inline && dragging ? 'dragging' : ''}`} {...(inline && editable ? drop : {})}>
+    {inline ? <div className="task-section-header">
+      <h3>附件{items.length > 0 && <span className="task-section-count">{items.length}</span>}</h3>
+      {/* 点击或拖放文件到此区域上传；原生文件输入保留在区域内，键盘与自动化仍可直接使用。 */}
+      {editable && <label className={`inline-link task-section-action ${blocked ? 'disabled' : ''}`} title={LIMIT_HINT}>{input}{dragging ? <UploadIcon aria-hidden="true" /> : <Plus aria-hidden="true" />}{dragging ? '松开以上传' : '添加附件'}</label>}
+    </div> : <>
+      <div className="task-attachments-heading"><h3>输入附件</h3>{(items.length > 0 || uploads.length > 0) && <span>{items.length} / {MAX_FILES}</span>}</div>
+      <p className="task-attachments-hint">{LIMIT_HINT}</p>
+    </>}
     {loading && <p className="task-muted" role="status">正在读取附件…</p>}
     {!loading && !items.length && !uploads.length && !error && !editable && <p className="task-muted">暂无附件</p>}
     {(items.length > 0 || uploads.length > 0) && <ul className="task-attachment-list">
@@ -97,12 +118,8 @@ export function TaskAttachments({ taskId, draftId, editable = false, disabled = 
         </div>
       </li>)}
     </ul>}
-    {/* 点击或拖放文件到此区域上传；原生文件输入保留在区域内，键盘与自动化仍可直接使用。 */}
-    {editable && <label className={`task-attachment-drop ${dragging ? 'dragging' : ''} ${blocked ? 'disabled' : ''}`}
-      onDragOver={event => { event.preventDefault(); if (!blocked) setDragging(true); }}
-      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
-      onDrop={event => { event.preventDefault(); setDragging(false); if (!blocked && event.dataTransfer.files.length) add(event.dataTransfer.files); }}>
-      <input className="sr-only" aria-label="添加任务附件" type="file" multiple disabled={blocked} onChange={event => { add(event.target.files ?? []); event.target.value = ''; }} />
+    {editable && !inline && <label className={`task-attachment-drop ${dragging ? 'dragging' : ''} ${blocked ? 'disabled' : ''}`} {...drop}>
+      {input}
       {dragging ? <UploadIcon aria-hidden="true" /> : <Paperclip aria-hidden="true" />}
       <span><strong>{dragging ? '松开以上传' : '添加附件'}</strong><small>点击选择或拖放文件到这里</small></span>
     </label>}

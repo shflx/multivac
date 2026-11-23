@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import sharp from 'sharp';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, expandTaskDetail } from './test-state.js';
 
 test('任务创建上传同名文本与图片，失败重试保留输入，详情分别展示输入、快照与独立成果', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -35,6 +35,8 @@ test('任务创建上传同名文本与图片，失败重试保留输入，详�
   await dialog.getByRole('button', { name: '创建任务', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const inspector = page.getByRole('complementary', { name: '任务详情' });
+  // 附件预览、每轮启动时的附件在完整详情中。
+  await expandTaskDetail(page);
   const inputs = inspector.getByRole('region', { name: '输入附件', exact: true });
   await expect(inputs.locator('.task-attachment-row')).toHaveCount(3);
   await expect(inputs).toContainText('可读取图片（需模型支持）');
@@ -56,9 +58,8 @@ test('任务创建上传同名文本与图片，失败重试保留输入，详�
   expect(saved.ok()).toBeTruthy();
   await expect(inspector).toContainText('独立核对报告');
   await expect(inputs.locator('.task-attachment-row')).toHaveCount(3);
-  await inspector.getByText('执行输入历史', { exact: true }).click();
-  const history = inspector.getByRole('region', { name: '执行输入历史', exact: true });
-  await history.locator('details details summary').first().click();
+  // 执行环境默认展开，每轮启动时的附件直接列出各轮，最近一轮默认展开。
+  const history = inspector.getByRole('region', { name: '每轮启动时的附件', exact: true });
   await expect(history.getByRole('link', { name: '下载固定原件' })).toHaveCount(3);
   const href = await history.getByRole('link', { name: '下载固定原件' }).first().getAttribute('href');
   expect((await request.get(fakeApiRoot + href)).ok()).toBeTruthy();
@@ -72,6 +73,7 @@ test('任务详情及时同步其他窗口上传与移除，其他格式准确�
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
+  await expandTaskDetail(page);
   const inputs = page.getByRole('region', { name: '输入附件', exact: true });
   // 可编辑时空列表只显示上传区，不再单列“暂无附件”。
   await expect(inputs.locator('.task-attachment-row')).toHaveCount(0);
@@ -93,6 +95,8 @@ test('详情附件上传中与失败时阻止启动，重试或取消后按完�
   await dialog.getByLabel('目标说明', { exact: true }).fill('以用户选择的完整附件为输入。');
   await dialog.getByRole('button', { name: '创建任务', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
+  // 添加附件在完整详情中。
+  await expandTaskDetail(page);
   const inputs = inspector.getByRole('region', { name: '输入附件', exact: true });
   const start = inspector.getByRole('button', { name: `启动任务：${title}`, exact: true });
   let release!: () => void;
@@ -117,8 +121,7 @@ test('详情附件上传中与失败时阻止启动，重试或取消后按完�
     await expect(inputs).toContainText('上传暂不可用'); await expect(start).toBeDisabled();
     await inputs.getByRole('button', { name: '取消此上传', exact: true }).click();
     await expect(start).toBeEnabled(); await start.click();
-    await inspector.getByText('执行输入历史', { exact: true }).click();
-    await expect(inspector.getByRole('region', { name: '执行输入历史' })).toContainText('1 个附件');
+    await expect(inspector.getByRole('region', { name: '每轮启动时的附件' })).toContainText('1 个附件');
     await page.screenshot({ path: info.outputPath('complete-input-started.png') });
   } finally { release(); }
 });
