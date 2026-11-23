@@ -176,13 +176,12 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
       {/* 现行执行方式无需用户关注；只有旧原生隔离方式影响恢复，才单独说明。 */}
       {run && run.executionMode !== 'workspace' && <div><dt>执行方式</dt><dd>旧原生隔离方式：保留原记录，恢复前需先核对停止。</dd></div>}
       <div><dt>执行目录</dt><dd>{task.humanOnly ? '无需 Agent 执行目录' : run?.directory?.path ? <code className="task-exec-path">{run.directory.path}</code> : detail ? '尚未准备' : '读取中…'}</dd></div>
-      {/* 每轮启动时固定下来的附件版本：按轮次列出，有附件的轮次可展开下载，最近一轮默认展开。 */}
-      {inputRuns.length > 0 && <div><dt>每轮启动时的附件</dt><dd><section className="task-input-history" aria-label="每轮启动时的附件">{inputRuns.map((item, index) => {
+      {/* 每轮启动时固定下来的附件版本：只列出带附件的轮次（保留原轮次编号），都没有附件时整块不显示；最近一轮默认展开。 */}
+      {inputRuns.some((item) => item.inputSnapshot!.attachments.length) && <div><dt>每轮启动时的附件</dt><dd><section className="task-input-history" aria-label="每轮启动时的附件">{inputRuns.map((item, index) => ({ item, round: inputRuns.length - index })).filter(({ item }) => item.inputSnapshot!.attachments.length).map(({ item, round }, index) => {
         const files = item.inputSnapshot!.attachments;
-        const when = `第 ${inputRuns.length - index} 轮 · ${formatEventTime(item.createdAt)}`;
-        return files.length ? <Disclosure key={item.runId} open={index === 0 || undefined} summary={when} meta={`${files.length} 个附件`}>
+        return <Disclosure key={item.runId} open={index === 0 || undefined} summary={`第 ${round} 轮 · ${formatEventTime(item.createdAt)}`} meta={`${files.length} 个附件`}>
           <ul className="task-exec-files">{files.map(file => <li key={file.id} title={`SHA-256：${file.sha256}`}><span>{file.name}</span>{file.taskId !== task.taskId && <small>来自其他任务</small>}<a className="inline-link" href={`/api/tasks/${task.taskId}/input-snapshots/${item.runId}/attachments/${file.id}/content`} download={file.name}>下载固定原件</a></li>)}</ul>
-        </Disclosure> : <p key={item.runId} className="task-exec-run"><span>{when}</span><small>无附件</small></p>;
+        </Disclosure>;
       })}</section></dd></div>}
     </dl>
   </Disclosure></section>;

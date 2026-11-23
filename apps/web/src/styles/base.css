@@ -7271,8 +7271,6 @@ svg {
 .task-exec-list dd { min-width: 0; margin: 0; font-size: var(--t-sm); line-height: 1.6; overflow-wrap: anywhere; }
 .task-exec-path { display: block; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface-subtle); color: var(--n-700); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--t-xs); line-height: 1.6; word-break: break-all; }
 .task-execution-info .task-input-history { display: grid; gap: 2px; margin: 0; }
-.task-exec-run { display: flex; align-items: center; gap: 8px; margin: 0; line-height: 24px; }
-.task-exec-run small { color: var(--faint); font-size: var(--t-xs); }
 .task-exec-files { display: grid; gap: 4px; margin: 0 0 4px; padding: 0; list-style: none; }
 .task-exec-files li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--t-sm); }
 .task-exec-files li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
