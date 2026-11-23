@@ -112,7 +112,8 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
         <div className="task-relation-group-body">{dependencyList}</div>
       </div>}
       {hasChildren && <section className="task-relation-group" aria-label="直属子任务">
-        <div className="task-relation-group-label"><span>子任务</span>{!!currentFacts?.summary.children.total && <small className="task-child-progress">已完成 {currentFacts.summary.children.done} / {currentFacts.summary.children.total}{currentFacts.summary.children.cancelled > 0 && ` · 已取消 ${currentFacts.summary.children.cancelled}`}</small>}</div>
+        {/* 每行已显示子任务的真实状态，这里不再重复统计完成数；超过一页时列表底部说明已读取数量。 */}
+        <div className="task-relation-group-label"><span>子任务</span></div>
         <div className="task-relation-group-body"><ChildTasks taskId={task.taskId} onOpen={onOpen} /></div>
       </section>}
       {/* 不可编辑的原因只放在“编辑关系”按钮的提示里，不作为区块正文，避免像报错。 */}
