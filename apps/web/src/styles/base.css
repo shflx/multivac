@@ -7288,3 +7288,8 @@ svg {
 .task-output-link > .disclosure-chevron { color: var(--muted); transition: transform 150ms ease; }
 .task-output-link[aria-expanded="true"] > .disclosure-chevron { transform: rotate(180deg); }
 .task-artifact-digest { margin: 0; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+/* 单一类别时去掉左侧类别列，任务行占满整行；前置任务的满足情况跟在标题后。 */
+.task-relations.single .task-relation-group { grid-template-columns: minmax(0, 1fr); }
+.task-relations.single .task-relation-group-label { display: none; }
+.task-relations .task-section-header h3 > small { margin-left: 8px; color: var(--faint); font-size: var(--t-xs); font-weight: 400; }
+.task-relations .task-section-header h3 > small.warn { color: var(--warn); font-weight: 600; }

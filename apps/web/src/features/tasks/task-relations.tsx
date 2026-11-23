@@ -83,10 +83,14 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
   const parentTitle = task.parentTaskId ? cache.get(task.parentTaskId)?.title ?? (currentFacts?.summary.parent?.taskId === task.parentTaskId ? currentFacts.summary.parent.title : null) : null;
   const unmet = facts && ready ? facts.summary.dependencies.total - facts.summary.dependencies.done : 0;
   const hasChildren = !currentFacts || currentFacts.summary.children.total > 0;
+  // 只有一类关系时，区块标题直接写这一类并去掉左侧类别列；多类并存时保留类别列区分。
+  const kinds = [task.parentTaskId && '父任务', task.dependencyIds.length > 0 && '前置任务', ready && currentFacts!.summary.children.total > 0 && '子任务'].filter(Boolean) as string[];
+  const single = !editing && ready && kinds.length === 1 ? kinds[0]! : null;
+  const dependencySummary = ready && task.dependencyIds.length > 0 && <small className={unmet ? 'warn' : ''}>{unmet ? `${unmet} 项未满足` : '已满足'}</small>;
   const dependencyList = <ul className="task-relation-items">{task.dependencyIds.map((id) => <li key={id}>{facts?.missingDependencyIds.includes(id) ? <span className="task-muted">前置任务已失效</span> : link(id)}</li>)}</ul>;
-  return <section ref={region} tabIndex={-1} className="task-relations" aria-label="任务关系">
+  return <section ref={region} tabIndex={-1} className={`task-relations ${single ? 'single' : ''}`} aria-label="任务关系">
     <div className="task-section-header">
-      <h3>任务关系</h3>
+      <h3>{single ?? '任务关系'}{single === '前置任务' && dependencySummary}</h3>
       {!editing && <div className="task-section-actions">
         <button type="button" className="inline-link task-section-action" onClick={onCreateChild}><Plus aria-hidden="true" />创建子任务</button>
         <button ref={editButton} type="button" className="inline-link task-section-action" title={facts?.editReason ?? undefined} disabled={!ready || !!facts?.editReason} onClick={begin}>编辑关系</button>
@@ -108,7 +112,7 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
         <div className="task-relation-group-body">{parentTitle ? <button type="button" className="task-relation-link task-relation-card" onClick={() => onOpen(task.parentTaskId!)}><strong>{parentTitle}</strong></button> : <span className="task-muted">{context.loading ? '正在读取父任务' : '父任务暂不可用'}</span>}</div>
       </div>}
       {task.dependencyIds.length > 0 && <div className="task-relation-group">
-        <div className="task-relation-group-label"><span>前置任务</span>{ready && <small className={unmet ? 'warn' : ''}>{unmet ? `${unmet} 项未满足` : '已满足'}</small>}</div>
+        <div className="task-relation-group-label"><span>前置任务</span>{dependencySummary}</div>
         <div className="task-relation-group-body">{dependencyList}</div>
       </div>}
       {hasChildren && <section className="task-relation-group" aria-label="直属子任务">
