@@ -1392,7 +1392,6 @@ test('提交后 Trace 自动展开，实际回复出现后自动收起并可重�
   });
   await expect(group).toBeVisible();
   await expect(group.locator('summary > span')).toHaveText(/^思考中 · /);
-  await expect(group.locator('summary > small')).toHaveText('1 个工具');
   await expect(group).toHaveAttribute('open', '');
   await expect(group.locator('.run-trace-content')).toBeVisible();
   await expect(group.locator('.run-trace-tool')).toHaveCount(1);
@@ -1446,7 +1445,6 @@ test('提交后 Trace 自动展开，实际回复出现后自动收起并可重�
   // 释放运行后，等待实际助手回复进入消息流，再自动收起 Trace。
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   await expect(group.locator('summary > span')).toHaveText(/^用时 \d+ 秒$/);
-  await expect(group.locator('summary > small')).toHaveText('2 个工具');
   await expect(page.locator('article.chat-row.assistant').last()).toContainText('Fake Multivac 已处理当前消息。');
   await expect(group).not.toHaveAttribute('open', '');
   await expect(group.locator('.run-trace-content')).not.toBeVisible();
@@ -1474,7 +1472,6 @@ test('提交后 Trace 自动展开，实际回复出现后自动收起并可重�
   await page.reload();
   await expect(group).toBeVisible();
   await expect(group.locator('summary > span')).toHaveText(/^用时 \d+ 秒$/);
-  await expect(group.locator('summary > small')).toHaveText('2 个工具');
   await expect(group).not.toHaveAttribute('open', '');
   await expect(group.locator('.run-trace-content')).not.toBeVisible();
   await group.locator('summary').click();

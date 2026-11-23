@@ -1210,6 +1210,11 @@ svg {
   flex-direction: row-reverse;
 }
 
+/* 用户消息靠右用浅底气泡区分角色，隐藏右侧圆形文字头像以保持画面干净。 */
+.chat-row.user > .avatar {
+  display: none;
+}
+
 /* 连续同一发言人：收紧间距并省去重复头像，读起来是同一段发言。 */
 .chat-row.continued {
   margin-top: -12px;
@@ -1259,8 +1264,8 @@ svg {
 }
 
 .chat-row.user p {
-  padding: 10px 13px;
-  border-radius: var(--r-md);
+  padding: 9px 14px;
+  border-radius: 14px 14px 4px 14px;
   background: var(--accent-soft);
 }
 
@@ -1341,50 +1346,47 @@ svg {
 .markdown-body td { padding: 6px 10px; border: 1px solid var(--line); }
 .markdown-body th { background: var(--surface-subtle); font-weight: 600; }
 
-/* 安全运行 Trace：不展示模型原始 reasoning，只展示阶段说明和工具步骤。 */
+/* 安全运行 Trace：贴近下方助手正文左对齐，去掉全宽分割线，仅以轻量行内触发器展示阶段与用时。 */
 .run-trace {
-  max-width: calc(100% - 84px);
-  margin: 0 0 22px 41px;
+  max-width: calc(100% - 48px);
+  margin: -6px 0 6px 40px;
 }
 
 .run-trace > summary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  min-height: 35px;
-  gap: 7px;
-  padding: 0 2px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
+  min-height: 24px;
+  gap: 5px;
+  margin-left: -6px;
+  padding: 2px 8px 2px 6px;
+  border-radius: var(--r-sm);
+  color: var(--faint);
   cursor: pointer;
   list-style: none;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .run-trace > summary::-webkit-details-marker { display: none; }
-.run-trace > summary:hover { color: var(--ink); }
-.run-trace > summary > span { font-size: var(--t-sm); font-weight: 550; }
-.run-trace > summary > small {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--t-xs);
-  white-space: nowrap;
-}
+.run-trace > summary:hover { background: var(--surface-subtle); color: var(--ink); }
+.run-trace > summary > span { font-size: var(--t-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
 
 .run-trace > summary > .disclosure-chevron {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   transition: transform 150ms ease;
 }
 .run-trace[open] > summary > .disclosure-chevron { transform: rotate(90deg); }
-.run-trace.empty > summary { cursor: default; }
-.run-trace.empty > summary:hover { color: var(--muted); }
+.run-trace.empty { margin-bottom: 4px; }
+.run-trace.empty > summary { min-height: 18px; margin-left: 0; padding: 0; color: var(--n-400); cursor: default; }
+.run-trace.empty > summary:hover { background: transparent; color: var(--n-400); }
 .run-trace.running > summary { color: var(--accent); }
 .run-trace.failed > summary,
 .run-trace.cancelled > summary { color: var(--danger); }
 
 .run-trace-content {
   display: grid;
-  gap: 13px;
-  padding: 14px 3px 3px;
+  gap: 10px;
+  padding: 8px 0 6px;
   animation: message-rise 160ms ease-out;
 }
 
@@ -1392,7 +1394,7 @@ svg {
   margin: 0;
   /* 过程说明中的长路径须能换行，避免撑宽同列的说明与工具行。 */
   overflow-wrap: anywhere;
-  color: var(--ink);
+  color: var(--muted);
   font-size: var(--t-sm);
   line-height: 1.75;
   white-space: pre-wrap;

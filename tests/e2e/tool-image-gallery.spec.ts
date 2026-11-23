@@ -71,7 +71,7 @@ test('完整历史轮次：工具图片合组可见，折叠轨迹保留普通�
   await expect(page.locator('.run-trace-note')).toBeHidden();
   await expectPixels(group.locator('img').nth(0), colors[0]!);
   await expectPixels(group.locator('img').nth(1), colors[1]!);
-  await page.getByText('2 个工具', { exact: true }).click();
+  await page.locator('.run-trace > summary').last().click();
   await expect(page.locator('.run-trace-note')).toBeVisible();
   await expect(page.locator('.run-trace-note')).toHaveText('先逐张检查文件。');
   await expect(page.getByText(/模型专用提示/)).toHaveCount(0);
