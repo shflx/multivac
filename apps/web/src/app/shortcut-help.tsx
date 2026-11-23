@@ -1,4 +1,4 @@
-import { CircleHelp } from 'lucide-react';
+import { Command, Keyboard } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { modifierKeyLabel } from './shell-shortcuts.js';
 
@@ -80,13 +80,13 @@ export function ShortcutHelp({ sidebarOpen, canToggleSidebar, onToggleSidebar, o
         type="button"
         className={`icon-button shortcut-help-trigger${open ? ' active' : ''}`}
         aria-label="快捷键"
-        title="快捷键"
+        title={`快捷键（${MOD_KEY}G 切换面板）`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((current) => !current)}
       >
-        <CircleHelp aria-hidden="true" />
+        {MOD_KEY === '⌘' ? <Command aria-hidden="true" /> : <Keyboard aria-hidden="true" />}
       </button>
       {open && (
         <div id={menuId} className="shortcut-help-menu" role="dialog" aria-label="快捷键">
