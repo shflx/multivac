@@ -16,6 +16,13 @@ import { TaskServiceError } from '../modules/tasks/task-error.js';
 import { blocksTask } from '../modules/tasks/external-operation.js';
 
 /** 任务状态转换：在任务事实事务内由当前任务计算下一状态，相关写入只经 facts 完成。 */
+/** 进展记录面向用户，属性名使用界面上的中文名称。 */
+const FIELD_LABELS: Record<string, string> = {
+  title: '标题', goal: '目标', scope: '范围', priority: '优先级', projectId: '项目', groupId: '分组',
+  parentTaskId: '父任务', dependencyIds: '前置任务', acceptance: '验收', acceptanceMode: '验收方式',
+  acceptanceCriteria: '验收标准', humanOnly: '处理方', agentId: '执行智能体', budget: '执行额度', skill: '技能',
+};
+
 export type TaskChange = (task: Task, facts: TaskFacts, related: Task[]) => Task;
 
 function invalid(message: string): never { throw new TaskServiceError('INVALID_REQUEST', message); }
@@ -294,7 +301,7 @@ export class TaskService {
       next.revision += 1;
       next.updatedAt = this.now();
       this.options.facts.tasks.save(next, current.revision);
-      this.record(input.commandId, key, next, 'updated', `任务属性已更新：${Object.keys(patch).join('、')}。`);
+      this.record(input.commandId, key, next, 'updated', `任务属性已更新：${Object.keys(patch).map((field) => FIELD_LABELS[field] ?? field).join('、')}。`);
       changed = true;
       return next;
     });

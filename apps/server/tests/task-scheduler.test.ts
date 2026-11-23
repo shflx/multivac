@@ -77,7 +77,7 @@ test('用户暂停与前置取消不会自动恢复或满足依赖，排队取�
     await f.execution.control(before.taskId, { commandId: 'cancel-before', revision: 1, action: 'cancel' });
     await f.execution.control(task.taskId, { commandId: 'resume', revision: f.tasks.get(task.taskId).revision, action: 'resume' });
     f.scheduler.drain();
-    assert.match(f.tasks.get(task.taskId).reason, /cancelled/);
+    assert.match(f.tasks.get(task.taskId).reason, /前置任务目前已取消/);
     await f.execution.control(task.taskId, { commandId: 'cancel', revision: f.tasks.get(task.taskId).revision, action: 'cancel' });
     assert.equal(f.tasks.get(task.taskId).status, 'cancelled');
     assert.equal(f.store.taskRuns.active().length, 0);
@@ -135,7 +135,7 @@ test('审核中放行依赖，退回后排队任务重新等待，已开始的�
     await Promise.resolve(); await f.execution.idle();
     assert.deepEqual(f.tasks.get(first.taskId), started);
     assert.equal(f.tasks.get(second.taskId).status, 'queued');
-    assert.match(f.tasks.get(second.taskId).reason, /paused/);
+    assert.match(f.tasks.get(second.taskId).reason, /前置任务目前已暂停/);
     assert.equal(f.tasks.relations(first.taskId).summary.dependencies.done, 0);
     f.tasks.transition(before.taskId, { commandId: 'review-again', key: 'review-again', kind: 'request', summary: '重新交付审核。' }, (task) => ({ ...task, status: 'review' }));
     await Promise.resolve(); await f.execution.idle();

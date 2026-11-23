@@ -102,7 +102,7 @@ export class HumanRequestService {
     const receipt = this.options.tasks.transition(taskId, {
       commandId: input.commandId, revision: input.revision,
       key: fingerprint({ kind: 'session-completion', taskId, sessionId, ...input }),
-      kind: 'completion-report', summary: `工作会话 ${sessionId} 提交完成说明：${input.summary.trim()}`,
+      kind: 'completion-report', summary: `工作会话提交完成说明：${input.summary.trim()}`,
     }, (task, facts, related) => {
       if (!['idle', 'paused', 'failed'].includes(task.status)) throw new TaskServiceError('INVALID_REQUEST', '任务当前不能提交手动完成说明，请查询最新状态。');
       if (task.humanOnly) throw new TaskServiceError('INVALID_REQUEST', '“我来处理”的任务须由用户确认完成，Agent 不能自行提交完成说明。');

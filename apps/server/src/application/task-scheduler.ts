@@ -1,7 +1,7 @@
 import { satisfiesTaskDependency } from '@multivac/contracts';
 import { randomUUID } from 'node:crypto';
 import { freemem } from 'node:os';
-import type { Task } from '@multivac/contracts';
+import type { Task, TaskStatus } from '@multivac/contracts';
 import type { TaskRunRepository, TaskRuntimeRepository } from '../modules/tasks/task.js';
 import { TaskService } from './task-service.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
@@ -14,6 +14,12 @@ function alive(pid: number): boolean {
 const PRIORITY = { high: 0, medium: 1, low: 2 };
 
 /** 单服务调度所有任务；呈现列数与浏览器连接数不参与资源分配。 */
+/** 排队原因会直接展示给用户，前置任务状态使用中文说法。 */
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  idle: '未开始', queued: '排队中', running: '执行中', waiting: '阻塞', review: '审核中',
+  paused: '已暂停', done: '已完成', cancelled: '已取消', failed: '执行失败', recovery: '恢复待确认',
+};
+
 export class TaskScheduler {
   private scheduled = false;
   private started = false;
@@ -116,7 +122,7 @@ export class TaskScheduler {
       const run = task.currentRunId ? this.runs.get(task.currentRunId) : null;
       if (!run || run.hasStarted || run.stopIntent || run.stopConfirmed || run.ownerId !== this.execution.ownerId) continue;
       const dependency = task.dependencyIds.map((id) => this.tasks.get(id)).find((dep) => !satisfiesTaskDependency(dep.status));
-      if (dependency) { this.waiting(task, `等待前置任务「${dependency.title}」进入审核中或已完成；当前 ${dependency.status}。`); continue; }
+      if (dependency) { this.waiting(task, `等待前置任务「${dependency.title}」进入审核中或已完成；前置任务目前${STATUS_LABELS[dependency.status]}。`); continue; }
       const budget = this.execution.budget(run.rootTaskId ?? task.taskId);
       if (budget.remainingRuns < 1 || !(budget.remainingMillis > 0) || budget.remainingBytes < 1) { void this.execution.stopForBudget(run.runId).catch(() => undefined); continue; }
       const conflict = run.directory && this.runs.active().some((other) => other.runId !== run.runId && other.directory?.path === run.directory?.path);
