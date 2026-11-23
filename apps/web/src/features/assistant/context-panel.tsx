@@ -84,8 +84,8 @@ export function ContextPanel({ context }: { context: SessionContext }) {
   const operation = context.operation;
   const ratio = usageRatio(current);
   const level = usageLevel(ratio);
-  // 入口只给比例；比例不可得时退回 token 数，再退回占位符。
-  const label = ratio !== null ? percent(ratio) : current && current.tokens !== null ? number(current.tokens) : '—';
+  // 入口只给比例；比例不可得时退回 token 数，未知时只留圆环，不显示占位短横线。
+  const label = ratio !== null ? percent(ratio) : current && current.tokens !== null ? number(current.tokens) : '';
   const title = !current || current.tokens === null ? '上下文占用未知'
     : `已用 ${number(current.tokens)} / ${number(current.contextWindow)} token${context.stale ? '（已过期）' : ''}`;
   // 来源一行只回答“哪个模型、何时统计”；统计口径不再向用户展开。
@@ -103,7 +103,7 @@ export function ContextPanel({ context }: { context: SessionContext }) {
     }
   }}>
     <summary aria-label="会话上下文" ref={trigger} title={title} data-level={level} data-stale={context.stale || undefined}>
-      <UsageRing ratio={ratio} /><span className="context-label">{label}</span>
+      <UsageRing ratio={ratio} />{label && <span className="context-label">{label}</span>}
     </summary>
     <div ref={popup} className="context-panel-content" aria-label="会话上下文详情" data-level={level}>
       <div className="context-panel-heading"><strong>上下文</strong>
