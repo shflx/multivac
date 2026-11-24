@@ -106,7 +106,8 @@ test('连续同一发言人收紧间距并省去重复头像', async ({ page, re
   expect(gap).toBeLessThan(22);
 });
 
-test('运行中上翻阅读不被拉回；自己发送后回到底部并持续跟随', async ({ page, request }) => {
+test('360px 下运行中上翻阅读不被拉回，发送后恢复跟随', async ({ page, request }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/');
   const draft = page.getByLabel('Multivac 草稿');
   await expect(draft).toBeEditable();
@@ -132,14 +133,14 @@ test('运行中上翻阅读不被拉回；自己发送后回到底部并持续�
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeCloseTo(readingTop, 0);
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
 
   // 自己发送后回到底部，并继续跟随后续内容。
   await draft.fill('发送后恢复跟随');
   await page.getByLabel('发送消息').click();
   await expect(page.locator('article.chat-row.user').filter({ hasText: '发送后恢复跟随' })).toHaveCount(1);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
   await publishDelta(request, 'assistant:e2e:after-send', '\n发送后的新内容'.repeat(40));
   await expect(page.locator('article.chat-row.assistant').filter({ hasText: '发送后的新内容' })).toHaveCount(1);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
@@ -178,7 +179,7 @@ test('轨迹内容与可视区尺寸变化时继续贴底，上翻后保留阅�
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   await expect(trace).not.toHaveAttribute('open', '');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
 
   // 同一轮轨迹在窄侧栏展开时，长路径不能撑宽说明与工具行。
