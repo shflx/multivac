@@ -6749,10 +6749,31 @@ svg {
 .palette-text strong, .palette-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-text strong { font-size: var(--t-sm); font-weight: 600; }
 .palette-text small { font-size: var(--t-xs); color: var(--muted); }
-.palette-text mark { background: var(--accent-muted); color: inherit; }
+.palette-text mark { padding: 0 1px; border-radius: 2px; background: var(--accent-muted); color: inherit; font-weight: 600; }
+/* 与侧栏一致：终端标题等宽，右侧预设徽标与栏位编号沿用侧栏样式。 */
+.palette-text .palette-terminal-title { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-weight: 450; }
+.palette-meta .terminal-badge { width: 18px; height: 16px; font-size: 9px; }
+.palette-meta .terminal-badge svg { width: 11px !important; height: 11px !important; }
+
+/* 快速跳转面板：统一紧凑单行、轻字重与清晰分组边界，与工作区侧栏视觉一致。 */
+.palette.quick-switcher .palette-group { padding: 6px 10px 4px; font-weight: 500; }
+.palette.quick-switcher .palette-list > li:not(:first-child) > .palette-group { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--n-100); }
+.palette.quick-switcher .palette-item { min-height: 36px; gap: 10px; padding: 6px 10px; }
+.palette.quick-switcher .palette-icon { width: 24px; height: 24px; flex-basis: 24px; border-radius: var(--r-sm); }
+.palette.quick-switcher .palette-icon svg { width: 14px; height: 14px; }
+.palette.quick-switcher .palette-text { flex-direction: row; align-items: baseline; gap: 8px; }
+.palette.quick-switcher .palette-title { flex: 0 1 auto; }
+.palette.quick-switcher .palette-text strong { font-weight: 450; }
+.palette.quick-switcher .palette-item.selected .palette-text strong { font-weight: 500; }
+.palette.quick-switcher .palette-text small { flex: 1 1 auto; min-width: 0; color: var(--faint); font-size: var(--t-xs); }
+.palette.quick-switcher .session-status-badge.unread { color: var(--accent-focus); }
+.palette.quick-switcher .session-status-badge.unread > svg { width: 6px; height: 6px; flex-basis: 6px; }
+/* “当前”跟在标题后作为浅色小字，不占右侧位置。 */
+.palette-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.palette-title strong { min-width: 0; }
+.palette-current { flex-shrink: 0; color: var(--faint); font-size: var(--t-xs); font-style: normal; }
 .palette-meta { display: flex; align-items: center; gap: 8px; color: var(--faint); }
-.palette-pill { font-style: normal; font-size: var(--t-xs); }
-.palette-meta kbd, .palette-foot kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; font-size: var(--t-xs); background: var(--surface); color: var(--muted); }
+.palette-foot kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; font-size: var(--t-xs); background: var(--surface); color: var(--muted); }
 .palette-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 16px; color: var(--muted); font-size: var(--t-sm); }
 .palette-empty strong { overflow-wrap: anywhere; max-width: 100%; }
 .palette-foot { display: flex; align-items: center; gap: 18px; flex-shrink: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: var(--t-xs); color: var(--faint); }

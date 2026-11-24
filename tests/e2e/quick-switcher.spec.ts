@@ -83,7 +83,7 @@ test('侧栏收起时顶部展示最近五个真实会话，按活动排序并�
   await expect(rail).toBeHidden();
   await page.keyboard.press('ControlOrMeta+K');
   await expect(palette.getByRole('option')).toHaveCount(6);
-  await expect(palette.locator('.palette-group').first()).toHaveText('最近会话5');
+  await expect(palette.locator('.palette-group').first()).toHaveText('最近会话');
   const titles = palette.getByRole('option').locator('strong');
   await expect(titles).toHaveText(['最近跳转 0', '最近跳转 5', '最近跳转 4', '最近跳转 3', '最近跳转 2', '最近跳转 1']);
   await expect(palette.getByRole('option').nth(1)).toContainText('跳转项目');

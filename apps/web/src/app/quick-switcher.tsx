@@ -1,7 +1,7 @@
-import { terminalWorkspaceId } from '@multivac/contracts';
-import { MessageSquare, Search, SquareTerminal, X, ListTodo, type LucideIcon } from 'lucide-react';
+import { terminalWorkspaceId, type TerminalPreset } from '@multivac/contracts';
+import { Search, X, ListTodo, type LucideIcon } from 'lucide-react';
 import { useTerminals } from '../features/terminals/terminals-provider.js';
-import { PRESET_LABELS } from '../features/terminals/terminal-presentation.js';
+import { PRESET_LABELS, TerminalBadge } from '../features/terminals/terminal-presentation.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useWorkspaceSessions, useWorkspaces } from '../features/workspace/workspace-sessions-provider.js';
@@ -13,9 +13,13 @@ import { MANAGEMENT_NAV, type ManagementPageId } from './management-nav.js';
 import { CommandPalette, PaletteFooter } from './command-palette.js';
 import { recentJumpItems, searchJumpItems } from './jump-search.js';
 
+/**
+ * 会话与终端条目与工作区侧栏保持同一风格：左侧不放图标，终端以等宽标题与右侧预设徽标区分；
+ * 当前所在项以标题后的浅色“当前”标明，不占右侧位置。管理页面与任务仍以图标区分类别。
+ */
 interface JumpItem {
   id: string; label: string; hint: string; detail: string; group: string; groupId: string; current: boolean; activity?: number;
-  icon: LucideIcon; keywords?: readonly string[]; sessionId?: string; run: () => void;
+  icon?: LucideIcon; keywords?: readonly string[]; sessionId?: string; preset?: TerminalPreset; run: () => void;
 }
 const PAGE_KEYWORDS: Record<ManagementPageId, string[]> = { skills: ['Skill', '技能', '能力'],
   reading: ['书架', '书伴', '读书', 'reading'],
@@ -51,10 +55,9 @@ export function QuickSwitcher({ management, page, view, onSession, onTerminal, o
     id: item.id, label: item.label, hint: group.label, detail: group.label, group: group.label, groupId: group.id, icon: item.icon,
     current: page === item.id, keywords: PAGE_KEYWORDS[item.id], run: () => onPage(item.id),
   }))) : groups.flatMap((group) => (sessions ?? []).filter((session) => session.workspaceId === group.workspaceId && session.archivedAt === null && !session.taskId).slice().reverse().map((session) => {
-    const slot = view?.scene?.slots.indexOf(session.sessionId) ?? -1;
     return {
       id: session.sessionId, sessionId: session.sessionId, label: session.title, hint: group.name,
-      detail: slot >= 0 ? `第 ${slot + 1} 栏` : '', group: group.name, groupId: group.workspaceId, icon: MessageSquare,
+      detail: '', group: group.name, groupId: group.workspaceId,
       activity: Date.parse(session.lastActivityAt ?? session.createdAt),
       current: view?.scene?.focusedSessionId === session.sessionId, keywords: ['工作会话', group.name],
       run: () => onSession(session.workspaceId, session.sessionId),
@@ -65,8 +68,8 @@ export function QuickSwitcher({ management, page, view, onSession, onTerminal, o
   const terminalItems: JumpItem[] = management || !onTerminal ? [] : groups.flatMap((group) => terminals
     .filter((terminal) => terminalWorkspaceId(terminal) === group.workspaceId && !terminal.closedAt)
     .map((terminal) => ({
-      id: `terminal:${terminal.terminalId}`, label: terminal.title, hint: group.name, detail: PRESET_LABELS[terminal.preset.kind],
-      group: group.name, groupId: group.workspaceId, icon: SquareTerminal, activity: Date.parse(terminal.lastActivityAt),
+      id: `terminal:${terminal.terminalId}`, label: terminal.title, hint: group.name, detail: '', preset: terminal.preset,
+      group: group.name, groupId: group.workspaceId, activity: Date.parse(terminal.lastActivityAt),
       current: view?.workspaceId === group.workspaceId && view.terminalId === terminal.terminalId,
       keywords: ['终端', PRESET_LABELS[terminal.preset.kind], terminal.preset.kind, group.name],
       run: () => onTerminal(group.workspaceId, terminal.terminalId),
@@ -123,17 +126,17 @@ function QuickPalette({ items, recent, title, scope, error, onClose }: { items: 
     return () => window.removeEventListener('keydown', keydown, true);
   }, []);
   return <CommandPalette title={title} onClose={close} dialogRef={dialogRef}>
-    <div className="palette-search"><Search aria-hidden="true" /><input ref={inputRef} role="combobox" aria-label={`搜索${scope === '管理' ? '页面' : '会话'}`} aria-expanded="true" aria-controls={listId} aria-activedescendant={shown[index] ? `${listId}-${shown[index]!.id}` : undefined} placeholder={`搜索${scope === '管理' ? '页面' : '会话'}`} value={query} onChange={(event) => { setQuery(event.target.value); setSelected(null); }} />
+    <div className="palette-search"><Search aria-hidden="true" /><input ref={inputRef} role="combobox" aria-label={`搜索${scope === '管理' ? '页面' : '会话'}`} aria-expanded="true" aria-controls={listId} aria-activedescendant={shown[index] ? `${listId}-${shown[index]!.id}` : undefined} placeholder={scope === '管理' ? '搜索页面或任务…' : '搜索会话、终端或任务…'} value={query} onChange={(event) => { setQuery(event.target.value); setSelected(null); }} />
       {query && <button type="button" className="icon-button" aria-label="清空搜索" onClick={() => { setQuery(''); setSelected(null); inputRef.current?.focus(); }}><X /></button>}<span className="palette-scope">{scope}</span>
     </div>
     {shown.length ? <ul className="palette-list" ref={listRef} id={listId} role="listbox" aria-label={title}>
       {shown.map((item, position) => {
         const Icon = item.icon;
         return <li key={item.id} role="presentation">
-          {!query.trim() && item.groupId !== shown[position - 1]?.groupId && <div className="palette-group"><span>{item.group}</span><span>{shown.filter((entry) => entry.groupId === item.groupId).length}</span></div>}
+          {!query.trim() && item.groupId !== shown[position - 1]?.groupId && <div className="palette-group"><span>{item.group}</span></div>}
           <button type="button" role="option" id={`${listId}-${item.id}`} className={`palette-item${position === index ? ' selected' : ''}`} aria-selected={position === index} onMouseEnter={() => setSelected(item.id)} onClick={() => pick(item)}>
-            <span className="palette-icon"><Icon /></span><span className="palette-text"><strong><Highlight text={item.label} query={query} /></strong><small><Highlight text={query.trim() ? item.hint : item.detail} query={query} /></small></span>
-            <span className="palette-meta">{item.sessionId && <SessionStatusBadge sessionId={item.sessionId} />}{item.current && <em className="palette-pill">当前</em>}{position === index && <kbd>↵</kbd>}</span>
+            {Icon && <span className="palette-icon"><Icon /></span>}<span className="palette-text"><span className="palette-title"><strong className={item.preset ? 'palette-terminal-title' : undefined}><Highlight text={item.label} query={query} /></strong>{item.current && <em className="palette-current">当前</em>}</span>{(query.trim() ? item.hint : item.detail) && <small><Highlight text={query.trim() ? item.hint : item.detail} query={query} /></small>}</span>
+            <span className="palette-meta">{item.sessionId && <SessionStatusBadge sessionId={item.sessionId} />}{item.preset && <TerminalBadge preset={item.preset} />}</span>
           </button>
         </li>;
       })}
