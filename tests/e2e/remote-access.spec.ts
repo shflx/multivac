@@ -147,3 +147,37 @@ test('精简Provider树中目录授权可拒绝，卡片不初始化工作区且
   await expect(page.locator('.authorization-card').last()).toContainText('拒绝');
   expect(paths.filter(path => !allowedClientPath(path))).toEqual([]); expect(errors).toEqual([]);
 });
+
+test('360px 任务提示语仅填草稿，创建确认留在对话，任务引用是状态文字', async ({ page, request }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await remoteIdentity(page);
+  await page.goto('/');
+  await login(page);
+  const draft = page.getByLabel('Multivac 草稿');
+  const send = page.getByRole('button', { name: '发送消息', exact: true });
+  const prompts = page.getByRole('group', { name: '任务提示语' });
+  const pending = page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '待处理', exact: true });
+  let sends = 0;
+  page.on('request', r => { if (new URL(r.url()).pathname === '/api/assistant/turns' && r.method() === 'POST') sends++; });
+  await prompts.getByRole('button', { name: '新建任务', exact: true }).click();
+  await expect(draft).toHaveValue(/创建任务确认卡/);
+  expect(sends).toBe(0);
+  const title = '移动端整理任务', goal = '整理选定摘要';
+  await draft.fill(`内部工具：propose_create_task ${JSON.stringify({ title, goal })}`);
+  await send.click();
+  const card = page.locator('.proposal-card.pending').filter({ hasText: title });
+  await expect(card).toContainText(goal);
+  await expect(pending).toBeVisible();
+  await card.getByRole('button', { name: '创建任务', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  const { tasks: [task] } = await (await request.get(`${fakeApiRoot}/api/tasks?query=${encodeURIComponent(title)}`)).json();
+  expect(task.status).toBe('idle');
+  await prompts.getByRole('button', { name: '启动任务', exact: true }).click();
+  await expect(draft).toHaveValue(/启动这项任务/);
+  expect(sends).toBe(1);
+  await draft.fill(`内部工具：get_task ${JSON.stringify({ taskId: task.taskId })}\n内部工具：control_task ${JSON.stringify({ taskId: task.taskId, revision: task.revision, action: 'start' })}`);
+  await send.click();
+  await expect(page.locator('.markdown-body .object-link').filter({ hasText: title }).last()).toHaveText(/移动端整理任务（.+）/);
+  await expect(page.getByRole('button', { name: /移动端整理任务（.+）/ })).toHaveCount(0);
+  await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs?.length).toBe(1);
+});

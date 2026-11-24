@@ -1,4 +1,5 @@
 import { Type } from 'typebox';
+import { TaskStatusSchema } from './task-status.js';
 import { ManagementPageIdSchema } from './management-pages.js';
 
 /**
@@ -234,7 +235,7 @@ const RefLabel = Type.String({ minLength: 1, maxLength: 200 });
 
 /** 结果中涉及的对象：前端据此把回复与回执中的对象渲染为可以打开的链接。 */
 export const AssistantToolObjectRefSchema = Type.Union([
-  Type.Object({ kind: Type.Literal('task'), taskId: RefId, label: RefLabel }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal('task'), taskId: RefId, label: RefLabel, status: Type.Optional(TaskStatusSchema) }, { additionalProperties: false }),
   Type.Object(
     { kind: Type.Literal('workspace'), workspaceId: RefId, label: RefLabel },
     { additionalProperties: false },

@@ -1,4 +1,4 @@
-import type { TaskEvent } from '@multivac/contracts';
+import type { TaskEvent, TaskStatus } from '@multivac/contracts';
 
 /** 执行过程中的技术记录：服务于恢复与审计，不作为进展展示。 */
 const HIDDEN_KINDS = new Set(['progress-resumed', 'assistant.tool.ended', 'progress-observation', 'preparing', 'prepared', 'dispatching', 'settled']);
@@ -13,8 +13,8 @@ const FIELD_LABELS: Record<string, string> = {
   parentTaskId: '父任务', dependencyIds: '前置任务', acceptance: '验收', acceptanceMode: '验收方式',
   acceptanceCriteria: '验收标准', humanOnly: '处理方', agentId: '执行智能体', budget: '执行额度', skill: '技能',
 };
-/** 旧排队原因里的前置任务状态码。 */
-const STATUS_LABELS: Record<string, string> = {
+/** 任务事实中的状态与展示文字。 */
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   idle: '未开始', queued: '排队中', running: '执行中', waiting: '阻塞', review: '审核中',
   paused: '已暂停', done: '已完成', cancelled: '已取消', failed: '执行失败', recovery: '恢复待确认',
 };
@@ -38,7 +38,7 @@ function describe(event: TaskEvent): string | null {
   }
   return event.summary
     // 旧记录带有内部状态码，对用户没有意义。
-    .replace(/；当前 ([a-z-]+)。$/, (_, status: string) => STATUS_LABELS[status] ? `；前置任务目前${STATUS_LABELS[status]}。` : '。')
+    .replace(/；当前 ([a-z-]+)。$/, (_, status: string) => Object.hasOwn(TASK_STATUS_LABELS, status) ? `；前置任务目前${TASK_STATUS_LABELS[status as TaskStatus]}。` : '。')
     // 受理类记录是系统口吻，改成动作本身。
     .replace(/^已补充执行额度，受理任务继续请求。$/, '补充执行额度并继续任务')
     .replace(/^已受理任务(启动|暂停|继续|取消)请求。$/, '$1任务')

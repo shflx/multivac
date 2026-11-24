@@ -1,6 +1,6 @@
 import { useRemoteConversation } from './remote-context.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type {
   AssistantQuote,
   AssistantToolObjectRef,
@@ -11,6 +11,8 @@ import type {
 import { useConfirm } from '../../components/confirm-card.js';
 import { restoreNoticeText } from '../workspace/temp-retention.js';
 import { useWorkspaceSessions, useWorkspaceStores, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
+import { TASK_STATUS_LABELS } from '../tasks/task-event-presentation.js';
+import type { ToolExecution } from './tool-executions.js';
 import { useTasks } from '../tasks/tasks-provider.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, validBookLocation, validBookReference, type BookReference, type BookLocation } from '@multivac/contracts';
 import { getBook } from '../../data/reading-api.js';
@@ -178,9 +180,30 @@ function useLinkedObject(target: ObjectLinkTarget): { title: string; archived: b
  * 一个对象链接。能核对到对象时是按钮（样式像链接），否则只显示文字。
  * variant：inline 用在回复正文里；chip 用在运行轨迹工具行上。
  */
+type TaskReference = Extract<AssistantToolObjectRef, { kind: 'task' }>;
+const RemoteTaskReferenceContext = createContext<ReadonlyMap<string, TaskReference> | null>(null);
+
+/** 只使用对话内已返回的任务事实，不读取任务接口。状态是最近一次工具查询或操作的快照。 */
+export function RemoteTaskReferences({ records, children }: { records: readonly ToolExecution[] | undefined; children: ReactNode }) {
+  const references = useMemo(() => {
+    const latest = new Map<string, { cursor: number; ref: TaskReference }>();
+    for (const record of records ?? []) {
+      const cursor = Number(record.cursor);
+      for (const ref of record.result?.refs ?? []) {
+        if (ref.kind === 'task' && ref.status && cursor >= (latest.get(ref.taskId)?.cursor ?? 0)) latest.set(ref.taskId, { cursor, ref });
+      }
+    }
+    return new Map([...latest].map(([id, entry]) => [id, entry.ref]));
+  }, [records]);
+  return <RemoteTaskReferenceContext.Provider value={references}>{children}</RemoteTaskReferenceContext.Provider>;
+}
+
 export function ObjectLink(props: { target: ObjectLinkTarget; children: ReactNode; variant?: 'inline' | 'chip' }) {
   const remote = useRemoteConversation();
-  return remote ? <span className="object-link unavailable">{props.children}</span> : <LocalObjectLink {...props} />;
+  const references = useContext(RemoteTaskReferenceContext);
+  if (!remote) return <LocalObjectLink {...props} />;
+  const task = props.target.kind === 'task' ? references?.get(props.target.id) : undefined;
+  return <span className="object-link unavailable">{task?.status ? `${task.label}（${TASK_STATUS_LABELS[task.status]}）` : props.children}</span>;
 }
 
 function LocalObjectLink({ target, children, variant = 'inline' }: {

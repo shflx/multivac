@@ -329,3 +329,43 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
     assert.equal((await http(f.port, '/api/tasks')).status, 200);
   } finally { for (const stream of streams) stream.close(); await f.close(); }
 });
+
+test('已登录的远程轮次经现有工具创建和启动任务', { skip: process.platform !== 'darwin' }, async () => {
+  const f = await fixture();
+  try {
+    const login = await f.login();
+    assert.equal(login.status, 200);
+    const headers = f.remote(login.cookie);
+    const send = async (commandId: string, tool: string, input: unknown) => {
+      const response = await http(f.port, '/api/assistant/turns', 'POST', {
+        commandId, assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, contextRefs: [],
+        text: `内部工具：${tool} ${JSON.stringify(input)}`,
+      }, headers);
+      assert.ok([200, 202].includes(response.status), JSON.stringify(response.body));
+    };
+    await send('remote-task-create', 'create_task', { title: '手机试办任务', goal: '整理一段测试摘要' });
+    const deadline = Date.now() + 5000;
+    let created = await http(f.port, '/api/assistant/commands/remote-task-create', 'GET', undefined, headers);
+    while (created.body.status !== 'terminal' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      created = await http(f.port, '/api/assistant/commands/remote-task-create', 'GET', undefined, headers);
+    }
+    assert.equal(created.body.receipt?.terminalOutcome, 'succeeded');
+    const task = f.app.tasks.list({ query: '手机试办任务' }).tasks[0]!;
+    assert.equal(task.goal, '整理一段测试摘要');
+    assert.equal(task.status, 'idle');
+    assert.equal((await http(f.port, '/api/__e2e/assistant/prompt-completion/arm', 'POST', {})).status, 200);
+    await send('remote-task-start', 'control_task', { taskId: task.taskId, revision: task.revision, action: 'start' });
+    const runningDeadline = Date.now() + 5000;
+    while (f.app.tasks.get(task.taskId).status !== 'running' && Date.now() < runningDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(f.app.tasks.get(task.taskId).status, 'running');
+    assert.equal(f.app.tasks.detail(task.taskId).runs?.length, 1);
+    assert.equal((await http(f.port, '/api/tasks', 'GET', undefined, headers)).status, 403);
+  } finally {
+    await http(f.port, '/api/__e2e/assistant/prompt-completion/release', 'POST', {});
+    await f.app.taskExecution.idle();
+    await f.close();
+  }
+});

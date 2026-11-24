@@ -29,7 +29,7 @@ test('任务查询工具读取真实存储并返回稳定对象、分页和空�
     if (!listing.ok) return;
     assert.equal(Check(AssistantToolResultSchema, listing.result), true);
     assert.match(listing.content, /共 2 项，当前 1 项；下一页 offset：1/);
-    assert.deepEqual(listing.result.refs[0], { kind: 'task', taskId: first.taskId, label: first.title });
+    assert.deepEqual(listing.result.refs[0], { kind: 'task', taskId: first.taskId, label: first.title, status: first.status });
     assert.deepEqual(parseMultivacObjectLink(`multivac://task/${first.taskId}`), { kind: 'task', id: first.taskId });
     const detail = await invoke('get_task', { taskId: first.taskId });
     assert.equal(detail.ok, true);

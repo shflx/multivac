@@ -613,6 +613,7 @@ export function App() {
                   onIncomingQuoteHandled={() => setHandoff(null)}
                   active={assistantVisible && !mobileInbox}
                   focusOnActivate={!narrow}
+                  mobileTaskPrompts={narrow}
                   onManageModels={() => openManagementPage('models')}
                 />
               </div>

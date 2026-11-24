@@ -47,3 +47,5 @@
   :is(.app-shell.narrow, .remote-entry.mobile-shell) .message-actions { height: 44px; }
   :is(.app-shell.narrow, .remote-entry.mobile-shell) .message-actions button { width: 44px; height: 44px; }
 }
+.mobile-task-prompts { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.mobile-task-prompts > button { flex: 1; padding: 4px 8px; white-space: nowrap; }

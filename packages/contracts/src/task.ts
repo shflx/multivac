@@ -7,13 +7,10 @@ import { ArtifactVersionSchema } from './artifact.js';
 import { DEFAULT_TASK_BUDGET_MILLIS } from './preferences.js';
 import { AgentIdSchema } from './agent.js';
 
+import { TaskStatusSchema, type TaskStatus } from './task-status.js';
+export { TaskStatusSchema, type TaskStatus } from './task-status.js';
+
 export const TaskIdSchema = Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' });
-export const TaskStatusSchema = Type.Union([
-  Type.Literal('idle'), Type.Literal('queued'), Type.Literal('running'),
-  Type.Literal('waiting'), Type.Literal('review'), Type.Literal('paused'),
-  Type.Literal('done'), Type.Literal('cancelled'), Type.Literal('failed'), Type.Literal('recovery'),
-]);
-export type TaskStatus = Type.Static<typeof TaskStatusSchema>;
 /** 审核中表示已经交付，可放行依赖，但不表示审核通过或子任务已完成。 */
 export function satisfiesTaskDependency(status: TaskStatus): boolean {
   return status === 'review' || status === 'done';

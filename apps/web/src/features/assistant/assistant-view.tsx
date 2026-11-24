@@ -115,6 +115,7 @@ interface AssistantViewProps {
   variant?: 'page' | 'panel' | 'sidebar';
   /** 面板成为当前会话时是否把焦点交给输入区；首页总是如此，侧栏只恢复用户操作过的焦点。 */
   focusOnActivate?: boolean;
+  mobileTaskPrompts?: boolean;
   /**
    * 输入区收成一行入口（工作区并排时的非当前会话）。有未发送草稿或引用时仍保持展开，
    * 避免藏起用户写了一半的内容。
@@ -148,6 +149,12 @@ interface AssistantViewProps {
   focusRequest?: number;
   onManageModels?: () => void;
 }
+
+const MOBILE_TASK_PROMPTS = [
+  ['新建任务', '请为以下目标准备一张创建任务确认卡，让我先核对任务名称和目标：'],
+  ['启动任务', '请查询最新状态并启动这项任务：'],
+  ['进行中的任务', '请列出进行中的任务，告诉我各自的名称和当前状态。'],
+] as const;
 
 function rootClassName(variant: NonNullable<AssistantViewProps['variant']>): string {
   if (variant === 'sidebar') return 'assistant-page multivac-panel sidebar';
@@ -199,7 +206,7 @@ export function AssistantView({ sessionId = GLOBAL_ASSISTANT_SESSION_ID, ...prop
  */
 function AssistantSessionView({
   session, active = true, variant = 'page', focusOnActivate = variant === 'page',
-  collapseComposer = false, composerLabel = 'Multivac', context = null, allowAgentSelection = false, taskId = null,
+  mobileTaskPrompts = false, collapseComposer = false, composerLabel = 'Multivac', context = null, allowAgentSelection = false, taskId = null,
   onHandToMultivac, onDrillDown, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, onManageModels,
   readCurrentView, sessionContext,
 }: Omit<AssistantViewProps, 'sessionId'> & {
@@ -1150,6 +1157,11 @@ function AssistantSessionView({
               )}
               {isCoordinator && <FileDraftPreview draft={session.fileDraft} disabled={submitting || Boolean(session.pendingSubmission?.unknown)} />}
               <ImageDraftPreview draft={session.imageDraft} sessionId={session.sessionId} />
+              {mobileTaskPrompts && isCoordinator && <div className="mobile-task-prompts" aria-label="任务提示语" role="group">
+                {MOBILE_TASK_PROMPTS.map(([label, prompt]) => <button key={label} type="button" className="secondary-button"
+                  disabled={Boolean(pageState.draft.trim()) || !modelState.loaded || submitting || Boolean(session.pendingSubmission?.unknown)}
+                  onClick={() => { skillPicker.update(prompt); composerRef.current?.focus({ preventScroll: true }); }}>{label}</button>)}
+              </div>}
               <div className="composer-inline-input">
               {allowAgentSelection && !isCoordinator && !remote && <div className="composer-agent-slot" ref={setAgentMentionTarget} />}
               <textarea

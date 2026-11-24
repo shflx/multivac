@@ -6,6 +6,7 @@ import { ConfirmProvider } from '../components/confirm-card.js';
 import { AccessIdentityError, loginRemote, logoutRemote, readAccessIdentity, type AccessIdentity } from '../data/access-api.js';
 import { AssistantSessionsProvider, useAssistantSession } from '../features/assistant/assistant-session.js';
 import { AssistantView } from '../features/assistant/assistant-view.js';
+import { RemoteTaskReferences } from '../features/assistant/object-links.js';
 import { RemoteConversationContext } from '../features/assistant/remote-context.js';
 import { GlobalEventsProvider } from '../features/events/global-events-provider.js';
 import { ProposalsProvider, useProposalsStore } from '../features/proposals/proposals-provider.js';
@@ -146,6 +147,8 @@ function RemoteConversation({ active, narrow }: { active: boolean; narrow: boole
     return () => { disposed = true; window.clearInterval(timer); };
   }, [proposals]);
   return <div className="remote-conversation" hidden={!active}>
-    <AssistantView active={active} focusOnActivate={!narrow} />
+    <RemoteTaskReferences records={entry?.session.toolExecutions}>
+      <AssistantView active={active} focusOnActivate={!narrow} mobileTaskPrompts={narrow} />
+    </RemoteTaskReferences>
   </div>;
 }
