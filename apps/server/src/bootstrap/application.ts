@@ -1443,7 +1443,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     },
     createSession(item, snapshot) {
       const sessionId = item.sessionId!;
-      store.sessions.insertIfAbsent({ sessionId, title: `${item.snapshot.name} · ${item.source === 'manual' ? '手动' : item.localTime}`, kind: 'work', workspaceId: snapshot.workspaceId,
+      // 标题用可读的计划时间（如“11月18日 09:00”）；原始本地时间仍保存在运行记录中。
+      const [, month, day, time] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/u.exec(item.localTime) ?? [];
+      const when = item.source === 'manual' ? '手动' : month ? `${Number(month)}月${Number(day)}日 ${time}` : item.localTime;
+      store.sessions.insertIfAbsent({ sessionId, title: `${item.snapshot.name} · ${when}`, kind: 'work', workspaceId: snapshot.workspaceId,
         createdAt: new Date().toISOString(), workingDirectory: snapshot.workingDirectory, initialModel: snapshot.agentExecution.model });
       workingDirectories.prepare(snapshot.workingDirectory);
       workbenchEvents.publish({ type: 'session.changed', origin: UNKNOWN_CHANGE_ORIGIN, change: 'created', session: workspaceSessionService.get(sessionId) });
