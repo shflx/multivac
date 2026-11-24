@@ -13,6 +13,7 @@ import { ComposerAddMenu } from './composer-add-menu.js';
 import { useSkillPicker } from '../skills/skill-picker.js';
 import {
   ArrowRight,
+  ArrowUpRight,
   CircleCheck,
   ChevronRight,
   ChevronUp,
@@ -692,14 +693,14 @@ function AssistantSessionView({
     const sourceSessionId = quote.sourceSessionId;
     const crossSession = sourceSessionId && sourceSessionId !== session.sessionId;
     if (crossSession && (!quoteNavigation || remote)) return null;
-    return <button className="quote-location" type="button" onClick={() => {
+    return <button className="quote-location" type="button" aria-label="定位引用来源" title="定位引用来源" onClick={() => {
       setQuoteLocationError('');
       if (crossSession) {
         void quoteNavigation?.openQuoteLocation({ ...quote, sourceSessionId }).catch(() => setQuoteLocationError('无法打开来源会话。'));
       } else {
         setQuoteTarget(quote);
       }
-    }}>定位引用来源</button>;
+    }}><ArrowUpRight aria-hidden="true" /></button>;
   }
 
   const RunIcon = runFeedback.phase === 'authorization'
@@ -1114,17 +1115,20 @@ function AssistantSessionView({
               {pageState.quote && (
                 <div className="composer-quote">
                   <Quote aria-hidden="true" />
-                  <div>
-                    <span>引用选中内容</span>
+                  <div className="composer-quote-body">
+                    <span className="sr-only">引用选中内容</span>
                     {quoteSourceTitle(pageState.quote) && (
                       <small className="quote-source">来自「{quoteSourceTitle(pageState.quote)}」</small>
                     )}
-                    <p>{pageState.quote.sourceKind === 'file' && pageState.quote.quoteKind === 'source' ? '文件来源（发送时核对，不附加全文）' : pageState.quote.text}</p>{pageState.quote.sourceKind === 'book' && <BookReferenceLink reference={pageState.quote.sourceBook} />}
-                    {quoteLocation(pageState.quote)}
+                    <p>{pageState.quote.sourceKind === 'file' && pageState.quote.quoteKind === 'source' ? '文件来源（发送时核对，不附加全文）' : pageState.quote.text}</p>
+                    {pageState.quote.sourceKind === 'book' && <BookReferenceLink reference={pageState.quote.sourceBook} />}
                   </div>
-                  <button type="button" aria-label="移除引用" title="移除引用" onClick={removeQuote}>
-                    <X aria-hidden="true" />
-                  </button>
+                  <div className="composer-quote-actions">
+                    {quoteLocation(pageState.quote)}
+                    <button type="button" className="composer-quote-remove" aria-label="移除引用" title="移除引用" onClick={removeQuote}>
+                      <X aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               )}
               {quoteError && (
