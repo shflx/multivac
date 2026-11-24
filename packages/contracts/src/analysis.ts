@@ -31,3 +31,10 @@ export interface AnalysisNotebook extends AnalysisSummary {
   notes: AnalysisNoteSummary[];
   conversationId: string;
 }
+
+export interface AnalysisProject {
+  id: string;
+  name: string;
+  directories: string[];
+  resourceCount: number;
+}

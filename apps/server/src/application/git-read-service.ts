@@ -24,8 +24,9 @@ export interface GitReadOptions {
 function fail(message: string): never { throw new TaskServiceError('INVALID_REQUEST', message); }
 
 /** 只定位当前工作目录的仓库，不向上搜索，也不读取其他工作树中的文件。 */
-export async function workingGitBoundary(directory: string, protectedPaths: readonly string[]): Promise<GitBoundary> {
+export async function workingGitBoundary(directory: string, protectedPaths: readonly string[], allowed?: (path: string) => boolean): Promise<GitBoundary> {
   const denyProtected = async (path: string) => {
+    if (allowed && !allowed(path)) fail('Git 元数据超出允许目录。');
     for (const protectedPath of protectedPaths) {
       const roots = [resolve(protectedPath)];
       try { roots.push(await realpath(protectedPath)); } catch { /* 缺失目录仍按声明路径保护。 */ }

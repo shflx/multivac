@@ -1,3 +1,5 @@
+import { AnalysisProjects } from '../modules/analysis/analysis-projects.js';
+import { analysisProjectRoutes } from '../adapters/http/analysis-project-routes.js';
 import { AnalysisStore } from '../modules/analysis/analysis-store.js';
 import { createAnalysisRequestHandler } from '../adapters/http/analysis-routes.js';
 import { SubagentQueries } from '../application/subagent-queries.js';
@@ -1587,6 +1589,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   // 忙碌时保留事项事务写下的待办，下一轮只核对仍待处理的关联会话。
   const dailySessionObservation = setInterval(() => dailySessions.reconcileSafely(), 2000);
   dailySessionObservation.unref();
+  const analysisProjects = new AnalysisProjects(analysis, projectService, projectResources, taskGit.channel, taskProtectedPaths);
   const server = createMultivacHttpServer({
     terminals,
     schedules,
@@ -1608,7 +1611,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return harness.completeText(model, instructions, text, signal, images);
     }, () => projectService.listProjects().projects),
     notes: notesService,
-    analysis: createAnalysisRequestHandler(analysis),
+    analysis: createAnalysisRequestHandler(analysis, [analysisProjectRoutes(analysisProjects)]),
     noteSecurity,
     noteAccess,
     noteEncryption,

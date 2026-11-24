@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, LockKeyhole, Plus } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisSummary } from '@multivac/contracts';
 import { analysisRequest } from './analysis-api.js';
+import { AnalysisProjectPanel } from './analysis-projects.js';
 import './analysis.css';
 
 const LAST = 'multivac.analysis.last';
@@ -51,6 +52,11 @@ export function AnalysisApp({ active }: { active: boolean }) {
     void operation().catch(reason => setError((reason as Error).message)).finally(() => setBusy(false));
   }
 
+  function changeBook(value: AnalysisNotebook) {
+    setBook(current => current?.id === value.id ? value : current);
+    setItems(items => [value, ...items.filter(item => item.id !== value.id)]);
+  }
+
   function select(id: string) { run(async () => open(await analysisRequest(`/${id}`))); }
 
   function save() {
@@ -90,7 +96,7 @@ export function AnalysisApp({ active }: { active: boolean }) {
           <div className="an-section"><b>资料</b><span>{book.sourceCount}</span></div>
           <p className="an-hint">勾选的资料作为本轮参考，助手按需读取。</p>
           <hr />
-          <div className="an-section"><b>关联项目</b><span>{book.projectCount}</span></div>
+          <AnalysisProjectPanel key={book.id} book={book} onChange={changeBook} />
           <p className="an-lock"><LockKeyhole />助手只读关联项目的文件和 Git 历史，不执行命令，不写文件，不读其他目录。</p>
         </div>
       </aside>
