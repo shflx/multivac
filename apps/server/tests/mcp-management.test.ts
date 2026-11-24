@@ -57,6 +57,30 @@ test('MCP 配置导入不执行、不接受秘密字段，确认停用登记且�
   } finally { await f.dispose(); }
 });
 
+test('远程空 headers 与省略字段产生相同的公开预览', async () => {
+  const f = await fixture();
+  try {
+    const remote = { type: 'http', url: 'http://localhost:3000/api/mcp' };
+    const preview = (commandId: string, source: string, entry: object) => f.request<McpImportPreview[]>('/preview', {
+      commandId, source, config: JSON.stringify({ mcpServers: { demo: entry } }),
+    });
+    const pasted = await preview('pasted', '用户粘贴', { ...remote, headers: {} });
+    const uploaded = await preview('uploaded', '用户上传：mcp.json', { ...remote, headers: {} });
+    const omitted = await preview('omitted', '用户粘贴', remote);
+    for (const result of [pasted, uploaded, omitted]) {
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body[0]?.transport, { kind: 'streamable-http', url: remote.url });
+      assert.equal(result.body[0]?.configVersion, omitted.body[0]?.configVersion);
+    }
+    for (const headers of [null, [], '', { 'X-API-Key': 'synthetic-private' }]) {
+      const rejected = await preview('invalid', '用户粘贴', { ...remote, headers });
+      assert.equal(rejected.status, 400);
+      assert.match(rejected.raw, /headers/u);
+      assert.equal(rejected.raw.includes('synthetic-private'), false);
+    }
+  } finally { await f.dispose(); }
+});
+
 test('MCP 用户凭据入口只回账号事实；错误、公开账本与事件不回显秘密', async () => {
   const f = await fixture();
   try {

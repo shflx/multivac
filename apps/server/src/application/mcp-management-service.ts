@@ -156,8 +156,13 @@ export function parseMcpConfig(config: string): { name: string; transport: McpTr
     entries = Object.entries(object(root.mcpServers)).map(([name, raw]) => {
       const item = object(raw);
       if (item.environmentKeys !== undefined && !Array.isArray(item.environmentKeys)) throw new McpError('invalid-config', '私有环境变量名称必须为数组。', 400);
-      if (Object.keys(item).some(key => !['command', 'args', 'cwd', 'environmentKeys', 'env', 'url', 'type'].includes(key))
+      if (Object.keys(item).some(key => !['command', 'args', 'cwd', 'environmentKeys', 'env', 'url', 'type', 'headers'].includes(key))
         || item.env !== undefined && Object.values(object(item.env)).some(value => value !== '')) throw new McpError('invalid-config', '配置含不支持字段或私有值；请将秘密移到独立账号配置，env 仅可保留空占位。', 400);
+      if (item.headers !== undefined) {
+        if (item.url === undefined || !item.headers || typeof item.headers !== 'object' || Array.isArray(item.headers))
+          throw new McpError('invalid-config', 'headers 必须是远程 MCP 配置中的对象。', 400);
+        if (Object.keys(item.headers).length) throw new McpError('invalid-config', 'headers 含不支持的请求头。', 400);
+      }
       if (item.url !== undefined) {
         if (item.command !== undefined || item.args !== undefined || item.env !== undefined || item.cwd !== undefined || item.environmentKeys !== undefined || !['http', 'streamable-http', 'sse', undefined].includes(item.type as string | undefined)) throw new McpError('invalid-config', '远程 MCP 配置字段冲突。', 400);
         return { name, transport: { kind: item.type === 'sse' ? 'legacy-sse' : 'streamable-http', url: item.url } as McpTransport };
