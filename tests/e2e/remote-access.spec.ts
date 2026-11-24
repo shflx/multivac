@@ -181,3 +181,37 @@ test('360px 任务提示语仅填草稿，创建确认留在对话，任务引�
   await expect(page.getByRole('button', { name: /移动端整理任务（.+）/ })).toHaveCount(0);
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs?.length).toBe(1);
 });
+
+test('360px 模拟键盘缩小可视视口，回到前台续流并重读 Inbox', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await remoteIdentity(page);
+  const initialStream = page.waitForRequest(r => new URL(r.url()).pathname === '/api/events');
+  await page.goto('/');
+  await login(page);
+  await initialStream;
+  const draft = page.getByLabel('Multivac 草稿');
+  const navigation = page.getByRole('navigation', { name: '手机导航' });
+  const composer = page.locator('.assistant-composer');
+  await draft.focus();
+  // 浏览器夹具模拟键盘改变 visualViewport，布局视口仍为 800px。
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, 'height', { configurable: true, value: 490 });
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  await expect(navigation).toBeHidden();
+  await expect.poll(async () => {
+    const bounds = await composer.boundingBox();
+    return bounds ? bounds.y + bounds.height : Infinity;
+  }).toBeLessThanOrEqual(490);
+  await page.evaluate(() => {
+    Reflect.deleteProperty(window.visualViewport!, 'height');
+    window.visualViewport!.dispatchEvent(new Event('resize'));
+  });
+  await expect(navigation).toBeVisible();
+  const continued = page.waitForRequest(r => new URL(r.url()).pathname === '/api/events');
+  const inbox = page.waitForResponse(r => new URL(r.url()).pathname === '/api/inbox' && r.ok());
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  expect(new URL((await continued).url()).searchParams.get('after')).toMatch(/^\d+$/u);
+  await inbox;
+});
