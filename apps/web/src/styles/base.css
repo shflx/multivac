@@ -6690,15 +6690,16 @@ svg {
 .workspace-rail svg, .rail-menu svg { width: 16px; height: 16px; flex-shrink: 0; }
 .nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* 网格列须限定为容器宽度，否则长标题会撑宽整列，省略号失效并被侧栏边缘硬裁。 */
-.rail-group-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 2px; padding-left: 10px; }
-.rail-item { display: flex; align-items: center; height: 34px; border-radius: var(--r-md); transition: background-color 120ms ease; }
+.rail-group-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 2px; padding-left: 22px; }
+.rail-item { position: relative; display: flex; align-items: center; height: 34px; border-radius: var(--r-md); transition: background-color 120ms ease; }
 .rail-item:hover { background: var(--n-100); }
 .rail-item.selected { background: var(--accent-soft); color: var(--accent); }
 .rail-session-open { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font-size: var(--t-sm); }
 .rail-session-open .nav-label { flex: 1; }
 .rail-session-open .rail-owner { flex: 0 1 auto; max-width: 6em; color: var(--muted); }
-.rail-slot { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 18px; width: 18px; height: 18px; border: 1px solid var(--n-200); border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.rail-item.selected .rail-slot { border-color: var(--accent-line); color: var(--accent); }
+/* 栏位编号留在左侧缩进区：纯数字、无底色，居中于缩进留白并与选中块留出间隙；选中行只改为强调色。 */
+.rail-slot { position: absolute; left: -18px; top: 50%; width: 14px; transform: translateY(-50%); color: var(--n-400); font-size: 10px; font-weight: 600; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; transition: color 120ms ease; }
+.rail-item.selected .rail-slot { color: var(--accent); }
 .rail-more { opacity: 0; flex: 0 0 28px; }
 .rail-item:hover .rail-more, .rail-item:focus-within .rail-more, .rail-more[aria-expanded="true"] { opacity: 1; }
 /* 会话导航只呈现处理与阅读状态，不使用任务式的文字徽标。 */
