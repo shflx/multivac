@@ -275,7 +275,10 @@
 .task-card-footer { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 7px 7px 13px; }
 .task-card-footer > .task-actions { flex-shrink: 0; margin-left: auto; gap: 6px; }
 .task-card-meta { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; font-size: 12px; color: var(--muted); }
-.task-card-meta > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+.task-card-meta > span { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; white-space: nowrap; }
+/* 底部一行空间不足时只截断项目名，状态、进度与动作保持完整，不互相压叠。 */
+.task-card-meta > .task-card-project { flex-shrink: 1; min-width: 0; }
+.task-card-project > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* 负责人头像只标记例外处理方：我来处理用强调色，非默认智能体显示名称首字。 */
 .task-card-meta > .task-card-assignee { justify-content: center; flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 600; line-height: 1; }
 .task-card-assignee.human { color: var(--accent); background: var(--accent-soft); }

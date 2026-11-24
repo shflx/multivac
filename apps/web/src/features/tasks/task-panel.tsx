@@ -259,7 +259,6 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     const primary = task.executionTaskId && !['done', 'review', 'cancelled'].includes(task.status) ? button('查看父任务执行', ArrowRight, () => { void navigateTask(task.executionTaskId!); })
         // 人工请求集中在 Inbox 处理；授权经原任务会话处理，会话未就绪时先打开任务。
         : compact && pending ? button(PENDING_ACTIONS[pending.kind], pending.kind === 'review' ? CheckCircle2 : CircleAlert, () => pending.kind === 'authorization' ? task.sessionId ? onOpenSession(task.sessionId) : selectTask(task) : openObject ? void openObject({ kind: 'inbox', id: pending.requestId }) : selectTask(task), { attention: true })
-        : compact && abnormalTask(task) ? button('查看原因', CircleAlert, () => selectTask(task), { attention: true })
         : !compact && pending ? (pending.kind === 'authorization' && task.sessionId ? button('处理授权', CircleAlert, () => onOpenSession(task.sessionId!)) : null)
         : task.humanOnly && !['done', 'cancelled'].includes(task.status) ? button('标记完成', CheckCircle2, () => void confirmHumanCompletion(task))
         : ['idle', 'failed'].includes(task.status) ? button('启动任务', Play, () => void act(task, 'start'), { requiresInputs: true })
@@ -289,7 +288,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     </button>
     {/* 属性与动作共用底部一行；空白处点击同样打开详情，键盘仍走标题按钮。 */}
     <div className="task-card-footer" onClick={(event) => { if (!(event.target as HTMLElement).closest('button')) selectTask(task); }}>
-      <span className="task-card-meta"><TaskAssignee task={task} agents={agents} />{(opening || project === 'all') && <span><Folder />{projectName(task)}</span>}{!hasPending(task) && taskLabel(task, requests) !== columnLabel(taskColumn(task, requests)) && <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>}<TaskChildProgress progress={relations[task.taskId]?.children} /></span>
+      <span className="task-card-meta"><TaskAssignee task={task} agents={agents} />{(opening || project === 'all') && <span className="task-card-project" title={projectName(task)}><Folder /><span>{projectName(task)}</span></span>}{/* 待处理请求已由左侧色条和文字动作表达，不再重复状态文字；异常任务保留状态文字，原因在详情中查看。 */}{!hasPending(task) && taskLabel(task, requests) !== columnLabel(taskColumn(task, requests)) && <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>}<TaskChildProgress progress={relations[task.taskId]?.children} /></span>
       {actions(task, true)}
     </div>
   </article>;
