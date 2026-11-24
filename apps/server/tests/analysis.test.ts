@@ -80,3 +80,38 @@ test('分析项目只读工具核对关联、真实路径与卸载', () => {
     assert.deepEqual([...ANALYSIS_PROJECT_TOOLS, ...ANALYSIS_WEB_TOOLS], ['read_file', 'list_directory', 'search_files', 'read_git', 'read_project_resource', 'web_search', 'web_fetch']);
   } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+import { AnalysisSources } from '../src/modules/analysis/analysis-sources.js';
+import { textPdf } from './fixtures/binary-books.js';
+
+test('资料保存 PDF 页码、空页、勾选和独立网页快照', async () => {
+  const root = mkdtempSync(join(process.cwd(), '.analysis-source-test-'));
+  const store = new AnalysisStore(root);
+  const projects = new AnalysisProjects(store, { listProjects: () => ({ projects: [] }), getProject: () => { throw new Error(); } }, {
+    list: () => ({ resources: [], pinnedChars: 0, pinnedLimit: 0 }), read: () => { throw new Error(); },
+  }, new ControlledGitChannel(), []);
+  let content = '快照 v1';
+  const sources = new AnalysisSources(store, projects, { fetch: async () => JSON.stringify({ url: 'https://example.com', title: '网页', content }) });
+  const signal = new AbortController().signal;
+  try {
+    const book = store.create('资料');
+    const pages = Array.from({ length: 12 }, (_, index) => index === 3 || index === 4 ? '' : `Page ${index + 1}`);
+    const pdf = (await sources.add(book.id, { kind: 'upload', name: 'book.pdf', data: textPdf(pages).toString('base64') }, signal)).sources[0]!;
+    assert.equal(pdf.description, '12 页 · 已提取文字');
+    assert.deepEqual(pdf.emptyPages, [4, 5]);
+    assert.match(sources.read(book.id, pdf.id, 12).text, /Page 12/u);
+    assert.equal(pdf.checked, true);
+    sources.update(book.id, pdf.id, { checked: false });
+    assert.equal(store.get(book.id).sources[0]?.checked, false);
+    assert.throws(() => sources.read(book.id, pdf.id, 1, true), /取消勾选/u);
+    const page = (await sources.add(book.id, { kind: 'web', url: 'https://example.com' }, signal)).sources[1]!;
+    content = '网页 v2';
+    assert.equal(sources.read(book.id, page.id, 1).text, '快照 v1');
+    const pasted = (await sources.add(book.id, { kind: 'paste', name: '文本', text: '  保留\n\n' }, signal)).sources[2]!;
+    assert.equal(sources.read(book.id, pasted.id, 1).text, '  保留\n\n');
+    await assert.rejects(sources.add(book.id, { kind: 'upload', name: 'book.docx', data: 'eA==' }, signal), /只支持/u);
+    sources.remove(book.id, pdf.id);
+    assert.equal(existsSync(join(store.files(book.id), pdf.id)), false);
+    assert.throws(() => sources.get(book.id, pdf.id), /不存在/u);
+  } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
+});

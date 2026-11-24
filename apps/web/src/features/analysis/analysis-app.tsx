@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, LockKeyhole, Plus } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisSummary } from '@multivac/contracts';
 import { analysisRequest } from './analysis-api.js';
+import { AnalysisSourcesPanel } from './analysis-sources.js';
 import { AnalysisProjectPanel } from './analysis-projects.js';
 import './analysis.css';
 
@@ -93,8 +94,7 @@ export function AnalysisApp({ active }: { active: boolean }) {
           </div>}
         </div>
         <div className="an-scroll">
-          <div className="an-section"><b>资料</b><span>{book.sourceCount}</span></div>
-          <p className="an-hint">勾选的资料作为本轮参考，助手按需读取。</p>
+          <AnalysisSourcesPanel key={book.id} book={book} onChange={changeBook} />
           <hr />
           <AnalysisProjectPanel key={book.id} book={book} onChange={changeBook} />
           <p className="an-lock"><LockKeyhole />助手只读关联项目的文件和 Git 历史，不执行命令，不写文件，不读其他目录。</p>

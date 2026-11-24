@@ -1,3 +1,5 @@
+import { AnalysisSources } from '../modules/analysis/analysis-sources.js';
+import { analysisSourceRoutes } from '../adapters/http/analysis-source-routes.js';
 import { AnalysisProjects } from '../modules/analysis/analysis-projects.js';
 import { analysisProjectRoutes } from '../adapters/http/analysis-project-routes.js';
 import { AnalysisStore } from '../modules/analysis/analysis-store.js';
@@ -1590,6 +1592,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const dailySessionObservation = setInterval(() => dailySessions.reconcileSafely(), 2000);
   dailySessionObservation.unref();
   const analysisProjects = new AnalysisProjects(analysis, projectService, projectResources, taskGit.channel, taskProtectedPaths);
+  const analysisSources = new AnalysisSources(analysis, analysisProjects, webAccess);
   const server = createMultivacHttpServer({
     terminals,
     schedules,
@@ -1611,7 +1614,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return harness.completeText(model, instructions, text, signal, images);
     }, () => projectService.listProjects().projects),
     notes: notesService,
-    analysis: createAnalysisRequestHandler(analysis, [analysisProjectRoutes(analysisProjects)]),
+    analysis: createAnalysisRequestHandler(analysis, [analysisProjectRoutes(analysisProjects), analysisSourceRoutes(analysisSources, webSettings)]),
     noteSecurity,
     noteAccess,
     noteEncryption,
