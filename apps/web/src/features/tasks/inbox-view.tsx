@@ -21,10 +21,22 @@ export interface InboxViewProps {
 
 /** 来源解析与请求处理分开：工作台按本机列表解析并可跳转，远程入口只展示服务端给出的名称。 */
 interface InboxSource {
-  label: (item: InboxItem) => string;
+  name: (item: InboxItem) => SourceName;
   /** 缺省表示当前入口不提供来源跳转。 */
   open?: ((item: InboxItem) => void) | undefined;
   available: (item: InboxItem) => boolean;
+}
+
+/** 来源分为所属项目与具体会话/任务；远程入口只有服务端给出的整段名称，不再拆分。 */
+interface SourceName { title: string; project?: string }
+const sourceText = ({ title, project }: SourceName) => project ? `${project} / ${title}` : title;
+
+/** 项目作为弱化前缀，会话或任务名称作为主体，避免把两段名称用分隔点硬接在一起。 */
+function SourceLabel({ name, className }: { name: SourceName; className: string }) {
+  return <span className={className} title={sourceText(name)}>
+    {name.project && <><span className="inbox-source-project">{name.project}</span><span className="inbox-source-separator" aria-hidden="true">/</span></>}
+    <span className="inbox-source-title">{name.title}</span>
+  </span>;
 }
 
 function Completion() {
@@ -44,20 +56,20 @@ export function InboxView({ onSource, ...props }: InboxViewProps) {
   const { sessions, ensureLoaded } = useWorkspaceSessions();
   const { workspaces, ensureLoaded: ensureWorkspaces } = useWorkspaces();
   useEffect(() => { if (props.active) { void ensureLoaded().catch(() => undefined); void ensureWorkspaces().catch(() => undefined); } }, [props.active, ensureLoaded, ensureWorkspaces]);
-  function label(value: InboxItem): string {
+  function name(value: InboxItem): SourceName {
     const task = tasks.find(task => task.taskId === value.taskId);
     const session = sessions?.find(session => session.sessionId === value.sessionId);
     const workspace = workspaces?.find(value => task ? value.project?.projectId === task.projectId : value.workspaceId === session?.workspaceId);
     const project = workspace?.project?.name ?? (task?.projectId ? '来源项目' : session && !workspace ? '来源工作区' : '日常');
     const title = task?.title ?? (value.taskId ? '来源任务' : value.sessionId === 'global-coordinator' ? '全局 Multivac' : session?.title ?? '工作会话');
-    return `${title} · ${project}`;
+    return { title, project };
   }
   const available = (item: InboxItem) => item.sessionId === 'global-coordinator' || Boolean(sessions?.some(session => session.sessionId === item.sessionId && !session.archivedAt));
-  return <InboxPanel {...props} source={{ label, open: onSource, available }} />;
+  return <InboxPanel {...props} source={{ name, open: onSource, available }} />;
 }
 
 /** 远程入口：不读取本机列表，来源只显示名称，不提供跳转。 */
-const REMOTE_SOURCE: InboxSource = { label: item => item.sourceLabel ?? '来源会话', available: () => false };
+const REMOTE_SOURCE: InboxSource = { name: item => ({ title: item.sourceLabel ?? '来源会话' }), available: () => false };
 
 /** 抽屉与管理页共用请求事实与决定，只有证据正文滚动，操作栏保持可见。 */
 function InboxPanel({ active, compact = false, mobile = false, selected, onSelect, detailOpen, onDetail, scroll, choices, onClose, onExpand, source }: Omit<InboxViewProps, 'onSource'> & { source: InboxSource }) {
@@ -111,7 +123,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
         <div ref={listRef} className="inbox-list-scroll" onScroll={event => { if (active && (!compact || !detailOpen)) scroll.current.list = event.currentTarget.scrollTop; }}>
           {list.map(value => <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} aria-expanded={mobile ? detailOpen && value.id === item?.id : undefined} onClick={() => { if (mobile) setReceipt(''); select(value.id); }}>
             <span className="inbox-item-title"><strong>{value.title}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
-            <span className="inbox-source">{source.label(value)}</span>
+            <SourceLabel className="inbox-source" name={source.name(value)} />
             <span className="inbox-meta"><span className="inbox-type">{INBOX_LABELS[value.kind]}</span><span className={value.blocksWork ? 'inbox-impact blocking' : 'inbox-impact'}>{value.status === 'unknown' || (mobile && state.uncertainDecisions.has(value.id)) ? '结果待核对' : value.blocksWork ? '工作等待决定' : value.notification?.source === 'agent' ? '执行结果' : value.notification ? '提醒通知' : '仅本次操作'}</span><time dateTime={value.createdAt} title={new Date(value.createdAt).toLocaleString()}>{age(value.createdAt)}</time></span>
           </button>)}
           {state.loaded && !list.length && !state.inboxError && <Completion />}
@@ -123,14 +135,14 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
           {/* 吸顶头保持轻薄：类型、来源与逐条翻页；请求原文作为标题放在下方滚动区，完整显示不截断。 */}
           <header className="inbox-detail-header"><div className="inbox-detail-context">
             <span className="inbox-type">{INBOX_LABELS[item.kind]}</span>
-            <span className="inbox-detail-source" title={source.label(item)}>{source.label(item)}</span>
+            <SourceLabel className="inbox-detail-source" name={source.name(item)} />
             {position >= 0 && list.length > 1 && <span className="inbox-detail-pager">
               <button type="button" className="icon-button" aria-label="上一条" disabled={position === 0} onClick={() => select(list[position - 1]!.id)}><ChevronLeft /></button>
               <span aria-label={`第 ${position + 1} 条，共 ${list.length} 条`}>{position + 1} / {list.length}</span>
               <button type="button" className="icon-button" aria-label="下一条" disabled={position === list.length - 1} onClick={() => select(list[position + 1]!.id)}><ChevronRight /></button>
             </span>}
           </div></header>
-          <InboxRequestDetail key={item.id} item={item} titleId={titleId} active={visible} source={source.label(item)} sourceAvailable={source.available(item)} onSource={source.open && (() => source.open?.(item))} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
+          <InboxRequestDetail key={item.id} item={item} titleId={titleId} active={visible} source={sourceText(source.name(item))} sourceAvailable={source.available(item)} onSource={source.open && (() => source.open?.(item))} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
         </> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
       </section>
     </div>

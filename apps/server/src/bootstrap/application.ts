@@ -1396,7 +1396,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const projectId = task ? task.projectId : workspace?.project?.projectId ?? null;
     const project = (projectId ? store.projects.get(projectId)?.name : null) ?? (task?.projectId ? '来源项目' : session && !workspace ? '来源工作区' : '日常');
     const title = task?.title ?? (taskId ? '来源任务' : sessionId === GLOBAL_ASSISTANT_SESSION_ID ? '全局 Multivac' : session?.title ?? '工作会话');
-    return `${title} · ${project}`;
+    return `${project} / ${title}`;
   };
   const scheduleChanged = (id: string) => workbenchEvents.publish({ type: 'schedules.changed', id, origin: UNKNOWN_CHANGE_ORIGIN });
   const scheduleInputRepository = new SqliteScheduleInputs(store.schedules.db);

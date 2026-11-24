@@ -39,6 +39,10 @@
 .inbox-detail-header { flex: none; padding: 12px 24px; border-bottom: 1px solid var(--line); }
 .inbox-detail-context { display: flex; align-items: center; gap: 7px 12px; color: var(--muted); font-size: var(--t-xs); }
 .inbox-detail-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 来源：项目弱化为前缀，会话或任务名称为主体。 */
+.inbox-source-project { color: var(--muted); }
+.inbox-source-separator { margin: 0 6px; color: var(--n-300); }
+.inbox-detail-source .inbox-source-title { color: var(--ink); }
 .inbox-detail-pager { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: auto; font-variant-numeric: tabular-nums; }
 .inbox-detail-pager .icon-button { width: 26px; height: 26px; }
 .inbox-detail-pager svg { width: 14px; height: 14px; }
