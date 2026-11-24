@@ -2,7 +2,7 @@ import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../
 import { useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ArrowLeft, CheckCircle2, Maximize2, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Maximize2, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { compareInboxItems, type InboxItem } from '@multivac/contracts';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
@@ -94,6 +94,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
     return () => window.clearTimeout(timer);
   }, [receipt]);
   const next = list.find(value => value.id !== item?.id);
+  const position = item ? list.findIndex(value => value.id === item.id) : -1;
   return <div className={`inbox-view${compact ? ' compact' : ''}${mobile ? ' mobile' : ''}`}>
     {compact ? <header className="inbox-header">
       {detailOpen && <button className="icon-button" aria-label="返回 Inbox 列表" onClick={returnToList}><ArrowLeft /></button>}
@@ -119,8 +120,17 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
       </section>
       <section ref={detail} className="inbox-detail" aria-label="请求详情" tabIndex={-1} hidden={compact && !detailOpen}>
         {item ? <>
-          <header className="inbox-detail-header"><div className="inbox-detail-context"><span className="inbox-type">{INBOX_LABELS[item.kind]}</span><span>{state.pendingCount} 项待处理</span></div><h2 id={titleId} title={item.title}>{item.title}</h2></header>
-          <InboxRequestDetail key={item.id} item={item} active={visible} source={source.label(item)} sourceAvailable={source.available(item)} onSource={source.open && (() => source.open?.(item))} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
+          {/* 吸顶头保持轻薄：类型、来源与逐条翻页；请求原文作为标题放在下方滚动区，完整显示不截断。 */}
+          <header className="inbox-detail-header"><div className="inbox-detail-context">
+            <span className="inbox-type">{INBOX_LABELS[item.kind]}</span>
+            <span className="inbox-detail-source" title={source.label(item)}>{source.label(item)}</span>
+            {position >= 0 && list.length > 1 && <span className="inbox-detail-pager">
+              <button type="button" className="icon-button" aria-label="上一条" disabled={position === 0} onClick={() => select(list[position - 1]!.id)}><ChevronLeft /></button>
+              <span aria-label={`第 ${position + 1} 条，共 ${list.length} 条`}>{position + 1} / {list.length}</span>
+              <button type="button" className="icon-button" aria-label="下一条" disabled={position === list.length - 1} onClick={() => select(list[position + 1]!.id)}><ChevronRight /></button>
+            </span>}
+          </div></header>
+          <InboxRequestDetail key={item.id} item={item} titleId={titleId} active={visible} source={source.label(item)} sourceAvailable={source.available(item)} onSource={source.open && (() => source.open?.(item))} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
         </> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
       </section>
     </div>

@@ -284,7 +284,7 @@ test('Inbox 一次验收整体、后台成果和工作会话完成说明', async
   await page.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
   await drawer.locator('.inbox-item').click();
-  await expect(drawer.locator('.inbox-evidence').getByText('整体结果已整合，交付汇总报告。', { exact: false })).toBeVisible();
+  await expect(drawer.locator('.inbox-request-title').getByText('整体结果已整合，交付汇总报告。', { exact: false })).toBeVisible();
   await drawer.locator('summary', { hasText: '后台数据' }).click();
   await expect(drawer.locator('summary', { hasText: '后台数据' })).toContainText('服务端自检通过');
   await expect(drawer.locator('.task-artifact-checks li.success', { hasText: '有效 JSON' })).toBeVisible();
