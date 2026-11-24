@@ -2,7 +2,7 @@ import { SchedulesPage } from '../features/schedules/schedules-page.js';
 import { rememberedTerminalSelections } from '../features/terminals/terminal-selection.js';
 import { useTerminals } from '../features/terminals/terminals-provider.js';
 import { DailyQuote } from './daily-quote.js';
-import { InboxDrawer, InboxView } from '../features/tasks/inbox-view.js';
+import { InboxDrawer, InboxView, MobileInboxView } from '../features/tasks/inbox-view.js';
 import { InboxButton } from '../features/tasks/inbox-button.js';
 import { useTaskRequests } from '../features/tasks/task-requests-provider.js';
 import { ProcessesSection } from '../features/runs/processes-section.js';
@@ -64,6 +64,7 @@ import { TaskPanel } from '../features/tasks/task-panel.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useWorkspaceStores } from '../features/workspace/workspace-sessions-provider.js';
 import { useNarrowViewport } from './narrow-viewport.js';
+import { MobileNavigation, useMobileKeyboard } from './mobile-navigation.js';
 import { QuickSwitcher } from './quick-switcher.js';
 import { PanelSwitcher } from './panel-switcher.js';
 import { shellOwnsEscape, shellShortcut, type ShellPanel, type ShellShortcut } from './shell-shortcuts.js';
@@ -137,6 +138,9 @@ export function App() {
   // 窄屏只保留 Multivac 首页：工作区与管理改为“请在桌面使用”的提示，外壳快捷键不响应。
   // 提示只替换呈现，工作区、管理页与侧栏仍保持挂载（隐藏），回到宽屏时现场原样。
   const narrow = useNarrowViewport();
+  const shellRef = useRef<HTMLDivElement>(null);
+  useMobileKeyboard(shellRef, narrow);
+  const mobileInbox = narrow && inboxOpen;
   const narrowReading = managementMode && currentPage === 'reading';
   const showManagement = managementMode && (!narrow || narrowReading);
   const desktopOnly = narrow && (managementMode || workSurface === 'workspace') && !narrowReading;
@@ -378,6 +382,7 @@ export function App() {
   async function goHome(): Promise<boolean> {
     if (managementMode && !await leaveManagement()) return false;
     switchWorkSurface('assistant');
+    if (narrow) setInboxOpen(false);
     return true;
   }
 
@@ -533,7 +538,7 @@ export function App() {
         openTask={openTask}
         openBook={(bookId, reference) => { setReadingRequest(r => ({ id: (r?.id ?? 0) + 1, bookId, ...(reference ? { position: bookLocation(reference).position, version: reference.version } : {}) })); void openManagementPage('reading'); }}
       >
-        <div className={`app-shell ${showManagement ? 'management-mode' : 'work-mode'}${narrow ? ' narrow' : ''}`}>
+        <div ref={shellRef} className={`app-shell ${showManagement ? 'management-mode' : 'work-mode'}${narrow ? ' narrow' : ''}`}>
           {/* 顶栏：Logo 单独一列（与管理导航同宽），管理中左侧是当前页面名，右侧是操作。 */}
           <header className="shell-header">
             <button
@@ -559,7 +564,7 @@ export function App() {
             <div className="shell-actions">
               {narrow && !showManagement && <button className="reading-command" title="读书" aria-label="读书" onClick={() => void openManagementPage('reading')}><BookOpen size={18} /></button>}
               {!narrow && <RunIndicator onViewRuns={() => void openManagementPage('runs')} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} />}
-              <InboxButton open={inboxOpen} inboxVisible={inboxOpen || (showManagement && currentPage === 'inbox')} visibleSessionIds={visibleSessionIds} onClick={openInboxDrawer} />
+              {!narrow && <InboxButton open={inboxOpen} inboxVisible={inboxOpen || (showManagement && currentPage === 'inbox')} visibleSessionIds={visibleSessionIds} onClick={openInboxDrawer} />}
               {navigationError && <span role="alert" className="shell-navigation-error">{navigationError}</span>}
               {showAuthorizationAttention && (
                 <>
@@ -590,7 +595,7 @@ export function App() {
             </div>
           </header>
 
-          <div className="shell-body">
+          <div className="shell-body" style={mobileInbox ? { display: 'none' } : undefined}>
             {showManagement && !narrow && <ManagementNav current={currentPage} onNavigate={openManagementPage} />}
 
             <div className="shell-content">
@@ -606,7 +611,8 @@ export function App() {
                 <AssistantView
                   incomingQuote={narrow ? handoff : null}
                   onIncomingQuoteHandled={() => setHandoff(null)}
-                  active={assistantVisible}
+                  active={assistantVisible && !mobileInbox}
+                  focusOnActivate={!narrow}
                   onManageModels={() => openManagementPage('models')}
                 />
               </div>
@@ -671,7 +677,11 @@ export function App() {
             </div>
           </div>
 
-          <InboxDrawer onExpand={!narrow ? () => { setInboxOpen(false); void openManagementPage('inbox'); } : undefined} open={inboxOpen} active={inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={inboxDetail} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => setInboxOpen(false)} onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />
+          {mobileInbox && <MobileInboxView active selected={inboxSelected} onSelect={setInboxSelected} detailOpen={inboxDetail} onDetail={setInboxDetail}
+            scroll={inboxScroll} choices={inboxChoices} onClose={() => setInboxOpen(false)}
+            onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />}
+          {narrow && <MobileNavigation inbox={mobileInbox} onConversation={() => { if (mobileInbox && assistantVisible) setInboxOpen(false); else void goHome(); }} onInbox={() => { if (!mobileInbox) openInboxDrawer(); }} />}
+          {!narrow && <InboxDrawer onExpand={() => { setInboxOpen(false); void openManagementPage('inbox'); }} open={inboxOpen} active={inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={inboxDetail} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => setInboxOpen(false)} onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />}
           {quickSwitcherOpen && !narrow && (workspaceVisible || showManagement) && (
             <QuickSwitcher management={showManagement} page={currentPage} view={workspaceView}
               onTask={(id) => void openTask(id)}

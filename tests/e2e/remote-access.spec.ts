@@ -51,7 +51,7 @@ test('390px手机精简入口：错误token、历史、发送流式、停止、�
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await expect(page.getByRole('button', { name: '选择 Skill', exact: true })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: '管理导航' })).toHaveCount(0);
-  await expect(page.locator('.workspace-page')).toHaveCount(0); await expect(page.getByRole('button', { name: /^Inbox，\d+ 项待处理$/ })).toBeVisible();
+  await expect(page.locator('.workspace-page')).toHaveCount(0); await expect(page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: /待处理/ })).toBeVisible();
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm-streaming`, { data: { terminalHistory: 'persist' } })).ok()).toBe(true);
   try {
     await page.getByLabel('Multivac 草稿').fill('手机远程流式停止'); await page.getByLabel('发送消息').click();

@@ -12,7 +12,7 @@ import { INBOX_LABELS, InboxRequestDetail } from './inbox-request-detail.js';
 import './inbox.css';
 
 export interface InboxViewProps {
-  active: boolean; compact?: boolean; selected: string | null; onSelect: (id: string) => void;
+  active: boolean; compact?: boolean; mobile?: boolean; selected: string | null; onSelect: (id: string) => void;
   detailOpen: boolean; onDetail: (open: boolean) => void;
   scroll: MutableRefObject<Record<string, number>>;
   choices: MutableRefObject<Record<string, string>>;
@@ -60,7 +60,7 @@ export function InboxView({ onSource, ...props }: InboxViewProps) {
 const REMOTE_SOURCE: InboxSource = { label: item => item.sourceLabel ?? '来源会话', available: () => false };
 
 /** 抽屉与管理页共用请求事实与决定，只有证据正文滚动，操作栏保持可见。 */
-function InboxPanel({ active, compact = false, selected, onSelect, detailOpen, onDetail, scroll, choices, onClose, onExpand, source }: Omit<InboxViewProps, 'onSource'> & { source: InboxSource }) {
+function InboxPanel({ active, compact = false, mobile = false, selected, onSelect, detailOpen, onDetail, scroll, choices, onClose, onExpand, source }: Omit<InboxViewProps, 'onSource'> & { source: InboxSource }) {
   const state = useTaskRequests();
   const list = state.items.filter(item => item.status === 'pending' || item.status === 'unknown').sort(compareInboxItems);
   const item = state.items.find(value => value.id === selected) ?? (!compact ? list[0] : undefined);
@@ -83,12 +83,12 @@ function InboxPanel({ active, compact = false, selected, onSelect, detailOpen, o
   const select = (id: string) => { shouldFocus.current = true; onSelect(id); onDetail(true); };
   const returnToList = () => { onDetail(false); requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"],button')?.focus({ preventScroll: true })); };
   const next = list.find(value => value.id !== item?.id);
-  return <div className={`inbox-view${compact ? ' compact' : ''}`}>
+  return <div className={`inbox-view${compact ? ' compact' : ''}${mobile ? ' mobile' : ''}`}>
     {compact ? <header className="inbox-header">
       {detailOpen && <button className="icon-button" aria-label="返回 Inbox 列表" onClick={returnToList}><ArrowLeft /></button>}
       <h2>Inbox</h2><span>{state.pendingCount} 项待处理</span>
       {onExpand && <button className="icon-button" aria-label="展开到管理" onClick={onExpand}><Maximize2 /></button>}
-      <button className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>
+      {!mobile && <button className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>}
     </header> : <ManagementPageActions><span className="inbox-pending-count">{state.pendingCount} 项待处理</span></ManagementPageActions>}
     {state.inboxError && <div role="alert" className="inbox-error">{state.inboxError}<button className="inline-link" onClick={() => void state.store?.refreshInbox().catch(() => undefined)}>重新读取</button></div>}
     {!state.loaded && !state.inboxError && <p className="inbox-loading" role="status">正在读取 Inbox…</p>}
@@ -103,7 +103,7 @@ function InboxPanel({ active, compact = false, selected, onSelect, detailOpen, o
           </button>)}
           {state.loaded && !list.length && !state.inboxError && <Completion />}
         </div>
-        {compact && <footer className="inbox-list-footer"><span>{list.length ? '选择事项查看详情' : '没有待处理事项'}</span><button className="secondary-button" onClick={onClose}>关闭 Inbox</button></footer>}
+        {compact && !mobile && <footer className="inbox-list-footer"><span>{list.length ? '选择事项查看详情' : '没有待处理事项'}</span><button className="secondary-button" onClick={onClose}>关闭 Inbox</button></footer>}
       </section>
       <section ref={detail} className="inbox-detail" aria-label="请求详情" tabIndex={-1} hidden={compact && !detailOpen}>
         {item ? <>
@@ -113,6 +113,13 @@ function InboxPanel({ active, compact = false, selected, onSelect, detailOpen, o
       </section>
     </div>
   </div>;
+}
+
+export function MobileInboxView(props: InboxViewProps) {
+  const remote = useRemoteConversation();
+  return <section className="mobile-inbox-surface" aria-label="待处理">
+    {remote ? <InboxPanel {...props} compact mobile source={REMOTE_SOURCE} /> : <InboxView {...props} compact mobile />}
+  </section>;
 }
 
 export function InboxDrawer({ open, ...props }: InboxViewProps & { open: boolean }) {

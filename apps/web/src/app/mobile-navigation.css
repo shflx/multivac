@@ -1,0 +1,49 @@
+.app-shell.narrow, .remote-entry.mobile-shell {
+  position: relative;
+  top: var(--mobile-top, 0px);
+  height: var(--mobile-height, 100dvh);
+  padding-top: env(safe-area-inset-top);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+.app-shell.narrow:has(> .mobile-navigation) { grid-template-rows: 56px minmax(0, 1fr) auto; }
+.mobile-navigation {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: none;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+[data-mobile-keyboard] > .mobile-navigation { display: none; }
+.mobile-navigation button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  border: 0;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+.mobile-navigation button[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
+.mobile-navigation svg { width: 18px; height: 18px; }
+.mobile-pending-count {
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: var(--r-lg);
+  background: var(--danger-bright);
+  color: var(--n-0);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+}
+.mobile-inbox-surface { min-height: 0; flex: 1; }
+.app-shell.narrow .shell-actions .reading-command { min-width: 44px; min-height: 44px; }
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .assistant-conversation { width: 100%; }
+:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.assistant-composer textarea, .inbox-answer textarea) { font-size: 16px; }
+:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.assistant-composer button, .inbox-view button, .conversation-confirmations button, .authorization-actions button, .load-earlier button) { min-height: 44px; min-width: 44px; }
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .assistant-composer { margin-bottom: 8px; }
+@media (hover: none) {
+  :is(.app-shell.narrow, .remote-entry.mobile-shell) .message-actions { height: 44px; }
+  :is(.app-shell.narrow, .remote-entry.mobile-shell) .message-actions button { width: 44px; height: 44px; }
+}

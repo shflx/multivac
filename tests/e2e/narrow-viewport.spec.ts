@@ -52,12 +52,15 @@ test.beforeEach(async ({ page, request }) => {
   await expect(homeDraft(page)).toBeEditable();
 });
 
-test('700px 下首页照常可用：顶栏保留 Logo、读书和 Inbox，不放“?”，⌘G 不打开面板跳转', async ({ page }) => {
+test('700px 下首页照常可用：顶栏保留 Logo 和读书，底栏切换待处理，不放“?”，⌘G 不打开面板跳转', async ({ page }) => {
   await resize(page, NARROW);
   expect((await header(page).boundingBox())!.height).toBe(56);
-  await expect(header(page).getByRole('button')).toHaveCount(3);
+  await expect(header(page).getByRole('button')).toHaveCount(2);
   await expect(header(page).getByRole('button', { name: '读书', exact: true })).toBeVisible();
-  await expect(header(page).getByRole('button', { name: /Inbox/ })).toBeVisible();
+  const navigation = page.getByRole('navigation', { name: '手机导航' });
+  await navigation.getByRole('button', { name: /待处理/ }).click();
+  await expect(page.getByRole('region', { name: '待处理', exact: true })).toBeVisible();
+  await navigation.getByRole('button', { name: '对话', exact: true }).click();
   await expect(header(page).getByRole('button', { name: '回到 Multivac', exact: true })).toBeVisible();
   await expect(header(page).getByRole('button', { name: '快捷键' })).toHaveCount(0);
 
@@ -70,6 +73,7 @@ test('700px 下首页照常可用：顶栏保留 Logo、读书和 Inbox，不放
   // 回到宽屏，顶栏恢复原样。
   await resize(page, WIDE);
   expect((await header(page).boundingBox())!.height).toBe(58);
+  await expect(navigation).toHaveCount(0);
   await expect(header(page).getByRole('button', { name: '快捷键' })).toBeVisible();
 });
 

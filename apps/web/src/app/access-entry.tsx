@@ -10,8 +10,11 @@ import { RemoteConversationContext } from '../features/assistant/remote-context.
 import { GlobalEventsProvider } from '../features/events/global-events-provider.js';
 import { ProposalsProvider, useProposalsStore } from '../features/proposals/proposals-provider.js';
 import { InboxButton } from '../features/tasks/inbox-button.js';
-import { InboxDrawer } from '../features/tasks/inbox-view.js';
+import { InboxDrawer, MobileInboxView } from '../features/tasks/inbox-view.js';
 import { RemoteTaskRequestsProvider, useTaskRequests } from '../features/tasks/task-requests-provider.js';
+
+import { useNarrowViewport } from './narrow-viewport.js';
+import { MobileNavigation, useMobileKeyboard } from './mobile-navigation.js';
 
 const DRAFT_KEY = 'multivac.remote.unsent-draft';
 
@@ -62,19 +65,7 @@ export function AccessEntry({ children }: { children: ReactNode }) {
   if (identity?.kind === 'local') return children;
   if (identity?.authenticated) return <RemoteConversationContext.Provider value={true}>
     <GlobalEventsProvider><ConfirmProvider><ProposalsProvider><AssistantSessionsProvider><RemoteTaskRequestsProvider>
-      <div className="remote-entry">
-        <header className="remote-header">
-          <span><MultivacIcon />Multivac</span>
-          <div className="remote-header-actions">
-            <RemoteInbox />
-            <button className="icon-button remote-logout-button" type="button" aria-label="退出登录" title="退出登录" disabled={busy} onClick={() => void logout()}>
-              <LogOut aria-hidden="true" />
-            </button>
-          </div>
-        </header>
-        {(error || connectionError) && <p role="alert" className="remote-error">{error || connectionError}</p>}
-        <RemoteConversation />
-      </div>
+      <RemoteSurface busy={busy} error={error || connectionError} onLogout={() => void logout()} />
     </RemoteTaskRequestsProvider></AssistantSessionsProvider></ProposalsProvider></ConfirmProvider></GlobalEventsProvider>
   </RemoteConversationContext.Provider>;
   return <main className="remote-login"><form onSubmit={event => { event.preventDefault(); void login(); }}>
@@ -91,8 +82,10 @@ export function AccessEntry({ children }: { children: ReactNode }) {
 /** 当前可见的只有全局对话，其中的请求已就地出现，不重复提示。 */
 const REMOTE_VISIBLE_SESSIONS = [GLOBAL_ASSISTANT_SESSION_ID];
 
-/** 手机端 Inbox：与工作台共用请求事实与决定入口，选择和滚动只属于本页面。 */
-function RemoteInbox() {
+function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string; onLogout: () => void }) {
+  const narrow = useNarrowViewport();
+  const root = useRef<HTMLDivElement>(null);
+  useMobileKeyboard(root, narrow);
   const { items } = useTaskRequests();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -105,14 +98,27 @@ function RemoteInbox() {
     if (!item || item.status !== 'pending' && item.status !== 'unknown') { setSelected(null); setDetailOpen(false); }
     setOpen(true);
   }
-  return <>
-    <InboxButton open={open} inboxVisible={open} visibleSessionIds={REMOTE_VISIBLE_SESSIONS} onClick={show} />
-    <InboxDrawer open={open} active={open} selected={selected} onSelect={setSelected} detailOpen={detailOpen} onDetail={setDetailOpen}
-      scroll={scroll} choices={choices} onClose={() => setOpen(false)} />
-  </>;
+  const inbox = { selected, onSelect: setSelected, detailOpen, onDetail: setDetailOpen, scroll, choices, onClose: () => setOpen(false) };
+  return <div ref={root} className={`remote-entry${narrow ? ' mobile-shell' : ''}`}>
+    <header className="remote-header">
+      <span><MultivacIcon />Multivac</span>
+      <div className="remote-header-actions">
+        {!narrow && <InboxButton open={open} inboxVisible={open} visibleSessionIds={REMOTE_VISIBLE_SESSIONS} onClick={show} />}
+        <button className="icon-button remote-logout-button" type="button" aria-label="退出登录" title="退出登录" disabled={busy} onClick={onLogout}>
+          <LogOut aria-hidden="true" />
+        </button>
+      </div>
+    </header>
+    {error && <p role="alert" className="remote-error">{error}</p>}
+    <RemoteConversation active={!narrow || !open} narrow={narrow} />
+    {narrow ? <>
+      {open && <MobileInboxView {...inbox} active />}
+      <MobileNavigation inbox={open} onConversation={inbox.onClose} onInbox={() => { if (!open) show(); }} />
+    </> : <InboxDrawer {...inbox} open={open} active={open} />}
+  </div>;
 }
 
-function RemoteConversation() {
+function RemoteConversation({ active, narrow }: { active: boolean; narrow: boolean }) {
   const entry = useAssistantSession();
   const proposals = useProposalsStore();
   const restored = useRef(false);
@@ -139,5 +145,7 @@ function RemoteConversation() {
     const timer = window.setInterval(() => void refresh(), 1500);
     return () => { disposed = true; window.clearInterval(timer); };
   }, [proposals]);
-  return <AssistantView />;
+  return <div className="remote-conversation" hidden={!active}>
+    <AssistantView active={active} focusOnActivate={!narrow} />
+  </div>;
 }
