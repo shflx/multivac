@@ -57,9 +57,9 @@ async function enterWorkspace(page: Page): Promise<void> {
   await expect(switcherTrigger(page)).toBeVisible();
 }
 
-async function openSwitcherFooter(page: Page, label: '新建项目…' | '项目设置'): Promise<void> {
+async function openSwitcherFooter(page: Page, label: '新建项目' | '项目设置'): Promise<void> {
   await ensureWorkspaceRail(page);
-  if (label === '新建项目…') await workspaceRail(page).getByRole('button', { name: label }).click();
+  if (label === '新建项目') await workspaceRail(page).getByRole('button', { name: label, exact: true }).click();
   else {
     const workspaceName = await switcherTrigger(page).textContent();
     await openProjectsPage(page);
@@ -95,7 +95,7 @@ test.afterEach(() => {
 
 test('从工作区切换菜单新建托管项目：确认卡写明目录、类型与执行规则，确认后出现同名工作区并进入；重名在卡上说明', async ({ page, request }) => {
   await enterWorkspace(page);
-  await openSwitcherFooter(page, '新建项目…');
+  await openSwitcherFooter(page, '新建项目');
 
   const card = newProjectCard(page);
   await expect(card).toHaveAttribute('aria-modal', 'true');
@@ -117,10 +117,10 @@ test('从工作区切换菜单新建托管项目：确认卡写明目录、类�
   // Esc 取消不创建；再次打开从空白开始。
   await page.keyboard.press('Escape');
   await expect(card).toHaveCount(0);
-  await expect(workspaceRail(page).getByRole('button', { name: '新建项目…' })).toBeFocused();
+  await expect(workspaceRail(page).getByRole('button', { name: '新建项目', exact: true })).toBeFocused();
   expect(await listProjects(request)).toEqual([]);
 
-  await openSwitcherFooter(page, '新建项目…');
+  await openSwitcherFooter(page, '新建项目');
   await expect(card.getByLabel('项目名称')).toHaveValue('');
   await card.getByLabel('项目名称').fill('读书笔记');
   await expect(card.locator('.directory-rule code')).toHaveText(managedPath!);
@@ -139,7 +139,7 @@ test('从工作区切换菜单新建托管项目：确认卡写明目录、类�
   expect(project).toMatchObject({ name: '读书笔记', directories: [{ kind: 'managed', path: managedPath }] });
 
   // 名称不区分大小写地唯一：在卡上写明原因，不能确认。
-  await openSwitcherFooter(page, '新建项目…');
+  await openSwitcherFooter(page, '新建项目');
   await card.getByLabel('项目名称').fill('读书笔记');
   await expect(card.locator('.confirm-card-error')).toHaveText('已有同名项目「读书笔记」，请换一个名称。');
   await expect(card.getByRole('button', { name: '创建项目' })).toBeDisabled();

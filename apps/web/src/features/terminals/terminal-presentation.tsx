@@ -39,15 +39,17 @@ export function exitText(exit: TerminalExit): string {
   return [EXIT_REASONS[exit.reason], status].filter(Boolean).join(' · ');
 }
 
-/** 侧栏行尾的简短状态；运行中且无提醒时不显示文字。 */
+/**
+ * 侧栏需要留意的终端状态说明：结束中、停止未确认、被信号终止或非零退出。
+ * 侧栏只以圆点呈现，说明文字放在提示与无障碍名称中；运行中与正常结束返回空，由行样式表达。
+ */
 export function railStatus(terminal: ProjectTerminal): string {
   if (terminal.status === 'stop-unconfirmed') return '未确认';
   if (terminal.status === 'stopping') return '结束中';
   if (terminalIsActive(terminal.status)) return '';
   const exit = terminal.lastExit;
-  if (!exit) return '已结束';
-  if (exit.signal !== null) return `信号 ${exit.signal}`;
-  return exit.reason === 'process-exit' && exit.code !== null ? `已退出 ${exit.code}` : '已结束';
+  if (exit?.signal != null) return `信号 ${exit.signal}`;
+  return exit?.reason === 'process-exit' && exit.code !== null && exit.code !== 0 ? `已退出 ${exit.code}` : '';
 }
 
 /** 标题下的状态说明。 */

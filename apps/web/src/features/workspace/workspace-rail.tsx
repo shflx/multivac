@@ -1,7 +1,7 @@
 import { useTerminals } from '../terminals/terminals-provider.js';
 import { railStatus, PRESET_LABELS, TerminalBadge } from '../terminals/terminal-presentation.js';
 import { terminalAction } from '../../data/terminal-api.js';
-import { Archive, Bell, Check, Clock3, ChevronDown, ChevronRight, Columns2, Command, Folder, FolderInput, MessageSquare, MoreHorizontal, Pencil, Plus, SquareTerminal, X } from 'lucide-react';
+import { Archive, Bell, Check, Clock3, ChevronDown, ChevronRight, Columns2, Command, Folder, FolderInput, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { normalizeWorkspaceSessionTitle, terminalIsActive, terminalWorkspaceId, TERMINAL_TITLE_MAX_LENGTH, WORKSPACE_SESSION_TITLE_MAX_LENGTH, RECENT_WORKSPACE_ID, recentSessions, type ProjectTerminal, type TerminalPreset, type Workspace, type WorkspaceSession } from '@multivac/contracts';
@@ -177,7 +177,7 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                 const ownerName = workspaceName(props.workspaces, ownerId);
                 const slot = current ? props.slots.indexOf(`terminal:${terminal.terminalId}`) : -1;
                 const state = railStatus(terminal);
-                return <div className={`rail-item${current && terminals.selectionOf(id)?.terminalId === terminal.terminalId ? ' selected' : ''}${terminalIsActive(terminal.status) ? '' : ' ended'}`} key={key} data-terminal-id={terminal.terminalId}>
+                return <div key={key} className={`rail-item${current && terminals.selectionOf(id)?.terminalId === terminal.terminalId ? ' selected' : ''}${terminalIsActive(terminal.status) ? '' : ' ended'}`} data-terminal-id={terminal.terminalId}>
                   {editing === key ? <form className="scene-rename" onSubmit={(event) => {
                     event.preventDefault();
                     const next = title.trim();
@@ -190,11 +190,13 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                     <button type="button" className="icon-button" aria-label="取消改名" onClick={() => setEditing(null)}><X /></button>
                   </form> : <>
                     <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={terminal.title} title={`${terminal.title} · ${PRESET_LABELS[terminal.preset.kind]}${logical ? ` · ${ownerName}` : ''}`} onClick={() => props.onOpenTerminal(id, terminal.terminalId)}>
-                      <SquareTerminal className="rail-row-icon" aria-hidden="true" /><span className="nav-label">{terminal.title}</span>
+                      {/* 左侧不放图标：终端以等宽标题和右侧预设徽标与会话区分。 */}
+                      <span className="nav-label rail-terminal-title">{terminal.title}</span>
                       {logical && <small className="nav-label rail-owner" title={ownerName}>{ownerName}</small>}
+                      <TerminalBadge preset={terminal.preset} />
                       {terminal.notificationCount > 0 && <span className="rail-terminal-bell" title={`终端发出了 ${terminal.notificationCount} 次通知`} aria-label="终端发出了通知"><Bell /></span>}
                       {terminal.unread && !terminal.notificationCount && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
-                      {state && <small className="rail-terminal-state">{state}</small>}
+                      {state && <span className={`rail-terminal-alert${terminal.status === 'stopping' ? ' pending' : ''}`} role="img" title={state} aria-label={state} />}
                       {slot >= 0 && <small className="rail-slot">{slot + 1}</small>}
                     </button>
                     <button type="button" className="icon-button rail-more" onMouseDown={focusWithoutScrolling} aria-label={`更多「${terminal.title}」`} title="更多" aria-expanded={terminalMenu?.workspaceId === id && terminalMenu.terminal.terminalId === terminal.terminalId} onClick={(event) => {
@@ -219,7 +221,7 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                   <button type="submit" className="icon-button" aria-label="保存名称" disabled={busy || !normalizeWorkspaceSessionTitle(title)}><Check /></button>
                   <button type="button" className="icon-button" aria-label="取消改名" onClick={() => setEditing(null)}><X /></button>
                 </form> : <>
-                  <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={session.title} aria-describedby={`rail-status-${id}-${session.sessionId}`} title={logical ? `${session.title} · ${workspaceName(props.workspaces, session.workspaceId)}` : session.title} onClick={() => props.onOpen(id, session.sessionId)}><MessageSquare className="rail-row-icon" aria-hidden="true" /><span className="nav-label">{session.title}</span><SessionStatusBadge id={`rail-status-${id}-${session.sessionId}`} sessionId={session.sessionId} />{slot >= 0 && <small className="rail-slot">{slot + 1}</small>}</button>
+                  <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={session.title} aria-describedby={`rail-status-${id}-${session.sessionId}`} title={logical ? `${session.title} · ${workspaceName(props.workspaces, session.workspaceId)}` : session.title} onClick={() => props.onOpen(id, session.sessionId)}><span className="nav-label">{session.title}</span><SessionStatusBadge id={`rail-status-${id}-${session.sessionId}`} sessionId={session.sessionId} />{slot >= 0 && <small className="rail-slot">{slot + 1}</small>}</button>
                   <button type="button" className="icon-button rail-more" onMouseDown={focusWithoutScrolling} aria-label={`更多「${session.title}」`} title="更多" aria-expanded={menu?.key === key} onClick={(event) => {
                     const trigger = event.currentTarget;
                     const rect = trigger.getBoundingClientRect();
@@ -228,11 +230,12 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                 </>}
               </div>;
             })}
-            {!mixed.length && <p className="rail-empty">还没有会话或终端</p>}
+            {/* 只在当前工作区为空时提示，其他空项目只显示名称，避免满屏占位文字。 */}
+            {!mixed.length && current && <p className="rail-empty">还没有会话或终端</p>}
           </div>}
         </section>;
       })}
-      <button type="button" className="rail-new-project" ref={projectTrigger} onClick={() => setCreatingProject(true)}><Plus />新建项目…</button>
+      <button type="button" className="rail-new-project" ref={projectTrigger} onClick={() => setCreatingProject(true)}><Plus />新建项目</button>
       {error && <p className="workspace-error" role="alert">{error}</p>}
     </div>
     {terminals.error && <p className="rail-empty workspace-error" role="alert">{terminals.error}</p>}

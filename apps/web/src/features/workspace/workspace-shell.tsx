@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { AssistantQuote, WorkspaceScene } from '@multivac/contracts';
 import { windowId } from '../../data/window-id.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -196,7 +196,6 @@ function WorkspaceShellContent({
       <div className="workspace-page" hidden={!!taskSessionId}>
         <div className={`workspace-rail-wrap${crowded && railOverlay ? ' overlay' : ''}`} ref={railRef} hidden={!railVisible}>
           <WorkspaceRailHost controllerRef={railControllerRef} />
-          <button type="button" className="rail-handle rail-collapse-handle" aria-label="收起工作区侧栏" title="收起工作区侧栏" onClick={toggleRail}><span className="rail-handle-grip" /><span className="rail-handle-button"><ChevronLeft /></span></button>
         </div>
         {!railVisible && <button type="button" className="rail-handle" aria-label="展开工作区侧栏" title="展开工作区侧栏" onClick={toggleRail}><span className="rail-handle-grip" /><span className="rail-handle-button"><ChevronRight /></span></button>}
         <WorkspaceView
@@ -206,6 +205,7 @@ function WorkspaceShellContent({
           sceneCache={sceneCache}
           active={active && !taskSessionId}
           railRef={railRef} railControllerRef={railControllerRef}
+          onToggleRail={toggleRail}
           onCloseOverlay={() => setRailOverlay(false)}
           onChooseLayout={(count) => { if (railIsCrowded(width, count) && railVisible) setRailOverlay(true); }}
           onManageModels={onManageModels}
