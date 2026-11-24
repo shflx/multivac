@@ -24,7 +24,7 @@ function DecisionOptions({ legend, choices, value, onChange, disabled }: { legen
   </label>)}</fieldset>;
 }
 
-function receipt(item: InboxItem): string {
+export function inboxReceipt(item: InboxItem): string {
   if (item.scheduleInput) return `回应已保存：${item.scheduleInput.answer}`;
   if (item.notification) return '已知道，通知处理结束。';
   if (item.mcp?.revokedAt) return '本次 MCP 许可已撤销；这不代表已开始的远端操作已停止。';
@@ -36,13 +36,13 @@ function receipt(item: InboxItem): string {
 }
 
 /** Inbox 采用证据、决定和固定操作栏；仍通过共享请求存储提交原业务决定。 */
-export function InboxRequestDetail({ item, active, source, sourceAvailable, onSource, onRetainSelection, next, onNext, onReturn, onFinish, compact, scroll, choices }: {
+export function InboxRequestDetail({ item, active, source, sourceAvailable, onSource, onRetainSelection, next, onNext, onReturn, onFinish, compact, mobile = false, scroll, choices }: {
   /** onSource 缺省表示当前入口不提供来源跳转（远程入口）。 */
   item: InboxItem; active: boolean; source: string; sourceAvailable: boolean; onSource?: (() => void) | undefined; onRetainSelection: () => void;
-  next: InboxItem | undefined; onNext: (id: string) => void; onReturn: () => void; onFinish: () => void; compact: boolean;
+  next: InboxItem | undefined; onNext: (id: string) => void; onReturn: () => void; onFinish: () => void; compact: boolean; mobile?: boolean;
   scroll: MutableRefObject<Record<string, number>>; choices: MutableRefObject<Record<string, string>>;
 }) {
-  const { store, drafts, errors, pending } = useTaskRequests();
+  const { store, drafts, errors, pending, uncertainDecisions } = useTaskRequests();
   // 远程入口不产生长期授权，服务端同样拒绝记住范围；这里只展示可用选项。
   const remote = useRemoteConversation();
   const [choice, setChoice] = useState(() => choices.current[item.id] ?? (item.kind === 'authorization' ? 'once' : ''));
@@ -62,6 +62,7 @@ export function InboxRequestDetail({ item, active, source, sourceAvailable, onSo
   const draft = drafts[item.id] ?? '';
   const busy = pending.has(item.id) || checking;
   const resolved = item.status !== 'pending' && item.status !== 'unknown';
+  const uncertain = mobile && item.status === 'pending' && uncertainDecisions.has(item.id);
   const remember = remote ? undefined : authorization?.remember;
   const safeChoice = authorization && (choice === 'project' && !remember?.projectId || choice === 'session' && !remember) ? 'once' : choice;
   useEffect(() => { if (active) setChoice(choices.current[item.id] ?? (item.kind === 'authorization' ? 'once' : '')); }, [active, item.id, item.kind, choices]);
@@ -70,10 +71,18 @@ export function InboxRequestDetail({ item, active, source, sourceAvailable, onSo
   useEffect(() => { if (active && body.current) body.current.scrollTop = scroll.current[item.id] ?? 0; }, [active, item.id, scroll]);
   function choose(value: string) { choices.current[item.id] = value; setChoice(value); }
   function decide(value: InboxDecision['decision'], effects?: McpEffect[]) {
-    if (!store || busy) return;
+    if (!store || busy || uncertain) return;
     // 管理页默认显示首项；提交前固定选中项，让回执保留在原位。
     onRetainSelection();
-    void store.decideItem(item, value, effects);
+    void store.decideItem(item, value, effects, mobile);
+  }
+  async function checkDecision() {
+    if (!store || checking) return;
+    setChecking(true);
+    setCheckError('');
+    try { await store.refreshInbox(); }
+    catch { setCheckError('暂时无法读取结果，请稍后再试。'); }
+    finally { setChecking(false); }
   }
   async function reconcile() {
     if (!store || checking) return;
@@ -89,6 +98,7 @@ export function InboxRequestDetail({ item, active, source, sourceAvailable, onSo
   const responseField = (label: string, placeholder: string) => <label className="inbox-answer">{label}<textarea ref={answer} aria-label={label} maxLength={4000} rows={4} value={draft} placeholder={placeholder} disabled={busy} onChange={event => store?.draft(item.id, event.target.value)} /></label>;
   let actions: ReactNode;
   if (resolved) actions = next ? <><button className="secondary-button" onClick={onReturn}>返回列表</button><button className="primary-button inbox-next" onClick={() => onNext(next.id)}><span>处理下一项：{next.title}</span><ArrowRight /></button></> : <button className="primary-button" onClick={onFinish}>{finishLabel}</button>;
+  else if (uncertain) actions = <button className="secondary-button" disabled={busy} onClick={() => void checkDecision()}>刷新核对结果</button>;
   else if (notification) actions = <><button className="secondary-button" onClick={onReturn}>返回列表</button><button className="primary-button" disabled={busy} onClick={() => decide('acknowledge')}>知道了</button></>;
   else if (external) actions = item.status === 'unknown' ? external.status === 'unknown' ? <button className="secondary-button" disabled={busy} onClick={() => void reconcile()}>只读核对远端结果</button> : <span className="inbox-action-note">正在发布，等待服务端核对结果。</span> : <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>拒绝发布</button><button className="primary-button" disabled={busy} onClick={() => decide('once')}>允许本次发布</button></>;
   else if (mcp) {
@@ -107,14 +117,14 @@ export function InboxRequestDetail({ item, active, source, sourceAvailable, onSo
         ['原计划时间', `${notification.localTime.replace('T', ' ')} (${notification.timeZone})`],
         ['绝对时间', notification.scheduledAt], ['实际送达', new Date(notification.createdAt).toLocaleString()],
       ]} />{Date.parse(notification.createdAt) - Date.parse(notification.scheduledAt) > 30_000 && <p className="inbox-muted">本通知晚于原计划时间送达。服务关闭期间无法准时触发，重启后补发。</p>}<p className="inbox-muted">查看仅消除未读；点击“知道了”结束待处理。</p></section>}
-      {resolved ? <div ref={result} className="inbox-decision-result" role="status" tabIndex={-1}><CheckCircle2 aria-hidden="true" /><h3>{receipt(item)}</h3>{human?.reason && <p>{human.reason}</p>}{!next && <div className="inbox-completion inline"><h3>全部处理完毕</h3><p>新的决策请求会显示在这里。</p></div>}</div> : <>
+      {resolved ? <div ref={result} className="inbox-decision-result" role="status" tabIndex={-1}><CheckCircle2 aria-hidden="true" /><h3>{inboxReceipt(item)}</h3>{human?.reason && <p>{human.reason}</p>}{!next && <div className="inbox-completion inline"><h3>全部处理完毕</h3><p>新的决策请求会显示在这里。</p></div>}</div> : <>
         {item.scheduleInput ? <section className="inbox-evidence"><h3>本次定时执行需要回应</h3><p>{item.scheduleInput.question}</p>{responseField('回应', '填写对本问题的回应；不扩大原执行权限')}</section> : notification ? null : mcp ? <McpRequestEvidence request={mcp} {...(!resolved && mcp.classificationRequired && !mcp.effects.length ? { effects: mcpEffects, onEffects: setMcpEffects, disabled: busy } : {})} /> : authorization ? <section className="inbox-evidence"><h3>拟执行的操作</h3><Facts entries={[
           ['操作', AUTHORIZATION_TOOL_ACTIONS[authorization.toolName]], ['目标路径', <code>{authorization.targetPath}</code>], ['工作目录', <code>{authorization.workingDirectory.path}</code>], ['有效期', authorizationDeadline(authorization)],
         ]} /><p className="inbox-operation-effect">目标路径位于当前工作目录之外，需要你的授权。</p><DecisionOptions legend="允许范围" value={safeChoice} onChange={choose} disabled={busy} choices={[
           { value: 'once', label: '仅这一次', description: '再次执行相同操作时仍需确认' },
           ...(remember ? [{ value: 'session', label: '当前会话', description: `允许本会话中${AUTHORIZATION_TOOL_ACTIONS[authorization.toolName]}「${remember.directory}」及其子目录` }] : []),
           ...(remember?.projectId ? [{ value: 'project', label: '当前项目', description: `允许当前项目中的会话${AUTHORIZATION_TOOL_ACTIONS[authorization.toolName]}「${remember.directory}」及其子目录` }] : []),
-        ]} />{remote && authorization.remember && <p className="inbox-muted">远程入口只能授权本次；需要记住授权时请在本机处理。</p>}<p className="inbox-grant-note"><ShieldCheck aria-hidden="true" /><span>{safeChoice === 'once' ? '仅允许本次操作，不新增长期授权。' : `记住的授权可在${safeChoice === 'project' ? GRANT_REVOKE_PLACES.project : GRANT_REVOKE_PLACES.session}中撤销。`}</span></p></section> : external ? <section className="inbox-evidence"><h3>本次发布到哪里</h3><Facts entries={[
+        ]} />{remote && (mobile || authorization.remember) && <p className="inbox-muted">远程入口只能授权本次。记住授权请在本机处理。</p>}<p className="inbox-grant-note"><ShieldCheck aria-hidden="true" /><span>{safeChoice === 'once' ? '仅允许本次操作，不新增长期授权。' : `记住的授权可在${safeChoice === 'project' ? GRANT_REVOKE_PLACES.project : GRANT_REVOKE_PLACES.session}中撤销。`}</span></p></section> : external ? <section className="inbox-evidence"><h3>本次发布到哪里</h3><Facts entries={[
           ['目标', external.target], ['远端分支', external.ref], ['固定提交', <code>{external.commit}</code>], ['认证', external.account],
         ]} /><h4>待发布内容</h4><pre className="inbox-output-preview">{external.summary}</pre>{external.result && <p role="status">{external.result}</p>}<p className="inbox-muted">仅创建新的远端分支。拒绝发布会保留已有成果；授权不会自动完成来源任务。</p></section> : item.kind === 'recovery' ? <section className="inbox-evidence"><h3>中断时的现场</h3><Facts entries={[
           ['中断原因', human?.recovery?.reason], ['最后检查点', human?.recovery?.checkpoint ?? '没有已持久化检查点'], ['未核对工具', human?.recovery?.pendingTools ?? '未知'], ['保留目录', human?.recovery?.directory ?? '尚无执行目录'],
@@ -128,7 +138,7 @@ export function InboxRequestDetail({ item, active, source, sourceAvailable, onSo
           { value: 'use_scope', label: '允许本次引用', description: '只用于所列任务和引用范围' }, { value: 'deny', label: '不引用这份资料', description: '按现有已授权资料继续' }, { value: 'answer', label: '指定其他范围', description: '补充可以引用的内容和限制' },
         ]} />{choice === 'answer' && responseField('澄清回应', '说明可以引用的内容和限制')}<p className="inbox-muted">此决定不扩大目录或工具权限。</p></section> : <section className="inbox-evidence"><h3>补充说明</h3><p className="inbox-request-question">{human?.question}</p>{responseField('澄清回应', '补充需要的资料范围或具体要求')}</section>}
       </>}
-      {(errors[item.id] || checkError) && <p className="inbox-error" role="alert">{errors[item.id] || checkError}{errors[item.id] && draft && <button className="inline-link" onClick={() => void store?.retryDraft(item.id)}>保留本窗口草稿并重试保存</button>}</p>}
+      {(!mobile || !resolved) && (errors[item.id] || checkError) && <p className="inbox-error" role="alert">{[errors[item.id], checkError].filter(Boolean).join("。")}{!uncertain && errors[item.id] && draft && <button className="inline-link" onClick={() => void store?.retryDraft(item.id)}>保留本窗口草稿并重试保存</button>}</p>}
       <details className="inbox-supporting-details"><summary>来源与补充说明</summary>{human && <p className="inbox-request-question">{human.question}</p>}<Facts entries={[
         ['来源', source], ['创建时间', new Date(item.createdAt).toLocaleString()], ['影响', item.status === 'pending' ? item.blocksWork ? '工作等待你的决定' : notification ? '提醒通知，不阻塞工作' : '仅本次操作' : item.status === 'unknown' ? '结果待核对' : '本项已处理'],
       ]} />{!onSource ? <p>远程入口不提供来源跳转；需要查看来源会话时请在本机打开。</p> : sourceAvailable ? <button className="inline-link" onClick={onSource}>返回来源会话 <ArrowRight /></button> : <p>来源会话不可用；请求仍以服务端记录为准。</p>}</details>

@@ -1,14 +1,14 @@
 import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../components/focus-return.js';
 import { useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
-import { useEffect, useId, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ArrowLeft, CheckCircle2, Maximize2, X } from 'lucide-react';
 import { compareInboxItems, type InboxItem } from '@multivac/contracts';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { useTasks } from './tasks-provider.js';
-import { INBOX_LABELS, InboxRequestDetail } from './inbox-request-detail.js';
+import { INBOX_LABELS, InboxRequestDetail, inboxReceipt } from './inbox-request-detail.js';
 import './inbox.css';
 
 export interface InboxViewProps {
@@ -64,6 +64,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   const state = useTaskRequests();
   const list = state.items.filter(item => item.status === 'pending' || item.status === 'unknown').sort(compareInboxItems);
   const item = state.items.find(value => value.id === selected) ?? (!compact ? list[0] : undefined);
+  const [receipt, setReceipt] = useState('');
   const detail = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const shouldFocus = useRef(false);
@@ -82,24 +83,35 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   }, [active, visible, item?.id, scroll]);
   const select = (id: string) => { shouldFocus.current = true; onSelect(id); onDetail(true); };
   const returnToList = () => { onDetail(false); requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"],button')?.focus({ preventScroll: true })); };
+  useEffect(() => {
+    if (!mobile || !visible || !item || item.status === 'pending' || item.status === 'unknown') return;
+    setReceipt(inboxReceipt(item));
+    onDetail(false);
+  }, [mobile, visible, item, onDetail]);
+  useEffect(() => {
+    if (!receipt) return;
+    const timer = window.setTimeout(() => setReceipt(''), 4500);
+    return () => window.clearTimeout(timer);
+  }, [receipt]);
   const next = list.find(value => value.id !== item?.id);
   return <div className={`inbox-view${compact ? ' compact' : ''}${mobile ? ' mobile' : ''}`}>
     {compact ? <header className="inbox-header">
       {detailOpen && <button className="icon-button" aria-label="返回 Inbox 列表" onClick={returnToList}><ArrowLeft /></button>}
-      <h2>Inbox</h2><span>{state.pendingCount} 项待处理</span>
+      <h2>{mobile ? '待处理' : 'Inbox'}</h2><span>{state.pendingCount} 项待处理</span>
       {onExpand && <button className="icon-button" aria-label="展开到管理" onClick={onExpand}><Maximize2 /></button>}
       {!mobile && <button className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>}
     </header> : <ManagementPageActions><span className="inbox-pending-count">{state.pendingCount} 项待处理</span></ManagementPageActions>}
     {state.inboxError && <div role="alert" className="inbox-error">{state.inboxError}<button className="inline-link" onClick={() => void state.store?.refreshInbox().catch(() => undefined)}>重新读取</button></div>}
     {!state.loaded && !state.inboxError && <p className="inbox-loading" role="status">正在读取 Inbox…</p>}
+    {mobile && <div role="status" className={receipt ? 'mobile-inbox-receipt' : 'sr-only'}>{receipt}</div>}
     <div className="inbox-layout">
       <section className="inbox-list" aria-label="待处理事项" hidden={compact && detailOpen}>
         <div className="inbox-list-heading">{state.pendingCount} 项待处理</div>
         <div ref={listRef} className="inbox-list-scroll" onScroll={event => { if (active && (!compact || !detailOpen)) scroll.current.list = event.currentTarget.scrollTop; }}>
-          {list.map(value => <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} onClick={() => select(value.id)}>
+          {list.map(value => <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} aria-expanded={mobile ? detailOpen && value.id === item?.id : undefined} onClick={() => { if (mobile) setReceipt(''); select(value.id); }}>
             <span className="inbox-item-title"><strong>{value.title}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
             <span className="inbox-source">{source.label(value)}</span>
-            <span className="inbox-meta"><span className="inbox-type">{INBOX_LABELS[value.kind]}</span><span className={value.blocksWork ? 'inbox-impact blocking' : 'inbox-impact'}>{value.status === 'unknown' ? '结果待核对' : value.blocksWork ? '工作等待决定' : value.notification?.source === 'agent' ? '执行结果' : value.notification ? '提醒通知' : '仅本次操作'}</span><time dateTime={value.createdAt} title={new Date(value.createdAt).toLocaleString()}>{age(value.createdAt)}</time></span>
+            <span className="inbox-meta"><span className="inbox-type">{INBOX_LABELS[value.kind]}</span><span className={value.blocksWork ? 'inbox-impact blocking' : 'inbox-impact'}>{value.status === 'unknown' || (mobile && state.uncertainDecisions.has(value.id)) ? '结果待核对' : value.blocksWork ? '工作等待决定' : value.notification?.source === 'agent' ? '执行结果' : value.notification ? '提醒通知' : '仅本次操作'}</span><time dateTime={value.createdAt} title={new Date(value.createdAt).toLocaleString()}>{age(value.createdAt)}</time></span>
           </button>)}
           {state.loaded && !list.length && !state.inboxError && <Completion />}
         </div>
@@ -108,7 +120,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
       <section ref={detail} className="inbox-detail" aria-label="请求详情" tabIndex={-1} hidden={compact && !detailOpen}>
         {item ? <>
           <header className="inbox-detail-header"><div className="inbox-detail-context"><span className="inbox-type">{INBOX_LABELS[item.kind]}</span><span>{state.pendingCount} 项待处理</span></div><h2 id={titleId} title={item.title}>{item.title}</h2></header>
-          <InboxRequestDetail key={item.id} item={item} active={visible} source={source.label(item)} sourceAvailable={source.available(item)} onSource={source.open && (() => source.open?.(item))} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} scroll={scroll} choices={choices} />
+          <InboxRequestDetail key={item.id} item={item} active={visible} source={source.label(item)} sourceAvailable={source.available(item)} onSource={source.open && (() => source.open?.(item))} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
         </> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
       </section>
     </div>

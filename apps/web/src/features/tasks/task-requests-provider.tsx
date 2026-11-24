@@ -1,15 +1,15 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Type } from 'typebox';
 import { InboxItemSchema, InboxListSchema, InboxStateSchema, type InboxItem, type InboxList, type InboxDecision, HumanRequestSchema, HumanRequestListSchema, type HumanRequestList, type HumanRequest, type DecideHumanRequest, type McpEffect } from '@multivac/contracts';
-import { fetchJson } from '../../data/assistant-api.js';
+import { AssistantApiError, fetchJson } from '../../data/assistant-api.js';
 import { newCommandId } from '../../data/command-id.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 
 const ResponseSchema = Type.Object({ request: HumanRequestSchema }, { additionalProperties: false });
-interface RequestState { items: readonly InboxItem[]; inboxError: string; loaded: boolean; pendingCount: number; unseenCount: number; error: string; requests: readonly HumanRequest[]; drafts: Readonly<Record<string, string>>; pending: ReadonlySet<string>; errors: Readonly<Record<string, string>>; arrival: InboxArrival }
+interface RequestState { items: readonly InboxItem[]; inboxError: string; loaded: boolean; pendingCount: number; unseenCount: number; error: string; requests: readonly HumanRequest[]; drafts: Readonly<Record<string, string>>; pending: ReadonlySet<string>; uncertainDecisions: ReadonlySet<string>; errors: Readonly<Record<string, string>>; arrival: InboxArrival }
 /** 本页面首次读到之后新出现的待处理条目；seq 每次有新增时递增，一次刷新内的多条合并为一次。 */
 export interface InboxArrival { seq: number; items: readonly InboxItem[] }
-const EMPTY: RequestState = { items: [], inboxError: '', loaded: false, pendingCount: 0, unseenCount: 0, error: '', requests: [], drafts: {}, pending: new Set(), errors: {}, arrival: { seq: 0, items: [] } };
+const EMPTY: RequestState = { items: [], inboxError: '', loaded: false, pendingCount: 0, unseenCount: 0, error: '', requests: [], drafts: {}, pending: new Set(), uncertainDecisions: new Set(), errors: {}, arrival: { seq: 0, items: [] } };
 export class TaskRequestsStore {
   private state: RequestState = EMPTY;
   private readonly listeners = new Set<() => void>();
@@ -118,19 +118,23 @@ export class TaskRequestsStore {
     catch { /* 查看写入失败仍保留未查看点，下次打开详情重试。 */ }
   };
   /** effects 仅用于首次调用的 MCP 许可：用户在决定中一并确认的工具效果。 */
-  decideItem = async (item: InboxItem, decision: InboxDecision['decision'], effects?: McpEffect[]) => {
-    if (item.human && !item.authorization && !this.inboxOnly) {
+  decideItem = async (item: InboxItem, decision: InboxDecision['decision'], effects?: McpEffect[], mobile = false) => {
+    if (item.human && !item.authorization && !this.inboxOnly && !mobile) {
       if (decision === 'acknowledge') return;
       await this.decide(item.human, decision); return;
     }
-    if (this.state.pending.has(item.id)) return;
+    if (this.state.pending.has(item.id) || mobile && this.state.uncertainDecisions.has(item.id)) return;
     const input = { revision: item.revision, decision, answer: decision === 'acknowledge' ? '' : this.state.drafts[item.id] ?? '', ...(effects?.length ? { effects } : {}) };
     this.replace({ ...this.state, pending: new Set([...this.state.pending, item.id]), errors: { ...this.state.errors, [item.id]: '' } });
     try {
       const result = await fetchJson(`/api/inbox/${encodeURIComponent(item.id)}/decision`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, commandId: this.command(item.id, input) }) }, Type.Object({ item: InboxItemSchema }));
       this.applyInbox(result.item);
     } catch (error) {
-      this.replace({ ...this.state, errors: { ...this.state.errors, [item.id]: error instanceof Error ? error.message : '决定结果未知，请核对。' } });
+      const uncertain = mobile && (!(error instanceof AssistantApiError) || error.status < 400 || error.status >= 500);
+      this.replace({ ...this.state,
+        uncertainDecisions: uncertain ? new Set([...this.state.uncertainDecisions, item.id]) : this.state.uncertainDecisions,
+        errors: { ...this.state.errors, [item.id]: uncertain ? '结果待核对' : error instanceof Error ? error.message : '决定结果未知，请核对。' },
+      });
     } finally {
       this.replace({ ...this.state, pending: new Set([...this.state.pending].filter((id) => id !== item.id)) });
       void this.refreshInbox().catch(() => undefined);

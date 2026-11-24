@@ -12,7 +12,9 @@ async function remoteLogin(page: Page, width = 390) {
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
 }
-const drawer = (page: Page) => page.getByRole('dialog', { name: 'Inbox', exact: true });
+const drawer = (page: Page) => page.getByRole('region', { name: '待处理', exact: true });
+const tabs = (page: Page) => page.getByRole('navigation', { name: '手机导航' });
+const pending = (page: Page, count: number) => tabs(page).getByRole('button', { name: count ? `待处理 ${count}` : '待处理', exact: true });
 
 test.beforeEach(async ({ request }) => { await resetE2eState(request); });
 
@@ -24,12 +26,12 @@ test('局域网 HTTP 缺少 randomUUID 时仍可经手机 Inbox 单次授权', a
     const errors: string[] = []; phone.on('pageerror', error => errors.push(error.message));
     const paths: string[] = []; phone.on('request', request => { const path = new URL(request.url()).pathname; if (path.startsWith('/api/')) paths.push(path); });
     await remoteLogin(phone);
-    await expect(phone.getByRole('button', { name: 'Inbox，0 项待处理', exact: true })).toBeVisible();
+    await expect(pending(phone, 0)).toBeVisible();
     await page.getByLabel('Multivac 草稿').fill('越界读取场景');
     await page.getByRole('button', { name: '发送消息', exact: true }).click();
     await expect(page.getByRole('region', { name: /^工具授权：/ }).last()).toBeVisible();
-    await expect(phone.getByRole('button', { name: 'Inbox，1 项待处理', exact: true })).toBeVisible({ timeout: 10000 });
-    await phone.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
+    await expect(pending(phone, 1)).toBeVisible({ timeout: 10000 });
+    await pending(phone, 1).click();
     await drawer(phone).getByRole('button').filter({ hasText: '是否允许 read 访问' }).click();
     await expect(drawer(phone).getByRole('radio', { name: /仅这一次/ })).toBeChecked();
     await expect(drawer(phone).getByRole('radio', { name: /当前会话|当前项目/ })).toHaveCount(0);
@@ -38,9 +40,18 @@ test('局域网 HTTP 缺少 randomUUID 时仍可经手机 Inbox 单次授权', a
     await expect(drawer(phone).getByRole('button', { name: '返回来源会话' })).toHaveCount(0);
     await expect(drawer(phone)).toContainText('远程入口不提供来源跳转');
     await drawer(phone).getByRole('button', { name: '允许并继续', exact: true }).click();
-    await expect(drawer(phone)).toContainText('已批准');
+    await expect(drawer(phone).locator('.mobile-inbox-receipt')).toContainText('已批准');
+    await expect(drawer(phone).locator('.inbox-item')).toHaveCount(0);
+    await expect(pending(phone, 0)).toBeVisible();
     await expect(page.getByRole('region', { name: /^工具授权：/ }).last()).toContainText('已批准');
     await phone.screenshot({ path: info.outputPath('02-approved-390.png'), animations: 'disabled' });
+    await page.getByLabel('Multivac 草稿').fill('越界读取场景');
+    await page.getByRole('button', { name: '发送消息', exact: true }).click();
+    await expect(pending(phone, 1)).toBeVisible({ timeout: 10000 });
+    await drawer(phone).getByRole('button').filter({ hasText: '是否允许 read 访问' }).click();
+    await drawer(phone).getByRole('button', { name: '拒绝', exact: true }).click();
+    await expect(drawer(phone).locator('.mobile-inbox-receipt')).toContainText('拒绝');
+    await expect(page.getByRole('region', { name: /^工具授权：/ }).last()).toContainText('拒绝');
     expect(paths.filter(path => /^\/api\/(tasks|task-requests|projects|workspaces|sessions\/[^/]+\/session|artifacts)(\/|$)/.test(path))).toEqual([]);
     expect(errors).toEqual([]);
   } finally { await phone.close(); }
@@ -67,7 +78,7 @@ test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且�
   const phone = await context.newPage();
   try {
     await remoteLogin(phone, 320);
-    await phone.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
+    await pending(phone, 1).click();
     await drawer(phone).getByRole('button').filter({ hasText: '手机验收任务' }).click();
     await expect(drawer(phone)).toContainText('没有后台运行或文件成果自检证据');
     await drawer(phone).getByRole('button', { name: '提出修改', exact: true }).click();
@@ -80,26 +91,44 @@ test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且�
     await expect(drawer(phone).getByRole('button', { name: '提交修改意见', exact: true })).toBeInViewport();
     await phone.screenshot({ path: info.outputPath('03-feedback-320.png'), animations: 'disabled' });
     await phone.reload();
-    await phone.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
+    await pending(phone, 1).click();
     await drawer(phone).getByRole('button').filter({ hasText: '手机验收任务' }).click();
     await drawer(phone).getByRole('button', { name: '提出修改', exact: true }).click();
     await expect(answer).toHaveValue('请补充来源日期和版本。');
     await drawer(phone).getByRole('button', { name: '提交修改意见', exact: true }).click();
     await expect(drawer(phone)).toContainText('回应已保存：请补充来源日期和版本。');
     await phone.screenshot({ path: info.outputPath('04-feedback-receipt-320.png'), animations: 'disabled' });
-    await drawer(phone).getByRole('button', { name: '关闭 Inbox', exact: true }).last().click();
-    await phone.getByRole('button', { name: 'Inbox，0 项待处理', exact: true }).click();
+    await tabs(phone).getByRole('button', { name: '对话', exact: true }).click();
+    await pending(phone, 0).click();
     await expect(drawer(phone)).toContainText('全部处理完毕');
   } finally { await phone.close(); }
 });
 
 test('远程 Inbox 空状态在桌面两种视口保持可关闭', async ({ page }, info) => {
   await remoteLogin(page, 1440);
+  const desktopDrawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
   for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     const trigger = page.getByRole('button', { name: 'Inbox，0 项待处理', exact: true });
-    await trigger.click(); await expect(drawer(page)).toContainText('全部处理完毕');
+    await trigger.click(); await expect(desktopDrawer).toContainText('全部处理完毕');
     await page.screenshot({ path: info.outputPath(`05-empty-${width}.png`), animations: 'disabled' });
-    await page.keyboard.press('Escape'); await expect(drawer(page)).toBeHidden(); await expect(trigger).toBeFocused();
+    await page.keyboard.press('Escape'); await expect(desktopDrawer).toBeHidden(); await expect(trigger).toBeFocused();
   }
+});
+
+test('手机决定响应丢失时只读核对，核对前禁用再次决定', async ({ page }) => {
+  await remoteLogin(page);
+  await page.getByLabel('Multivac 草稿').fill('越界读取场景');
+  await page.getByRole('button', { name: '发送消息', exact: true }).click();
+  await pending(page, 1).click({ timeout: 10000 });
+  await drawer(page).locator('.inbox-item').click();
+  let decisions = 0;
+  await page.route('**/api/inbox/*/decision', route => { decisions++; return route.abort('connectionreset'); });
+  await drawer(page).getByRole('button', { name: '拒绝', exact: true }).click();
+  await expect(drawer(page).getByRole('alert')).toHaveText('结果待核对');
+  await expect(drawer(page).getByRole('button', { name: '拒绝', exact: true })).toHaveCount(0);
+  const reading = page.waitForResponse(response => new URL(response.url()).pathname === '/api/inbox' && response.request().method() === 'GET');
+  await drawer(page).getByRole('button', { name: '刷新核对结果' }).click();
+  expect((await reading).ok()).toBe(true);
+  expect(decisions).toBe(1);
 });

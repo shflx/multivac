@@ -36,19 +36,19 @@ test('Inbox 抽屉共享持久草稿、查看计数、原位回执与窄屏焦�
   await page.reload(); await trigger.click(); await drawer.locator('.inbox-item').click();
   await expect(drawer.getByRole('textbox', { name: '澄清回应' })).toHaveValue('仅采用已授权项目资料');
   await page.setViewportSize({ width: 390, height: 844 });
+  const mobileInbox = page.getByRole('region', { name: '待处理', exact: true });
+  const mobileNavigation = page.getByRole('navigation', { name: '手机导航' });
+  await expect(mobileInbox.getByRole('textbox', { name: '澄清回应' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('inbox-narrow.png'), animations: 'disabled' });
-  for (let index = 0; index < 12; index++) { await page.keyboard.press('Tab'); expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(true); }
-  await drawer.getByRole('button', { name: '提交回应', exact: true }).click();
-  await expect(drawer).toContainText('回应已保存');
-  await expect(page.getByRole('button', { name: 'Inbox，0 项待处理', exact: true })).toBeVisible();
-  await expect(drawer.getByRole('heading', { name: '采用哪份资料？', exact: true })).toBeVisible();
+  await mobileInbox.getByRole('button', { name: '提交回应', exact: true }).click();
+  await expect(mobileInbox.locator('.mobile-inbox-receipt')).toContainText('回应已保存');
+  await expect(mobileNavigation.getByRole('button', { name: '待处理', exact: true })).toBeVisible();
+  await expect(mobileInbox).toContainText('全部处理完毕');
   const updated = await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json();
   expect(updated.task.pauseSource).toBe('user'); expect(updated.task.currentRunId).toBe(null);
-  await drawer.locator('.inbox-action-bar').getByRole('button', { name: '关闭 Inbox', exact: true }).click();
-  await page.getByRole('button', { name: 'Inbox，0 项待处理', exact: true }).click();
-  await expect(drawer).toContainText('全部处理完毕');
-  await expect(drawer.getByRole('heading', { name: '采用哪份资料？', exact: true })).toHaveCount(0);
-  await expect(drawer.locator('.inbox-decision-result')).toHaveCount(0);
+  await mobileNavigation.getByRole('button', { name: '对话', exact: true }).click();
+  await mobileNavigation.getByRole('button', { name: '待处理', exact: true }).click();
+  await expect(mobileInbox.getByRole('heading', { name: '采用哪份资料？', exact: true })).toHaveCount(0);
 });
 
 test('Inbox 验收绑定工作会话完成说明并保留修改回执', async ({ page, request }) => {
@@ -151,8 +151,9 @@ test('Inbox 长证据独立滚动，选择随展开保留，默认首项处理�
     requests.push((await response.json()).request);
   }
   // 补充合同允许的长范围证据以覆盖布局；查看、草稿和回应仍交给真实服务处理。
-  await page.route(url => url.pathname.startsWith('/api/inbox'), async route => {
-    const response = await route.fetch();
+  await page.route('**/api/inbox?*', async route => {
+    const url = new URL(route.request().url());
+    const response = await request.get(`${fakeApiRoot}${url.pathname}${url.search}`);
     const payload = await response.json();
     for (const item of payload.items ?? (payload.item ? [payload.item] : [])) {
       if (item.id === requests[0].requestId) item.human.clarificationScope = {
@@ -165,8 +166,8 @@ test('Inbox 长证据独立滚动，选择随展开保留，默认首项处理�
   });
   await page.goto('/');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Inbox，2 项待处理', exact: true }).click();
-  const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
+  await page.getByRole('button', { name: '待处理 2', exact: true }).click();
+  const drawer = page.getByRole('region', { name: '待处理', exact: true });
   await drawer.locator('.inbox-item').filter({ hasText: '核对资料引用范围' }).click();
   const submit = drawer.getByRole('button', { name: '确认并继续', exact: true });
   await expect(submit).toBeDisabled();
@@ -180,7 +181,7 @@ test('Inbox 长证据独立滚动，选择随展开保留，默认首项处理�
   await expect(drawer.getByRole('heading', { name: '核对资料引用范围', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('inbox-long-evidence-narrow.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await drawer.getByRole('button', { name: '展开到管理', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Inbox', exact: true }).getByRole('button', { name: '展开到管理', exact: true }).click();
   const management = page.getByRole('main', { name: 'Inbox', exact: true });
   await expect(management.getByRole('radio', { name: /指定其他范围/ })).toBeChecked();
   await expect(management.getByRole('textbox', { name: '澄清回应' })).toHaveValue('仅采用已授权资料摘要');
@@ -199,6 +200,7 @@ test('Inbox 长证据独立滚动，选择随展开保留，默认首项处理�
   await management.getByRole('button', { name: '处理下一项：核对另一项资料', exact: true }).click();
   await expect(management.getByRole('heading', { name: '核对另一项资料', exact: true })).toBeVisible();
   await expect(management.getByRole('textbox', { name: '澄清回应' })).toBeEmpty();
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('Inbox 重新进入管理页只显示剩余待处理事项，全部处理后显示空状态', async ({ page, request }) => {

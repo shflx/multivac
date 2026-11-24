@@ -108,3 +108,15 @@
 /* 有尚未查看的新增时角标外的静态光晕；闪烁动画的起止状态也引用它，结束时不跳变。 */
 .shell-inbox { --inbox-fresh-halo: 0 0 0 3px color-mix(in srgb, var(--danger-bright) 28%, transparent); }
 .shell-inbox .inbox-count.fresh { box-shadow: var(--inbox-fresh-halo); }
+
+.inbox-view.mobile .inbox-list-heading { display: none; }
+.inbox-view.mobile .inbox-list-scroll { padding: 12px; }
+.inbox-view.mobile .inbox-item {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  margin-bottom: 10px;
+}
+.inbox-view.mobile .inbox-action-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 12px; }
+.inbox-view.mobile .inbox-action-bar > button { width: 100%; min-height: 48px; }
+.inbox-view.mobile .inbox-supporting-details summary { display: list-item; align-content: center; min-height: 44px; }
+.mobile-inbox-receipt { padding: 8px 16px; background: var(--surface-subtle); color: var(--ink); overflow-wrap: anywhere; }
