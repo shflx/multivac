@@ -4,6 +4,7 @@ import { Extension, type JSONContent } from '@tiptap/core';
 import { noteBlockTransactionSource } from './note-block-source-step.js';
 import { runNoteBlockAction } from './note-block-commands.js';
 import { noteBlockExtension, noteBlocksPlugin, toggleNoteBlocks } from './note-block-extension.js';
+import { noteRichTextExtensions } from './note-rich-text-schema.js';
 import { NoteImageUploads } from './note-image-uploads.js';
 import { noteWithoutUploads, noteUploadCount, notePositionWithoutUploads } from './note-image-editing.js';
 import { ImagePreview, type ImageSource } from '../assistant/image-gallery.js';
@@ -52,7 +53,7 @@ export function NoteRichText({ allowImageUploads = true, noteId, body, disabled,
   const source = useRef<NoteMarkdown | null>(null);
   const pending = useRef(new WeakMap<Transaction, NoteMarkdown>());
   const editor: Editor | null = useEditor({
-    extensions: [...images.extensions(), ...(blockModeAvailable ? [noteBlockExtension(noteId, (action, index, destination) => {
+    extensions: [...(allowImageUploads ? images.extensions() : noteRichTextExtensions), ...(blockModeAvailable ? [noteBlockExtension(noteId, (action, index, destination) => {
       try { return runNoteBlockAction(editor!, source.current, action, index, props.current.blocksDisabled, destination); }
       catch { props.current.onError({ kind: 'conversion', message: '该块边界无法无损保存为 Markdown，本次操作未写入。请先检查代码围栏或相邻列表。' }); return false; }
     }, () => props.current.blocksDisabled, message => props.current.onPreferenceError?.(message))] : []), Extension.create({

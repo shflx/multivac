@@ -1,3 +1,5 @@
+import { AnalysisConversation } from '../modules/analysis/analysis-conversation.js';
+import { analysisConversationRoutes } from '../adapters/http/analysis-conversation-routes.js';
 import { AnalysisNotes } from '../modules/analysis/analysis-notes.js';
 import { analysisNoteRoutes } from '../adapters/http/analysis-note-routes.js';
 import { AnalysisSources } from '../modules/analysis/analysis-sources.js';
@@ -113,7 +115,7 @@ import {
 } from '../adapters/http/fake-assistant-test-routes.js';
 import { AssistantSessionServiceError } from '../application/assistant-session-service.js';
 import { AssistantTurnCommandServiceError } from '../application/assistant-turn-command-service.js';
-import { noteRuntimeConfig, noteSessionPolicy, readingRuntimeConfig, readingSessionPolicy, taskSessionPolicy, workSessionPolicy, type SessionPolicy } from '../application/session-policies.js';
+import { analysisSessionPolicy, noteRuntimeConfig, noteSessionPolicy, readingRuntimeConfig, readingSessionPolicy, taskSessionPolicy, workSessionPolicy, type SessionPolicy } from '../application/session-policies.js';
 import { previewWorkSessionAgent, resolveWorkSessionAgent } from '../application/work-session-agent.js';
 import { DailyPreview } from '../modules/daily/preview.js';
 import { DailySessionLifecycle } from '../application/daily-session-lifecycle.js';
@@ -1599,6 +1601,16 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     try { return notesService.create(input); }
     catch (error) { if (error instanceof NotesError) throw new AnalysisError(error.message, error.status); throw error; }
   });
+  const analysisConfig = analysisSessionPolicy(workConfig);
+  const defaultAnalysisConfig = createNewSessionRuntimeConfigResolver(modelSettingsService, analysisConfig);
+  const analysisConversation = new AnalysisConversation({
+    store: analysis, projects: analysisProjects, sources: analysisSources, notes: analysisNotes, adapter, web: webAccess,
+    config: async profileId => profileId
+      ? { ...analysisConfig, model: { thinkingLevel: analysisConfig.model.thinkingLevel, ...await modelSettingsService.getModelProfileRuntimeConfig(profileId) } }
+      : defaultAnalysisConfig(),
+    webEnabled: async () => { const settings = await webSettings.get(); return settings.enabled && settings.configured; },
+    models: async () => (await modelSettingsService.getSnapshot()).profiles.map(profile => ({ id: profile.profileId, name: profile.displayName })),
+  });
   const server = createMultivacHttpServer({
     terminals,
     schedules,
@@ -1620,7 +1632,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return harness.completeText(model, instructions, text, signal, images);
     }, () => projectService.listProjects().projects),
     notes: notesService,
-    analysis: createAnalysisRequestHandler(analysis, [analysisProjectRoutes(analysisProjects), analysisSourceRoutes(analysisSources, webSettings), analysisNoteRoutes(analysisNotes)]),
+    analysis: createAnalysisRequestHandler(analysis, [analysisProjectRoutes(analysisProjects), analysisSourceRoutes(analysisSources, webSettings), analysisNoteRoutes(analysisNotes), analysisConversationRoutes(analysisConversation)], id => analysisConversation.assertCanRemove(id)),
     noteSecurity,
     noteAccess,
     noteEncryption,
@@ -1688,6 +1700,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       const hadTerminals = terminals.hasActivity;
       const terminalsStopped = terminals.close();
       const hadWeb = webAccess?.hasActivity ?? false;
+      const analysisStopped = analysisConversation.close();
       const webStopped = webAccess?.close() ?? Promise.resolve();
       const gitStopped = taskGit.dispose();
       const hadMcp = mcp.hasActivity();
@@ -1715,9 +1728,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         unsubscribeExecutionEvents(); unsubscribeTaskDiagnostics(); executionDiagnostics.close(); analysis.close(); store.close();
       };
       // 先收敛进程，再释放 Pi 和数据库；后台任务的原生工具也能提交真实退出与额度。
-      if (store.subagents.unsettled().length || pendingAttachmentCleanup || schedulesStopped || hadTerminals || managedProcesses.activeCount || taskGit.channel.hasOperations || hadMcp || hadWeb || hadNotifications) {
+      if (store.subagents.unsettled().length || pendingAttachmentCleanup || schedulesStopped || hadTerminals || managedProcesses.activeCount || taskGit.channel.hasOperations || hadMcp || hadWeb || hadNotifications || analysisStopped) {
         const processesStopped = managedProcesses.activeCount ? managedProcesses.close() : Promise.resolve();
-        return Promise.allSettled([terminalsStopped, gitStopped, processesStopped, mcpStopped, webStopped, notificationsStopped, schedulesStopped, pendingAttachmentCleanup, subagentsStopped]).then(results => {
+        return Promise.allSettled([terminalsStopped, gitStopped, processesStopped, mcpStopped, webStopped, analysisStopped, notificationsStopped, schedulesStopped, pendingAttachmentCleanup, subagentsStopped]).then(results => {
           // 无法核对终端停止时仍保留数据库和运行时，让迟到退出能够写回真实状态。
           if (results[0]?.status === 'rejected') throw results[0].reason;
           finish();

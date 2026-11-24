@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { NoteEditorBridge } from '../notes/note-editor.js';
+import { AnalysisAssistant, loadAnalysisDraft, saveAnalysisDraft } from './analysis-assistant.js';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, LockKeyhole, Plus } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisSummary } from '@multivac/contracts';
 import { analysisRequest } from './analysis-api.js';
@@ -103,14 +106,14 @@ export function AnalysisApp({ active }: { active: boolean }) {
           <p className="an-lock"><LockKeyhole />助手只读关联项目的文件和 Git 历史，不执行命令，不写文件，不读其他目录。</p>
         </div>
       </aside>
-      <AnalysisNotesPanel key={book.id} book={book} active={active} onChange={changeBook} selected={selected} onSelect={setSelected} />
-      <aside className="an-assistant"><div className="an-assistant-header"><b>分析助手</b><span>全局默认模型</span></div><div className="an-scope">本轮参考 <span>{book.sources.filter(source => source.checked).length} 份资料</span><span>{book.projectCount} 个项目</span></div></aside>
+      <AnalysisWorkspaceNotes key={book.id} book={book} active={active} onChange={changeBook} selected={selected} onSelect={setSelected} />
     </div>}
     {dialog && book && <div className="an-scrim"><form className="an-dialog" role="dialog" aria-modal="true" aria-labelledby="analysis-dialog-title" onSubmit={event => {
       event.preventDefault();
       if (dialog === 'rename') save();
       else run(async () => {
         await analysisRequest(`/${book.id}`, 'DELETE');
+        try { localStorage.removeItem(`multivac:analysis-draft:${book.id}`); } catch { /* 服务端已完成删除。 */ }
         setItems(items => items.filter(item => item.id !== book.id));
         open();
         setDialog(undefined);
@@ -125,4 +128,42 @@ export function AnalysisApp({ active }: { active: boolean }) {
 
 function dateLabel(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
+}
+
+function AnalysisWorkspaceNotes({ book, active, onChange, selected, onSelect }: {
+  book: AnalysisNotebook; active: boolean; onChange(book: AnalysisNotebook): void;
+  selected: string | undefined; onSelect(id: string | undefined): void;
+}) {
+  const bridge = useRef<NoteEditorBridge>(null);
+  const [draft, setDraft] = useState(() => loadAnalysisDraft(book.id));
+  const [storageError, setStorageError] = useState('');
+  function update(value: typeof draft) {
+    setDraft(value);
+    try { saveAnalysisDraft(book.id, value); setStorageError(''); }
+    catch { setStorageError('浏览器未能保存分析助手草稿，请保留此页面。'); }
+  }
+  return <>
+    <AnalysisNotesPanel book={book} active={active} onChange={onChange} selected={selected} onSelect={onSelect}
+      bridge={value => <AnalysisEditorBridge value={value} bridge={bridge} onQuote={() => {
+        const selection = value.selection;
+        if (!selection) return;
+        update({ ...draft, quote: { noteId: value.note.id, title: value.note.title || '未命名笔记', text: selection.text } });
+        value.clearSelection();
+      }} />} />
+    <AnalysisAssistant book={book} active={active} selected={selected} bridge={bridge} draft={draft} setDraft={update} onChange={onChange} onSelect={onSelect} />
+    {storageError && <p role="alert" className="an-draft-error">{storageError}</p>}
+  </>;
+}
+
+function AnalysisEditorBridge({ value, bridge, onQuote }: {
+  value: NoteEditorBridge; bridge: RefObject<NoteEditorBridge | null>; onQuote(): void;
+}) {
+  useLayoutEffect(() => {
+    bridge.current = value;
+    return () => { if (bridge.current === value) bridge.current = null; };
+  }, [bridge, value]);
+  return value.selection && value.selectionToolbarRoot && value.active ? createPortal(
+    <div role="toolbar" className="note-selection-toolbar" onKeyDown={value.selectionToolbarKeyDown}>
+      <button type="button" className="an-btn" onMouseDown={event => event.preventDefault()} onClick={onQuote}>引用提问</button>
+    </div>, value.selectionToolbarRoot) : null;
 }

@@ -248,6 +248,29 @@ export class ProjectResourceService {
     return { resource, ...content };
   }
 
+  /** 读取已登记资料的原件，按当前挂载与真实路径核对，限制读取大小。 */
+  readBytes(projectId: string, resourceId: string): Buffer {
+    const record = this.record(projectId, resourceId);
+    const path = this.filePath(record);
+    const descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stat = fstatSync(descriptor);
+      if (!stat.isFile() || stat.size > PROJECT_RESOURCE_LIMITS.uploadBytes) throw invalid('资料须为 20 MB 以内的常规文件。');
+      const bytes = Buffer.alloc(stat.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const count = readSync(descriptor, bytes, offset, bytes.length - offset, offset);
+        if (!count) break;
+        offset += count;
+      }
+      const current = lstatSync(this.filePath(record));
+      if (current.ino !== stat.ino || current.dev !== stat.dev || current.size !== stat.size || current.mtimeMs !== stat.mtimeMs || offset !== stat.size) {
+        throw invalid('资料在读取时发生变化，请重试。');
+      }
+      return bytes;
+    } finally { closeSync(descriptor); }
+  }
+
   private record(projectId: string, resourceId: string): ProjectResourceRecord {
     this.options.projects.getProject(projectId);
     const record = this.options.resources.get(projectId, resourceId);

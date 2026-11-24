@@ -4,10 +4,21 @@ import { extname, join } from 'node:path';
 import type { WebAccessService } from '../../application/web-access-service.js';
 import { pdfResources } from '../reading/pdf-outline.js';
 import { AnalysisError, analysisName, type AnalysisStore, type StoredSource } from './analysis-store.js';
-import type { AnalysisProjects } from './analysis-projects.js';
+import { ANALYSIS_IMAGE_TYPES as images, type AnalysisProjects } from './analysis-projects.js';
 
 export const ANALYSIS_UPLOAD_LIMIT = 20 * 1024 * 1024;
-const images: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+function validateImage(bytes: Buffer, mediaType: string): void {
+  const valid = mediaType === 'image/png' ? bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
+    : mediaType === 'image/webp' ? bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+      : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+  if (!valid) throw new AnalysisError('图片内容与文件格式不符。');
+}
+
+function describePdf(pages: string[]) {
+  const emptyPages = pages.flatMap((page, index) => page.trim() ? [] : [index + 1]);
+  const description = `${pages.length} 页 · ${emptyPages.length === pages.length ? '没有可提取的文字' : '已提取文字'}`;
+  return { pageCount: pages.length, emptyPages, description };
+}
 
 async function pdfPages(bytes: Buffer): Promise<string[]> {
   if (!bytes.subarray(0, 1024).includes('%PDF-')) throw new AnalysisError('文件不是有效的 PDF。');
@@ -71,7 +82,23 @@ export class AnalysisSources {
     if (input.kind === 'project') {
       const item = this.projects.listResources(bookId).find(item => item.projectId === input.projectId && item.resourceId === input.resourceId);
       if (!item) throw new AnalysisError('请选择仍可读取的关联项目资料。');
-      return this.save(bookId, { ...base, kind: 'project', name: item.name, description: `${item.projectName} · 项目资料`, projectId: item.projectId, resourceId: item.resourceId });
+      const source: StoredSource = { ...base, kind: 'project', name: item.name, description: `${item.projectName} · 项目资料`, projectId: item.projectId, resourceId: item.resourceId };
+      if (item.mediaType) {
+        const bytes = this.projects.readResourceBytes(bookId, item.projectId, item.resourceId);
+        source.mediaType = item.mediaType;
+        if (item.mediaType === 'application/pdf') {
+          const info = describePdf(await pdfPages(bytes));
+          Object.assign(source, info, { kind: 'pdf', description: `${source.description} · ${info.description}` });
+        } else {
+          validateImage(bytes, item.mediaType);
+          source.kind = 'image';
+        }
+      }
+      signal.throwIfAborted();
+      if (!this.projects.listResources(bookId).some(resource => resource.projectId === item.projectId && resource.resourceId === item.resourceId)) {
+        throw new AnalysisError('项目资料已不可用，请重新选择。', 409);
+      }
+      return this.save(bookId, source);
     }
     if (input.kind === 'web') {
       if (typeof input.url !== 'string') throw new AnalysisError('请输入网页地址。');
@@ -93,15 +120,12 @@ export class AnalysisSources {
     if (!bytes.length || bytes.toString('base64') !== input.data) throw new AnalysisError('上传内容为空或编码无效。');
     if (ext === '.pdf') {
       const pages = await pdfPages(bytes);
-      const emptyPages = pages.flatMap((page, index) => page.trim() ? [] : [index + 1]);
       signal.throwIfAborted();
-      return this.save(bookId, { ...base, kind: 'pdf', name, mediaType: 'application/pdf', pages, pageCount: pages.length, emptyPages,
-        description: `${pages.length} 页 · ${emptyPages.length === pages.length ? '没有可提取的文字' : '已提取文字'}` }, bytes);
+      return this.save(bookId, { ...base, kind: 'pdf', name, mediaType: 'application/pdf', pages, ...describePdf(pages) }, bytes);
     }
     const mediaType = images[ext];
     if (mediaType) {
-      const valid = ext === '.png' ? bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) : ext === '.webp' ? bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-      if (!valid) throw new AnalysisError('图片内容与文件格式不符。');
+      validateImage(bytes, mediaType);
       return this.save(bookId, { ...base, kind: 'image', name, mediaType, description: '交给模型识别' }, bytes);
     }
     let text: string;
@@ -130,20 +154,32 @@ export class AnalysisSources {
     return this.store.get(bookId);
   }
 
-  read(bookId: string, sourceId: string, page: number, requireChecked = false, offset = 0) {
+  async read(bookId: string, sourceId: string, page: number, requireChecked = false, offset = 0) {
     const source = this.get(bookId, sourceId);
     if (requireChecked && !source.checked) throw new AnalysisError('资料已取消勾选。', 403);
-    if (!Number.isSafeInteger(page) || page < 1 || page > source.pageCount) throw new AnalysisError('资料页码无效。');
-    const project = source.projectId && source.resourceId ? this.projects.readResource(bookId, source.projectId, source.resourceId) : undefined;
-    const full = project?.text ?? source.pages?.[page - 1] ?? '';
+    const live = source.projectId && source.resourceId ? { projectId: source.projectId, resourceId: source.resourceId } : undefined;
+    const project = live && source.kind === 'project' ? this.projects.readResource(bookId, live.projectId, live.resourceId) : undefined;
+    const pages = live && source.kind === 'pdf' ? await pdfPages(this.binary(bookId, sourceId, requireChecked).bytes) : source.pages;
+    const pageCount = pages?.length ?? source.pageCount;
+    if (!Number.isSafeInteger(page) || page < 1 || page > pageCount) throw new AnalysisError('资料页码无效。');
+    const full = project?.text ?? pages?.[page - 1] ?? '';
     const text = full.slice(offset, offset + 48_000);
-    return { id: sourceId, name: project?.name ?? source.name, kind: source.kind, page, offset, text, empty: !full.trim(), truncated: project?.truncated === true || offset + text.length < full.length };
+    const current = this.get(bookId, sourceId);
+    if (requireChecked && !current.checked) throw new AnalysisError('资料已取消勾选。', 403);
+    if (live && !this.store.projects(bookId).includes(live.projectId)) throw new AnalysisError('项目已解除关联。', 403);
+    return { id: sourceId, name: current.name, kind: source.kind, page, pageCount, offset, text, empty: !full.trim(), truncated: project?.truncated === true || offset + text.length < full.length };
   }
 
   binary(bookId: string, sourceId: string, requireChecked = false) {
     const source = this.get(bookId, sourceId);
     if (requireChecked && !source.checked) throw new AnalysisError('资料已取消勾选。', 403);
-    if (!source.file || !source.mediaType) throw new AnalysisError('此资料没有可预览的原件。', 404);
-    return { mediaType: source.mediaType, bytes: readFileSync(join(this.store.files(bookId), source.file)) };
+    const { mediaType } = source;
+    if (!mediaType) throw new AnalysisError('此资料没有可预览的原件。', 404);
+    const bytes = source.projectId && source.resourceId ? this.projects.readResourceBytes(bookId, source.projectId, source.resourceId)
+      : source.file ? readFileSync(join(this.store.files(bookId), source.file)) : undefined;
+    if (!bytes) throw new AnalysisError('此资料没有可预览的原件。', 404);
+    if (source.kind === 'image') validateImage(bytes, mediaType);
+    if (source.kind === 'pdf' && !bytes.subarray(0, 1024).includes('%PDF-')) throw new AnalysisError('文件不是有效的 PDF。');
+    return { mediaType, bytes };
   }
 }

@@ -1,5 +1,5 @@
 import { closeSync, constants, fstatSync, openSync, opendirSync, readSync, realpathSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { extname, isAbsolute, resolve } from 'node:path';
 import type { AnalysisProject } from '@multivac/contracts';
 import { GitReadService, workingGitBoundary, type GitReadInput } from '../../application/git-read-service.js';
 import type { ControlledGitChannel } from '../../application/controlled-git-channel.js';
@@ -9,14 +9,13 @@ import { isPathWithin } from '../sessions/working-directory.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 import { AnalysisError, type AnalysisStore } from './analysis-store.js';
 
-export const ANALYSIS_PROJECT_TOOLS = ['read_file', 'list_directory', 'search_files', 'read_git', 'read_project_resource'] as const;
-export const ANALYSIS_WEB_TOOLS = ['web_search', 'web_fetch'] as const;
+export const ANALYSIS_IMAGE_TYPES: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
 export class AnalysisProjects {
   constructor(
     private readonly store: AnalysisStore,
     private readonly projects: Pick<ProjectService, 'listProjects' | 'getProject'>,
-    private readonly resources: Pick<ProjectResourceService, 'list' | 'read'>,
+    private readonly resources: Pick<ProjectResourceService, 'list' | 'read' | 'readBytes'>,
     private readonly channel: ControlledGitChannel,
     private readonly protectedPaths: readonly string[],
   ) {}
@@ -140,12 +139,17 @@ export class AnalysisProjects {
     const available = new Set(this.projects.listProjects().projects.map(project => project.projectId));
     return this.store.projects(bookId).filter(id => available.has(id)).flatMap(projectId => {
       const project = this.linked(bookId, projectId);
-      return this.resources.list(projectId).resources.filter(item => item.text && item.file.status === 'available')
-        .map(item => ({ projectId, projectName: project.name, resourceId: item.resourceId, name: item.title ?? item.fileName }));
+      return this.resources.list(projectId).resources.flatMap(item => {
+        if (item.file.status !== 'available') return [];
+        const ext = extname(item.fileName).toLowerCase();
+        const mediaType = item.text ? undefined : ext === '.pdf' ? 'application/pdf' : ANALYSIS_IMAGE_TYPES[ext];
+        if (!item.text && !mediaType) return [];
+        return [{ projectId, projectName: project.name, resourceId: item.resourceId, name: item.title ?? item.fileName, mediaType }];
+      });
     });
   }
 
-  readResource(bookId: string, projectId: string, resourceId: string) {
+  private resource(bookId: string, projectId: string, resourceId: string) {
     this.linked(bookId, projectId);
     const item = this.resources.list(projectId).resources.find(resource => resource.resourceId === resourceId);
     if (!item) throw new AnalysisError('项目资料不存在。', 404);
@@ -155,7 +159,17 @@ export class AnalysisProjects {
       if (!root) throw new AnalysisError('资料文件所在目录已卸载。', 403);
       this.checkedPath(bookId, projectId, root, item.path.slice(root.length + 1));
     }
+    return item;
+  }
+
+  readResource(bookId: string, projectId: string, resourceId: string) {
+    const item = this.resource(bookId, projectId, resourceId);
     const { text, truncated } = this.resources.read(projectId, resourceId);
     return { name: item.title ?? item.fileName, text, truncated };
+  }
+
+  readResourceBytes(bookId: string, projectId: string, resourceId: string) {
+    this.resource(bookId, projectId, resourceId);
+    return this.resources.readBytes(projectId, resourceId);
   }
 }

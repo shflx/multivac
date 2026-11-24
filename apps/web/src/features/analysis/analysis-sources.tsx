@@ -92,7 +92,7 @@ export function AnalysisSourcesPanel({ book, onChange }: { book: AnalysisNoteboo
         </>}
         {mode === 'paste' && <><input aria-label="资料名称" placeholder="资料名称" maxLength={200} value={name} onChange={event => setName(event.target.value)} /><textarea aria-label="资料正文" placeholder="粘贴原文" rows={8} value={text} onChange={event => setText(event.target.value)} /></>}
         {mode === 'web' && <><input type="url" aria-label="网页地址" placeholder="https://…" disabled={!options?.web} value={url} onChange={event => setUrl(event.target.value)} />{!options?.web && <p>请先在设置 → 能力 → 网页中启用并配置网页能力。</p>}</>}
-        {mode === 'project' && (options?.projects.length ? <select aria-label="项目资料" value={project} onChange={event => setProject(event.target.value)}><option value="">选择资料</option>{options.projects.map(item => <option key={item.resourceId} value={`${item.projectId}/${item.resourceId}`}>{item.projectName} · {item.name}</option>)}</select> : <p>当前关联项目没有可读取的文本资料。</p>)}
+        {mode === 'project' && (options?.projects.length ? <select aria-label="项目资料" value={project} onChange={event => setProject(event.target.value)}><option value="">选择资料</option>{options.projects.map(item => <option key={item.resourceId} value={`${item.projectId}/${item.resourceId}`}>{item.projectName} · {item.name}</option>)}</select> : <p>当前关联项目没有受支持的可读资料。</p>)}
         {error && <p role="alert" className="an-error">{error}</p>}
       </div>
       <footer><small>添加后默认勾选为本轮参考</small><button type="button" className="an-btn" disabled={busy} onClick={() => setAdd(false)}>取消</button><button className="an-btn primary" disabled={!canAdd || busy}>{busy ? '添加中…' : '添加'}</button></footer>

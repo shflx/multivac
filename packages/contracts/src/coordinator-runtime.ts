@@ -148,6 +148,8 @@ export interface CoordinatorRuntimeConfig {
   /** 仅服务端独立委派会话使用；不属于智能体配置。 */
   subagent?: { mode: import('./subagent.js').SubagentMode; writeScope: string[] };
   readingOnly?: boolean;
+  /** 分析本使用独立的只读工具清单。 */
+  analysisOnly?: boolean;
   systemPrompt: string;
   authorizedContext: CoordinatorAuthorizedContext[];
   model: CoordinatorModelConfig;

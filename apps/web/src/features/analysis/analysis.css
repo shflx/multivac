@@ -110,3 +110,29 @@
 .an-notes .note-document { flex: 1; min-height: 0; }
 .an-notes .note-paper { padding-inline: clamp(18px, 3vw, 40px); }
 .analysis-app a[href^="#analysis-evidence/"] { display: inline; margin-inline: 2px; padding: 1px 6px; border-radius: 10px; background: var(--an-soft); color: var(--an-accent); font-size: 11.5px; white-space: nowrap; cursor: pointer; text-decoration: none; }
+.an-stream { flex: 1; min-height: 0; overflow: auto; padding: 14px; font-size: 13px; }
+.an-turn { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+.an-question { align-self: flex-end; max-width: 86%; padding: 8px 12px; border-radius: 12px 12px 4px 12px; background: var(--an-accent); color: white; white-space: pre-wrap; overflow-wrap: anywhere; }
+.an-question blockquote { margin: 0 0 6px; padding: 3px 8px; border-left: 2px solid #fff8; background: #fff1; font-size: 12px; }
+.an-answer { overflow-wrap: anywhere; }
+.an-answer .markdown-body { font-size: 13px; }
+.an-trace { margin-bottom: 8px; padding: 6px 10px; border: 1px solid var(--an-line); border-radius: 8px; background: white; color: var(--an-muted); font-size: 12px; }
+.an-trace summary { cursor: pointer; }
+.an-trace ul { padding-left: 18px; }
+.an-message-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.an-message-actions .an-btn { min-height: 26px; font-size: 12px; }
+.an-composer { margin: 0 12px 12px; border: 1px solid var(--an-border); border-radius: 12px; background: white; }
+.analysis-app .an-composer textarea { display: block; height: 60px; resize: vertical; border: 0; padding: 10px 12px 0; background: none; font-size: 13px; }
+.an-composer-row { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px 12px; color: var(--an-faint); font-size: 11.5px; }
+.analysis-app .an-icon.primary { background: var(--an-accent); color: white; }
+.an-quote { display: flex; align-items: center; gap: 6px; margin: 8px 8px 0; padding: 3px 4px 3px 8px; border-radius: 6px; background: var(--an-subtle); color: var(--an-muted); font-size: 12px; }
+.an-quote span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.an-insert-pop { position: absolute; z-index: 4; right: 410px; bottom: 90px; width: 330px; border: 1px solid var(--an-line); border-radius: 12px; background: white; box-shadow: 0 12px 36px #0003; font-size: 12.5px; }
+.an-insert-pop header, .an-insert-pop footer { padding: 10px 14px; font-weight: 600; }
+.an-insert-pop footer { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--an-line); }
+.an-insert-options { max-height: 42vh; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--an-line); color: var(--an-muted); }
+.an-insertion-mark { display: inline-block; padding: 1px 8px; margin-inline: 5px; border: 1px dashed #1d4ed8; border-radius: 10px; background: #e8efff; color: #1d4ed8; font-size: 11px; }
+.an-draft-error { position: absolute; right: 10px; bottom: 110px; color: var(--an-danger); background: white; }
+.an-insertion-mark { display: block; padding: 8px 12px; margin-block: 8px; border-radius: 8px; }
+.an-insertion-mark strong, .an-insertion-mark > span { display: block; }
+.an-insertion-mark > span { white-space: pre-wrap; font-size: 12px; color: var(--an-ink); }

@@ -64,3 +64,17 @@ export function analysisEvidenceLabel(evidence: AnalysisEvidence, full = false):
     ? `${evidence.path}:${evidence.line} @ ${evidence.sha}`
     : `${evidence.path.split('/').at(-1)}:${evidence.line}`;
 }
+
+export interface AnalysisTurn {
+  id: string;
+  question: string;
+  quote?: { title: string; text: string };
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+  answer?: string;
+  reason?: string;
+  reads: string[];
+}
+
+export const ANALYSIS_PROJECT_TOOLS = ['read_file', 'list_directory', 'search_files', 'read_git', 'read_project_resource'] as const;
+export const ANALYSIS_WEB_TOOLS = ['web_search', 'web_fetch'] as const;
+export const ANALYSIS_TOOL_NAMES: readonly string[] = ['read_source', ...ANALYSIS_PROJECT_TOOLS, ...ANALYSIS_WEB_TOOLS];

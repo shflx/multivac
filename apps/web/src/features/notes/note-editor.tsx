@@ -9,6 +9,11 @@ import { DeleteNoteSchema, type DeleteNote, type Note, type NoteSelection } from
 import { getNote, updateNote, deleteNote, NotesApiError } from '../../data/notes-api.js';
 import { newCommandId } from '../../data/command-id.js';
 import type { Editor } from '@tiptap/react';
+import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
+import { Slice } from '@tiptap/pm/model';
+import { canSplit } from '@tiptap/pm/transform';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { parseNoteMarkdown } from './note-markdown.js';
 import { NoteRichText, NoteRichTextTools } from './note-rich-text.js';
 import { NoteEditErrorNotice, NoteSaveErrorNotice } from './note-edit-error.js';
 import { noteEditorErrors } from './note-edit-protection.js';
@@ -17,11 +22,19 @@ import { NoteVersions, type NoteVersionSource } from './note-versions.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { initialNoteDraft, noteDirty, noteSaved, noteRefreshed, NoteDraftStorage, type NoteDraft } from './note-draft.js';
 
+export interface NoteInsertion {
+  preview(position: 'cursor' | 'end', label: string): () => void;
+  apply(position: 'cursor' | 'end'): Promise<Note | null>;
+}
+const insertionPreviewKey = new PluginKey('analysisInsertPreview');
+
 export interface NoteEditorBridge {
   note: Note; active: boolean; busy: boolean; selection: NoteSelection | null;
   selectionToolbarRoot: HTMLDivElement | null;
   selectionToolbarKeyDown(event: KeyboardEvent<HTMLDivElement>): void;
   companionToggleRoot: HTMLSpanElement | null;
+  draftBody(): string;
+  prepareInsertion(markdown: string): NoteInsertion | undefined;
   clearSelection(): void; revealCompanion(): void; save(): Promise<Note | null>;
 }
 export interface NoteEditorSource extends NoteVersionSource {
@@ -167,6 +180,52 @@ export function NoteEditor({ source = libraryNotes, localOnly = false, initial, 
     })();
     saving.current = operation; return operation;
   }
+  function prepareInsertion(markdown: string): NoteInsertion | undefined {
+    const editor = richEditor;
+    if (!editor || !localOnly || remoteRef.current || current.current.pending || saving.current) return;
+    const before = editor.state.doc;
+    const draftAtPreview = current.current;
+    const cursor = editor.state.selection.head;
+    const end = Selection.atEnd(before).head;
+    const target = (position: 'cursor' | 'end') => position === 'end' ? end : cursor;
+    return {
+      preview(position, label) {
+        if (editor.isDestroyed || !editor.state.doc.eq(before)) return () => {};
+        editor.unregisterPlugin(insertionPreviewKey);
+        const widget = Decoration.widget(target(position), () => {
+          const element = document.createElement('span');
+          element.className = 'an-insertion-mark';
+          element.contentEditable = 'false';
+          const heading = document.createElement('strong');
+          heading.textContent = label;
+          const excerpt = document.createElement('span');
+          const parsed = parseNoteMarkdown(markdown, editor.schema);
+          excerpt.textContent = parsed.doc.textBetween(0, parsed.doc.content.size, '\n').slice(0, 420);
+          element.append(heading, excerpt);
+          return element;
+        });
+        editor.registerPlugin(new Plugin({ key: insertionPreviewKey, props: { decorations: state => state.doc.eq(before) ? DecorationSet.create(state.doc, [widget]) : null } }));
+        return () => { if (!editor.isDestroyed) editor.unregisterPlugin(insertionPreviewKey); };
+      },
+      async apply(position) {
+        if (editor.isDestroyed || current.current !== draftAtPreview || !editor.state.doc.eq(before) || remoteRef.current || saving.current) throw new Error('预览后笔记已变化，请重新选择插入位置。');
+        const parsed = parseNoteMarkdown(markdown, editor.schema);
+        const at = target(position);
+        const tr = editor.state.tr;
+        const block = parsed.doc.firstChild;
+        const parent = before.resolve(at).parent;
+        if (position === 'end') tr.insert(before.content.size, parsed.doc.content);
+        else if (parsed.doc.childCount === 1 && block?.type.name === 'paragraph' && parent.type.name === 'paragraph') {
+          tr.insert(at, block.content);
+        } else if (parent.isTextblock && canSplit(before, at)) {
+          tr.split(at).insert(at + 1, parsed.doc.content);
+        } else tr.replaceRange(at, at, new Slice(parsed.doc.content, 0, 0));
+        editor.view.dispatch(tr);
+        if (current.current === draftAtPreview) throw new Error('此位置无法保留回答结构，请选择笔记末尾。');
+        return save();
+      },
+    };
+  }
   async function restoreVersion(version: Note): Promise<boolean> {
     const local = current.current;
     if (uploadCount.current || deleting || pendingDeletion || version.id !== initial.id || saving.current || remote || noteDirty(local) || local.pending || version.title === local.title && version.body === local.body) return false;
@@ -260,6 +319,6 @@ export function NoteEditor({ source = libraryNotes, localOnly = false, initial, 
     </section>
     {historyOpen && <NoteVersions {...("version" in source ? { source } : {})} current={draft.base} knownRevision={Math.max(draft.base.revision, remote?.revision ?? 0)} blocked={uploads ? '请先处理未完成的图片。' : busy ? '请等待当前保存完成。' : remote ? '请先核对笔记的版本冲突。' : draft.pending ? '请先核对原保存结果。' : dirty ? '请先保存当前草稿，再恢复历史版本。' : ''} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
     {deleteRoot && createPortal(<button type="button" className="note-delete" aria-label={deleteLabel} title={draft.pending ? '请先核对原保存结果' : remote ? '请先核对版本冲突' : deleteLabel} disabled={busy || deleting || !!draft.pending || !!remote && !pendingDeletion} onClick={() => void remove()}><Trash2 size={15} aria-hidden="true" /></button>, deleteRoot)}
-    {companion?.({ note: draft.base, active: active && !focused, busy: busy || securing || deleting || !!pendingDeletion || uploads > 0, selection, selectionToolbarRoot, selectionToolbarKeyDown: selectionToolbar.onToolbarKeyDown, companionToggleRoot, clearSelection, revealCompanion: () => setFocused(false), save })}
+    {companion?.({ note: draft.base, active: active && !focused, busy: busy || securing || deleting || !!pendingDeletion || uploads > 0, selection, selectionToolbarRoot, selectionToolbarKeyDown: selectionToolbar.onToolbarKeyDown, companionToggleRoot, clearSelection, revealCompanion: () => setFocused(false), save, draftBody: () => current.current.body, prepareInsertion })}
   </div>;
 }

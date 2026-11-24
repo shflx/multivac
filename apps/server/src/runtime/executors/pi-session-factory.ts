@@ -3,7 +3,7 @@ import { protectedPiSession } from './pi-protected-session.js';
 import type { ProtectedTranscriptStore } from '../../modules/notes/protected-transcript.js';
 import { compactPiContext } from './pi-context-compaction.js';
 import type { ContextCompactionOperation } from '@multivac/contracts';
-import { READING_PAGE_TOOL_NAMES } from '@multivac/contracts';
+import { ANALYSIS_TOOL_NAMES, READING_PAGE_TOOL_NAMES } from '@multivac/contracts';
 import type { PiSkills } from './pi-skills.js';
 import {
   closeSync,
@@ -637,7 +637,9 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
         ...(resolved.mode === 'pi-native-dynamic' ? { endpointMode: resolved.mode } : {}),
       };
 
-      if (input.config.readingOnly && input.internalTools?.specs.some(spec => !READING_PAGE_TOOL_NAMES.includes(spec.name) || spec.effect !== 'query')) throw new Error('书伴只允许注入相邻页只读工具。');
+      if (input.config.analysisOnly && !input.config.readingOnly) throw new Error('分析会话必须使用只读运行时。');
+      const readOnlyTools = input.config.analysisOnly ? ANALYSIS_TOOL_NAMES : READING_PAGE_TOOL_NAMES;
+      if (input.config.readingOnly && input.internalTools?.specs.some(spec => !readOnlyTools.includes(spec.name) || spec.effect !== 'query')) throw new Error('只读会话工具超出宿主允许的范围。');
       let turnInstructions: string | undefined;
       const guardedFiles = !input.config.readingOnly && !input.taskIsolation;
       const toolBoundary: ToolBoundaryExtensionOptions = {
@@ -645,6 +647,7 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
         ...(input.config.subagent ? { subagent: input.config.subagent } : {}),
         ...(input.toolGuard ? { guard: input.toolGuard } : {}),
         readingOnly: input.config.readingOnly,
+        analysisOnly: input.config.analysisOnly,
         ...(input.taskExecution ? { assertExecution: () => input.taskLease!('check', 'file-check', 0) } : {}),
         ...(guardedFiles ? { fileExecutionGuarded: true } : {}),
         ...(guardedFiles && input.projectDirectories ? { projectDirectories: input.projectDirectories } : {}),

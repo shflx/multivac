@@ -44,9 +44,9 @@ test('分析本接口不在远程白名单', () => {
 });
 
 import { realpathSync, symlinkSync } from 'node:fs';
-import { AnalysisProjects, ANALYSIS_PROJECT_TOOLS, ANALYSIS_WEB_TOOLS } from '../src/modules/analysis/analysis-projects.js';
+import { AnalysisProjects } from '../src/modules/analysis/analysis-projects.js';
 import { ControlledGitChannel } from '../src/application/controlled-git-channel.js';
-import type { Project } from '@multivac/contracts';
+import { ANALYSIS_PROJECT_TOOLS, ANALYSIS_WEB_TOOLS, type Project } from '@multivac/contracts';
 
 test('分析项目只读工具核对关联、真实路径与卸载', () => {
   const root = realpathSync(mkdtempSync(join(process.cwd(), '.analysis-project-test-')));
@@ -63,7 +63,7 @@ test('分析项目只读工具核对关联、真实路径与卸载', () => {
     ['b', { projectId: 'b', name: 'B', directories: [{ kind: 'mounted', path: other }] } as Project],
   ]);
   const service = new AnalysisProjects(store, { getProject: id => projects.get(id)!, listProjects: () => ({ projects: [...projects.values()] }) }, {
-    list: () => ({ resources: [], pinnedChars: 0, pinnedLimit: 0 }), read: () => { throw new Error('未登记'); },
+    list: () => ({ resources: [], pinnedChars: 0, pinnedLimit: 0 }), readBytes: () => { throw new Error('无二进制资料'); }, read: () => { throw new Error('未登记'); },
   }, new ControlledGitChannel(), [store.root]);
   try {
     const book = store.create('边界');
@@ -88,7 +88,7 @@ test('资料保存 PDF 页码、空页、勾选和独立网页快照', async () 
   const root = mkdtempSync(join(process.cwd(), '.analysis-source-test-'));
   const store = new AnalysisStore(root);
   const projects = new AnalysisProjects(store, { listProjects: () => ({ projects: [] }), getProject: () => { throw new Error(); } }, {
-    list: () => ({ resources: [], pinnedChars: 0, pinnedLimit: 0 }), read: () => { throw new Error(); },
+    list: () => ({ resources: [], pinnedChars: 0, pinnedLimit: 0 }), readBytes: () => { throw new Error('无二进制资料'); }, read: () => { throw new Error(); },
   }, new ControlledGitChannel(), []);
   let content = '快照 v1';
   const sources = new AnalysisSources(store, projects, { fetch: async () => JSON.stringify({ url: 'https://example.com', title: '网页', content }) });
@@ -99,16 +99,16 @@ test('资料保存 PDF 页码、空页、勾选和独立网页快照', async () 
     const pdf = (await sources.add(book.id, { kind: 'upload', name: 'book.pdf', data: textPdf(pages).toString('base64') }, signal)).sources[0]!;
     assert.equal(pdf.description, '12 页 · 已提取文字');
     assert.deepEqual(pdf.emptyPages, [4, 5]);
-    assert.match(sources.read(book.id, pdf.id, 12).text, /Page 12/u);
+    assert.match((await sources.read(book.id, pdf.id, 12)).text, /Page 12/u);
     assert.equal(pdf.checked, true);
     sources.update(book.id, pdf.id, { checked: false });
     assert.equal(store.get(book.id).sources[0]?.checked, false);
-    assert.throws(() => sources.read(book.id, pdf.id, 1, true), /取消勾选/u);
+    await assert.rejects(sources.read(book.id, pdf.id, 1, true), /取消勾选/u);
     const page = (await sources.add(book.id, { kind: 'web', url: 'https://example.com' }, signal)).sources[1]!;
     content = '网页 v2';
-    assert.equal(sources.read(book.id, page.id, 1).text, '快照 v1');
+    assert.equal((await sources.read(book.id, page.id, 1)).text, '快照 v1');
     const pasted = (await sources.add(book.id, { kind: 'paste', name: '文本', text: '  保留\n\n' }, signal)).sources[2]!;
-    assert.equal(sources.read(book.id, pasted.id, 1).text, '  保留\n\n');
+    assert.equal((await sources.read(book.id, pasted.id, 1)).text, '  保留\n\n');
     await assert.rejects(sources.add(book.id, { kind: 'upload', name: 'book.docx', data: 'eA==' }, signal), /只支持/u);
     sources.remove(book.id, pdf.id);
     assert.equal(existsSync(join(store.files(book.id), pdf.id)), false);

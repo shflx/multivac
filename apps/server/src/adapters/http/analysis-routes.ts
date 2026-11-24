@@ -23,7 +23,7 @@ export function analysisResponse(response: ServerResponse, value: unknown, statu
 
 export type AnalysisSubroute = (request: IncomingMessage, response: ServerResponse, id: string, path: string, url: URL) => Promise<boolean>;
 
-export function createAnalysisRequestHandler(store: AnalysisStore, subroutes: AnalysisSubroute[] = []) {
+export function createAnalysisRequestHandler(store: AnalysisStore, subroutes: AnalysisSubroute[] = [], beforeRemove?: (id: string) => void) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const match = /^\/api\/analysis(?:\/([^/]+)(\/.*)?)?$/u.exec(url.pathname);
@@ -41,6 +41,7 @@ export function createAnalysisRequestHandler(store: AnalysisStore, subroutes: An
       else if (id && method === 'GET') analysisResponse(response, store.get(id));
       else if (id && method === 'PUT') analysisResponse(response, store.rename(id, (await analysisInput(request)).name));
       else if (id && method === 'DELETE') {
+        beforeRemove?.(id);
         store.remove(id);
         analysisResponse(response, { id });
       } else throw new AnalysisError('不支持的分析本操作。', 405);

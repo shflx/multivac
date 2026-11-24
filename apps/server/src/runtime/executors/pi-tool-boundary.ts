@@ -1,6 +1,6 @@
 import { isTargetInProjectDirectories, resolveRealTargetPath, resolveToolInputPath } from '../../modules/sessions/tool-path.js';
 export { resolveRealTargetPath, resolveToolInputPath } from '../../modules/sessions/tool-path.js';
-import { READING_PAGE_TOOL_NAMES, type CoordinatorRuntimeConfig } from '@multivac/contracts';
+import { ANALYSIS_TOOL_NAMES, READING_PAGE_TOOL_NAMES, type CoordinatorRuntimeConfig } from '@multivac/contracts';
 import { access, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { resolve } from 'node:path';
@@ -246,6 +246,7 @@ export interface ToolBoundaryExtensionOptions {
   subagent?: CoordinatorRuntimeConfig['subagent'];
   guard?: { sessionId: string; tools: CoordinatorToolGuard };
   readingOnly?: boolean | undefined;
+  analysisOnly?: boolean | undefined;
   /** 任务运行检查与文件权限分开，授权等待后及每次 I/O 前复核原 Run。 */
   assertExecution?: () => void;
   /** 会话工作目录（绝对路径），取自 Multivac 会话记录。 */
@@ -273,7 +274,7 @@ export function createToolBoundaryExtension(options: ToolBoundaryExtensionOption
     event: ToolCallEvent,
     context: ExtensionContext,
   ): Promise<ToolCallEventResult | undefined> => {
-    if (options.readingOnly && !(READING_PAGE_TOOL_NAMES.includes(event.toolName) && options.internalTools?.[event.toolName] === 'query')) return { block: true, reason: '书伴仅可调用已注入的相邻页只读工具，不具备文件、命令或工作工具权限。' };
+    if (options.readingOnly && !((options.analysisOnly ? ANALYSIS_TOOL_NAMES : READING_PAGE_TOOL_NAMES).includes(event.toolName) && options.internalTools?.[event.toolName] === 'query')) return { block: true, reason: '当前会话仅可调用已注入的只读工具。' };
     if (options.fileExecutionGuarded && TOOL_BOUNDARY_RULES[event.toolName as CoordinatorToolName] === 'target-path') return undefined;
     if (context.signal?.aborted) return { block: true, reason: CANCELLED_REASON };
     const verdict = event.toolName === 'bash' && options.bashAuthorization && !options.subagent

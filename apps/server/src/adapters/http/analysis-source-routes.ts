@@ -20,7 +20,7 @@ export function analysisSourceRoutes(sources: AnalysisSources, web: WebSettingsS
       const source = match[1]!;
       if (!match[2] && request.method === 'PUT') analysisResponse(response, sources.update(id, source, await analysisInput(request)));
       else if (!match[2] && request.method === 'DELETE') analysisResponse(response, sources.remove(id, source));
-      else if (match[2] === 'content' && request.method === 'GET') analysisResponse(response, sources.read(id, source, Number(url.searchParams.get('page') ?? '1')));
+      else if (match[2] === 'content' && request.method === 'GET') analysisResponse(response, await sources.read(id, source, Number(url.searchParams.get('page') ?? '1')));
       else if (match[2] === 'file' && request.method === 'GET') {
         const { bytes, mediaType } = sources.binary(id, source);
         response.writeHead(200, { 'content-type': mediaType, 'content-length': bytes.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
