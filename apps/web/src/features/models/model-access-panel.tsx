@@ -9,10 +9,16 @@ import { useConfirm } from '../../components/confirm-card.js';
 import type { SavedFlash } from '../../components/saved-mark.js';
 import { ModelSection, type ModelSavedPart } from './model-section.js';
 
+/** 编辑配置期间暂停 API Key 与连接检查操作，原因写在按钮提示里，不另占正文。 */
+const EDITING_HINT = '正在编辑配置：保存或取消后才能操作';
+
+/** 检查结果的说法；取消、过期、失效只说明上次结果不再适用，不暗示模型不可用。 */
 const CHECK_LABELS = {
   checking: '正在检查', passed: '连接成功', failed: '连接失败', cancelled: '已取消',
-  'timed-out': '检查超时', invalidated: '检查已失效', expired: '检查已过期',
+  'timed-out': '检查超时', invalidated: '配置已变化，需重新检查', expired: '上次检查已过期',
 };
+/** 只有成功、失败与超时是当前有效的检查结论，才显示原因与检查时间。 */
+const CONCLUSIVE = new Set(['passed', 'failed', 'timed-out']);
 
 /** 检查时间只写到分钟（如“9/29 21:47”），与原型一致；完整时间在 dateTime 里。 */
 function shortTime(value: string): string {
@@ -148,32 +154,33 @@ export function ModelAccessPanel({ profile, profileRevision, active, locked, edi
     try { const next = await cancelModelCheck(check.checkId); onSnapshot(next); }
     catch (error) { setIssue(error instanceof ModelAccessApiError ? error.message : MODEL_ACCESS_MESSAGES.ACCESS_UNAVAILABLE); }
   }
-  const keyStatus = !credential ? '凭据状态待刷新。'
-    : stored ? `已为提供方 ${profile.provider} 保存 API Key，不显示现有值。更换或撤销后需要重新检查连接。`
-    : availability?.authenticated ? `没有在这里为提供方 ${profile.provider} 保存 API Key；Pi 当前已通过其他方式完成认证。`
-    : `还没有为提供方 ${profile.provider} 配置 API Key。配置后可以检查一次连接。`;
+  // 状态只用一个短词表达；保存规则等低频说明收进标题旁的说明气泡。
+  const keyState = !credential ? { tone: 'pending', label: '状态待刷新' }
+    // 用“已配置”而非“已保存”，避免与保存后短暂出现的“已保存”提示重复。
+    : stored ? { tone: 'stored', label: '已配置' }
+    : availability?.authenticated ? { tone: 'external', label: '已通过其他方式认证' }
+    : { tone: 'missing', label: '未配置' };
+  const keyRules = <>Key 只交给 Pi 保存，提交后输入框随即清空，页面不显示已保存的值。同一提供方的模型共用这个 Key，更换或撤销后需要重新检查连接。</>;
   const checkRule = `检查按已保存的配置实际连接一次，结果 ${MODEL_CHECK_TTL_MS / 60_000} 分钟内有效；可用状态由 Pi 按配置与认证判断，不以检查结果为准。`;
   const tone = checkTone(check);
   return <div className="model-access-panel">
-    <ModelSection title="API Key" saved={saved} target="key" className="model-key-section">
-      <p className="section-hint">{keyStatus}</p>
+    <ModelSection title="API Key" saved={saved} target="key" className="model-key-section" info={keyRules}
+      status={<span className={`model-key-state ${keyState.tone}`}>{keyState.label}</span>}>
       {credential && !credential.configurable && <p className="section-hint" role="status">{MODEL_ACCESS_MESSAGES.CREDENTIAL_UNSUPPORTED}</p>}
       <form onSubmit={(event) => { event.preventDefault(); void mutate('configure'); }} className="model-key-form">
+        {/* 提供方与端点已在上方配置中展示，这里仅保留给读屏作为输入框的描述。 */}
+        <span id={targetId} className="model-key-target sr-only">提供方 {profile.provider} · {profile.endpoint ?? 'Pi 官方默认端点'}</span>
         <input type="password" aria-label="API Key" autoComplete="off" aria-describedby={targetId}
           placeholder={stored ? '输入新的 API Key 以更换' : '输入 API Key'}
           value={coherent ? apiKey : ''} disabled={disabled || !credential?.configurable} onChange={(event) => setApiKey(event.target.value)} />
-        <span id={targetId} className="model-key-target">提供方 {profile.provider} · {profile.endpoint ?? 'Pi 官方默认端点'}</span>
-        <button type="submit" className="secondary-button" aria-describedby={targetId}
+        {/* 小节标题已写明 API Key，按钮只写动作；无障碍名称保留完整说法。 */}
+        <button type="submit" className="secondary-button" aria-label={stored ? '更换 API Key' : '配置 API Key'} aria-describedby={targetId} title={editing ? EDITING_HINT : undefined}
           disabled={disabled || !credential?.configurable || !apiKey.trim()}>
-          <KeyRound aria-hidden="true" />{stored ? '更换 API Key' : '配置 API Key'}</button>
-        {/* 没有保存的 Key 时没有可撤销的，不显示“撤销”（凭据状态待刷新时同样不显示）。 */}
-        {stored && <button type="button" className="secondary-button" disabled={disabled} onClick={() => void revoke()}>
-          <Trash2 aria-hidden="true" />撤销 API Key</button>}
+          <KeyRound aria-hidden="true" />{stored ? '更换' : '配置'}</button>
+        {/* 没有保存的 Key 时没有可撤销的，不显示“撤销”；撤销是破坏性操作，默认弱化，悬停时才显示危险色。 */}
+        {stored && <button type="button" className="secondary-button model-key-revoke" aria-label="撤销 API Key" title={editing ? EDITING_HINT : undefined} disabled={disabled} onClick={() => void revoke()}>
+          <Trash2 aria-hidden="true" />撤销</button>}
       </form>
-      <small className="model-key-note">
-        {editing ? '正在编辑配置：保存或取消后才能配置或撤销 API Key。'
-          : 'Key 只交给 Pi 保存：提交后输入框随即清空，页面不显示已保存的值；同一提供方的模型共用这个 Key。'}
-      </small>
       {issue && <p role="alert" className="model-access-issue">{issue}</p>}
       {accessIssue && <div className="model-access-issue" role="alert">
         <p>{accessIssue}</p>
@@ -184,26 +191,27 @@ export function ModelAccessPanel({ profile, profileRevision, active, locked, edi
       {pendingId && <button type="button" className="secondary-button compact model-access-reconcile" disabled={busy} onClick={() => void reconcile()}>
         <RefreshCw aria-hidden="true" />查询原命令结果</button>}
     </ModelSection>
-    <ModelSection title="连接检查" className="model-check-section">
+    <ModelSection title="连接检查" className="model-check-section" info={checkRule}>
       <div className="model-check-row">
         <div className={`model-check-state ${tone}`} role="status" data-check-id={check?.checkId} data-check-status={check?.status}>
           {checking ? <LoaderCircle className="spin" aria-hidden="true" />
             : tone === 'ok' ? <CheckCircle2 aria-hidden="true" />
             : tone === 'failed' ? <AlertCircle aria-hidden="true" /> : <Cable aria-hidden="true" />}
           <strong>{check ? CHECK_LABELS[check.status] : '尚未检查'}</strong>
-          {check?.errorCode && <span>{MODEL_ACCESS_MESSAGES[check.errorCode]}</span>}
-          {check?.checkedAt && <time dateTime={check.checkedAt}>{shortTime(check.checkedAt)}</time>}
-          {check?.expiresAt && <time dateTime={check.expiresAt}>有效至 {shortTime(check.expiresAt)}</time>}
+          {check && CONCLUSIVE.has(check.status) && check.errorCode && <span>{MODEL_ACCESS_MESSAGES[check.errorCode]}</span>}
+          {/* 只显示检查时间，有效期放在提示里。 */}
+          {check && CONCLUSIVE.has(check.status) && check.checkedAt && <time dateTime={check.checkedAt} title={check.expiresAt ? `结果有效至 ${shortTime(check.expiresAt)}` : undefined}>{shortTime(check.checkedAt)}</time>}
         </div>
+        {/* 刷新只重新读取认证与检查状态，作为状态旁的轻量图标，不与“检查连接”并排混淆。 */}
+        <button type="button" className="icon-button model-check-refresh" aria-label="刷新认证与连接状态" title="刷新认证与连接状态" onClick={() => void refresh()}>
+          <RefreshCw aria-hidden="true" /></button>
         <div className="model-check-actions">
-          {checking && <button type="button" className="secondary-button" onClick={() => void cancel()}><X aria-hidden="true" />取消检查</button>}
-          <button type="button" className="icon-button" aria-label="刷新认证与连接状态" title="刷新认证与连接状态" onClick={() => void refresh()}>
-            <RefreshCw aria-hidden="true" /></button>
-          <button type="button" className="secondary-button" disabled={disabled || checking || !availability?.authenticated}
-            onClick={() => void mutate('check')}><Cable aria-hidden="true" />检查连接</button>
+          {/* 检查进行中时同一个按钮变为“取消检查”，不另加按钮。 */}
+          {checking ? <button type="button" className="secondary-button" onClick={() => void cancel()}><X aria-hidden="true" />取消检查</button>
+            : <button type="button" className="secondary-button" title={editing ? EDITING_HINT : undefined} disabled={disabled || !availability?.authenticated}
+              onClick={() => void mutate('check')}><Cable aria-hidden="true" />检查连接</button>}
         </div>
       </div>
-      <p className="section-hint">{editing ? `正在编辑配置：保存或取消后才能检查连接。${checkRule}` : checkRule}</p>
     </ModelSection>
   </div>;
 }

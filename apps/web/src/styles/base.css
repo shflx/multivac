@@ -3461,8 +3461,16 @@ svg {
   min-width: 0;
 }
 
+/* 名称与状态胶囊同一行。 */
+.model-detail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
 .model-detail-heading h2 {
-  margin: 6px 0 4px;
+  margin: 0;
   overflow-wrap: anywhere;
   font-size: var(--t-xl);
   font-weight: 700;
@@ -3471,23 +3479,48 @@ svg {
 
 .model-detail-heading p {
   max-width: 620px;
-  margin: 0;
+  margin: 6px 0 0;
   overflow-wrap: anywhere;
   color: var(--muted);
 }
 
-.model-availability {
+/* 状态统一用浅底胶囊：可用、默认、API Key 已配置等；检查结果另用图标加文字。 */
+.model-availability,
+.model-default-pill {
+  /* 与标题行框几何居中时，小写拉丁字形的视觉重心偏低，胶囊下移 1px 做视觉补偿。 */
+  position: relative;
+  top: 1px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--warn-soft);
   color: var(--warn);
   font-size: var(--t-xs);
-  font-weight: 650;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .model-availability.ok {
+  background: var(--success-soft);
   color: var(--success);
 }
 
 .model-availability.invalid {
+  background: var(--danger-soft);
   color: var(--danger);
+}
+
+.model-default-pill {
+  background: var(--n-100);
+  color: var(--muted);
+}
+
+.model-value-source {
+  margin-left: 2px;
+  color: var(--faint);
+  font-size: var(--t-xs);
 }
 
 .model-detail-actions {
@@ -3753,7 +3786,7 @@ svg {
   line-height: 1.6;
 }
 
-/* API Key：输入框、目标和操作按钮在空间不足时换行。 */
+/* API Key：输入框与操作按钮同一行，空间不足时换行。 */
 .model-key-form,
 .model-check-row {
   display: flex;
@@ -3789,14 +3822,6 @@ svg {
   height: 14px;
 }
 
-.model-key-note {
-  display: block;
-  margin-top: 6px;
-  color: var(--faint);
-  font-size: var(--t-xs);
-  line-height: 1.6;
-}
-
 .model-access-issue,
 .model-access-notice {
   margin: 8px 0 0;
@@ -3816,6 +3841,25 @@ svg {
   margin-top: 8px;
 }
 
+/* 标题后的短状态做成小胶囊，与标题、说明图标成组，不像游离的文字。 */
+.model-key-state {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 20px;
+  margin-left: 2px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--n-100);
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 500;
+}
+
+.model-key-state.stored,
+.model-key-state.external { background: var(--success-soft); color: var(--success); }
+.model-key-state.missing { background: var(--warn-soft); color: var(--warn); }
+
 .model-key-target {
   min-width: 0;
   color: var(--muted);
@@ -3823,7 +3867,34 @@ svg {
   overflow-wrap: anywhere;
 }
 
-/* 连接检查：状态在左、按钮在右一行，下方写检查规则。 */
+/* 撤销 API Key 默认弱化为无边框的次要文字，悬停或聚焦时只变为危险色；清掉右内边距，文字与上下栏按钮右缘对齐。 */
+.model-key-form .model-key-revoke {
+  padding-right: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.model-key-form .model-key-revoke:hover:not(:disabled),
+.model-key-form .model-key-revoke:focus-visible {
+  background: transparent;
+  color: var(--danger);
+}
+
+/* 刷新状态的小图标紧跟检查状态，不与“检查连接”并排。 */
+.model-check-refresh {
+  width: 24px;
+  height: 24px;
+  margin-right: auto;
+  color: var(--faint);
+}
+
+.model-check-refresh svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* 连接检查：状态在左、按钮在右一行，检查规则在标题旁的说明中。 */
 .model-check-row {
   justify-content: space-between;
   margin-bottom: 8px;

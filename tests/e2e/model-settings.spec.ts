@@ -20,7 +20,8 @@ test('模型页支持列表、编辑放弃、保存、添加、设默认和未�
   await expect(page.locator('.model-availability')).toHaveText('可用');
   await expect(page.getByText('Pi 报告的能力')).toHaveCount(0);
   await expect(page.locator('.model-capabilities')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '当前默认' })).toBeDisabled();
+  await expect(page.locator('.model-detail-heading .model-default-pill')).toHaveText('默认');
+  await expect(page.locator('.model-detail-heading').getByRole('button', { name: '设为默认' })).toHaveCount(0);
 
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByLabel('显示名称').fill('不应保存的名称');
@@ -46,7 +47,8 @@ test('模型页支持列表、编辑放弃、保存、添加、设默认和未�
 
   await page.getByRole('button', { name: /Claude Fixture/ }).click();
   await page.getByRole('button', { name: '设为默认' }).click();
-  await expect(page.getByRole('button', { name: '当前默认' })).toBeDisabled();
+  await expect(page.locator('.model-detail-heading .model-default-pill')).toHaveText('默认');
+  await expect(page.locator('.model-detail-heading').getByRole('button', { name: '设为默认' })).toHaveCount(0);
 
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByLabel('显示名称').fill('尚未保存的 Claude');
@@ -169,7 +171,8 @@ test('保存和设默认期间冻结编辑导航，旧响应不能清除新的�
   await expect(page.getByRole('button', { name: '添加模型', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: '回到 Multivac', exact: true })).toBeDisabled();
   releaseDefault();
-  await expect(page.getByRole('button', { name: '当前默认' })).toBeDisabled();
+  await expect(page.locator('.model-detail-heading .model-default-pill')).toHaveText('默认');
+  await expect(page.locator('.model-detail-heading').getByRole('button', { name: '设为默认' })).toHaveCount(0);
 });
 
 test('网络未知结果重试复用原 commandId 和提交基线', async ({ page }) => {
@@ -378,13 +381,14 @@ test('模型页按原型排版：页头添加、列表的“默认”标签与�
   await expect(rows.filter({ hasText: '未认证 Fixture' }).locator('small')).toHaveText('missing-auth / missing-auth-model · 未认证');
   await expect(rows.filter({ hasText: '未认证 Fixture' }).locator('.model-default-tag')).toHaveCount(0);
 
-  // 详情头：状态小标签 + 名称 + 说明（原来的状态横幅并入这里）；“编辑”“当前默认”都是次要按钮。
+  // 详情头：名称后紧跟可用与默认胶囊；可用时不重复说明，已是默认时不放禁用按钮。
   const heading = page.locator('.model-detail-heading');
   await expect(heading.locator('.model-availability')).toHaveText('可用');
   await expect(heading.getByRole('heading', { name: 'GPT Fixture', level: 2 })).toHaveCSS('font-size', '22px');
-  await expect(heading.locator('p')).toHaveText('Pi 当前已确认该模型具备有效认证并可用。');
+  await expect(heading.locator('p')).toHaveCount(0);
+  await expect(heading.locator('.model-default-pill')).toHaveText('默认');
   await expect(heading.getByRole('button', { name: '编辑', exact: true })).toHaveClass(/secondary-button/);
-  await expect(heading.getByRole('button', { name: '当前默认' })).toHaveClass(/secondary-button/);
+  await expect(heading.getByRole('button', { name: '设为默认' })).toHaveCount(0);
   await expect(heading.locator('.primary-button')).toHaveCount(0);
 
   // “配置”小节：单列 dl，协议写名称；配置 ID 与认证类型隔开放在下方，字号与上方一致。
@@ -424,7 +428,8 @@ test('模型页按原型排版：页头添加、列表的“默认”标签与�
   await rows.filter({ hasText: 'Claude Fixture' }).click();
   await expect(warning).toBeVisible();
   await heading.getByRole('button', { name: '设为默认' }).click();
-  await expect(heading.getByRole('button', { name: '当前默认' })).toBeDisabled();
+  await expect(heading.locator('.model-default-pill')).toHaveText('默认');
+  await expect(heading.getByRole('button', { name: '设为默认' })).toHaveCount(0);
   await expect(warning).toHaveCount(0);
 });
 
@@ -443,15 +448,17 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   await expect(page.getByLabel('提供方')).toHaveValue('fixture');
   await expect(page.getByLabel('API 端点')).toHaveValue('https://fixture.example/v1');
 
-  // API Key 与连接检查两节仍然显示：输入与按钮暂停，并写明原因。
+  // API Key 与连接检查两节仍然显示：输入与按钮暂停，原因写在按钮提示里，不另占正文。
   const keySection = page.locator('.model-key-section');
   const checkSection = page.locator('.model-check-section');
   await expect(keySection).toBeVisible();
   await expect(checkSection).toBeVisible();
   await expect(page.getByLabel('API Key', { exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: '检查连接', exact: true })).toBeDisabled();
-  await expect(keySection).toContainText('正在编辑配置：保存或取消后才能配置或撤销 API Key。');
-  await expect(checkSection).toContainText('正在编辑配置：保存或取消后才能检查连接。');
+  await expect(keySection.locator('.model-key-form').getByRole('button').first()).toHaveAttribute('title', '正在编辑配置：保存或取消后才能操作');
+  await expect(page.getByRole('button', { name: '检查连接', exact: true })).toHaveAttribute('title', '正在编辑配置：保存或取消后才能操作');
+  await expect(keySection).not.toContainText('正在编辑配置');
+  await expect(checkSection).not.toContainText('正在编辑配置');
 
   // 详情头右侧：“取消 / 保存”，编辑期间吸顶；没有改动时不能保存。改连接的影响写在端点说明里。
   const actions = page.locator('.model-detail-heading .model-detail-actions');
@@ -507,8 +514,7 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   await expect(config.locator('.model-metadata')).toContainText('推理能力不支持（手动设置）');
   await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeFocused();
   // 认证状态同步完成后，凭据操作自动恢复。
-  await expect(page.locator('.model-key-section')).not.toContainText('正在编辑配置');
-  await expect(page.locator('.model-check-section')).not.toContainText('正在编辑配置');
+  await expect(page.getByRole('button', { name: '检查连接', exact: true })).not.toHaveAttribute('title', /正在编辑配置/);
 
   // 只读的“配置”里不列可选等级（与原型一致）。
   await expect(levels).toHaveCount(0);

@@ -119,17 +119,17 @@ test('完整新取消快照跨 profile 重挂载后，迟到旧 GET 不回滚凭
     await expect(second.getByText('正在检查', { exact: true })).toBeVisible();
     await second.getByRole('button', { name: '撤销 API Key', exact: true }).click();
     await confirmRevoke(second);
-    await expect(second.locator('.model-access-panel')).toContainText('还没有为提供方 missing-auth 配置 API Key');
+    await expect(second.locator('.model-key-state')).toHaveText('未配置');
     await page.getByRole('button', { name: '取消检查', exact: true }).click();
-    await expect(page.locator('.model-access-panel')).toContainText('还没有为提供方 missing-auth 配置 API Key');
+    await expect(page.locator('.model-key-state')).toHaveText('未配置');
     await page.getByRole('button', { name: /GPT Fixture/ }).click();
     await page.getByRole('button', { name: /未认证 Fixture/ }).click();
-    await expect(page.getByText('检查已失效', { exact: true })).toBeVisible();
+    await expect(page.getByText('配置已变化，需重新检查', { exact: true })).toBeVisible();
     release(); await (await late).finished();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    await expect(page.locator('.model-access-panel')).toContainText('还没有为提供方 missing-auth 配置 API Key');
+    await expect(page.locator('.model-key-state')).toHaveText('未配置');
     await expect(page.getByRole('button', { name: '检查连接', exact: true })).toBeDisabled();
-    await expect(page.getByText('检查已失效', { exact: true })).toBeVisible();
+    await expect(page.getByText('配置已变化，需重新检查', { exact: true })).toBeVisible();
   } finally { release(); await second.close(); }
 });
 
@@ -148,16 +148,16 @@ test('延迟默认回执不覆盖跨页撤销后新 access 认证状态', async 
   try {
     const late = page.waitForResponse('**/api/model-settings/default');
     await page.getByRole('button', { name: '设为默认', exact: true }).click(); await entry;
-    await expect(second.getByRole('button', { name: '当前默认', exact: true })).toBeVisible();
+    await expect(second.locator('.model-default-pill')).toHaveText('默认');
     await second.getByRole('button', { name: '撤销 API Key', exact: true }).click();
     await confirmRevoke(second);
     await expect(second.locator('.model-availability')).toContainText('未认证');
     await expect(page.locator('.model-availability')).toContainText('未认证');
     release(); await (await late).finished();
     await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: '当前默认', exact: true })).toBeVisible();
+    await expect(page.locator('.model-default-pill')).toHaveText('默认');
     await expect(page.locator('.model-availability')).toContainText('未认证');
-    await expect(page.locator('.model-access-panel')).toContainText('还没有为提供方 missing-auth 配置 API Key');
+    await expect(page.locator('.model-key-state')).toHaveText('未配置');
     await expect(page.getByRole('button', { name: '检查连接', exact: true })).toBeDisabled();
   } finally { release(); await second.close(); }
 });
@@ -198,11 +198,11 @@ test('迟到取消快照不得覆盖另一页撤销后的凭据及检查门禁',
     await second.getByRole('button', { name: '撤销 API Key', exact: true }).click();
     await confirmRevoke(second);
     await expect(page.getByRole('button', { name: '检查连接', exact: true })).toBeDisabled();
-    await expect(page.locator('.model-access-panel')).toContainText('还没有为提供方 missing-auth 配置 API Key');
+    await expect(page.locator('.model-key-state')).toHaveText('未配置');
     release(); await (await late).finished();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect(page.getByRole('button', { name: '检查连接', exact: true })).toBeDisabled();
-    await expect(page.locator('.model-access-panel')).toContainText('还没有为提供方 missing-auth 配置 API Key');
+    await expect(page.locator('.model-key-state')).toHaveText('未配置');
   } finally { release(); await second.close(); }
 });
 
@@ -328,14 +328,14 @@ test('撤销弹窗打开后提供方变化，旧确认不能撤销新目标', as
     });
     await second.getByRole('button', { name: /未认证 Fixture/ }).click();
     await changeProvider(second);
-    await expect(page.locator('.model-key-section')).toContainText('已为提供方 fixture-anthropic 保存 API Key');
+    await expect(page.locator('.model-key-state')).toHaveText('已配置'); await expect(page.locator('.model-key-target')).toContainText('fixture-anthropic');
     await confirmRevoke(page);
     await expect(page.getByRole('alert')).toContainText('撤销未提交');
     expect(revokes).toBe(0);
     await revoke.click();
     await expect(revokeCard(page)).toContainText('提供方 fixture-anthropic');
     await confirmRevoke(page);
-    await expect(page.locator('.model-key-section')).toContainText('没有在这里为提供方 fixture-anthropic 保存 API Key');
+    await expect(page.locator('.model-key-state')).not.toHaveText('已配置'); await expect(page.locator('.model-key-target')).toContainText('fixture-anthropic');
     expect(revokes).toBe(1);
   } finally { await second.close(); }
 });
@@ -383,20 +383,20 @@ test('一次性 password 录入提交后清空，不回显已有 Key，撤销后
   await input.fill('e2e-private-key');
   await page.getByRole('button', { name: '配置 API Key', exact: true }).click();
   await expect(input).toHaveValue('');
-  await expect(page.locator('.model-key-section')).toContainText('已为提供方 missing-auth 保存 API Key');
+  await expect(page.locator('.model-key-state')).toHaveText('已配置'); await expect(page.locator('.model-key-target')).toContainText('missing-auth');
   await expect(page.locator('.model-availability')).toHaveText('可用');
   await page.reload();
   await openModelSettings(page);
   await page.getByRole('button', { name: /未认证 Fixture/ }).click();
   await expect(input).toHaveValue('');
-  await expect(page.locator('.model-key-section')).toContainText('已为提供方 missing-auth 保存 API Key');
+  await expect(page.locator('.model-key-state')).toHaveText('已配置'); await expect(page.locator('.model-key-target')).toContainText('missing-auth');
   await page.getByRole('button', { name: '检查连接', exact: true }).click();
   await expect(page.getByText('连接成功', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '撤销 API Key', exact: true }).click();
   await confirmRevoke(page);
-  await expect(page.getByText('还没有为提供方 missing-auth 配置 API Key', { exact: false })).toBeVisible();
+  await expect(page.locator('.model-key-state')).toHaveText('未配置');
   await expect(page.locator('.model-availability').getByText('未认证', { exact: true })).toBeVisible();
-  await expect(page.getByText('检查已失效', { exact: true })).toBeVisible();
+  await expect(page.getByText('配置已变化，需重新检查', { exact: true })).toBeVisible();
   await expect(input).toHaveValue('');
   expect(await page.locator('body').innerText()).not.toContain('e2e-private-key');
 });
@@ -465,11 +465,11 @@ test('检查失败与认证分离，支持取消/离开、过期和配置变化�
   await page.getByRole('button', { name: '检查连接', exact: true }).click();
   await expect(page.getByText('连接成功', { exact: true })).toBeVisible();
   await request.post(`${fakeApiRoot}/api/__e2e/model-access`, { data: { advanceMs: 300_001 } });
-  await expect(page.getByText('检查已过期', { exact: true })).toBeVisible();
+  await expect(page.getByText('上次检查已过期', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByLabel('显示名称').fill('Changed Fixture');
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByText('检查已失效', { exact: true })).toBeVisible();
+  await expect(page.getByText('配置已变化，需重新检查', { exact: true })).toBeVisible();
 });
 
 test('侧栏把页面挤窄时凭据面板可操作且无横向溢出，离开管理页清空未提交密码', async ({ page }) => {
@@ -500,16 +500,17 @@ test('API Key 按钮随状态变化：未保存时只有“配置”，保存后
   const input = page.getByLabel('API Key', { exact: true });
   await expect(section.getByRole('heading', { name: 'API Key', level: 3 })).toBeVisible();
   await expect(page.getByLabel('一次性 API Key')).toHaveCount(0);
-  await expect(section.locator('.section-hint').first()).toHaveText('还没有为提供方 missing-auth 配置 API Key。配置后可以检查一次连接。');
+  await expect(section.locator('.model-key-state')).toHaveText('未配置');
+  await expect(section.locator('.model-key-target')).toContainText('missing-auth');
   await expect(input).toHaveAttribute('placeholder', '输入 API Key');
-  await expect(section.getByRole('button')).toHaveText(['配置 API Key']);
+  await expect(section.locator('.model-key-form').getByRole('button')).toHaveText(['配置']);
   await expect(section.getByRole('button', { name: '配置 API Key' })).toBeDisabled();
 
   await input.fill('button-state-key');
   await section.getByRole('button', { name: '配置 API Key' }).click();
   await expect(section.locator('.section-title').getByRole('status')).toHaveText('已保存');
-  await expect(section.locator('.section-hint').first()).toHaveText('已为提供方 missing-auth 保存 API Key，不显示现有值。更换或撤销后需要重新检查连接。');
-  await expect(section.getByRole('button')).toHaveText(['更换 API Key', '撤销 API Key']);
+  await expect(section.locator('.model-key-state')).toHaveText('已配置');
+  await expect(section.locator('.model-key-form').getByRole('button')).toHaveText(['更换', '撤销']);
   await expect(section.getByRole('button', { name: '更换 API Key' })).toBeDisabled();
   await expect(section.getByRole('button', { name: '撤销 API Key' })).toBeEnabled();
   await expect(input).toHaveAttribute('placeholder', '输入新的 API Key 以更换');
@@ -525,20 +526,24 @@ test('API Key 按钮随状态变化：未保存时只有“配置”，保存后
   expect(Math.abs((stateBox.y + stateBox.height / 2) - (checkBox.y + checkBox.height / 2))).toBeLessThan(4);
   expect(checkBox.x + checkBox.width).toBeCloseTo((await row.boundingBox())!.x + (await row.boundingBox())!.width, 0);
   await expect(row.getByRole('button', { name: '刷新认证与连接状态' })).toBeVisible();
-  await expect(page.locator('.model-check-section .section-hint')).toHaveText(
+  // 检查规则收进标题旁的说明气泡，正文不常驻。
+  await expect(page.locator('.model-check-section .section-hint')).toHaveCount(0);
+  await expect(page.locator('.model-check-section .info-tip-bubble')).toHaveText(
     '检查按已保存的配置实际连接一次，结果 5 分钟内有效；可用状态由 Pi 按配置与认证判断，不以检查结果为准。');
   await check.click();
   await expect(state).toContainText('连接成功');
   await expect(state).toHaveClass(/ok/);
-  await expect(state.locator('time')).toHaveCount(2);
+  await expect(state.locator('time')).toHaveCount(1);
+  await expect(state.locator('time')).toHaveAttribute('title', /结果有效至/);
 
   await section.getByRole('button', { name: '撤销 API Key' }).click();
   await confirmRevoke(page);
-  await expect(section.getByRole('button')).toHaveText(['配置 API Key']);
+  await expect(section.locator('.model-key-form').getByRole('button')).toHaveText(['配置']);
   await expect(section.locator('.section-title').getByRole('status')).toHaveText('已保存');
 
   // 没有在这里保存 Key、但 Pi 已通过其他方式认证：如实说明，同样没有“撤销”。
   await page.getByRole('button', { name: /GPT Fixture/ }).click();
-  await expect(section.locator('.section-hint').first()).toHaveText('没有在这里为提供方 fixture 保存 API Key；Pi 当前已通过其他方式完成认证。');
+  await expect(section.locator('.model-key-state')).toHaveText('已通过其他方式认证');
+  await expect(section.locator('.model-key-target')).toContainText('fixture');
   await expect(section.getByRole('button', { name: '撤销 API Key' })).toHaveCount(0);
 });

@@ -640,8 +640,10 @@ export function ModelSettingsPage({
             <>
               <div className="model-detail-heading editing">
                 <div>
-                  <span className="model-availability">新配置</span>
-                  <h2>添加模型</h2>
+                  <div className="model-detail-title">
+                    <h2>添加模型</h2>
+                    <span className="model-default-pill">新配置</span>
+                  </div>
                   <p>填写连到哪个模型；保存后再配置 API Key 并检查连接。</p>
                 </div>
                 {formActions}
@@ -704,9 +706,9 @@ interface ModelDetailHeadingProps {
 }
 
 /**
- * 详情头（按原型）：可用状态小标签 + 名称 + 一句说明（可用时是 Pi 的确认，不可用时是原因）；
- * 右侧“编辑”与“设为默认 / 当前默认”都是次要按钮，只有可用的模型才能设为默认。
- * 编辑时右侧原位换成“取消 / 保存”，详情头吸顶。
+ * 详情头：名称后紧跟可用状态与“默认”胶囊；可用时不再重复说明，不可用时在名称下写原因。
+ * 右侧“编辑”为次要按钮，非默认模型才显示“设为默认”（只有可用的模型才能设为默认），
+ * 已是默认时由胶囊表达，不放禁用按钮。编辑时右侧原位换成“取消 / 保存”，详情头吸顶。
  */
 function ModelDetailHeading({
   profile,
@@ -722,25 +724,28 @@ function ModelDetailHeading({
   return (
     <div className={`model-detail-heading${editActions ? ' editing' : ''}`}>
       <div>
-        <span className={`model-availability ${view.state}`}>{view.label}</span>
-        <h2>{profile.displayName}</h2>
-        <p>{view.message}</p>
+        <div className="model-detail-title">
+          <h2>{profile.displayName}</h2>
+          <span className={`model-availability ${view.state}`}>{view.label}</span>
+          {isDefault && <span className="model-default-pill">默认</span>}
+        </div>
+        {!view.available && <p>{view.message}</p>}
       </div>
       {editActions || <div className="model-detail-actions">
         <button ref={editButtonRef} type="button" className="secondary-button" onClick={onEdit} disabled={locked}>
           <Pencil aria-hidden="true" />
           编辑
         </button>
-        <button
+        {!isDefault && <button
           type="button"
           className="secondary-button"
           onClick={onSetDefault}
-          disabled={locked || isDefault || !view.available}
-          title={!isDefault && !view.available ? '只有可用的模型才能设为默认' : undefined}
+          disabled={locked || !view.available}
+          title={!view.available ? '只有可用的模型才能设为默认' : undefined}
         >
           {defaultBusy && <LoaderCircle className="spin" aria-hidden="true" />}
-          {isDefault ? '当前默认' : '设为默认'}
-        </button>
+          设为默认
+        </button>}
       </div>}
     </div>
   );
@@ -750,6 +755,12 @@ function ModelDetailHeading({
  * 只读的“配置”：单列列出提供方、协议（显示名称）、模型 ID、API 端点与推理能力；
  * 配置 ID 与认证类型是技术字段，以分隔线隔开、弱化颜色放在下方。
  */
+/** 取值后括注的来源（如“（Pi 目录）”“（手动设置）”）用更淡的辅助色，不与主值同重。 */
+function WithSource({ text }: { text: string }) {
+  const at = text.lastIndexOf('（');
+  return at > 0 && text.endsWith('）') ? <>{text.slice(0, at)}<small className="model-value-source">{text.slice(at)}</small></> : <>{text}</>;
+}
+
 function ModelConfigReadonly({
   profile,
   availability,
@@ -764,14 +775,21 @@ function ModelConfigReadonly({
         <div><dt>协议</dt><dd>{protocolLabel(profile.protocol)}</dd></div>
         <div><dt>模型 ID</dt><dd><code>{profile.modelId}</code></dd></div>
         <div><dt>API 端点</dt><dd>{profile.endpoint ? <code>{profile.endpoint}</code> : 'Pi 官方默认端点'}</dd></div>
-        <div><dt>上下文窗口</dt><dd>{contextWindowLabel(profile)}</dd></div>
-        <div><dt>推理能力</dt><dd>{reasoningLabel(profile)}</dd></div>
+        <div><dt>上下文窗口</dt><dd><WithSource text={contextWindowLabel(profile)} /></dd></div>
+        <div><dt>推理能力</dt><dd><WithSource text={reasoningLabel(profile)} /></dd></div>
         <div><dt>默认推理等级</dt><dd>{profile.defaultThinkingLevel ? THINKING_LEVEL_LABELS[profile.defaultThinkingLevel] : '未设置'}</dd></div>
       </dl>
-      <dl className="model-technical">
-        <div><dt>配置 ID</dt><dd><code>{profile.profileId}</code></dd></div>
-        <div><dt>认证类型</dt><dd>{authenticationTypeLabel(availability)}</dd></div>
-      </dl>
+      <ModelTechnicalFields profile={profile} availability={availability} />
     </>
+  );
+}
+
+/** 配置 ID 与认证类型是技术字段，查看与编辑时都只读显示在配置下方。 */
+function ModelTechnicalFields({ profile, availability }: { profile: ModelProfile; availability: ModelAvailability | undefined }) {
+  return (
+    <dl className="model-technical">
+      <div><dt>配置 ID</dt><dd><code>{profile.profileId}</code></dd></div>
+      <div><dt>认证类型</dt><dd>{authenticationTypeLabel(availability)}</dd></div>
+    </dl>
   );
 }
