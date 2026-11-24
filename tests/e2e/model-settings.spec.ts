@@ -39,7 +39,8 @@ test('模型页支持列表、编辑放弃、保存、添加、设默认和未�
   await page.getByLabel('显示名称').fill('新增兼容模型');
   await page.getByLabel('提供方').fill('fixture-added');
   await page.getByLabel('模型 ID').fill('fixture-model');
-  await page.getByLabel('协议').selectOption('openai-completions');
+  await page.getByRole('button', { name: /^协议：/ }).click();
+  await page.getByRole('option', { name: /^OpenAI Chat Completions/ }).click();
   await page.getByLabel('API 端点').fill('https://added.fixture.example/v1');
   await page.getByRole('button', { name: '保存' }).click();
   await expect(page.getByRole('heading', { name: '新增兼容模型' })).toBeVisible();

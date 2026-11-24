@@ -254,7 +254,8 @@ test('慢全量 access GET 期间快速切换 profile 不累积旧请求', async
 async function changeProvider(page: Page) {
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByLabel('提供方').fill('fixture-anthropic');
-  await page.getByLabel('协议').selectOption('anthropic-messages');
+  await page.getByRole('button', { name: /^协议：/ }).click();
+  await page.getByRole('option', { name: /^Anthropic Messages/ }).click();
   await page.getByLabel('模型 ID').fill('claude-fixture');
   await page.getByLabel('API 端点').fill('https://anthropic.fixture.example');
   const saved = page.waitForResponse((response) => response.url().endsWith('/api/model-settings/profiles') && response.ok());

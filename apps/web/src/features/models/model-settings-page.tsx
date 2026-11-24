@@ -666,14 +666,15 @@ export function ModelSettingsPage({
                 onSetDefault={() => void submitDefault()}
               />
               <ModelSection title="配置" saved={saved} target="config">
-                {form ?? (
+                {/* 编辑时技术字段照常只读显示，与查看时结构一致。 */}
+                {form ? <>{form}<ModelTechnicalFields profile={selected} availability={selectedAvailability} /></> : (
                   <>
                     {issue}
                     <ModelConfigReadonly profile={selected} availability={selectedAvailability} />
                   </>
                 )}
               </ModelSection>
-              {/* 编辑时两节仍然显示，只是暂停操作（原因写在各自的说明里）。 */}
+              {/* 编辑时两节仍然显示，只是暂停操作（原因写在按钮的提示里）。 */}
               <ModelAccessPanel key={selected.profileId} profile={selected} snapshot={accessSnapshot}
                 accessIssue={accessIssue ?? configSyncIssue} refresh={refreshAccess} onSnapshot={acceptAccessSnapshot}
                 profileRevision={snapshot.revision} editing={draft !== null} saved={saved}

@@ -13,11 +13,12 @@ import type {
  * 推理能力及其来源、默认模型失效时的页头提示。只决定怎么说，不改变任何状态。
  */
 
-export const MODEL_PROTOCOLS: Array<{ value: ModelProtocol; label: string }> = [
-  { value: 'openai-responses', label: 'OpenAI Responses' },
-  { value: 'openai-completions', label: 'OpenAI Chat Completions' },
-  { value: 'anthropic-messages', label: 'Anthropic Messages' },
-  { value: 'google-generative-ai', label: 'Google Generative AI' },
+/** 协议选项；说明只在编辑时的下拉中出现，帮助判断该选哪个。 */
+export const MODEL_PROTOCOLS: Array<{ value: ModelProtocol; label: string; description: string }> = [
+  { value: 'openai-responses', label: 'OpenAI Responses', description: 'OpenAI 官方的新接口' },
+  { value: 'openai-completions', label: 'OpenAI Chat Completions', description: '兼容大多数第三方接口' },
+  { value: 'anthropic-messages', label: 'Anthropic Messages', description: 'Claude 及兼容 Anthropic 的接口' },
+  { value: 'google-generative-ai', label: 'Google Generative AI', description: 'Gemini 接口' },
 ];
 
 /** 协议的显示名称；未知值（不应出现）原样显示。 */

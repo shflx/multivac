@@ -3607,7 +3607,7 @@ svg {
 .model-metadata > div,
 .model-technical > div {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -3642,34 +3642,41 @@ svg {
   color: var(--faint);
 }
 
-/* 原地编辑：“连接”“能力”两组，组内两列字段，端点等整行。 */
-.model-form-grid {
+/* 原地编辑：与只读配置相同的行式布局（104px 名称列），取值原地换成输入控件，进入编辑时结构不跳变。 */
+.model-form-rows {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 10px;
+  font-size: var(--t-sm);
 }
 
-.model-form-grid label {
+.model-form-row {
   display: grid;
-  align-content: start;
-  min-width: 0;
-  gap: 7px;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
 }
 
-.model-form-grid label.wide {
-  grid-column: 1 / -1;
-}
-
-.model-form-grid label > span {
+.model-form-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
   color: var(--muted);
-  font-size: var(--t-xs);
-  font-weight: 600;
+  white-space: nowrap;
 }
 
-.model-form-grid input,
-.model-form-grid select {
+.model-form-control {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.model-form-rows input,
+.model-form-rows select {
   width: 100%;
-  height: 38px;
+  max-width: 520px;
+  height: 32px;
   min-width: 0;
   padding: 0 10px;
   border: 1px solid var(--line-strong);
@@ -3677,80 +3684,100 @@ svg {
   outline: 0;
   background-color: var(--surface);
   color: var(--ink);
+  font-size: var(--t-sm);
 }
 
-.model-form-grid select {
+.model-form-rows select {
   padding-right: 30px;
 }
 
-.model-form-grid input:disabled,
-.model-form-grid select:disabled {
+.model-form-rows input:disabled,
+.model-form-rows select:disabled {
   background-color: var(--surface-subtle);
   color: var(--muted);
 }
 
-.model-form-grid input:focus,
-.model-form-grid select:focus {
+.model-form-rows input:focus,
+.model-form-rows select:focus {
   border-color: var(--accent-focus);
   box-shadow: var(--focus-halo);
 }
 
-.model-form-grid small {
-  color: var(--muted);
+/* 技术取值（模型 ID、端点）与只读配置一样用等宽字体。 */
+.model-form-rows input.model-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--t-xs);
-  line-height: 1.5;
 }
 
-.model-form-group {
-  min-width: 0;
-  padding: 0;
-  margin: 0;
-  border: 0;
+/* 协议用自绘下拉，宽高与输入框一致。 */
+.model-form-rows .task-panel-filter {
+  width: 100%;
+  max-width: 520px;
 }
 
-.model-form-group + .model-form-group {
-  margin-top: 28px;
-}
-
-.model-form-group > legend {
-  padding: 0;
-  margin-bottom: 12px;
-  color: var(--ink);
+.model-form-rows .task-filter-trigger {
+  height: 32px;
+  border-color: var(--line-strong);
+  border-radius: var(--r-sm);
   font-size: var(--t-sm);
-  font-weight: 650;
 }
 
-/* 分段单选等非输入框字段：与输入框字段相同的标签与说明样式。 */
-.model-field {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  min-width: 0;
-  gap: 7px;
+.model-form-rows .task-filter-trigger > svg:first-child {
+  width: 14px;
+  height: 14px;
 }
 
-.model-field.wide {
-  grid-column: 1 / -1;
+.model-form-rows .task-filter-value {
+  max-width: none;
 }
 
-.model-field-label {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--muted);
-  font-size: var(--t-xs);
-  font-weight: 600;
+/* 单位内嵌在输入框右侧。 */
+.model-input-unit {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 520px;
 }
 
-.model-field small {
-  color: var(--muted);
+.model-input-unit input {
+  max-width: none;
+  padding-right: 52px;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* 隐藏原生数字增减按钮，避免与内嵌单位重叠。 */
+.model-input-unit input::-webkit-outer-spin-button,
+.model-input-unit input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.model-input-unit > small {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* 只保留随输入变化的提示，用辅助色小字。 */
+.model-form-control small {
+  color: var(--faint);
   font-size: var(--t-xs);
   line-height: 1.5;
+}
+
+.model-form-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
 }
 
 .reasoning-source {
   color: var(--faint);
-  font-weight: 400;
+  font-size: var(--t-xs);
 }
 
 .model-segmented {
@@ -6619,12 +6646,13 @@ svg {
     gap: 12px;
   }
 
-  .model-form-grid {
+  .model-form-row {
     grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
 
-  .model-form-grid label.wide {
-    grid-column: auto;
+  .model-form-label {
+    min-height: 0;
   }
 }
 

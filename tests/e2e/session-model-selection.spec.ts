@@ -302,7 +302,8 @@ test('模型配置手动开启推理能力后，已打开会话无需重新选�
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   const reasoning = page.getByRole('radiogroup', { name: '推理能力' });
   await expect(reasoning.getByRole('radio', { name: '自动（按 Pi 目录）' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByText('不保证模型一定返回可展示的思考内容')).toBeVisible();
+  // 推理能力的规则说明收在名称旁的说明气泡里。
+  await expect(page.locator('.model-form-row', { has: reasoning }).locator('.info-tip-bubble')).toContainText('不保证模型一定返回可展示的思考内容');
   await reasoning.getByRole('radio', { name: '支持', exact: true }).click();
   await page.getByRole('button', { name: '保存' }).click();
   await expect(metadata).toContainText('推理能力支持（手动设置）');

@@ -1,6 +1,8 @@
-import { Check, LoaderCircle } from 'lucide-react';
+import { Cable, Check, LoaderCircle } from 'lucide-react';
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { MODEL_CONTEXT_WINDOW_MAX } from '@multivac/contracts';
+import { InfoTip } from '../../components/info-tip.js';
+import { TaskFilter } from '../tasks/task-filter.js';
 import type { CoordinatorThinkingLevel, ModelProfile, ModelProfileInput, ModelProtocol } from '@multivac/contracts';
 import {
   draftDefaultContextWindow,
@@ -54,9 +56,21 @@ export function ModelFormActions({ formId, saveDisabled, locked, onDiscard }: {
   );
 }
 
+/** 编辑表单中的一行：与只读配置相同的“左名称、右取值”，低频规则收进名称旁的说明气泡。 */
+function FormRow({ label, info, className = '', children }: {
+  label: ReactNode; info?: ReactNode; className?: string; children: ReactNode;
+}) {
+  // 说明按钮不带字段名，避免与输入框的无障碍名称混淆；说明内容经 aria-describedby 读出。
+  return <div className={`model-form-row ${className}`}>
+    <span className="model-form-label">{label}{info && <InfoTip label="说明">{info}</InfoTip>}</span>
+    <div className="model-form-control">{children}</div>
+  </div>;
+}
+
 /**
- * “配置”小节里的原地编辑表单：分“连接”（连到哪个模型）与“能力”（上下文窗口、推理能力、默认推理等级）两组，
- * 字段两列；推理能力与默认推理等级都是分段单选，默认推理等级的选项即 Pi 给出的可选等级。新建时多一个配置 ID。
+ * “配置”小节里的原地编辑表单：沿用只读配置的行式布局与字段顺序，取值原地换成输入控件，
+ * 进入编辑时结构不跳变。推理能力与默认推理等级是分段单选，默认推理等级的选项即 Pi 给出的可选等级。
+ * 新建时多一个配置 ID。规则说明放在名称旁，正文只保留随输入变化的提示。
  */
 export function ModelProfileForm({
   formId,
@@ -77,133 +91,66 @@ export function ModelProfileForm({
   return (
     <form id={formId} className="model-profile-form" onSubmit={(event) => { event.preventDefault(); onSave(); }}>
       {issue}
-
-      <fieldset className="model-form-group">
-        <legend>连接</legend>
-        <div className="model-form-grid">
-          {creating && (
-            <label className="wide">
-              <span>配置 ID</span>
-              <input
-                autoFocus
-                aria-label="配置 ID"
-                value={draft.profileId}
-                disabled={locked}
-                onChange={(event) => onChange('profileId', event.target.value)}
-                placeholder="例如 openai-main"
-              />
-              <small>保存后保持稳定，用于默认模型引用。</small>
-            </label>
-          )}
-          <label>
-            <span>显示名称</span>
-            <input
-              autoFocus={!creating}
-              aria-label="显示名称"
-              value={draft.displayName}
-              disabled={locked}
-              onChange={(event) => onChange('displayName', event.target.value)}
-              placeholder="例如 GPT 主模型"
-            />
-          </label>
-          <label>
-            <span>提供方</span>
-            <input
-              aria-label="提供方"
-              value={draft.provider}
-              disabled={locked}
-              onChange={(event) => onChange('provider', event.target.value)}
-              placeholder="例如 openai"
-            />
-          </label>
-          <label>
-            <span>协议</span>
-            <select
-              aria-label="协议"
-              value={draft.protocol}
-              disabled={locked}
-              onChange={(event) => onChange('protocol', event.target.value as ModelProtocol)}
-            >
-              {MODEL_PROTOCOLS.map((protocol) => (
-                <option key={protocol.value} value={protocol.value}>{protocol.label}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>模型 ID</span>
-            <input
-              aria-label="模型 ID"
-              value={draft.modelId}
-              disabled={locked}
-              onChange={(event) => onChange('modelId', event.target.value)}
-              placeholder="例如 gpt-5"
-            />
-          </label>
-          <label className="wide">
-            <span>API 端点</span>
-            <input
-              aria-label="API 端点"
-              value={draft.endpoint ?? ''}
-              disabled={locked}
-              onChange={(event) => onChange('endpoint', event.target.value || null)}
-              placeholder="官方提供方可留空"
-            />
-            <small>
-              兼容提供方必须填写 HTTP(S) 地址，且不得包含用户名或密码。
-              {creating ? '保存后再配置 API Key 并检查连接。' : '改了提供方、协议、模型 ID 或端点，保存后需要重新检查连接。'}
-            </small>
-          </label>
-        </div>
-      </fieldset>
-
-      <fieldset className="model-form-group">
-        <legend>能力</legend>
-        <div className="model-form-grid">
-          <label className="wide">
-            <span>上下文窗口（token）</span>
-            <input aria-label="上下文窗口（token）" type="number" min={1} max={MODEL_CONTEXT_WINDOW_MAX} step={1}
-              value={draft.contextWindow ?? ''} disabled={locked} placeholder="留空沿用 Pi"
-              aria-describedby={contextHintId}
-              onInvalid={event => event.currentTarget.setCustomValidity(`上下文窗口必须是 1 至 ${MODEL_CONTEXT_WINDOW_MAX.toLocaleString('en-US')} 的整数（token），或留空沿用 Pi。`)}
-              onChange={event => {
-                event.currentTarget.setCustomValidity('');
-                onChange('contextWindow', event.currentTarget.value === '' ? undefined : event.currentTarget.valueAsNumber);
-              }} />
-            <small id={contextHintId}>{draftDefaultContextWindow(draft, saved)}。留空沿用 Pi；已打开会话空闲时生效，运行中的会话会等待本轮结束。</small>
-          </label>
-
-          <div className="model-field wide">
-            <div className="model-field-label">
-              <span id={reasoningId}>推理能力</span>
-              <span className="reasoning-source">来源：{source ?? '保存后由 Pi 判断'}</span>
-            </div>
-            <SegmentedRadio
-              labelledBy={reasoningId}
-              options={REASONING_MODES}
-              value={reasoning}
-              disabled={locked}
-              onChange={(mode) => onChange('reasoning', mode)}
-            />
-            {reasoning === 'auto' && source === 'Pi 默认' && (
-              <p className="reasoning-hint">
-                该模型不在 Pi 模型目录中，自动模式按 Pi 默认视为不支持推理。如果确认它支持（例如自建地址的 Responses 模型），请选择“支持”。
-              </p>
-            )}
-            <small>
-              {reasoning === 'auto' && source === null && '不在 Pi 模型目录中的模型（如自定义端点）在自动模式下按 Pi 默认视为不支持推理；确认它支持时请选择“支持”。'}
-              只决定能不能开启推理，不保证模型一定返回可展示的思考内容；已开着的会话在下一次发送时按新设置生效。
-            </small>
+      <div className="model-form-rows">
+        {creating && (
+          <FormRow label="配置 ID" info="保存后保持稳定，用于默认模型引用。">
+            <input autoFocus aria-label="配置 ID" value={draft.profileId} disabled={locked}
+              onChange={(event) => onChange('profileId', event.target.value)} placeholder="例如 openai-main" />
+          </FormRow>
+        )}
+        <FormRow label="显示名称">
+          <input autoFocus={!creating} aria-label="显示名称" value={draft.displayName} disabled={locked}
+            onChange={(event) => onChange('displayName', event.target.value)} placeholder="例如 GPT 主模型" />
+        </FormRow>
+        <FormRow label="提供方">
+          <input aria-label="提供方" value={draft.provider} disabled={locked}
+            onChange={(event) => onChange('provider', event.target.value)} placeholder="例如 openai" />
+        </FormRow>
+        <FormRow label="协议">
+          {/* 与页面其他下拉一致的自绘菜单，选项附简短说明。 */}
+          <TaskFilter label="协议" name="协议" icon={Cable} appearance="field" floating value={draft.protocol} disabled={locked}
+            options={MODEL_PROTOCOLS.map((protocol) => ({ id: protocol.value, label: protocol.label, description: protocol.description }))}
+            onChange={(id) => onChange('protocol', id as ModelProtocol)} />
+        </FormRow>
+        <FormRow label="模型 ID">
+          <input className="model-mono" aria-label="模型 ID" value={draft.modelId} disabled={locked}
+            onChange={(event) => onChange('modelId', event.target.value)} placeholder="例如 gpt-5" />
+        </FormRow>
+        <FormRow label="API 端点" info={<>兼容提供方必须填写 HTTP(S) 地址，且不得包含用户名或密码。{creating ? '保存后再配置 API Key 并检查连接。' : '改了提供方、协议、模型 ID 或端点，保存后需要重新检查连接。'}</>}>
+          <input className="model-mono" aria-label="API 端点" value={draft.endpoint ?? ''} disabled={locked}
+            onChange={(event) => onChange('endpoint', event.target.value || null)} placeholder="官方提供方可留空" />
+        </FormRow>
+        <FormRow label="上下文窗口" info="单位为 token，留空沿用 Pi；已打开的会话空闲时生效，运行中的会话会等待本轮结束。">
+          {/* 单位内嵌在输入框右侧。 */}
+          <span className="model-input-unit">
+          <input aria-label="上下文窗口（token）" type="number" min={1} max={MODEL_CONTEXT_WINDOW_MAX} step={1}
+            value={draft.contextWindow ?? ''} disabled={locked} placeholder="留空沿用 Pi"
+            aria-describedby={contextHintId}
+            onInvalid={event => event.currentTarget.setCustomValidity(`上下文窗口必须是 1 至 ${MODEL_CONTEXT_WINDOW_MAX.toLocaleString('en-US')} 的整数（token），或留空沿用 Pi。`)}
+            onChange={event => {
+              event.currentTarget.setCustomValidity('');
+              onChange('contextWindow', event.currentTarget.value === '' ? undefined : event.currentTarget.valueAsNumber);
+            }} />
+          <small aria-hidden="true">token</small>
+          </span>
+          <small id={contextHintId}>{draftDefaultContextWindow(draft, saved)}</small>
+        </FormRow>
+        <FormRow className="model-field" label={<span id={reasoningId}>推理能力</span>} info="只决定能不能开启推理，不保证模型一定返回可展示的思考内容；已开着的会话在下一次发送时按新设置生效。">
+          <div className="model-form-inline">
+            <SegmentedRadio labelledBy={reasoningId} options={REASONING_MODES} value={reasoning} disabled={locked}
+              onChange={(mode) => onChange('reasoning', mode)} />
+            <span className="reasoning-source">来源：{source ?? '保存后由 Pi 判断'}</span>
           </div>
-
-          <DefaultThinkingLevel
-            id={levelId}
-            value={draft.defaultThinkingLevel}
-            levels={levels}
-            disabled={locked}
-            onChange={(level) => onChange('defaultThinkingLevel', level)}
-          />
-        </div>
-      </fieldset>
+          {reasoning === 'auto' && source === 'Pi 默认' && (
+            <p className="reasoning-hint">
+              该模型不在 Pi 模型目录中，自动模式按 Pi 默认视为不支持推理。如果确认它支持（例如自建地址的 Responses 模型），请选择“支持”。
+            </p>
+          )}
+          {reasoning === 'auto' && source === null && <small>不在 Pi 模型目录中的模型（如自定义端点）在自动模式下按 Pi 默认视为不支持推理；确认它支持时请选择“支持”。</small>}
+        </FormRow>
+        <DefaultThinkingLevel id={levelId} value={draft.defaultThinkingLevel} levels={levels} disabled={locked}
+          onChange={(level) => onChange('defaultThinkingLevel', level)} />
+      </div>
     </form>
   );
 }
@@ -230,21 +177,11 @@ function DefaultThinkingLevel({ id, value, levels, disabled, onChange }: {
     ...available.map((level) => ({ value: level, label: THINKING_LEVEL_LABELS[level] })),
   ];
   return (
-    <div className="model-field wide">
-      <div className="model-field-label"><span id={id}>默认推理等级</span></div>
-      <SegmentedRadio
-        labelledBy={id}
-        options={options}
-        value={value ?? ''}
-        disabled={disabled}
-        onChange={(level) => onChange(level || undefined)}
-      />
-      <small>
-        {levels.kind === 'pending'
-          ? '可选等级保存后由 Pi 给出。'
-          : '新会话使用默认模型或主动切换到此模型时应用，不修改已有会话的当前等级。'}
-      </small>
-    </div>
+    <FormRow className="model-field" label={<span id={id}>默认推理等级</span>} info="新会话使用默认模型或主动切换到此模型时应用，不修改已有会话的当前等级。">
+      <SegmentedRadio labelledBy={id} options={options} value={value ?? ''} disabled={disabled}
+        onChange={(level) => onChange(level || undefined)} />
+      {levels.kind === 'pending' && <small>可选等级保存后由 Pi 给出。</small>}
+    </FormRow>
   );
 }
 
