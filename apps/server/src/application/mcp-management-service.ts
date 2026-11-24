@@ -1,5 +1,5 @@
 import type { McpAccount, McpAvailability, McpCatalog, McpConnection, McpImportPreview, McpRuleTarget, McpScopeEntry, McpService, McpTransport } from '@multivac/contracts';
-import { McpTransportSchema } from '@multivac/contracts';
+import { McpTransportSchema, splitMcpClientConfig } from '@multivac/contracts';
 import { Check } from 'typebox/value';
 import { McpError, mcpFingerprint, validateMcpTransport, type McpFactKind, type McpFacts, type McpRepository } from '../modules/mcp/mcp.js';
 import { McpRules, McpRuleService, type McpRuleOwnerPolicy } from '../modules/mcp/rules.js';
@@ -32,8 +32,14 @@ export class McpManagementService {
       classifications: this.all('classification').filter(value => value.serviceId === id),
       calls: this.all('call').filter(value => value.identity.serviceId === id).sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? '')).slice(0, 25).map(value => ({ ...value, resultText: null })) };
   }
-  preview(input: McpImportInput): McpImportPreview[] {
-    const entries = parseMcpConfig(input.config);
+  preview(input: McpImportInput, userImport = false): McpImportPreview[] {
+    let config = input.config;
+    if (userImport) {
+      checkConfigSize(config);
+      try { config = splitMcpClientConfig(config).publicConfig; }
+      catch (error) { throw new McpError('invalid-config', (error as Error).message, 400); }
+    }
+    const entries = parseMcpConfig(config);
     if (input.serviceId && (entries.length !== 1 || !input.revision)) throw new McpError('invalid-config', '修改配置需要唯一服务和当前版本。', 400);
     if (input.serviceId && this.service(input.serviceId).revision !== input.revision) throw new McpError('conflict', 'MCP 服务已变化，请保留输入并核对最新版本。');
     const fingerprint = mcpFingerprint({ entries, source: input.source, serviceId: input.serviceId ?? null, revision: input.revision ?? null });
@@ -145,7 +151,7 @@ export class McpManagementService {
 
 /** 接受用户显式粘贴/上传的标准 JSON 或本产品公开配置；不自动读取其他应用目录。 */
 export function parseMcpConfig(config: string): { name: string; transport: McpTransport }[] {
-  if (Buffer.byteLength(config) > 256_000) throw new McpError('limit-exceeded', 'MCP 配置超过上限。', 413);
+  checkConfigSize(config);
   let value: unknown;
   try { value = JSON.parse(config); } catch { throw new McpError('invalid-config', 'MCP 配置不是有效 JSON。', 400); }
   const object = (value: unknown): Record<string, unknown> => { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new McpError('invalid-config', 'MCP 配置应为对象。', 400); return value as Record<string, unknown>; };
@@ -183,4 +189,8 @@ export function parseMcpConfig(config: string): { name: string; transport: McpTr
       throw new McpError('invalid-config', '公开启动参数疑似包含凭据，请改用账号私有环境变量。', 400);
   }
   return entries;
+}
+
+function checkConfigSize(config: string): void {
+  if (Buffer.byteLength(config) > 256_000) throw new McpError('limit-exceeded', 'MCP 配置超过上限。', 413);
 }

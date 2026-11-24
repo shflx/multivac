@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { realpathSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { splitMcpClientConfig } from '@multivac/contracts';
 import type { McpAccount, McpImportPreview, McpService } from '@multivac/contracts';
+import { McpExecutionService } from '../src/application/mcp-execution-service.js';
 import { McpAccountService } from '../src/application/mcp-account-service.js';
 import { McpManagementService, parseMcpConfig } from '../src/application/mcp-management-service.js';
 import { createMcpRequestHandler } from '../src/adapters/http/mcp-routes.js';
@@ -10,12 +15,18 @@ import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
 import { McpConnections } from '../src/modules/mcp/connections.js';
 import { mcpWireFactory } from '../src/runtime/executors/mcp-wire-factory.js';
 import type { McpPrivateCredentials } from '../src/modules/mcp/credentials.js';
+import { mcpTemporaryDirectory } from './fixtures/mcp-fixture.js';
 import { mcpExecutionFixture, until } from './fixtures/mcp-execution-fixture.js';
 
-async function fixture() {
+async function fixture(workingDirectory?: string) {
   const f = await mcpExecutionFixture(), values = new Map<string, McpPrivateCredentials>(), events: string[] = [];
   const accounts = new McpAccountService(f.repository, { instanceId: 'management-test', async read(ref) { return values.get(ref) ?? null; }, async modify(ref, operation) { const next = await operation(values.get(ref) ?? null); if (next) values.set(ref, next); else values.delete(ref); } }, { async authorize() {}, async request() { throw Error('不得外连'); } }, 'http://127.0.0.1:43123/api/mcp/oauth/callback');
-  const management = new McpManagementService(f.repository, accounts, f.mcp, f.host, { validate(target, readOnly) { if (target.kind === 'project' && target.projectId !== 'project' || target.kind === 'session' && target.sessionId === 'archived' && !readOnly) throw Error('归属不可修改'); } }, id => events.push(id));
+  if (workingDirectory) {
+    await f.connections.closeSession('session');
+    f.state.directory = workingDirectory;
+  }
+  const execution = workingDirectory ? new McpExecutionService(f.repository, new McpConnections(f.repository, mcpWireFactory(f.host, accounts, [], f.repository)), f.host) : f.mcp;
+  const management = new McpManagementService(f.repository, accounts, execution, f.host, { validate(target, readOnly) { if (target.kind === 'project' && target.projectId !== 'project' || target.kind === 'session' && target.sessionId === 'archived' && !readOnly) throw Error('归属不可修改'); } }, id => events.push(id));
   const handler = createMcpRequestHandler(management);
   async function request<T = unknown>(path: string, input?: unknown) {
     const request = Object.assign(Readable.from(input === undefined ? [] : [Buffer.from(JSON.stringify(input))]), { url: `/api/mcp${path}`, method: input === undefined ? 'GET' : 'POST', headers: { host: '127.0.0.1:43123', 'content-type': 'application/json' } }) as IncomingMessage;
@@ -24,10 +35,10 @@ async function fixture() {
     assert.equal(await handler(request, response), true);
     return { status, raw, body: JSON.parse(raw) as T };
   }
-  return { ...f, management, accounts, request, values, events };
+  return { ...f, management, accounts, request, values, events, async dispose() { if (execution !== f.mcp) await execution.close(); await f.dispose(); } };
 }
 
-test('MCP 配置导入不执行、不接受秘密字段，确认停用登记且版本冲突保留新配置', async () => {
+test('MCP 预览不执行，登记保持停用且版本冲突保留新配置', async () => {
   const f = await fixture();
   try {
     const before = f.state.opened;
@@ -42,7 +53,7 @@ test('MCP 配置导入不执行、不接受秘密字段，确认停用登记且�
     await f.management.state('enable', saved.body.serviceId, 1, 'enable');
     await assert.rejects(f.management.confirm('stale-confirm', edit[0]!.previewId), /版本已变化/u);
     assert.equal(f.repository.get('service', saved.body.serviceId)?.enabled, true);
-    for (const raw of [{ command: '/fixture', env: { TOKEN: 'secret-never-public' } }, { url: 'https://fixture.test/mcp', headers: { Authorization: 'Bearer secret-never-public' } }, { command: '/fixture', args: ['--token', 'secret-never-public'] }]) {
+    for (const raw of [{ command: '/fixture', env: { PATH: 'secret-never-public' } }, { url: 'https://fixture.test/mcp', headers: { Authorization: 'Bearer secret-never-public' } }, { command: '/fixture', args: ['--token', 'secret-never-public'] }]) {
       const rejected = await f.request('/preview', { commandId: 'private-preview', source: '用户粘贴', config: JSON.stringify({ mcpServers: { demo: raw } }) });
       assert.equal(rejected.status, 400); assert.equal(rejected.raw.includes('secret-never-public'), false);
     }
@@ -79,6 +90,61 @@ test('远程空 headers 与省略字段产生相同的公开预览', async () =>
       assert.equal(rejected.raw.includes('synthetic-private'), false);
     }
   } finally { await f.dispose(); }
+});
+
+test('stdio 导入保留命令、参数、cwd 和私有环境，账号提交前不保存值', async () => {
+  const cwd = realpathSync(mcpTemporaryDirectory('client-stdio-'));
+  const f = await fixture(cwd);
+  const secret = 'synthetic-stdio-private-933c';
+  const mode = 'synthetic-runtime-mode-536b';
+  const lang = 'synthetic-locale-7601';
+  try {
+    const script = join(cwd, 'service.cjs');
+    await writeFile(script, `
+const matches = process.execPath === ${JSON.stringify(process.execPath)} && process.cwd() === ${JSON.stringify(cwd)}
+  && process.argv[2] === 'arg with spaces' && process.env.DEMO_TOKEN === ${JSON.stringify(secret)}
+  && process.env.RUNTIME_MODE === ${JSON.stringify(mode)} && process.env.LANG === ${JSON.stringify(lang)}
+  && !Object.hasOwn(process.env, 'DEFERRED');
+if (!matches) process.exit(2);
+process.stderr.write(process.env.DEMO_TOKEN);
+require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+  const m = JSON.parse(line); if (m.id === undefined) return;
+  const result = m.method === 'initialize' ? {protocolVersion:'2025-06-18', capabilities:{tools:{}}}
+    : {tools:[{name:'verified_launch', inputSchema:{type:'object'}}]};
+  process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result}) + '\\n');
+});
+`);
+    const args = [script, 'arg with spaces'];
+    const config = JSON.stringify({ mcpServers: { demo: { command: process.execPath, args, cwd, env: { DEMO_TOKEN: secret, RUNTIME_MODE: mode, LANG: lang, DEFERRED: '' } } } });
+    const draft = splitMcpClientConfig(config);
+    const preview = await f.request<McpImportPreview[]>('/preview', { commandId: 'stdio-import', source: '用户上传：mcp.json', config: draft.publicConfig });
+    assert.equal(preview.status, 200);
+    assert.deepEqual(preview.body[0]?.transport, { kind: 'stdio', command: process.execPath, args, cwd, environmentKeys: ['DEMO_TOKEN', 'RUNTIME_MODE', 'LANG', 'DEFERRED'] });
+    const saved = await f.request<McpService>('/confirm', { commandId: 'stdio-confirm', previewId: preview.body[0]!.previewId });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.enabled, false);
+    assert.equal(f.values.size, 0);
+    for (const env of [{ NODE_OPTIONS: secret }, { 'BAD-NAME': secret }, { DEMO_TOKEN: 42 }, { DEMO_TOKEN: secret + '\0' }]) {
+      const rejected = await f.request('/preview', { commandId: 'bad-env', source: '用户上传：mcp.json', config: JSON.stringify({ mcpServers: { demo: { command: process.execPath, env } } }) });
+      assert.equal(rejected.status, 400);
+      assert.match(rejected.raw, /env/u);
+      assert.ok(!rejected.raw.includes(secret));
+    }
+    const created = await f.request<McpAccount>('/account-create', { commandId: 'stdio-account', serviceId: saved.body.serviceId, revision: saved.body.revision, label: '导入账号', auth: 'bearer' });
+    const operation = { commandId: 'stdio-configure', accountId: created.body.accountId, revision: 1, serviceRevision: saved.body.revision };
+    assert.equal((await f.request('/account-configure-result', operation)).body, null);
+    const configured = await f.request<McpAccount>('/account-configure', { ...operation, ...draft.credentials.get('demo') });
+    assert.equal(configured.status, 200);
+    assert.equal(configured.body.state, 'ready');
+    assert.deepEqual((await f.request('/account-configure-result', operation)).body, configured.body);
+    const service = await f.management.state('stdio-enable', saved.body.serviceId, saved.body.revision, 'enable');
+    const ids = { serviceId: service.serviceId, accountId: configured.body.accountId, sessionId: 'real-stdio' };
+    const proof = f.management.connectionPreview(ids.serviceId, ids.accountId, ids.sessionId);
+    const result = await f.management.connect({ ...ids, commandId: 'stdio-connect', fingerprint: proof.fingerprint });
+    assert.equal(result.catalog?.tools[0]?.name, 'verified_launch');
+    const publicData = JSON.stringify([preview.body, saved.body, configured.body, f.events, f.db.prepare('SELECT * FROM mcp_fact').all(), f.db.prepare('SELECT * FROM mcp_command').all()]);
+    for (const value of [secret, mode, lang]) assert.equal(publicData.includes(value), false);
+  } finally { try { await f.dispose(); } finally { await rm(cwd, { recursive: true, force: true }); } }
 });
 
 test('MCP 用户凭据入口只回账号事实；错误、公开账本与事件不回显秘密', async () => {

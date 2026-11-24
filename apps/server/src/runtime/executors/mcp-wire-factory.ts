@@ -1,3 +1,4 @@
+import { isMcpEnvironmentValue } from '@multivac/contracts';
 import { spawn } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
@@ -48,24 +49,26 @@ export function mcpWireFactory(host: McpExecutionHost, accounts: Pick<McpAccount
       const credentials = await accounts.credentials(account.accountId, account.revision);
       verify();
       if (signal?.aborted) throw new McpError('cancelled', 'MCP 连接已取消。');
-      if (Object.keys(credentials.environment).some(key => !transport.environmentKeys.includes(key))) throw new McpError('credential-unavailable', 'MCP 私有环境不适用。');
+      if (Object.entries(credentials.environment).some(([key, value]) => !transport.environmentKeys.includes(key) || !isMcpEnvironmentValue(key, value))) throw new McpError('credential-unavailable', 'MCP 私有环境不适用。');
       return supervisedChannel(transport.command, transport.args, initial.workingDirectory, credentials.environment, verify, initial.host === 'task' ? {host, context} : undefined);
     });
   } };
 }
-/** 工作会话与全局对话沿用 bash 的环境白名单，不继承服务端模型密钥；私有凭据不能覆盖这些运行环境。 */
+/** 工作会话与全局对话沿用 bash 的环境白名单，不继承服务端模型密钥。 */
 const SESSION_ENVIRONMENT = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'SHELL', 'USER', 'LOGNAME', 'TERM'];
 
 /** 经监护器启动的 stdio：关闭时等监护器确认整个进程组退出；单条消息上限由 McpStdioWire 约束。 */
 function supervisedChannel(command: string, args: string[], directory: string, environment: Record<string, string>, verify: () => void, task?: { host: McpExecutionHost; context: McpConnectionContext }): McpStdioChannel {
   verify();
-  const env: NodeJS.ProcessEnv = { ...environment };
-  for (const key of SESSION_ENVIRONMENT) { delete env[key]; if (process.env[key]) env[key] = process.env[key]; }
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of SESSION_ENVIRONMENT) { if (process.env[key]) env[key] = process.env[key]; }
+  // 账号已拒绝 PATH、HOME、TMPDIR 等保留变量。其余显式配置优先于继承值。
+  const launchEnv = { ...env, ...environment };
   const marker = `mcp-connection:${randomUUID()}`;
   const limit = task?.host.lease(task.context.sessionId, 'starting', marker, 0);
   let bytes = 0;
   const child = spawn(process.execPath, ['-e', MCP_STDIO_SUPERVISOR, JSON.stringify({ command, args, cwd: directory, graceMillis: 1000 })], {
-    cwd: directory, env, stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: directory, env: launchEnv, stdio: ['pipe', 'pipe', 'pipe'],
   });
   let ended = false, failure: unknown;
   const dataListeners = new Set<(bytes: Uint8Array) => void>(), exits = new Set<() => void>();

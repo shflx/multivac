@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { McpAccount, McpService } from '@multivac/contracts';
+import { isMcpEnvironmentValue, type McpAccount, type McpService, type McpStaticCredentials } from '@multivac/contracts';
 import type { McpCredentialVault, McpOAuthConfig, McpOAuthHttp, McpPrivateCredentials } from '../modules/mcp/credentials.js';
 import { McpError, mcpFingerprint, type McpRepository } from '../modules/mcp/mcp.js';
 
@@ -17,11 +17,13 @@ export class McpAccountService {
     });
     return this.account(accountId);
   }
-  async configure(commandId: string, accountId: string, revision: number, secret: { bearer: string | null; environment: Record<string, string> }): Promise<McpAccount> {
+  async configure(commandId: string, accountId: string, revision: number, secret: McpStaticCredentials, serviceRevision?: number): Promise<McpAccount> {
     const account = this.account(accountId), service = this.service(account.serviceId);
     if (account.auth !== 'bearer') throw new McpError('invalid-config', '此账号不接受静态凭据。');
-    const ref = mcpFingerprint(['credential', this.vault.instanceId, commandId, accountId]);
-    const fingerprint = mcpFingerprint({ accountId, revision, configVersion: service.configVersion });
+    const ref = this.credentialRef(commandId, accountId);
+    const fingerprint = serviceRevision === undefined ? mcpFingerprint({ accountId, revision, configVersion: service.configVersion })
+      : mcpFingerprint({ accountId, revision, serviceRevision });
+    if (serviceRevision !== undefined && service.revision !== serviceRevision) throw new McpError('identity-changed', 'MCP 服务已变化。');
     if (this.repository.receipt(`credential:${commandId}`, fingerprint)) return this.reconcile(accountId, ref);
     if (account.revision !== revision) throw new McpError('conflict', 'MCP 账号已变化。');
     this.checkSecret(service, secret);
@@ -35,6 +37,17 @@ export class McpAccountService {
       return value;
     });
     return this.reconcile(accountId, ref);
+  }
+  configureResult(commandId: string, accountId: string, revision: number, serviceRevision: number): McpAccount | null {
+    const receipt = this.repository.receipt(`credential:${commandId}`, mcpFingerprint({ accountId, revision, serviceRevision }));
+    if (!receipt) return null;
+    const account = this.account(accountId);
+    if (account.credentialRef !== this.credentialRef(commandId, accountId) || this.service(account.serviceId).revision !== serviceRevision
+      || account.state === 'revoked' || account.revision > revision + 2) throw new McpError('identity-changed', 'MCP 服务或账号已变化。');
+    return account;
+  }
+  private credentialRef(commandId: string, accountId: string): string {
+    return mcpFingerprint(['credential', this.vault.instanceId, commandId, accountId]);
   }
   async reconcile(accountId: string, ref?: string): Promise<McpAccount> {
     const account = this.account(accountId), service = this.service(account.serviceId);
@@ -237,11 +250,10 @@ export class McpAccountService {
     if (this.account(account.accountId).revision !== account.revision || this.service(service.serviceId).revision !== service.revision) throw new McpError('identity-changed', 'MCP 账号或服务已变化。');
   }
   private at(): string { return new Date(this.now()).toISOString(); }
-  private checkSecret(service: McpService, secret: { bearer: string | null; environment: Record<string, string> }): void {
+  private checkSecret(service: McpService, secret: McpStaticCredentials): void {
     if (secret.bearer !== null && (typeof secret.bearer !== 'string' || !secret.bearer || secret.bearer.length > 16000 || /[\r\n\0]/u.test(secret.bearer))) throw new McpError('invalid-config', 'MCP 凭据格式无效。');
     const allowed = service.transport.kind === 'stdio' ? service.transport.environmentKeys : [];
-    if (Object.keys(secret.environment).some(key => !allowed.includes(key) || /^(PATH|HOME|NODE_OPTIONS|NODE_PATH|LD_.*|DYLD_.*|OPENSSL_CONF|TMPDIR)$/u.test(key)
-      || typeof secret.environment[key] !== 'string' || secret.environment[key]!.length > 16000 || secret.environment[key]!.includes('\0'))
+    if (Object.keys(secret.environment).some(key => !allowed.includes(key) || !isMcpEnvironmentValue(key, secret.environment[key]))
       || (service.transport.kind === 'stdio' && secret.bearer !== null)) throw new McpError('invalid-config', 'MCP 私有环境变量不适用。');
   }
   private checkOAuth(config: McpOAuthConfig): void {

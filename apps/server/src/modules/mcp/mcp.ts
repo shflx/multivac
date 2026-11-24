@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Check } from 'typebox/value';
-import { McpFactSchemas } from '@multivac/contracts';
+import { isMcpEnvironmentKey, McpFactSchemas } from '@multivac/contracts';
 import type {
   McpAccount, McpAuthorization, McpCall, McpCatalog, McpClassification, McpConnection,
   McpErrorCode, McpImportPreview, McpJson, McpResourceSnapshot, McpRule, McpService, McpTransport,
@@ -38,7 +38,7 @@ export function validateMcpTransport(transport: McpTransport): void {
     if (transport.cwd !== null && (!transport.cwd || transport.cwd.length > 4096 || /[\r\n\0]/u.test(transport.cwd))) invalid();
     if (transport.args.length > 128 || transport.args.some((arg) => typeof arg !== 'string' || arg.length > 4096 || arg.includes('\0'))) invalid();
     if (transport.environmentKeys.length > 64 || new Set(transport.environmentKeys).size !== transport.environmentKeys.length
-      || transport.environmentKeys.some((key) => !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(key))) invalid();
+      || transport.environmentKeys.some(key => !isMcpEnvironmentKey(key))) invalid();
     // 参数是公开配置。私有值须通过账号存储注入；此处验证不授予命令执行权。
     return;
   }
