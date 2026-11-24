@@ -157,7 +157,6 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
       <summary onClick={expandable ? undefined : (event) => event.preventDefault()}>
         {failed ? <span>{unanchored ? '历史处理失败 · 查看原因' : '处理失败 · 查看原因'}</span> : <RunTraceSummary timing={{ running: isRunning, awaitingAuthorization: waitingForAuthorization,
           startedAt: trace?.startedAt, endedAt: trace?.endedAt }} />}
-        {images.length > 0 && <small>{images.length} 张图片</small>}
         {expandable && <ChevronRight className="disclosure-chevron" aria-hidden="true" />}
       </summary>
       {expandable && <div className="run-trace-content">
