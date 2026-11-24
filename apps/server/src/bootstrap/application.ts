@@ -629,7 +629,15 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   proposals.reconcileOnStartup();
   const internalTools = new InternalToolService({
     tools: [...MULTIVAC_INTERNAL_TOOLS, ...webTools, ...(exampleProposals ? [exampleProposeRenameSessionTool] : [])],
-    services: internalToolServices,
+    services: {
+      ...internalToolServices,
+      // 与新建智能体提议一样，调用时才取用稍后创建的服务。
+      agents: {
+        list: () => agents.list(),
+        get: (id) => agents.get(id),
+        modelState: (agent) => agents.modelState(agent),
+      },
+    },
     calls: store.internalToolCalls,
     proposals,
     // 调用关联发起它的那一轮（全局 Multivac 当前的发送命令）、发出这条消息的窗口与它发送时的当前视图。

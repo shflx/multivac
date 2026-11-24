@@ -130,6 +130,8 @@ export const INTERNAL_TOOL_DISPLAY: Readonly<Record<string, InternalToolDisplay>
     displayName: '提议归入项目',
     keyArgument: { argument: 'sessionId', action: '提议归入项目' },
   },
+  list_agents: { displayName: '列出智能体' },
+  get_agent: { displayName: '查看智能体', keyArgument: { argument: 'agentId', action: '查看智能体' } },
   propose_create_agent: { displayName: '提议新建智能体', keyArgument: { argument: 'name', action: '提议新建智能体' } },
   // 示例提议（只在测试环境注册）：验证对话内确认卡机制。
   example_propose_rename_session: {
@@ -220,7 +222,7 @@ export const COORDINATOR_TOOL_GROUPS: readonly CoordinatorToolGroup[] = [
   { label: '网页', purpose: '使用已配置的服务商搜索公开网页、读取指定链接正文，网页内容不授予权限。', tools: ['web_search', 'web_fetch'] },
   { label: '阅读', purpose: '查询书架与书籍信息，打开书籍。', tools: ['list_books', 'get_book', 'open_book'] },
   { label: '笔记', purpose: '按你的要求查询、读取、新建和更新独立笔记，核对保存回执。', tools: ['list_notes', 'read_note', 'create_note', 'update_note', 'get_note_operation'] },
-  { label: '智能体', purpose: '按你的描述提议新建智能体，确认后才保存。', tools: ['propose_create_agent'] },
+  { label: '智能体', purpose: '查询智能体与当前保存的执行指令，也可按你的描述提议新建智能体，确认后才保存。', tools: ['list_agents', 'get_agent', 'propose_create_agent'] },
   { label: '能力', purpose: '查询当前 Skill 或本轮 MCP 能力；Skill 草案确认后登记，MCP 调用逐次等待真实许可，全局只开放获准读取。', tools: ['list_skills', 'propose_skill', 'list_mcp_tools', 'call_mcp_tool', 'query_mcp_management', 'propose_mcp_management'] },
 ];
 

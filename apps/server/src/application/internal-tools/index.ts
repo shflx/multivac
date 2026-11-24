@@ -9,7 +9,7 @@ import { MCP_EXECUTION_TOOLS } from './mcp-tools.js';
 import { NOTE_TOOLS } from './note-tools.js';
 import { readGitTool } from './git-read-tools.js';
 import { readProjectResourceTool } from './project-resource-tools.js';
-import { proposeCreateAgentTool } from './agent-tools.js';
+import { getAgentTool, listAgentsTool, proposeCreateAgentTool } from './agent-tools.js';
 import { INBOX_TOOLS } from './inbox-tools.js';
 import { REMINDER_TOOLS } from './reminder-tools.js';
 import { proposeGitPublishTool } from './external-publish-tool.js';
@@ -88,7 +88,7 @@ export const MULTIVAC_INTERNAL_TOOLS: readonly InternalToolDefinition[] = [
   proposeUnmountDirectoryTool,
   proposeSetPrimaryDirectoryTool,
   proposeMoveSessionToProjectTool,
-  proposeCreateAgentTool,
+  listAgentsTool, getAgentTool, proposeCreateAgentTool,
 ];
 
 /** 仅本机界面的工作会话使用，不加入任务、定时安排或子智能体的共用集合。 */
