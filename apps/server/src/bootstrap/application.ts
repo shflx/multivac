@@ -1,3 +1,5 @@
+import { AnalysisStore } from '../modules/analysis/analysis-store.js';
+import { createAnalysisRequestHandler } from '../adapters/http/analysis-routes.js';
 import { SubagentQueries } from '../application/subagent-queries.js';
 import { resolveTaskAgentModel } from '../application/task-agent-runtime.js';
 import { SubagentExecution } from '../application/subagent-execution.js';
@@ -256,6 +258,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     ? new DirectoryTrash(trashDirectory)
     : systemTrash({ platform: process.platform, homeDir: homedir(), xdgDataHome: environment.XDG_DATA_HOME });
   const store = new SqliteAssistantStore(paths.databasePath);
+  const analysis = new AnalysisStore(join(paths.dataDir, 'analysis'));
   const noteSecurity = new NoteSecurityService(store.noteSecurity);
   store.noteCodec.bind(noteSecurity);
   const protectedFiles = new SqliteProtectedTranscripts(store.noteCodec);
@@ -1605,6 +1608,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return harness.completeText(model, instructions, text, signal, images);
     }, () => projectService.listProjects().projects),
     notes: notesService,
+    analysis: createAnalysisRequestHandler(analysis),
     noteSecurity,
     noteAccess,
     noteEncryption,
@@ -1696,7 +1700,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         for (const timer of stopChecks) clearTimeout(timer);
         noteSecurity.close();
         unsubscribeScheduleEvents();
-        unsubscribeExecutionEvents(); unsubscribeTaskDiagnostics(); executionDiagnostics.close(); store.close();
+        unsubscribeExecutionEvents(); unsubscribeTaskDiagnostics(); executionDiagnostics.close(); analysis.close(); store.close();
       };
       // 先收敛进程，再释放 Pi 和数据库；后台任务的原生工具也能提交真实退出与额度。
       if (store.subagents.unsettled().length || pendingAttachmentCleanup || schedulesStopped || hadTerminals || managedProcesses.activeCount || taskGit.channel.hasOperations || hadMcp || hadWeb || hadNotifications) {

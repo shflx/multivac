@@ -63,3 +63,4 @@ export * from './task-attachment.js';
 export * from './subagent.js';
 
 export * from './daily.js';
+export * from './analysis.js';

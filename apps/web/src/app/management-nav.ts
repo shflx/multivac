@@ -42,6 +42,7 @@ export const MANAGEMENT_PAGES = [
   { id: 'skills', group: 'settings', label: '能力', icon: Layers, width: 'full' },
   { id: 'reading', group: 'apps', label: '读书', icon: BookOpen, width: 'full' },
   { id: 'notes', group: 'apps', label: '笔记', icon: NotebookPen, width: 'full' },
+  { id: 'analysis', group: 'apps', label: '分析本', icon: Layers, width: 'full' },
   {
     id: 'archive',
     group: 'settings',
@@ -141,6 +142,7 @@ export const MANAGEMENT_PAGE_KEYWORDS: Record<ManagementPageId, readonly string[
   inbox: ['请求', '授权', '澄清', '验收', '恢复', 'inbox'],
   reading: ['书架', '书伴', '读书', 'reading'],
   notes: ['笔记', 'Markdown', '梳理助手', 'notes'],
+  analysis: ['分析本', '资料', 'analysis'],
   skills: ['Skill', '技能', '能力', 'skills'],
   archive: ['归档', '恢复', '会话', 'archive'],
   projects: ['目录', '项目', 'projects'],

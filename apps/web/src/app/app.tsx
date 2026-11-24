@@ -72,6 +72,7 @@ import { ShortcutHelp } from './shortcut-help.js';
 import { useWorkStarted } from './work-started.js';
 import { rememberedTaskSessionId } from '../features/tasks/task-session-view.js';
 import { DailyApp } from '../features/daily/daily-app.js';
+import { AnalysisApp } from '../features/analysis/analysis-app.js';
 import { NotesApp } from '../features/notes/notes-app.js';
 
 type AppMode = 'work' | 'management';
@@ -494,6 +495,7 @@ export function App() {
         workspaceStores.sessions.upsert(session);
         return enterWorkspace({ workspaceId: session.workspaceId, sessionId: session.sessionId, layout: 'focus', draftCursorAtEnd: true });
       }} />,
+    analysis: <AnalysisApp active={showManagement && currentPage === 'analysis'} />,
     notes: <NotesApp active={showManagement && currentPage === 'notes'} />,
     reading: <ReadingApp onManageModels={() => void openManagementPage('models')} active={showManagement && currentPage === 'reading'} request={readingRequest} onReport={setReadingFocus} onHandover={handToMultivac} />,
     inbox: <InboxView active={showManagement && currentPage === 'inbox' && !inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={true} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => void openManagementPage('tasks')} onSource={(item) => { if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />,

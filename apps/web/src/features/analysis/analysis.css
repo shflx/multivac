@@ -1,0 +1,60 @@
+.management-page[data-page="analysis"]:not([hidden]) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.management-page[data-page="analysis"] > .management-page-header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.management-page[data-page="analysis"] > .management-page-body { display: flex; flex: 1; min-height: 0; }
+
+.analysis-app {
+  --an-bg: #fbfcfd; --an-surface: #fff; --an-subtle: #f6f8f9; --an-ink: #1b2023;
+  --an-muted: #5b6469; --an-faint: #68727a; --an-line: #e3e7ea; --an-border: #d2d8dd;
+  --an-accent: #33424f; --an-soft: #e9edf2; --an-danger: #b91c1c;
+  position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  color: var(--an-ink); background: var(--an-bg); font-size: 14px;
+}
+.analysis-app button { font: inherit; cursor: pointer; color: inherit; }
+.analysis-app button:disabled { cursor: default; opacity: .55; }
+.analysis-app svg { width: 15px; height: 15px; flex: none; }
+.analysis-app input:not([type=checkbox], [type=radio], [type=file]), .analysis-app textarea { box-sizing: border-box; width: 100%; padding: 7px 10px; border: 1px solid var(--an-border); border-radius: 6px; font: inherit; }
+.analysis-app hr { border: 0; border-top: 1px solid var(--an-line); margin: 8px 14px 0; }
+.analysis-app .an-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 10px; border: 1px solid var(--an-border); background: var(--an-surface); border-radius: 6px; font-size: 13px; white-space: nowrap; }
+.analysis-app .an-btn.primary { color: white; background: var(--an-accent); border-color: var(--an-accent); }
+.analysis-app .an-icon { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 6px; color: var(--an-muted); background: transparent; }
+.analysis-app button:not(:disabled):hover { filter: brightness(.94); }
+.an-workspace { display: grid; grid-template-columns: 296px minmax(220px, 1fr) 396px; flex: 1; min-height: 0; overflow: auto; }
+.an-sources, .an-notes, .an-assistant { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.an-sources, .an-notes { background: var(--an-surface); }
+.an-sources { border-right: 1px solid var(--an-line); }
+.an-assistant { border-left: 1px solid var(--an-line); }
+.an-picker { position: relative; display: flex; align-items: center; gap: 4px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--an-line); }
+.an-picker > div:first-child { flex: 1; min-width: 0; }
+.an-picker strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.an-picker small, .an-recent small { color: var(--an-faint); font-size: 11px; }
+.an-menu { position: absolute; z-index: 2; top: calc(100% - 3px); left: 8px; right: 8px; max-height: 320px; overflow: auto; padding: 4px; border: 1px solid var(--an-line); border-radius: 8px; background: white; box-shadow: 0 8px 24px #0002; }
+.an-menu button { display: block; width: 100%; text-align: left; border: 0; border-radius: 6px; padding: 6px 10px; background: white; overflow-wrap: anywhere; }
+.an-menu button[aria-current=true] { background: var(--an-soft); }
+.an-scroll { flex: 1; overflow: auto; padding-bottom: 12px; }
+.an-section { display: flex; align-items: center; gap: 6px; padding: 12px 14px 4px; color: var(--an-muted); font-size: 12px; }
+.an-section .an-btn { margin-left: auto; min-height: 26px; font-size: 12px; }
+.an-hint { margin: 4px 14px; color: var(--an-faint); font-size: 12px; }
+.an-lock { display: flex; gap: 8px; margin: 10px 12px 0; padding: 8px 10px; border-radius: 8px; background: var(--an-subtle); color: var(--an-muted); font-size: 12px; }
+.an-tabs { padding: 8px 12px; border-bottom: 1px solid var(--an-line); background: var(--an-subtle); }
+.an-assistant-header, .an-scope { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--an-line); background: var(--an-surface); }
+.an-assistant-header > :last-child { margin-left: auto; border: 1px solid var(--an-line); border-radius: 13px; padding: 3px 8px; font-size: 12px; color: var(--an-muted); }
+.an-scope { padding-block: 8px; color: var(--an-muted); font-size: 12px; }
+.an-scope span { background: var(--an-soft); border-radius: 11px; padding: 3px 8px; }
+.an-home { display: grid; flex: 1; place-items: center; padding: 24px; overflow: auto; background: white; }
+.an-home > div { width: min(580px, 100%); text-align: center; }
+.an-home h2 { margin: 0 0 6px; font-size: 20px; }
+.an-home p { margin: 0 0 20px; color: var(--an-muted); }
+.an-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px; text-align: left; }
+.an-steps > div { padding: 12px; border: 1px solid var(--an-line); border-radius: 8px; background: var(--an-bg); font-size: 12.5px; color: var(--an-muted); }
+.an-steps b { display: block; margin-bottom: 4px; color: var(--an-ink); }
+.an-create { display: flex; gap: 8px; justify-content: center; }
+.an-create input { max-width: 320px; }
+.an-recent { margin-top: 22px; text-align: left; }
+.an-recent h3 { margin: 0 0 4px; color: var(--an-faint); font-size: 11px; }
+.an-recent button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--an-line); background: white; font-size: 13px; text-align: left; }
+.an-scrim { position: absolute; z-index: 5; inset: 0; display: grid; align-items: start; justify-items: center; padding: 60px 16px 16px; overflow: auto; background: #1b202347; }
+.an-dialog { width: min(620px, 100%); border-radius: 12px; background: white; box-shadow: 0 18px 48px #0003; overflow: hidden; }
+.an-dialog > header { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid var(--an-line); font-weight: 600; }
+.an-dialog-body { padding: 16px 18px; }
+.an-dialog > footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--an-line); background: var(--an-subtle); }
+.an-error { padding: 8px 14px; color: var(--an-danger); }

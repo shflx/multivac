@@ -141,6 +141,7 @@ export interface MultivacHttpServerOptions {
   dailyImages?: DailyImageService;
   dailyPreview?: DailyPreview;
   notes?: NotesService;
+  analysis?: (request: IncomingMessage, response: ServerResponse) => Promise<boolean>;
   noteAssistant?: NoteAssistantService;
   noteSuggestions?: NoteSuggestionsService;
   images?: ImageService;
@@ -310,6 +311,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
       if (noteSecurityRoutes && await noteSecurityRoutes(request, response)) return;
       if (noteImageRoutes && await noteImageRoutes(request, response)) return;
       if (dailyRoutes && await dailyRoutes(request, response)) return;
+      if (options.analysis && await options.analysis(request, response)) return;
       if (notesRoutes && await notesRoutes(request, response)) return;
       if (noteAssistantRoutes && await noteAssistantRoutes(request, response)) return;
       if (noteSuggestionRoutes && await noteSuggestionRoutes(request, response)) return;
