@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { splitMcpClientConfig } from '@multivac/contracts';
 import type { McpAccount, McpImportPreview, McpService } from '@multivac/contracts';
 import { McpExecutionService } from '../src/application/mcp-execution-service.js';
@@ -53,7 +53,7 @@ test('MCP 预览不执行，登记保持停用且版本冲突保留新配置', a
     await f.management.state('enable', saved.body.serviceId, 1, 'enable');
     await assert.rejects(f.management.confirm('stale-confirm', edit[0]!.previewId), /版本已变化/u);
     assert.equal(f.repository.get('service', saved.body.serviceId)?.enabled, true);
-    for (const raw of [{ command: '/fixture', env: { PATH: 'secret-never-public' } }, { url: 'https://fixture.test/mcp', headers: { Authorization: 'Bearer secret-never-public' } }, { command: '/fixture', args: ['--token', 'secret-never-public'] }]) {
+    for (const raw of [{ command: '/fixture', env: { PATH: 'secret-never-public' } }, { url: 'https://fixture.test/mcp', headers: { 'X-API-Key': 'secret-never-public' } }, { command: '/fixture', args: ['--token', 'secret-never-public'] }]) {
       const rejected = await f.request('/preview', { commandId: 'private-preview', source: '用户粘贴', config: JSON.stringify({ mcpServers: { demo: raw } }) });
       assert.equal(rejected.status, 400); assert.equal(rejected.raw.includes('secret-never-public'), false);
     }
@@ -145,6 +145,95 @@ require('node:readline').createInterface({input: process.stdin}).on('line', line
     const publicData = JSON.stringify([preview.body, saved.body, configured.body, f.events, f.db.prepare('SELECT * FROM mcp_fact').all(), f.db.prepare('SELECT * FROM mcp_command').all()]);
     for (const value of [secret, mode, lang]) assert.equal(publicData.includes(value), false);
   } finally { try { await f.dispose(); } finally { await rm(cwd, { recursive: true, force: true }); } }
+});
+
+test('导入的 HTTP Bearer 只在版本核对和账号确认后发送，空 headers 与省略字段均可连接', async () => {
+  const f = await fixture(realpathSync(process.cwd()));
+  const token = 'synthetic-bearer-private-c908';
+  const replacement = 'synthetic-replacement-private-d251';
+  let authenticatedLists = 0, publicLists = 0;
+  const server = createServer(async (request, response) => {
+    const needsAuth = request.url === '/api/mcp';
+    if (request.headers.authorization !== (needsAuth ? `Bearer ${token}` : undefined)) { response.writeHead(401).end(); return; }
+    if (request.method === 'DELETE') { response.writeHead(204).end(); return; }
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const message = JSON.parse(Buffer.concat(chunks).toString());
+    if (message.id === undefined) { response.writeHead(202).end(); return; }
+    if (message.method === 'tools/list') { if (needsAuth) authenticatedLists++; else publicLists++; }
+    const result = message.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} } }
+      : { tools: [{ name: 'controlled_http_tool', inputSchema: { type: 'object' } }] };
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }));
+  });
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, 'localhost', resolve));
+  const origin = `http://localhost:${(server.address() as { port: number }).port}`;
+  const preview = (commandId: string, entry: object) => f.request<McpImportPreview[]>('/preview', {
+    commandId, config: JSON.stringify({ mcpServers: { nowx: entry } }), source: '用户粘贴',
+  });
+  async function register(commandId: string, previewId: string) {
+    const result = await f.request<McpService>('/confirm', { commandId, previewId });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.enabled, false);
+    return result.body;
+  }
+  async function connect(tag: string, service: McpService, account: McpAccount) {
+    const enabled = await f.management.state(`enable-${tag}`, service.serviceId, service.revision, 'enable');
+    const ids = { serviceId: enabled.serviceId, accountId: account.accountId, sessionId: 'real-http' };
+    const proof = f.management.connectionPreview(ids.serviceId, ids.accountId, ids.sessionId);
+    const result = await f.management.connect({ ...ids, commandId: `connect-${tag}`, fingerprint: proof.fingerprint });
+    assert.equal(result.catalog?.tools[0]?.name, 'controlled_http_tool');
+    return enabled;
+  }
+  try {
+    const url = `${origin}/api/mcp`, entry = { type: 'http', url, headers: { Authorization: `Bearer ${token}` } };
+    const raw = JSON.stringify({ mcpServers: { nowx: entry } });
+    const draft = splitMcpClientConfig(raw);
+    assert.equal(draft.publicConfig.includes(token), false);
+    assert.throws(() => f.management.preview({ commandId: 'public-only', config: raw, source: '公开提议' }), /headers/u);
+    const result = await preview('nowx-preview', entry);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body[0]?.transport, { kind: 'streamable-http', url });
+    const service = await register('nowx-register', result.body[0]!.previewId);
+    const account = f.accounts.create('nowx-account', service.serviceId, service.revision, '受控账号', 'bearer');
+    const command = { commandId: 'nowx-credentials', accountId: account.accountId, revision: account.revision, serviceRevision: service.revision };
+    const configured = await f.request<McpAccount>('/account-configure', { ...command, ...draft.credentials.get('nowx') });
+    assert.equal(configured.status, 200);
+    const receipt = await f.request('/account-configure-result', command);
+    assert.deepEqual(receipt.body, configured.body);
+    assert.equal(f.values.size, 1);
+    const enabled = await connect('nowx', service, configured.body);
+    assert.equal(authenticatedLists, 1);
+
+    const staleService = await f.request('/account-configure', { ...command, commandId: 'stale-service', revision: configured.body.revision, bearer: replacement, environment: {} });
+    const staleAccount = await f.request('/account-configure', { ...command, commandId: 'stale-account', serviceRevision: enabled.revision, bearer: replacement, environment: {} });
+    assert.match(staleService.raw, /服务已变化/u);
+    assert.match(staleAccount.raw, /账号已变化/u);
+    assert.equal(staleService.status, 409);
+    assert.equal(staleAccount.status, 409);
+    assert.deepEqual(f.repository.get('account', account.accountId), configured.body);
+    assert.equal(f.values.size, 1);
+
+    for (const [tag, headers] of [['empty', {}], ['omitted', undefined]] as const) {
+      const result = await preview(tag, { type: 'http', url: `${origin}/public`, headers });
+      assert.equal(result.status, 200);
+      const saved = await register(`register-${tag}`, result.body[0]!.previewId);
+      const open = f.accounts.create(`account-${tag}`, saved.serviceId, saved.revision, '无需认证', 'none');
+      await connect(tag, saved, open);
+    }
+    assert.equal(publicLists, 2);
+
+    for (const headers of [{ authorization: `Basic ${token}` }, { Authorization: `Bearer ${token}\n` }, { Authorization: `Bearer ${token}`, authorization: `Bearer ${replacement}` }]) {
+      const invalid = await preview('unsupported-headers', { ...entry, headers });
+      assert.equal(invalid.status, 400);
+      assert.match(invalid.raw, /headers/u);
+      assert.ok(!invalid.raw.includes(token) && !invalid.raw.includes(replacement));
+    }
+    const publicData = JSON.stringify([result.body, receipt.body, staleService.body, staleAccount.body, f.events,
+      f.db.prepare('SELECT * FROM mcp_fact').all(), f.db.prepare('SELECT * FROM mcp_command').all()]);
+    assert.ok(!publicData.includes(token) && !publicData.includes(replacement));
+  } finally {
+    try { await f.dispose(); } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+  }
 });
 
 test('MCP 用户凭据入口只回账号事实；错误、公开账本与事件不回显秘密', async () => {

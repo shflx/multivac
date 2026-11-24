@@ -21,7 +21,21 @@ export function splitMcpClientConfig(config: string): { publicConfig: string; cr
   const credentials = new Map<string, McpStaticCredentials>();
   if (!isObject(root) || !isObject(root.mcpServers)) return { publicConfig: config, credentials };
   for (const [name, item] of Object.entries(root.mcpServers)) {
-    if (!isObject(item) || item.env === undefined) continue;
+    if (!isObject(item)) continue;
+    if (item.headers !== undefined) {
+      if (item.url === undefined || !isObject(item.headers)) throw new Error('headers 必须是远程 MCP 配置中的对象。');
+      const headers = Object.entries(item.headers);
+      if (headers.length) {
+        const [key, value] = headers[0]!;
+        if (headers.length !== 1 || key.toLowerCase() !== 'authorization') throw new Error('headers 仅支持一个 Authorization 请求头。');
+        if (item.type === 'sse') throw new Error('headers.Authorization 仅支持远程 Streamable HTTP。');
+        const bearer = typeof value === 'string' && !/[\r\n]/u.test(value) ? /^Bearer +([A-Za-z0-9._~+/-]+=*)$/iu.exec(value)?.[1] : undefined;
+        if (!bearer || bearer.length > 16000) throw new Error('headers.Authorization 需要有效的 Bearer 令牌。');
+        credentials.set(name, { bearer, environment: {} });
+      }
+      delete item.headers;
+    }
+    if (item.env === undefined) continue;
     if (item.url !== undefined || !isObject(item.env)) throw new Error('env 必须是 stdio 配置中的对象。');
     const entries = Object.entries(item.env);
     const privateEntries: [string, string][] = [];
