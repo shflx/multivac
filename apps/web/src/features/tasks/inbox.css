@@ -117,6 +117,6 @@
   margin-bottom: 10px;
 }
 .inbox-view.mobile .inbox-action-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 12px; }
-.inbox-view.mobile .inbox-action-bar > button { width: 100%; min-height: 48px; }
+.mobile-inbox-surface .inbox-view.mobile .inbox-action-bar > button { width: 100%; min-height: 48px; }
 .inbox-view.mobile .inbox-supporting-details summary { display: list-item; align-content: center; min-height: 44px; }
 .mobile-inbox-receipt { padding: 8px 16px; background: var(--surface-subtle); color: var(--ink); overflow-wrap: anywhere; }

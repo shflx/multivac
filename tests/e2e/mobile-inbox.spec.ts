@@ -35,6 +35,11 @@ test('局域网 HTTP 缺少 randomUUID 时仍可经手机 Inbox 单次授权', a
     await drawer(phone).getByRole('button').filter({ hasText: '是否允许 read 访问' }).click();
     await expect(drawer(phone).getByRole('radio', { name: /仅这一次/ })).toBeChecked();
     await expect(drawer(phone).getByRole('radio', { name: /当前会话|当前项目/ })).toHaveCount(0);
+    for (const name of ['拒绝', '允许并继续']) {
+      const action = drawer(phone).getByRole('button', { name, exact: true });
+      await expect(action).toBeInViewport();
+      expect((await action.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+    }
     await phone.screenshot({ path: info.outputPath('01-authorization-390.png'), animations: 'disabled' });
     await drawer(phone).getByText('来源与补充说明', { exact: true }).click();
     await expect(drawer(phone).getByRole('button', { name: '返回来源会话' })).toHaveCount(0);
@@ -110,7 +115,8 @@ test('远程 Inbox 空状态在桌面两种视口保持可关闭', async ({ page
   for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     const trigger = page.getByRole('button', { name: 'Inbox，0 项待处理', exact: true });
-    await trigger.click(); await expect(desktopDrawer).toContainText('全部处理完毕');
+    // 从键盘打开时核对焦点返回。WebKit 的鼠标点击不会聚焦按钮。
+    await trigger.press('Enter'); await expect(desktopDrawer).toContainText('全部处理完毕');
     await page.screenshot({ path: info.outputPath(`05-empty-${width}.png`), animations: 'disabled' });
     await page.keyboard.press('Escape'); await expect(desktopDrawer).toBeHidden(); await expect(trigger).toBeFocused();
   }
