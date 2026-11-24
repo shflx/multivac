@@ -4704,19 +4704,24 @@ svg {
   transition: background-color 160ms ease;
 }
 
-/* 当前会话：标题栏提亮并带强调色底线。 */
+/* 当前会话：标题栏提亮并高亮栏位胶囊，去掉通栏粗底线以保持轻盈。 */
 .conversation-panel.active .conversation-header {
   background: var(--surface);
-  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .conversation-header h2 {
   margin: 0;
   overflow: hidden;
+  color: var(--muted);
   font-size: var(--t-md);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+.conversation-panel.active .conversation-header h2 {
+  color: var(--ink);
 }
 
 /* 标题行：并排时标题前显示栏位标记，与会话列表里的“第 k 栏”对应。 */
@@ -4739,6 +4744,14 @@ svg {
   font-size: var(--t-xs);
   font-weight: 500;
   white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.conversation-panel.active .slot-tag {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* 标题区：栈式子会话在标题上方显示路径，左侧提供返回父会话。 */
