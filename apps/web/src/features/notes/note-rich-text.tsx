@@ -40,8 +40,8 @@ function syncNativeSelection(view: EditorView): void {
   if (!synced.eq(selection)) view.dispatch(view.state.tr.setSelection(synced));
 }
 
-export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled, blockModeAvailable = true, active = true, elementRef, imageInputRef, onUploadsChange, onReady, onChange, onSelection, onError, onPreferenceError, previewRoot }: {
-  noteId: string; body: string; disabled: boolean; blocksDisabled?: boolean; blockModeAvailable?: boolean; active?: boolean; elementRef: RefObject<HTMLDivElement | null>;
+export function NoteRichText({ allowImageUploads = true, noteId, body, disabled, blocksDisabled = disabled, blockModeAvailable = true, active = true, elementRef, imageInputRef, onUploadsChange, onReady, onChange, onSelection, onError, onPreferenceError, previewRoot }: {
+  allowImageUploads?: boolean; noteId: string; body: string; disabled: boolean; blocksDisabled?: boolean; blockModeAvailable?: boolean; active?: boolean; elementRef: RefObject<HTMLDivElement | null>;
   imageInputRef?: RefObject<((files: File[]) => void) | null>; onUploadsChange?(count: number): void; previewRoot?: HTMLElement | null;
   onPreferenceError?(message: string): void; onReady(editor: Editor | null): void; onChange(body: string): void; onSelection(selection: NoteSelection | null): void; onError(error: NoteEditError): void;
 }) {
@@ -109,7 +109,7 @@ export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled
       handlePaste(view, event) {
         if (props.current.disabled) return true;
         const files = Array.from(event.clipboardData?.files ?? []);
-        if (files.length) { images.insert(files); return true; }
+        if (files.length) { if (allowImageUploads) images.insert(files); return true; }
         const value = event.clipboardData?.getData('text/plain');
         if (!value) return !!event.clipboardData?.getData('text/html');
         syncNativeSelection(view);
@@ -130,7 +130,7 @@ export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled
       handleDrop(view, event, _slice, moved) {
         if (moved || !event.dataTransfer?.files.length) return false;
         const position = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
-        if (position !== undefined) images.insert(Array.from(event.dataTransfer.files), position);
+        if (allowImageUploads && position !== undefined) images.insert(Array.from(event.dataTransfer.files), position);
         return true;
       },
     },

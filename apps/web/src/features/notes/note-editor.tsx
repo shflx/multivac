@@ -13,7 +13,7 @@ import { NoteRichText, NoteRichTextTools } from './note-rich-text.js';
 import { NoteEditErrorNotice, NoteSaveErrorNotice } from './note-edit-error.js';
 import { noteEditorErrors } from './note-edit-protection.js';
 import { useNoteSelectionToolbar } from './note-selection-toolbar.js';
-import { NoteVersions } from './note-versions.js';
+import { NoteVersions, type NoteVersionSource } from './note-versions.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { initialNoteDraft, noteDirty, noteSaved, noteRefreshed, NoteDraftStorage, type NoteDraft } from './note-draft.js';
 
@@ -24,7 +24,14 @@ export interface NoteEditorBridge {
   companionToggleRoot: HTMLSpanElement | null;
   clearSelection(): void; revealCompanion(): void; save(): Promise<Note | null>;
 }
-export function NoteEditor({ initial, latestRevision = initial.revision, active = true, onSaved, onDeleted, deleteRoot, companion }: { initial: Note; latestRevision?: number; active?: boolean; onSaved(note: Note): void; onDeleted(): void; deleteRoot?: HTMLElement | null; companion?: (bridge: NoteEditorBridge) => ReactNode }) {
+export interface NoteEditorSource extends NoteVersionSource {
+  get: typeof getNote;
+  update: typeof updateNote;
+  remove: typeof deleteNote;
+}
+const libraryNotes = { get: getNote, update: updateNote, remove: deleteNote };
+
+export function NoteEditor({ source = libraryNotes, localOnly = false, initial, latestRevision = initial.revision, active = true, onSaved, onDeleted, deleteRoot, companion }: { source?: NoteEditorSource | typeof libraryNotes; localOnly?: boolean; initial: Note; latestRevision?: number; active?: boolean; onSaved(note: Note): void; onDeleted(): void; deleteRoot?: HTMLElement | null; companion?: (bridge: NoteEditorBridge) => ReactNode }) {
   const [storage] = useState(() => new NoteDraftStorage(initial.id));
   const [draft, setDraft] = useState<NoteDraft>(() => {
     try { return storage.load(initial); } catch { return initialNoteDraft(initial); }
@@ -105,7 +112,7 @@ export function NoteEditor({ initial, latestRevision = initial.revision, active 
 
   function refresh(): Promise<void> {
     if (refreshing.current) return refreshing.current;
-    const request = getNote(initial.id).then(note => {
+    const request = source.get(initial.id).then(note => {
       if (!mounted.current) return;
       const local = current.current;
       if (note.revision <= local.base.revision || note.revision <= (remoteRef.current?.revision ?? 0)) return;
@@ -141,8 +148,8 @@ export function NoteEditor({ initial, latestRevision = initial.revision, active 
     put({ ...local, pending: request }); setBusy(true); setError('');
     const operation = (async () => {
       try {
-        await flushNoteVault(initial.id);
-        const saved = await updateNote(initial.id, request);
+        if (!localOnly) await flushNoteVault(initial.id);
+        const saved = await source.update(initial.id, request);
         put(noteSaved(current.current, saved, request));
         // 原请求可能已提交并收到同步事件；回执只清除不晚于它的远端版本，不能吞掉之后的并发修改。
         const newer = remoteRef.current && remoteRef.current.revision > saved.revision ? remoteRef.current : null;
@@ -178,7 +185,7 @@ export function NoteEditor({ initial, latestRevision = initial.revision, active 
     setDeleting(true); setDeleteError(''); clearSelection();
     try {
       sessionStorage.setItem(deletionKey, JSON.stringify(request)); setPendingDeletion(request);
-      await deleteNote(initial.id, request);
+      await source.remove(initial.id, request);
       onDeleted();
     } catch (e) {
       if (e instanceof NotesApiError && e.status === 404) { onDeleted(); return; }
@@ -204,8 +211,8 @@ export function NoteEditor({ initial, latestRevision = initial.revision, active 
     }}>
       <div className="note-editor-toolbar">
         {/* 编辑器就绪后重建订阅，避免工具栏保留空编辑器的初始快照。 */}
-        <NoteRichTextTools key={richEditor ? initial.id : 'pending'} noteId={initial.id} onPreferenceError={setError} editor={richEditor} disabled={securing || deleting || !!pendingDeletion} onImages={files => imageInput.current?.(files)} />
-        <div className="note-document-actions"><NoteEncryptionActions note={draft.base} save={save} blocked={busy || deleting || !!pendingDeletion || uploads > 0 || !!remote} onBusy={setSecuring} decryptRoot={decryptRoot} /><span ref={setCompanionToggleRoot} /><button type="button" className="note-history-toggle" disabled={securing || deleting || !!pendingDeletion} aria-label="版本历史" title="版本历史" onClick={() => { clearSelection(); setHistoryOpen(true); }}><History size={15} aria-hidden="true" /></button><span className="note-toolbar-divider" aria-hidden="true" /><button type="button" className={`note-save ${dirty || draft.pending ? 'pending' : 'saved'}`} aria-label={saveLabel} title={dirty && !draft.pending && !busy ? '保存笔记（Ctrl/⌘+S）' : saveLabel} aria-keyshortcuts="Control+s Meta+s" disabled={uploads > 0 || securing || deleting || !!pendingDeletion || busy || !!remote && !draft.pending || !dirty && !draft.pending} onClick={() => void save()}>{busy ? <LoaderCircle size={15} aria-hidden="true" /> : dirty || draft.pending || uploads ? <Save size={15} aria-hidden="true" /> : <><Check size={12} aria-hidden="true" /><span>已保存</span></>}</button><button type="button" className="note-focus-toggle" aria-pressed={focused} aria-label={focused ? '退出专注写作' : '专注写作'} title={focused ? '退出专注写作' : '专注写作'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button></div>
+        <NoteRichTextTools key={richEditor ? initial.id : 'pending'} noteId={initial.id} onPreferenceError={setError} editor={richEditor} disabled={securing || deleting || !!pendingDeletion} {...(!localOnly ? { onImages: (files: File[]) => imageInput.current?.(files) } : {})} />
+        <div className="note-document-actions">{!localOnly && <NoteEncryptionActions note={draft.base} save={save} blocked={busy || deleting || !!pendingDeletion || uploads > 0 || !!remote} onBusy={setSecuring} decryptRoot={decryptRoot} />}<span ref={setCompanionToggleRoot} /><button type="button" className="note-history-toggle" disabled={securing || deleting || !!pendingDeletion} aria-label="版本历史" title="版本历史" onClick={() => { clearSelection(); setHistoryOpen(true); }}><History size={15} aria-hidden="true" /></button><span className="note-toolbar-divider" aria-hidden="true" /><button type="button" className={`note-save ${dirty || draft.pending ? 'pending' : 'saved'}`} aria-label={saveLabel} title={dirty && !draft.pending && !busy ? '保存笔记（Ctrl/⌘+S）' : saveLabel} aria-keyshortcuts="Control+s Meta+s" disabled={uploads > 0 || securing || deleting || !!pendingDeletion || busy || !!remote && !draft.pending || !dirty && !draft.pending} onClick={() => void save()}>{busy ? <LoaderCircle size={15} aria-hidden="true" /> : dirty || draft.pending || uploads ? <Save size={15} aria-hidden="true" /> : <><Check size={12} aria-hidden="true" /><span>已保存</span></>}</button><button type="button" className="note-focus-toggle" aria-pressed={focused} aria-label={focused ? '退出专注写作' : '专注写作'} title={focused ? '退出专注写作' : '专注写作'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button></div>
       </div>
       {deleteError && <div className="notes-error" role="alert">{deleteError}</div>}
       {pendingDeletion && <p className="notes-hint">删除结果待核对，请重试原删除请求；核对期间暂停编辑与保存。</p>}
@@ -239,7 +246,7 @@ export function NoteEditor({ initial, latestRevision = initial.revision, active 
           <div className="note-document-meta"><span className="note-document-submeta"><time dateTime={draft.base.updatedAt} title={`最后保存：${new Date(draft.base.updatedAt).toLocaleString()}`}>更新于 {new Date(draft.base.updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</time></span><span id={titleHelpId} className="note-title-hint">Enter 转到正文 · Esc 撤销标题</span></div>
         </header>
         <div className="note-writing-surface" onPointerDown={selectionToolbar.onPointerDown} onKeyDown={selectionToolbar.onEditorKeyDown}>
-          <NoteRichText onPreferenceError={setError} blocksDisabled={busy || securing || deleting || !!pendingDeletion} noteId={initial.id} active={active} imageInputRef={imageInput} onUploadsChange={uploadsChanged} body={draft.body} disabled={securing || deleting || !!pendingDeletion} elementRef={bodyEditor} onReady={setRichEditor} onError={error => dispatchError({ type: 'edit-error', error })} onChange={body => {
+          <NoteRichText allowImageUploads={!localOnly} onPreferenceError={setError} blocksDisabled={busy || securing || deleting || !!pendingDeletion} noteId={initial.id} active={active} imageInputRef={imageInput} onUploadsChange={uploadsChanged} body={draft.body} disabled={securing || deleting || !!pendingDeletion} elementRef={bodyEditor} onReady={setRichEditor} onError={error => dispatchError({ type: 'edit-error', error })} onChange={body => {
             dispatchError({ type: 'edit-accepted' }); dismissedSelection.current = null; put({ ...current.current, body, edit: current.current.edit + 1 }); setSelection(null);
           }} onSelection={picked => {
             const dismissed = dismissedSelection.current;
@@ -251,7 +258,7 @@ export function NoteEditor({ initial, latestRevision = initial.revision, active 
       </div></div>
       <footer className="note-editor-footer">{protectedNote(initial.id) && <span className="note-vault-status"><span role="status">{vaultStatus}{vaultStatus.includes("未保存") && <button type="button" onClick={() => void retryNoteVault(initial.id).catch(error => setStorageError((error as Error).message))}>重试加密草稿</button>}</span><span ref={setDecryptRoot} /></span>}<span>笔记<span className="note-editing-indicator"> · 正在编辑</span></span><span>{draft.body.length.toLocaleString()} 字符{dirty ? ' · 未保存' : ''}</span></footer>
     </section>
-    {historyOpen && <NoteVersions current={draft.base} knownRevision={Math.max(draft.base.revision, remote?.revision ?? 0)} blocked={uploads ? '请先处理未完成的图片。' : busy ? '请等待当前保存完成。' : remote ? '请先核对笔记的版本冲突。' : draft.pending ? '请先核对原保存结果。' : dirty ? '请先保存当前草稿，再恢复历史版本。' : ''} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
+    {historyOpen && <NoteVersions {...("version" in source ? { source } : {})} current={draft.base} knownRevision={Math.max(draft.base.revision, remote?.revision ?? 0)} blocked={uploads ? '请先处理未完成的图片。' : busy ? '请等待当前保存完成。' : remote ? '请先核对笔记的版本冲突。' : draft.pending ? '请先核对原保存结果。' : dirty ? '请先保存当前草稿，再恢复历史版本。' : ''} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
     {deleteRoot && createPortal(<button type="button" className="note-delete" aria-label={deleteLabel} title={draft.pending ? '请先核对原保存结果' : remote ? '请先核对版本冲突' : deleteLabel} disabled={busy || deleting || !!draft.pending || !!remote && !pendingDeletion} onClick={() => void remove()}><Trash2 size={15} aria-hidden="true" /></button>, deleteRoot)}
     {companion?.({ note: draft.base, active: active && !focused, busy: busy || securing || deleting || !!pendingDeletion || uploads > 0, selection, selectionToolbarRoot, selectionToolbarKeyDown: selectionToolbar.onToolbarKeyDown, companionToggleRoot, clearSelection, revealCompanion: () => setFocused(false), save })}
   </div>;

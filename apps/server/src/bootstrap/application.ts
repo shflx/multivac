@@ -1,8 +1,10 @@
+import { AnalysisNotes } from '../modules/analysis/analysis-notes.js';
+import { analysisNoteRoutes } from '../adapters/http/analysis-note-routes.js';
 import { AnalysisSources } from '../modules/analysis/analysis-sources.js';
 import { analysisSourceRoutes } from '../adapters/http/analysis-source-routes.js';
 import { AnalysisProjects } from '../modules/analysis/analysis-projects.js';
 import { analysisProjectRoutes } from '../adapters/http/analysis-project-routes.js';
-import { AnalysisStore } from '../modules/analysis/analysis-store.js';
+import { AnalysisError, AnalysisStore } from '../modules/analysis/analysis-store.js';
 import { createAnalysisRequestHandler } from '../adapters/http/analysis-routes.js';
 import { SubagentQueries } from '../application/subagent-queries.js';
 import { resolveTaskAgentModel } from '../application/task-agent-runtime.js';
@@ -1593,6 +1595,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   dailySessionObservation.unref();
   const analysisProjects = new AnalysisProjects(analysis, projectService, projectResources, taskGit.channel, taskProtectedPaths);
   const analysisSources = new AnalysisSources(analysis, analysisProjects, webAccess);
+  const analysisNotes = new AnalysisNotes(analysis, input => {
+    try { return notesService.create(input); }
+    catch (error) { if (error instanceof NotesError) throw new AnalysisError(error.message, error.status); throw error; }
+  });
   const server = createMultivacHttpServer({
     terminals,
     schedules,
@@ -1614,7 +1620,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return harness.completeText(model, instructions, text, signal, images);
     }, () => projectService.listProjects().projects),
     notes: notesService,
-    analysis: createAnalysisRequestHandler(analysis, [analysisProjectRoutes(analysisProjects), analysisSourceRoutes(analysisSources, webSettings)]),
+    analysis: createAnalysisRequestHandler(analysis, [analysisProjectRoutes(analysisProjects), analysisSourceRoutes(analysisSources, webSettings), analysisNoteRoutes(analysisNotes)]),
     noteSecurity,
     noteAccess,
     noteEncryption,

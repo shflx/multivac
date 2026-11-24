@@ -3,6 +3,7 @@ import { ChevronDown, LockKeyhole, Plus } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisSummary } from '@multivac/contracts';
 import { analysisRequest } from './analysis-api.js';
 import { AnalysisSourcesPanel } from './analysis-sources.js';
+import { AnalysisNotesPanel } from './analysis-notes.js';
 import { AnalysisProjectPanel } from './analysis-projects.js';
 import './analysis.css';
 
@@ -14,6 +15,7 @@ const steps = [
 ];
 
 export function AnalysisApp({ active }: { active: boolean }) {
+  const [selected, setSelected] = useState<string>();
   const [items, setItems] = useState<AnalysisSummary[]>([]);
   const [book, setBook] = useState<AnalysisNotebook>();
   const [ready, setReady] = useState(false);
@@ -40,6 +42,7 @@ export function AnalysisApp({ active }: { active: boolean }) {
 
   function open(value?: AnalysisNotebook) {
     setBook(value);
+    setSelected(undefined);
     setName('');
     setMenu(false);
     if (value) localStorage.setItem(LAST, value.id);
@@ -100,7 +103,7 @@ export function AnalysisApp({ active }: { active: boolean }) {
           <p className="an-lock"><LockKeyhole />助手只读关联项目的文件和 Git 历史，不执行命令，不写文件，不读其他目录。</p>
         </div>
       </aside>
-      <section className="an-notes"><div className="an-tabs">笔记</div><p className="an-hint">还没有笔记。</p></section>
+      <AnalysisNotesPanel key={book.id} book={book} active={active} onChange={changeBook} selected={selected} onSelect={setSelected} />
       <aside className="an-assistant"><div className="an-assistant-header"><b>分析助手</b><span>全局默认模型</span></div><div className="an-scope">本轮参考 <span>{book.sources.filter(source => source.checked).length} 份资料</span><span>{book.projectCount} 个项目</span></div></aside>
     </div>}
     {dialog && book && <div className="an-scrim"><form className="an-dialog" role="dialog" aria-modal="true" aria-labelledby="analysis-dialog-title" onSubmit={event => {

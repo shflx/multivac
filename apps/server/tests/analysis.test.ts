@@ -115,3 +115,39 @@ test('资料保存 PDF 页码、空页、勾选和独立网页快照', async () 
     assert.throws(() => sources.get(book.id, pdf.id), /不存在/u);
   } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+import { randomUUID } from 'node:crypto';
+import { analysisEvidenceHref, type Note } from '@multivac/contracts';
+import { AnalysisNotes } from '../src/modules/analysis/analysis-notes.js';
+
+test('分析笔记各自排序和版本化，导出后只留下依据文字', () => {
+  const root = mkdtempSync(join(process.cwd(), '.analysis-notes-test-'));
+  const store = new AnalysisStore(root);
+  const library = new Map<string, Note>();
+  const notes = new AnalysisNotes(store, input => {
+    const note = { id: input.id, title: input.title, body: input.body, revision: 1, createdAt: '', updatedAt: '' };
+    library.set(note.id, note);
+    return note;
+  });
+  try {
+    const book = store.create('结论');
+    const first = notes.create(book.id, { title: '结果' });
+    const second = notes.create(book.id, {});
+    const third = notes.create(book.id, {});
+    assert.deepEqual(notes.sort(book.id, [second.id, third.id, first.id]).notes.map(note => note.id), [second.id, third.id, first.id]);
+    const href = analysisEvidenceHref({ kind: 'source', sourceId: 'doc', page: 3, name: '需求 v1.2' });
+    const sha = 'a'.repeat(40);
+    const code = analysisEvidenceHref({ kind: 'code', projectId: 'project', path: 'lib/main.ts', line: 2, sha });
+    const input = { commandId: randomUUID(), expectedRevision: 1, title: '重命名', body: `依据 [材料](${href}) 和 [代码](${code})` };
+    assert.equal(notes.update(book.id, first.id, input).revision, 2);
+    assert.equal(notes.update(book.id, first.id, input).revision, 2);
+    assert.throws(() => notes.update(book.id, first.id, { ...input, commandId: randomUUID() }), /已有新版本/u);
+    assert.deepEqual(notes.versions(book.id, first.id).versions.map(note => note.revision), [2, 1]);
+    const exported = notes.export(book.id, first.id, { commandId: randomUUID(), exportId: randomUUID(), revision: 2 });
+    assert.equal(exported.body, `依据 需求 v1.2 · p3 和 lib/main.ts:2 @ ${sha}`);
+    const old = notes.get(book.id, first.id, 1);
+    assert.equal(notes.update(book.id, first.id, { commandId: randomUUID(), expectedRevision: 2, title: old.title, body: old.body }).revision, 3);
+    store.remove(book.id);
+    assert.equal(library.get(exported.id)?.body, exported.body);
+  } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
+});

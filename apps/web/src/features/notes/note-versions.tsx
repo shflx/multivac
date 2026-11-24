@@ -12,8 +12,14 @@ function NoteVersionBody({ note, previewRoot }: { note: Note; previewRoot: HTMLE
   return <><NoteRichText blockModeAvailable={false} noteId={note.id} body={note.body} disabled elementRef={element} previewRoot={previewRoot} onReady={ignore} onChange={ignore} onSelection={ignore} onError={error => setError(error.message)} />{error && <p role="alert">{error}</p>}</>;
 }
 
-export function NoteVersions({ current, knownRevision, blocked, onRestore, onClose }: {
-  current: Note; knownRevision: number; blocked: string; onRestore(note: Note): Promise<boolean>; onClose(): void;
+export interface NoteVersionSource {
+  versions: typeof listNoteVersions;
+  version: typeof getNoteVersion;
+}
+const libraryVersions = { versions: listNoteVersions, version: getNoteVersion };
+
+export function NoteVersions({ source = libraryVersions, current, knownRevision, blocked, onRestore, onClose }: {
+  source?: NoteVersionSource; current: Note; knownRevision: number; blocked: string; onRestore(note: Note): Promise<boolean>; onClose(): void;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -41,7 +47,7 @@ export function NoteVersions({ current, knownRevision, blocked, onRestore, onClo
   useEffect(() => {
     let active = true;
     setLoading(true); setListError('');
-    void listNoteVersions(current.id).then(result => {
+    void source.versions(current.id).then(result => {
       if (!active) return;
       setPage(result); setSelected(previous => previous ?? result.versions[0]?.revision ?? null);
     }).catch(error => { if (active) setListError((error as Error).message); })
@@ -52,7 +58,7 @@ export function NoteVersions({ current, knownRevision, blocked, onRestore, onClo
     if (selected === null) return;
     let active = true;
     setVersion(null); setReadError(''); setRestoreError('');
-    void getNoteVersion(current.id, selected).then(note => { if (active) setVersion(note); })
+    void source.version(current.id, selected).then(note => { if (active) setVersion(note); })
       .catch(error => { if (active) setReadError((error as Error).message); });
     return () => { active = false; };
   }, [current.id, selected, attempt]);
@@ -62,7 +68,7 @@ export function NoteVersions({ current, knownRevision, blocked, onRestore, onClo
     if (!before || more) return;
     setMore(true); setListError('');
     try {
-      const result = await listNoteVersions(current.id, before);
+      const result = await source.versions(current.id, before);
       if (mounted.current) setPage(previous => previous?.nextBefore === before ? { ...result, versions: [...previous.versions, ...result.versions] } : previous);
     } catch (error) { if (mounted.current) setListError((error as Error).message); }
     finally { if (mounted.current) setMore(false); }
