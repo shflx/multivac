@@ -19,6 +19,7 @@ export interface NotificationChannelRepository {
   saveDelivery(record: NotificationDelivery): void;
   createTest(id: string, version: number, now: string): NotificationDelivery;
   confirmTest(id: string, version: number, deliveryId: string, now: string): NotificationChannel;
+  syncInboxCount(count: number, arrived: boolean, now: string): void;
   reconcile(now: string): number;
   recover(now: string): void;
   acquire(id: string, owner: string, now: string): NotificationDelivery | null;

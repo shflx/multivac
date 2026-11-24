@@ -12,7 +12,7 @@ interface WechatBindingAccess {
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 
 /** 计划时间按提醒自身时区的本地时间展示，如“10月15日 周三 19:37”；跨年时补年份。 */
-function plannedTime(content: NotificationContent): string {
+function plannedTime(content: Extract<NotificationContent, { notificationId: string }>): string {
   const [date = '', time = ''] = content.localTime.split('T');
   const [year, month, day] = date.split('-').map(Number);
   if (!year || !month || !day) return content.localTime;
@@ -23,6 +23,7 @@ function plannedTime(content: NotificationContent): string {
 
 /** 微信文本：首行是提醒内容，末行是计划时间与来源；超长时截断正文，总长不超过 1000 个字符。 */
 export function formatWechatNotification(content: NotificationContent): string {
+  if ('pendingCount' in content) return `Multivac 有 ${content.pendingCount} 项待处理，请回到 Multivac 处理。`;
   // 测试消息不是提醒，没有计划时间。
   if (content.notificationId.startsWith('test:')) return content.text;
   const footer = `\n\n${plannedTime(content)} · Multivac`;

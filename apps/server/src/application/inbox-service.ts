@@ -19,7 +19,7 @@ export class InboxService {
     private readonly states: InboxStateRepository, private readonly events: WorkbenchEvents, private readonly external?: GitPublishService, private readonly reminders?: ReminderRepository, private readonly mcp?: McpAuthorizationService,
     private readonly describeSource?: InboxSourceDescriber, private readonly scheduleInputs?: import('./schedule-input-service.js').ScheduleInputService) {}
 
-  private all(): InboxItem[] {
+  private all(withDisplay = true): InboxItem[] {
     const humans = this.humans.list();
     const items: InboxItem[] = humans.filter((request) => request.kind !== 'authorization').map((human) => ({
       id: human.requestId, kind: human.kind, revision: human.revision, status: human.status,
@@ -69,8 +69,13 @@ export class InboxService {
       taskId: null, sessionId: request.sessionId, artifactVersionId: null, human: null, authorization: null,
       scheduleInput: request, state: this.states.get(request.requestId),
     });
+    if (!withDisplay) return items;
     const describe = this.describeSource;
     return (describe ? items.map((item) => ({ ...item, sourceLabel: describe(item) })) : items).sort(compareInboxItems);
+  }
+  /** 与 Inbox 计数使用同一投影。通知服务只读取身份，不获取标题或详情。 */
+  pendingIds(): Set<string> {
+    return new Set(this.all(false).filter(item => item.status === 'pending').map(item => item.id));
   }
   page(query: InboxQuery = {}): InboxList {
     if (!Check(InboxQuerySchema, query)) throw new TaskServiceError('INVALID_REQUEST', 'Inbox 查询无效。');

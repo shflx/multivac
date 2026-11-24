@@ -75,3 +75,73 @@ test('跨连接持久领取；落盘发送意图后崩溃只能恢复未知，�
     store.notificationChannels.recover(now);assert.equal(store.notificationChannels.delivery(d.id).state,'unknown');assert.equal(store.notificationChannels.acquire(c.id,'restart',now),null);
   }finally{other?.close();store.close();rmSync(root,{recursive:true,force:true});}
 });
+
+test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和未知结果的投递保护', async () => {
+  const f = wechatFixture();
+  const events = new WorkbenchEvents();
+  const origin = { windowId: null, commandId: null };
+  const requests = [];
+  const inbox = new InboxService({ list: () => requests }, { all: () => [] }, {
+    get: () => ({ seen: false, revision: 0, draft: '' }),
+  }, events, undefined, f.reminders);
+  const ready = '2026-10-28T00:00:00.000Z';
+  let clock = Date.parse(ready);
+  const now = () => new Date(clock).toISOString();
+  const sent = [];
+  const wechat = new WechatNotificationAdapter(f.service);
+  const worker = new NotificationDeliveryService(f.outbox, [{
+    type: wechat.type, readiness: () => ({ state: 'ready' }),
+    format: content => wechat.format(content),
+    send: async text => {
+      sent.push(text);
+      return { outcome: 'unknown', diagnostic: '测试模拟已收到但响应丢失' };
+    },
+  }], now);
+  function add(id) {
+    const request = { requestId: id, kind: 'clarification', status: 'pending', question: `私有名称 ${id}`, createdAt: now(), updatedAt: now() };
+    requests.push(request);
+    events.publish({ type: 'request.changed', request, origin });
+  }
+  const batches = () => f.outbox.deliveries(WECHAT_CHANNEL_ID).items.filter(item => item.kind === 'inbox-count');
+  try {
+    await f.login();
+    let channel = f.enable(WECHAT_CHANNEL_ID);
+    worker.start(events, () => inbox.pendingIds());
+    events.publish({ type: 'proposal.changed', origin });
+    await worker.tick();
+    assert.equal(batches().length, 0);
+    add('secret/path'); clock += 300;
+    add('secret-command'); clock += 300;
+    add('private-review');
+    events.publish({ type: 'inbox.changed', id: 'private-review', origin });
+    await worker.tick();
+    assert.equal(sent.length, 0);
+    assert.equal(batches().length, 1);
+    assert.deepEqual(f.outbox.content(batches()[0].id), { pendingCount: 3, createdAt: ready });
+    assert.equal(batches()[0].notificationId, null);
+    clock += 2000;
+    await worker.tick(); await worker.tick();
+    assert.deepEqual(sent, ['Multivac 有 3 项待处理，请回到 Multivac 处理。']);
+    assert.equal(batches()[0].state, 'unknown');
+    assert.equal(inbox.page().pendingCount, 3);
+
+    // 回复只更新微信上下文，Inbox 的决定和查看状态仍以原服务为准。
+    f.queue.push({ ret: 0, msgs: [{ message_id: '1', from_user_id: 'self', to_user_id: 'bot', message_type: 1, context_token: 'fixture-context', item_list: [{ type: 1, text_item: { text: '知道了' } }] }], get_updates_buf: 'cursor' });
+    await f.service.pollOnce(new AbortController().signal);
+    assert.equal(inbox.page().unseenCount, 3);
+    assert.equal(inbox.page().pendingCount, 3);
+
+    // pause 取消聚合中的批次，暂停期间的新增也不在恢复时入队。
+    channel = f.outbox.channel(WECHAT_CHANNEL_ID);
+    add('before-pause');
+    channel = f.outbox.setEnabled(channel.id, channel.version, false, now());
+    add('during-pause');
+    f.outbox.setReadiness(channel.id, 'ready', null);
+    f.outbox.setEnabled(channel.id, channel.version, true, now());
+    clock += 3000;
+    await worker.tick();
+    assert.equal(sent.length, 1);
+    assert.equal(batches().length, 2);
+    assert.equal(batches()[0].state, 'cancelled');
+  } finally { await worker.close(); f.close(); }
+});

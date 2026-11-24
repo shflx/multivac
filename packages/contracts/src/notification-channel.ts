@@ -9,10 +9,14 @@ export const NotificationDeliveryStateSchema = Type.Union([
   Type.Literal('unknown'), Type.Literal('failed'), Type.Literal('cancelled'), Type.Literal('expired'),
 ]);
 export type NotificationDeliveryState = Type.Static<typeof NotificationDeliveryStateSchema>;
-export const NotificationContentSchema = Type.Object({
+const ReminderCopyContentSchema = Type.Object({
   notificationId: Id, text: Type.String(), scheduledAt: Type.String(), timeZone: Type.String(),
   localTime: Type.String(), createdAt: Type.String(),
 }, { additionalProperties: false });
+export const NotificationContentSchema = Type.Union([
+  ReminderCopyContentSchema,
+  Type.Object({ pendingCount: Type.Integer({ minimum: 1 }), createdAt: Type.String() }, { additionalProperties: false }),
+]);
 export type NotificationContent = Type.Static<typeof NotificationContentSchema>;
 /** 公开配置只含状态；凭据及私有存储引用均不进入 DTO。 */
 export const NotificationChannelSchema = Type.Object({
@@ -24,7 +28,7 @@ export const NotificationChannelSchema = Type.Object({
 }, { additionalProperties: false });
 export type NotificationChannel = Type.Static<typeof NotificationChannelSchema>;
 export const NotificationDeliverySchema = Type.Object({
-  id: Id, kind: Type.Union([Type.Literal('notification'), Type.Literal('test')]),
+  id: Id, kind: Type.Union([Type.Literal('notification'), Type.Literal('inbox-count'), Type.Literal('test')]),
   notificationId: Type.Union([Id, Type.Null()]), channelId: Id,
   configVersion: Type.Integer({ minimum: 1 }), bindingGeneration: Type.Integer({ minimum: 1 }),
   state: NotificationDeliveryStateSchema, localMessageId: Id,

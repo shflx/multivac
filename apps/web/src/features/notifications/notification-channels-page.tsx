@@ -198,7 +198,7 @@ function ChannelSettings({ channel, active, reload }: { channel: NotificationCha
         {records.length === 0 && <p className="notification-empty">暂无投递记录。</p>}
         {records.map(record => <details key={record.id} className="notification-record">
           <summary>
-            <span className="notification-record-kind">{record.kind === 'test' ? '测试' : '提醒'}</span>
+            <span className="notification-record-kind">{record.kind === 'test' ? '测试' : record.kind === 'inbox-count' ? '待处理数量' : '提醒'}</span>
             <span className="notification-test-state" data-state={record.state}>{labels[record.state]}</span>
             <time dateTime={record.createdAt}>{shortDate(record.createdAt)}</time>
           </summary>

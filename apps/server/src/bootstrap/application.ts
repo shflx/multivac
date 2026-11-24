@@ -1420,7 +1420,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     new PrivateWechatStore(join(paths.dataDir, 'notification-secrets', 'wechat')));
   wechatNotifications.initialize();
   const notificationDelivery = new NotificationDeliveryService(store.notificationChannels, [new WechatNotificationAdapter(wechatNotifications)]);
-  notificationDelivery.start(workbenchEvents);
+  notificationDelivery.start(workbenchEvents, () => inbox.pendingIds());
   const scheduleAgent: ScheduleAgentExecution = new ScheduleAgentExecution(store.schedules, {
     async prepare(item, sessionId) {
       const action = item.snapshot.action;

@@ -16,13 +16,26 @@ export class NotificationDeliveryService {
     private readonly timeoutMs = 30_000, private readonly onError: () => void = () => console.warn('通知渠道本地执行失败，请核对投递记录。')) {
     for (const adapter of adapters) this.adapters.set(adapter.type, adapter);
   }
-  start(events: WorkbenchEvents): void {
+  start(events: WorkbenchEvents, readPendingIds?: () => ReadonlySet<string>): void {
     if (this.timer) return;
     this.stopped = false;
     this.repository.recover(this.now());
-    this.unsubscribe = events.subscribe(event => { if (event.type === 'inbox.changed') void this.tick(); });
+    let pending = readPendingIds?.();
+    this.unsubscribe = events.subscribe(event => {
+      if (event.type !== 'inbox.changed' && event.type !== 'request.changed') return;
+      const previous = pending;
+      if (previous && readPendingIds) {
+        try {
+          const next = readPendingIds();
+          const arrived = [...next].some(id => !previous.has(id));
+          if (arrived || previous.size !== next.size) this.repository.syncInboxCount(next.size, arrived, this.now());
+          pending = next;
+        } catch { this.onError(); }
+      }
+      if (event.type === 'inbox.changed') void this.tick();
+    });
     void this.tick();
-    // 事件只唤醒。启动补查及持续对账覆盖提交后未分发的进程退出。
+    // 定期发送到期批次，并补查进程退出前已落库的原提醒。
     this.timer = setInterval(() => { void this.tick(); }, 1000);
     this.timer.unref();
   }

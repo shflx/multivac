@@ -9,10 +9,7 @@ import { runInTransaction } from './sqlite-transaction.js';
 
 const queued = new Set(['pending', 'waiting']);
 
-/**
- * 只处理提醒通知表，显式排除澄清、目录授权、外发授权、成果验收、恢复确认和MCP调用授权。
- * 不从通用Inbox列表分发，防止后续加入的决定事项获得外发或业务权限。
- */
+/** 持久化提醒副本与待处理数量。数量批次仅保存计数和时间。 */
 export class SqliteNotificationChannelRepository implements NotificationChannelRepository {
   private transactionDepth = 0;
   constructor(private readonly db: DatabaseSync) {}
@@ -139,14 +136,14 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
       .run(record.state, record.nextAttemptAt, JSON.stringify(record), record.id);
   }
   private insertDelivery(channelId: string, configVersion: number, generation: number, content: NotificationContent,
-    kind: NotificationDelivery['kind'], now: string): NotificationDelivery {
+    kind: NotificationDelivery['kind'], now: string, nextAttemptAt = now): NotificationDelivery {
     const id = `${kind === 'test' ? 'test' : 'delivery'}:${randomUUID()}`;
-    const record: NotificationDelivery = { id, kind, notificationId: kind === 'notification' ? content.notificationId : null,
+    const record: NotificationDelivery = { id, kind, notificationId: kind === 'notification' && 'notificationId' in content ? content.notificationId : null,
       channelId, configVersion, bindingGeneration: generation, state: 'pending', localMessageId: `multivac:${randomUUID()}`,
       serverMessageId: null, attempts: 0, createdAt: now, expiresAt: new Date(Date.parse(content.createdAt) + NOTIFICATION_DELIVERY_TTL_MS).toISOString(),
-      nextAttemptAt: now, startedAt: null, completedAt: null, diagnostic: null };
+      nextAttemptAt, startedAt: null, completedAt: null, diagnostic: null };
     this.db.prepare('INSERT OR IGNORE INTO notification_delivery VALUES (?,?,?,?,?,?,?)')
-      .run(id, record.notificationId, channelId, record.state, now, JSON.stringify(record), JSON.stringify(content));
+      .run(id, record.notificationId, channelId, record.state, nextAttemptAt, JSON.stringify(record), JSON.stringify(content));
     return record;
   }
   createTest(id: string, version: number, now: string): NotificationDelivery {
@@ -181,6 +178,31 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
       this.saveDelivery({ ...record, state: 'cancelled', completedAt: now, diagnostic });
     }
   }
+  /** 每个已启用渠道保留一个两秒窗口，使用窗口内最近的待处理总数。 */
+  syncInboxCount(count: number, arrived: boolean, now: string): void {
+    this.transaction(() => {
+      for (const channel of this.channels()) {
+        if (!channel.enabled) continue;
+        const row = this.db.prepare(`SELECT record_json FROM notification_delivery
+          WHERE channel_id=? AND state='pending' AND next_attempt_at>?
+          AND json_extract(record_json, '$.kind')='inbox-count' AND json_extract(record_json, '$.attempts')=0
+          AND json_extract(record_json, '$.configVersion')=? ORDER BY rowid DESC LIMIT 1`).get(channel.id, now, channel.version);
+        if (row) {
+          const record = JSON.parse(String(row.record_json)) as NotificationDelivery;
+          if (count === 0) {
+            this.saveDelivery({ ...record, state: 'cancelled', completedAt: now, diagnostic: '待处理事项已清空。' });
+          } else {
+            this.db.prepare('UPDATE notification_delivery SET content_json=? WHERE id=?')
+              .run(JSON.stringify({ pendingCount: count, createdAt: record.createdAt }), record.id);
+          }
+        } else if (arrived && count > 0) {
+          const due = new Date(Date.parse(now) + 2000).toISOString();
+          this.insertDelivery(channel.id, channel.version, channel.bindingGeneration, { pendingCount: count, createdAt: now }, 'inbox-count', now, due);
+        }
+      }
+    });
+  }
+
   /** 提交后补查和持续对账共用此入口；区间进度与队列插入一起提交。 */
   reconcile(now: string): number {
     return this.transaction(() => {
@@ -289,7 +311,8 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
     const notification = row ? JSON.parse(String(row.record_json)) as InboxNotification : null;
     let state: 'cancelled' | 'expired' | null = null;
     if (!channel || channel.bindingGeneration !== record.bindingGeneration || channel.version !== record.configVersion ||
-      (record.kind === 'notification' && (!channel.enabled || !notification || notification.acknowledgedAt))) state = 'cancelled';
+      (record.kind !== 'test' && !channel.enabled) ||
+      (record.kind === 'notification' && (!notification || notification.acknowledgedAt))) state = 'cancelled';
     else if (record.expiresAt <= now) state = 'expired';
     if (state) { this.saveDelivery({ ...record, state, completedAt: now, diagnostic: state === 'expired' ? '已超过24小时外发期限，原通知保留在 Inbox。' : '配置或原通知已变化，未开始的投递已取消。' }); return false; }
     return true;
