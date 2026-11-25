@@ -166,7 +166,7 @@ export function ConversationPanel({
             <button
               type="button"
               className="icon-button"
-              aria-label="返回父会话"
+              aria-label="返回父会话并归档本会话"
               title="返回父会话，并归档本会话"
               onClick={onBackToParent}
             >
