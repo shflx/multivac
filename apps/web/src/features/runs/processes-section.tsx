@@ -11,6 +11,9 @@ interface StopConfirmation { processId: string; name: string; preview: ProcessPr
 export function ProcessesSection({ active, onOpenTask, onOpenSession }: { active: boolean; onOpenTask: (id: string) => void; onOpenSession: (id: string) => void }) {
   const { store, data, error, loading, offset } = useProcesses();
   const [openLog, setOpenLog] = useState<string | null>(null);
+  // 正在看日志的进程退出后会移出活跃列表；保留它最后的信息，日志面板留到用户关闭，便于查看退出前的尾日志。
+  const [endedLogItem, setEndedLogItem] = useState<ProcessListItem | null>(null);
+  const lastLogItem = useRef<ProcessListItem | null>(null);
   const [log, setLog] = useState<ProcessLog | null>(null);
   const [logError, setLogError] = useState('');
   const [failure, setFailure] = useState('');
@@ -68,8 +71,15 @@ export function ProcessesSection({ active, onOpenTask, onOpenSession }: { active
   }, [active, openLog]);
 
   useEffect(() => {
-    if (data && openLog && !data.processes.some(item => item.processId === openLog && isActiveManagedProcess(item))) setOpenLog(null);
+    if (!data || !openLog) return;
+    const known = data.processes.find(item => item.processId === openLog);
+    if (known && isActiveManagedProcess(known)) { lastLogItem.current = known; setEndedLogItem(null); return; }
+    const last = known ?? (lastLogItem.current?.processId === openLog ? lastLogItem.current : null);
+    // 已结束的进程不再出现在列表里，“已运行”时长固定在发现它结束的时刻。
+    if (last) setEndedLogItem(current => current?.processId === openLog ? current : { ...last, endedAt: last.endedAt ?? new Date().toISOString() });
+    else setOpenLog(null);
   }, [data, openLog]);
+  const rows = endedLogItem && endedLogItem.processId === openLog ? [...items, endedLogItem] : items;
 
   async function submitStop(input: StopConfirmation) {
     // 行内确认固定原预览版本与命令身份；响应丢失后的重试仍由服务端幂等核对。
@@ -123,25 +133,28 @@ export function ProcessesSection({ active, onOpenTask, onOpenSession }: { active
     <div className="run-section-heading"><h2>后台进程</h2><span>由工作会话或任务启动的托管进程</span></div>
     {error && <p role="alert">{error}<button className="secondary-button compact" onClick={() => void store.refresh()}>重试</button></p>}
     {failure && <p role="alert">{failure}</p>}
-    {items.map((item) => {
+    {rows.map((item) => {
       const logOpen = openLog === item.processId;
-      const confirming = confirmation?.processId === item.processId ? confirmation : null;
+      const ended = item === endedLogItem;
+      const stoppable = !ended && !['exited', 'failed'].includes(item.state);
+      const confirming = !ended && confirmation?.processId === item.processId ? confirmation : null;
       return <article className="process-row" key={item.processId} data-process-id={item.processId}>
         <div className="process-main">
           <span className={`process-dot ${item.state}`} aria-hidden="true" />
           <div className="process-name">
             <strong title={item.name}>{item.name}</strong>{item.mode === 'foreground' && <small>前台执行</small>}<code title={item.command}>{item.command}</code>
-            {item.state !== 'running' && <small title={item.reason}>{LABELS[item.state]} · {item.reason}</small>}
+            {ended && isActiveManagedProcess(item) ? <small>已结束 · 日志保留到关闭</small>
+              : item.state !== 'running' && <small title={item.reason}>{LABELS[item.state]} · {item.reason}</small>}
           </div>
           <dl className="run-row-facts">
             <div><dt>端口</dt><dd>{item.port ?? <span title="尚无已核对的监听端口">—</span>}</dd></div>
             <div><dt>已运行</dt><dd>{item.startedAt ? durationLabel((item.endedAt ? Date.parse(item.endedAt) : now) - Date.parse(item.startedAt)) : '尚未启动'}</dd></div>
-            <div><dt>启动者</dt><dd>{item.taskAvailable ? <button className="inline-link" title={item.taskTitle ?? undefined} onClick={() => onOpenTask(item.taskId!)}>{item.taskTitle}</button> : item.taskId ? <span>来源任务已不可用</span> : item.sessionAvailable ? <button className="inline-link" onClick={() => onOpenSession(item.sessionId)}>{item.sessionTitle ?? '工作会话'}</button> : <span>来源会话已不可用</span>}{item.taskId && !item.taskRunning && !['exited', 'failed'].includes(item.state) && <small>任务不在执行</small>}</dd></div>
+            <div><dt>启动者</dt><dd>{item.taskAvailable ? <button className="inline-link" title={item.taskTitle ?? undefined} onClick={() => onOpenTask(item.taskId!)}>{item.taskTitle}</button> : item.taskId ? <span>来源任务已不可用</span> : item.sessionAvailable ? <button className="inline-link" onClick={() => onOpenSession(item.sessionId)}>{item.sessionTitle ?? '工作会话'}</button> : <span>来源会话已不可用</span>}{item.taskId && !item.taskRunning && stoppable && <small>任务不在执行</small>}</dd></div>
           </dl>
           <div className="run-row-actions">
             <button className={`secondary-button compact process-log-toggle${logOpen ? ' active' : ''}`} aria-expanded={logOpen} onClick={() => setOpenLog(logOpen ? null : item.processId)}><FileText aria-hidden="true" />日志</button>
-            {!['exited', 'failed'].includes(item.state) && <button className="secondary-button compact danger" disabled={pending !== null || !!confirming || item.state === 'stopping'} onClick={event => void requestStop(item, event.currentTarget)}><CircleStop aria-hidden="true" />{pending === item.processId ? '处理中…' : item.state === 'stopping' ? '停止中' : '停止'}</button>}
-            {!item.taskId && !['exited', 'failed'].includes(item.state) && <button className="secondary-button compact" disabled={pending !== null || !!confirmation} onClick={event => requestSessionStop(item, event.currentTarget)}>结束会话运行</button>}
+            {stoppable && <button className="secondary-button compact danger" disabled={pending !== null || !!confirming || item.state === 'stopping'} onClick={event => void requestStop(item, event.currentTarget)}><CircleStop aria-hidden="true" />{pending === item.processId ? '处理中…' : item.state === 'stopping' ? '停止中' : '停止'}</button>}
+            {!item.taskId && stoppable && <button className="secondary-button compact" disabled={pending !== null || !!confirmation} onClick={event => requestSessionStop(item, event.currentTarget)}>结束会话运行</button>}
           </div>
         </div>
         {confirming && renderConfirmation(confirming)}
@@ -161,8 +174,9 @@ export function ProcessesSection({ active, onOpenTask, onOpenSession }: { active
       <p>会话或任务启动的开发服务器等长驻进程会出现在这里，可以查看日志或停止。</p>
     </div>}
     {data && (offset > 0 || data.nextOffset !== null) && <div className="run-row-actions run-pagination">
-      <button className="secondary-button compact" disabled={loading || !offset} onClick={() => void store.refresh(Math.max(0, offset - 100))}>上一页进程</button>
-      <button className="secondary-button compact" disabled={loading || data.nextOffset === null} onClick={() => void store.refresh(data.nextOffset!)}>下一页进程</button>
+      {/* 翻页后原进程不在本页，会被误判为已结束，翻页时先收起日志。 */}
+      <button className="secondary-button compact" disabled={loading || !offset} onClick={() => { setOpenLog(null); void store.refresh(Math.max(0, offset - 100)); }}>上一页进程</button>
+      <button className="secondary-button compact" disabled={loading || data.nextOffset === null} onClick={() => { setOpenLog(null); void store.refresh(data.nextOffset!); }}>下一页进程</button>
     </div>}
   </section>;
 }

@@ -114,6 +114,12 @@ test('真实后台进程日志、影响确认取消与停止，跨窗口同步',
   await expect(confirm).toHaveCount(0);
   expect(commandIds).toHaveLength(2);
   expect(commandIds[0]).toBe(commandIds[1]);
+  // 日志面板开着时，进程结束后保留该行和已读日志，不再提供停止；关闭日志后才移出。
+  const endedRow = section.locator('.process-row');
+  await expect(endedRow).toContainText('已结束 · 日志保留到关闭');
+  await expect(endedRow.locator('pre')).toContainText('真实日志追加');
+  await expect(endedRow.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await endedRow.getByRole('button', { name: '日志', exact: true }).click();
   await expect(section.locator('.process-row')).toHaveCount(0);
   await expect(other.getByRole('region', { name: '后台进程', exact: true }).locator('.process-row')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('process-exited.png'), animations: 'disabled' });
