@@ -72,7 +72,7 @@ export function AnalysisNotesPanel({ book, active, onChange, selected, onSelect,
   const position = book.notes.findIndex(item => item.id === current?.id);
   return <section className="an-notes" onClick={evidenceClick}>
     <div className="an-tabs">
-      <div className="an-note-tablist" role="tablist" aria-label="分析本笔记">{book.notes.map(item => <button type="button" role="tab" key={item.id} aria-selected={item.id === current?.id} onClick={() => { onSelect(item.id); setFeedback(''); }}>{item.title || '未命名笔记'}</button>)}</div>
+      <div className="an-note-tablist" role="tablist" aria-label="分析本笔记">{book.notes.map(item => <button type="button" role="tab" key={item.id} aria-selected={item.id === current?.id} title={item.title || '未命名笔记'} onClick={() => { onSelect(item.id); setFeedback(''); }}>{item.title || '未命名笔记'}</button>)}</div>
       <button type="button" className="an-icon" aria-label="新建笔记" disabled={busy} onClick={() => run(async () => {
         const created = await analysisRequest<Note>(base, 'POST', {});
         onSelect(created.id); await refresh();
