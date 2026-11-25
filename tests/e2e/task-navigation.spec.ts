@@ -52,6 +52,7 @@ test('任务与已有会话互跳保留请求草稿，成果取消后仍可读�
   await expect(inspector.locator('.task-output-link')).toHaveCount(0);
   await inspector.getByRole('button', { name: '更多任务操作', exact: true }).click();
   await inspector.getByRole('button', { name: `取消任务：${title}` }).click();
+  await page.getByRole('dialog', { name: `取消「${title}」`, exact: true }).getByRole('button', { name: '取消任务', exact: true }).click();
   await expect(inspector).toContainText('已取消');
   await inspector.locator('.task-output-link').click();
   await expect(inspector.locator('.task-artifact-preview')).toContainText('差异尚待用户判断');

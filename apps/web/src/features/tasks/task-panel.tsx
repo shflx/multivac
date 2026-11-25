@@ -145,6 +145,18 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
       setNotice('附件变更尚未完成，请等待上传结束，或重试、取消失败的上传。');
       return;
     }
+    if (action === 'cancel') {
+      // 取消后任务进入终态不能恢复，按钮与拖到“已取消”列都先确认。
+      setNotice('');
+      await confirm({
+        title: `取消「${task.title}」`, tone: 'danger', icon: CircleX,
+        description: task.status === 'running' ? '正在进行的执行会停止，任务转为已取消，之后不能恢复。' : '任务转为已取消，之后不能恢复。',
+        confirmLabel: '取消任务', cancelLabel: '保留任务',
+        fallbackFocus: () => panelRef.current,
+        action: () => store!.control(task, action),
+      });
+      return;
+    }
     setBusy(task.taskId); setNotice('');
     try { await store!.control(task, action); }
     catch (failure) { setNotice(failure instanceof Error ? failure.message : '操作未执行。'); }

@@ -98,6 +98,7 @@ test('任务操作菜单支持鼠标取消，键盘离开和 Esc 关闭后不丢
   await page.screenshot({ path: testInfo.outputPath('task-menu-before-cancel.png'), animations: 'disabled' });
   // Safari 需保留菜单内的焦点到 click，不能在按下鼠标时先卸载取消按钮。
   await cancel.click();
+  await page.getByRole('dialog', { name: `取消「${title}」`, exact: true }).getByRole('button', { name: '取消任务', exact: true }).click();
   await expect(inspector.locator('.task-state-control .task-status')).toHaveText('已取消');
   await expect(inspector.locator('.task-request-notice')).toHaveCount(0);
   await expect(more).toBeFocused();
