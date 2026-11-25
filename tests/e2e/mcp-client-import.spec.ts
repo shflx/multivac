@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import type { McpManagementDetail } from '@multivac/contracts';
 import { openPanel } from './test-state.js';
+import { chooseOption } from './select-helpers.js';
 
 test.use({ trace: 'off' });
 
@@ -137,7 +138,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     await mcp.getByLabel('MCP 配置 JSON').fill(httpConfig(discarded));
     const edit = await preview(httpName, discarded);
     await edit.getByRole('button', { name: '确认登记此服务' }).click();
-    await edit.getByLabel('目标账号').selectOption(before.accounts[0]!.accountId);
+    await chooseOption(edit, '目标账号', new RegExp(`^${before.accounts[0]!.label}`));
     await edit.getByRole('button', { name: '取消账号配置' }).click();
     await expect(detail.getByRole('button', { name: '启用服务' })).toBeVisible();
     const after = await serviceDetail(httpName);

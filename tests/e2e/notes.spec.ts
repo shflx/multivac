@@ -1,6 +1,7 @@
 import { expectNoteBody, replaceNoteBody } from './notes-helpers.js';
 import { expect, test, type Locator, type Page, type APIRequestContext } from '@playwright/test';
 import { fakeApiRoot, openPanel } from './test-state.js';
+import { chooseOption } from './select-helpers.js';
 import type { Editor } from '@tiptap/core';
 import { MODEL_SELECTION_FALLBACK_MS } from '../../apps/web/src/features/assistant/model-selection-refresh.js';
 
@@ -860,7 +861,7 @@ test('富文本直接输入、格式操作和撤销重做保存为 Markdown，�
   await document(page).getByRole('button', { name: '重做正文修改' }).click();
   await expect(body.locator('strong')).toHaveText('保留这些');
   await body.press('ArrowRight');
-  await document(page).getByRole('combobox', { name: '段落样式' }).selectOption('2');
+  await chooseOption(document(page), '段落样式', '标题 2');
   await expect(body.getByRole('heading', { level: 2 })).toContainText('保留这些文字。');
   await body.press('ControlOrMeta+s');
   await expect(document(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();

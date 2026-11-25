@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { fakeApiRoot, resetE2eState } from './test-state.js';
+import { chooseOption, selectTrigger } from './select-helpers.js';
 
 test('任务确认卡默认通用执行，可改选执行智能体；模型待核对的智能体不能确认；确认后任务绑定所选智能体并保留', async ({ page, request }) => {
   await resetE2eState(request);
@@ -28,26 +29,28 @@ test('任务确认卡默认通用执行，可改选执行智能体；模型待�
   await composer.fill(`内部工具：propose_create_task#card-agent ${JSON.stringify({ title, goal: '整理本次发布的变化' })}`);
   await composer.press('Enter');
   const card = page.locator('.proposal-card').filter({ hasText: title });
-  const picker = card.getByRole('combobox', { name: '执行智能体' });
+  const picker = selectTrigger(card, '执行智能体');
   const confirm = card.getByRole('button', { name: '创建任务', exact: true });
 
   // 默认通用执行，跟随全局默认模型；选项里不出现固定的协调者。
-  await expect(picker).toHaveValue('general');
+  await expect(picker).toHaveAccessibleName('执行智能体：通用执行');
   await expect(card.locator('.receipt-agent-summary')).toHaveText('跟随全局默认模型 · 推理：模型默认');
-  await expect(picker.locator('option')).toHaveText(['通用执行', '写作', '失效']);
+  await picker.click();
+  await expect(page.getByRole('listbox', { name: '执行智能体' }).getByRole('option')).toHaveText(['通用执行', '写作', '失效']);
+  await page.keyboard.press('Escape');
   await expect(confirm).toBeEnabled();
 
   // 改选模型待核对的智能体：写明原因，确认按钮不可用。
   await picker.focus();
   await expect(picker).toBeFocused();
-  await picker.selectOption({ label: '失效' });
+  await chooseOption(card, '执行智能体', '失效');
   await expect(card.locator('.receipt-agent-summary')).toContainText('模型待核对');
   await expect(card.locator('.move-warning')).toHaveText('执行智能体「失效」的模型待核对，不能以它执行，请改选或到设置 · 智能体修复。');
   await expect(confirm).toBeDisabled();
   await card.screenshot({ path: test.info().outputPath('task-card-agent-review.png') });
 
   // 改选“写作”后确认：任务绑定所选智能体，尚未启动。
-  await picker.selectOption({ label: '写作' });
+  await chooseOption(card, '执行智能体', '写作');
   await expect(card.locator('.receipt-agent-summary')).toHaveText('GPT Fixture · 推理：模型默认');
   await expect(confirm).toBeEnabled();
   await card.screenshot({ path: test.info().outputPath('task-card-agent.png') });

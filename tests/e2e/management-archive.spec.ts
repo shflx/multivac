@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { fakeApiRoot, openPanel, openArchivePage, resetE2eState, ensureWorkspaceRail, selectWorkspace } from './test-state.js';
+import { chooseOption, selectTrigger } from './select-helpers.js';
 const archive = (page: Page) => page.getByRole('main', { name: '归档' });
 const titles = (page: Page) => archive(page).locator('.archive-list strong');
 async function create(request: APIRequestContext, sessionId: string, title: string, workspaceId = 'default', archived = true) {
@@ -21,9 +22,9 @@ test('设置归档可达，与当前会话导航分开；只含归档并按归�
   await expect(titles(page)).toHaveText(['项目归档', '旧归档']);
   await expect(archive(page).getByRole('group', { name: '按状态筛选' })).toHaveCount(0);
   await expect(archive(page).getByRole('group', { name: '按类型筛选' })).toHaveCount(0);
-  await archive(page).getByLabel('按项目筛选').selectOption('default');
+  await chooseOption(archive(page), '按项目筛选', '默认工作区');
   await expect(titles(page)).toHaveText(['旧归档']);
-  await archive(page).getByLabel('按项目筛选').selectOption(project.workspaceId);
+  await chooseOption(archive(page), '按项目筛选', '归档项目');
   await archive(page).getByLabel('按标题搜索').fill('没有');
   await expect(archive(page)).toContainText('没有符合条件的归档');
   await archive(page).getByLabel('按标题搜索').fill('项目');
@@ -56,8 +57,8 @@ test('从管理页筛选归档；重复恢复受保护，恢复后焦点和工�
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   await expect(page.getByRole('complementary', { name: '工作区会话导航' }).getByRole('button', { name: '查看归档' })).toHaveCount(0);
   await openArchivePage(page);
-  await archive(page).getByLabel('按项目筛选').selectOption('default');
-  await expect(archive(page).getByLabel('按项目筛选')).toHaveValue('default');
+  await chooseOption(archive(page), '按项目筛选', '默认工作区');
+  await expect(selectTrigger(archive(page), '按项目筛选')).toHaveAccessibleName('按项目筛选：默认工作区');
   await expect(titles(page)).toHaveText(['默认归档']);
   let release!: () => void; const gate = new Promise<void>((resolve) => { release = resolve; }); let calls = 0;
   await page.route('**/sessions/default-old/restore', async (route) => { calls += 1; await gate; await route.continue(); });
@@ -70,8 +71,8 @@ test('从管理页筛选归档；重复恢复受保护，恢复后焦点和工�
   await expect(page.locator('.rail-folder.active').locator('..').locator('.rail-item').filter({ hasText: '默认归档' })).toBeVisible();
   await selectWorkspace(page, '最近');
   await openArchivePage(page);
-  await archive(page).getByLabel('按项目筛选').selectOption('all');
-  await expect(archive(page).getByLabel('按项目筛选')).toHaveValue('all');
+  await chooseOption(archive(page), '按项目筛选', '全部项目');
+  await expect(selectTrigger(archive(page), '按项目筛选')).toHaveAccessibleName('按项目筛选：全部项目');
   await expect(titles(page)).toHaveText(['项目归档']);
   await archive(page).getByRole('button', { name: '恢复并打开' }).click();
   await expect(page.locator('.rail-folder.active')).toContainText('项目甲');
@@ -87,7 +88,7 @@ test('无项目隐藏筛选；加载失败可重试，空列表与授权窗口�
   await page.unroute('**/api/sessions?*');
   await archive(page).getByRole('button', { name: '重试' }).click();
   await expect(titles(page)).toHaveText(['归档授权']);
-  await expect(archive(page).getByLabel('按项目筛选')).toHaveCount(0);
+  await expect(selectTrigger(archive(page), '按项目筛选')).toHaveCount(0);
   const trigger = archive(page).getByRole('button', { name: '授权', exact: true });
   await page.route('**/api/authorization-requests?*', (route) => route.fulfill({ status: 503, json: { error: { code: 'INTERNAL_ERROR', message: '历史读取失败' } } }));
   await page.route('**/api/authorization-grants', (route) => route.fulfill({ status: 503, json: { error: { code: 'INTERNAL_ERROR', message: '授权读取失败' } } }));

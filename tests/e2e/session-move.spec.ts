@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Project, ToolAuthorizationRequest, WorkspaceSession } from '@multivac/contracts';
 import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, railSessionAction } from './test-state.js';
+import { chooseOption, openOptions, selectTrigger } from './select-helpers.js';
 
 /**
  * 会话归入项目：三个入口（标题栏菜单、工作区会话列表、设置 · 归档页）共用一张确认卡；
@@ -115,8 +116,10 @@ test('标题栏菜单归入项目：卡上写明目录与边界的变化，临�
 
   const card = moveCard(page, '临时探索');
   await expect(card).toHaveAttribute('aria-modal', 'true');
-  await expect(card.getByLabel('归入的项目')).toHaveValue(project.projectId);
-  await expect(card.getByLabel('归入的项目').locator('option')).toHaveText(['移入目标']);
+  await expect(selectTrigger(card, '归入的项目')).toHaveAccessibleName('归入的项目：移入目标');
+  await expect(await openOptions(card, '归入的项目')).toHaveText(['移入目标']);
+  await page.keyboard.press('Escape');
+  await expect(card).toBeVisible();
   const change = card.locator('.move-change');
   await expect(change.locator('[data-directory-kind="session-temp"]')).toContainText(`现在临时目录${tempDir}`);
   await expect(change.locator('[data-directory-kind="project-managed"]')).toContainText(`归入后项目托管目录${projectDir}`);
@@ -234,7 +237,7 @@ test('原临时目录正被其他项目挂载：归入卡与结果提示（工�
   await panel(page, '被挂载的会话').getByRole('button', { name: '「被挂载的会话」的更多操作' }).click();
   await page.getByRole('menu', { name: '「被挂载的会话」的更多操作' }).getByRole('menuitem', { name: '归入项目…' }).click();
   const card = moveCard(page, '被挂载的会话');
-  await card.getByLabel('归入的项目').selectOption(target.projectId);
+  await chooseOption(card, '归入的项目', '归入目标');
   const moveFiles = card.getByRole('checkbox', { name: '把临时目录里的 1 项一并移入项目目录' });
   await expect(card).toContainText(`同名的不会覆盖；全部移入后，${kept}`);
   await moveFiles.uncheck();
@@ -254,7 +257,7 @@ test('原临时目录正被其他项目挂载：归入卡与结果提示（工�
   await openPanel(page, 'workspace');
   await railSessionAction(page, '空的被挂载', '归入项目…');
   const emptyCard = moveCard(page, '空的被挂载');
-  await emptyCard.getByLabel('归入的项目').selectOption(target.projectId);
+  await chooseOption(emptyCard, '归入的项目', '归入目标');
   await expect(emptyCard).toContainText(`临时目录是空的；${kept}`);
   await emptyCard.getByRole('button', { name: '归入项目' }).click();
   await expect(emptyCard).toHaveCount(0);

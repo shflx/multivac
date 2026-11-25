@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { escapeFromManagement, fakeApiRoot, openModelSettings, resetE2eState } from './test-state.js';
+import { chooseOption, selectTrigger, openOptions } from './select-helpers.js';
 
 const root = `${fakeApiRoot}/api/assistant/model-selection`;
 async function select(request: APIRequestContext, profileId: string) {
@@ -44,7 +45,7 @@ test('参考原型的四模型弹层保持完整分隔行、尺寸及选中状�
   await popup.getByRole('button', { name: /GPT-4.1 mini/ }).click();
   await expect(popup).toBeVisible();
   await expect(trigger).toContainText('GPT-4.1 mini');
-  await expect(popup.getByLabel('推理等级')).toHaveValue('off');
+  await expect(selectTrigger(popup, '推理等级')).toHaveAccessibleName('推理等级：关闭');
   await popup.getByRole('button', { name: /本地 Coding 模型/ }).click();
   await expect(popup.getByRole('alert')).toContainText('有效认证');
   await expect(trigger).toContainText('GPT-4.1 mini');
@@ -99,14 +100,15 @@ test('实际 fake endpoint 选择模型及 Pi 等级、归一化、刷新保持�
   await popup.getByRole('button', { name: /Claude Fixture/ }).click();
   await expect(page.getByRole('button', { name: '当前会话模型' })).toContainText('Claude Fixture');
   await expect(popup).toBeVisible();
-  await expect(popup.getByLabel('推理等级')).toBeEnabled();
-  await popup.getByLabel('推理等级').selectOption('high');
+  await expect(selectTrigger(popup, '推理等级')).toBeEnabled();
+  await chooseOption(popup, '推理等级', '高');
   await expect(page.getByRole('button', { name: '当前会话模型' })).toContainText('高');
   expect((await (await request.get(root)).json()).selection.thinkingLevel).toBe('high');
   await popup.getByRole('button', { name: /GPT Fixture/ }).click();
   await expect(popup).toBeVisible();
-  await expect(popup.getByLabel('推理等级').locator('option')).toHaveCount(1);
-  await expect(popup.getByLabel('推理等级')).toHaveValue('off');
+  await expect(await openOptions(popup, '推理等级')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(selectTrigger(popup, '推理等级')).toHaveAccessibleName('推理等级：关闭');
   expect(writes).toBe(3);
   await page.reload(); await menu(page);
   await expect(page.getByRole('button', { name: '当前会话模型' })).toContainText('关闭');
@@ -130,7 +132,7 @@ test('点击当前模型保持面板打开，不重复提交，仍可调整推�
   await expect(current).toHaveClass(/selected/);
   expect(writes).toBe(0);
 
-  await popup.getByLabel('推理等级').selectOption('high');
+  await chooseOption(popup, '推理等级', '高');
   await expect(trigger).toContainText('高');
   await expect(popup).toBeVisible();
   await current.click();
@@ -184,7 +186,7 @@ test('运行中模型/等级禁用并解释原因，真实服务拒绝绕过 UI 
     await request.get(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/entered`);
     const popup = await menu(page);
     await expect(popup.getByRole('button', { name: /Claude Fixture/ })).toBeDisabled();
-    await expect(popup.getByLabel('推理等级')).toBeDisabled();
+    await expect(selectTrigger(popup, '推理等级')).toBeDisabled();
     await expect(popup.getByRole('status')).toContainText('运行中');
     const snapshot = await (await request.get(root)).json();
     const bypass = await request.post(`${root}/model`, { data: { commandId: randomUUID(), sessionId: 'global-coordinator',
@@ -260,7 +262,7 @@ test('空配置保留失效引用且提供管理入口，不做 mock fallback', 
   await page.getByRole('button', { name: '当前会话模型' }).click();
   const popup = page.locator('#assistant-model-menu');
   await expect(popup).toContainText('尚无模型配置');
-  await expect(popup.getByLabel('推理等级')).toBeDisabled();
+  await expect(selectTrigger(popup, '推理等级')).toBeDisabled();
   const snapshot = await (await request.get(root)).json();
   expect(snapshot.selection.profileId).toBe('fixture-openai'); expect(snapshot.selection.availability.available).toBe(false);
   await popup.getByRole('button', { name: '管理模型配置', exact: true }).click();
@@ -291,7 +293,8 @@ test('390px 窄屏上弹菜单不溢出，长名称与 provider/model ID 可阅�
 test('模型配置手动开启推理能力后，已打开会话无需重新选模即可选择推理等级', async ({ page }) => {
   await page.goto('/');
   let popup = await menu(page);
-  await expect(popup.getByLabel('推理等级').locator('option')).toHaveCount(1);
+  await expect(await openOptions(popup, '推理等级')).toHaveCount(1);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   await openModelSettings(page);
@@ -310,8 +313,9 @@ test('模型配置手动开启推理能力后，已打开会话无需重新选�
 
   await escapeFromManagement(page);
   popup = await menu(page);
-  await expect(popup.getByLabel('推理等级').locator('option')).toHaveCount(5);
-  await popup.getByLabel('推理等级').selectOption('high');
+  await expect(await openOptions(popup, '推理等级')).toHaveCount(5);
+  await page.keyboard.press('Escape');
+  await chooseOption(popup, '推理等级', '高');
   await expect(page.getByRole('button', { name: '当前会话模型' })).toContainText('高');
   const selection = (await (await page.request.get(root)).json()).selection;
   expect(selection.profileId).toBe('fixture-openai');

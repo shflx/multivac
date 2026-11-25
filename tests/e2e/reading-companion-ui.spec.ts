@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { fakeApiRoot, openPanel } from './test-state.js';
+import { chooseOption, selectTrigger } from './select-helpers.js';
 
 test('书伴可以选择模型与推理等级，菜单不被阅读面板裁切', async ({ page, request }, testInfo) => {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'companion-model-ui', title: '书伴模型验证', author: '', format: 'txt', text: '书伴需要使用选定的模型解释这段原文。' } })).json();
@@ -17,8 +18,8 @@ test('书伴可以选择模型与推理等级，菜单不被阅读面板裁切',
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('companion-model.png') });
   await popup.getByRole('button', { name: /Claude Fixture/ }).click();
   await expect(trigger).toContainText('Claude Fixture');
-  await popup.getByLabel('推理等级').selectOption('high');
-  await expect(popup.getByLabel('推理等级')).toHaveValue('high');
+  await chooseOption(popup, '推理等级', '高');
+  await expect(selectTrigger(popup, '推理等级')).toHaveAccessibleName('推理等级：高');
   await page.keyboard.press('Escape');
   await expect(popup).toBeHidden();
   const discussion = await (await request.post(`${fakeApiRoot}/api/reading/books/${book.id}/companion`)).json();

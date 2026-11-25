@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode } from './test-state.js';
+import { chooseOption } from './select-helpers.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 const panel = (page: Page) => page.locator('.conversation-panel');
@@ -209,7 +210,7 @@ test('深入创建的子会话显示父模型及等级，父后续切换与刷�
   await trigger.click();
   const popup = page.getByLabel('会话模型选择');
   await popup.getByRole('button', { name: /Claude Fixture/ }).click();
-  await popup.getByLabel('推理等级').selectOption('high');
+  await chooseOption(popup, '推理等级', '高');
   await expect(trigger).toContainText('Claude Fixture');
   await expect(trigger).toContainText('高');
   await page.keyboard.press('Escape');

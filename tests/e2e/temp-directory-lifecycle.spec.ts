@@ -4,6 +4,7 @@ import { basename, join, relative, sep } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { DEFAULT_TASK_BUDGET_MILLIS, type Project, type WorkspaceSession } from '@multivac/contracts';
 import { escapeFromManagement, fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, currentWorkspaceGroup, railSessionAction, ensureWorkspaceRail } from './test-state.js';
+import { pickOption, selectTrigger, triggerOptions } from './select-helpers.js';
 
 /**
  * 会话临时目录的生命周期与“设置 · 偏好”：
@@ -159,22 +160,23 @@ test('偏好页修改保留时长并显示占用；到期清理进入注入的�
 
   // 偏好页：默认 30 天；占用由服务端统计。
   await openPreferences(page);
-  const retention = preferencesPage(page).getByRole('combobox', { name: '临时目录清理' });
-  await expect(retention).toHaveValue('30');
-  await expect(retention.locator('option')).toHaveText(['归档 7 天后', '归档 30 天后', '归档 90 天后', '从不清理']);
+  const retention = selectTrigger(preferencesPage(page), '临时目录清理');
+  await expect(retention).toHaveAccessibleName('临时目录清理：归档 30 天后');
+  await expect(await triggerOptions(retention)).toHaveText(['归档 7 天后', '归档 30 天后', '归档 90 天后', '从不清理']);
+  await page.keyboard.press('Escape');
   const usage = preferenceRow(page, '临时目录占用');
   await expect(usage).toContainText('3 个临时目录，含归档后等待清理的。只显示，不提醒。');
   await expect(usage.locator('.preference-value strong')).toHaveText('2 KB');
   expect(await preferencesPage(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
   // 改为 7 天：立即保存到服务端（下拉框旁短暂显示“已保存”），刷新后保持。
-  await retention.selectOption('7');
+  await pickOption(retention, '归档 7 天后');
   await expect(preferenceRow(page, '临时目录清理').getByRole('status')).toHaveText('已保存');
   expect(await (await request.get(`${fakeApiRoot}/api/preferences`)).json()).toEqual({ preferences: { tempRetentionDays: 7, recentDays: 7, taskBudgetMillis: DEFAULT_TASK_BUDGET_MILLIS, executionDiagnosticsEnabled: true, showDailyQuote: false } });
   await page.reload();
   await openPanel(page, 'workspace');
   await openPreferences(page);
-  await expect(preferencesPage(page).getByRole('combobox', { name: '临时目录清理' })).toHaveValue('7');
+  await expect(selectTrigger(preferencesPage(page), '临时目录清理')).toHaveAccessibleName('临时目录清理：归档 7 天后');
   await returnToWork(page);
   await expect(workspaceBar(page)).toBeVisible();
 
@@ -257,15 +259,15 @@ test('偏好为从不清理时到期也不清理；改回有限时长后按归�
   expect((await request.post(`${fakeApiRoot}/api/sessions/${session.sessionId}/archive`)).ok()).toBe(true);
 
   await openPreferences(page);
-  const retention = preferencesPage(page).getByRole('combobox', { name: '临时目录清理' });
-  await retention.selectOption('never');
+  const retention = selectTrigger(preferencesPage(page), '临时目录清理');
+  await pickOption(retention, '从不清理');
   await expect(preferenceRow(page, '临时目录清理').getByRole('status')).toHaveText('已保存');
   expect(await (await request.get(`${fakeApiRoot}/api/preferences`)).json()).toEqual({ preferences: { tempRetentionDays: null, recentDays: 7, taskBudgetMillis: DEFAULT_TASK_BUDGET_MILLIS, executionDiagnosticsEnabled: true, showDailyQuote: false } });
   expect((await advanceAndSweep(request, 365)).trashed).toEqual([]);
   expect(readFileSync(join(session.workingDirectory.path, 'keep.md'), 'utf8')).toBe('保留');
 
   // 改为 90 天：已归档一年，保存后随即移到废纸篓。
-  await retention.selectOption('90');
+  await pickOption(retention, '归档 90 天后');
   await expect(preferenceRow(page, '临时目录清理').getByRole('status')).toHaveText('已保存');
   await expect.poll(() => existsSync(session.workingDirectory.path)).toBe(false);
   await expect(preferenceRow(page, '临时目录占用').locator('.preference-value strong')).toHaveText('0 B');
@@ -285,7 +287,7 @@ test('偏好页是“会话与临时目录”卡片：左说明右控件；保�
 
   // 行：左边名称与说明，右边下拉框；修改立即影响已排期目录这一点写在行说明的展开部分。
   const row = preferenceRow(page, '临时目录清理');
-  const retention = row.getByRole('combobox', { name: '临时目录清理' });
+  const retention = selectTrigger(row, '临时目录清理');
   await expect(retention).toHaveAccessibleDescription('不属于项目的会话归档后，临时目录里的文件保留多久，到期移到废纸篓。');
   await expect(row.locator('.settings-more')).toContainText('修改后按归档时间重新计算，已超过新时长的随即移到废纸篓。');
   const labelBox = (await row.locator('.settings-row-label').boundingBox())!;
@@ -296,7 +298,7 @@ test('偏好页是“会话与临时目录”卡片：左说明右控件；保�
   await expect(preferenceRow(page, '临时目录占用').getByRole('button', { name: '重新统计临时目录占用' })).toBeVisible();
 
   // 保存成功：下拉框左侧短暂显示“✓ 已保存”，约 1.6 秒后淡出消失；页面上没有常驻的保存说明。
-  await retention.selectOption('7');
+  await pickOption(retention, '归档 7 天后');
   const mark = row.locator('.saved-mark');
   await expect(mark).toHaveText('已保存');
   await expect(mark).toHaveAttribute('role', 'status');
@@ -315,10 +317,10 @@ test('偏好页是“会话与临时目录”卡片：左说明右控件；保�
       body: JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: '偏好保存失败：服务暂时不可用。' } }),
     })
     : route.continue());
-  await retention.selectOption('90');
+  await pickOption(retention, '归档 90 天后');
   const error = row.getByRole('alert');
   await expect(error).toHaveText('偏好保存失败：服务暂时不可用。');
-  await expect(retention).toHaveValue('7');
+  await expect(retention).toHaveAccessibleName('临时目录清理：归档 7 天后');
   await expect(retention).toHaveAttribute('aria-invalid', 'true');
   await expect(retention).toHaveAccessibleDescription(/偏好保存失败：服务暂时不可用。$/);
   await expect(mark).toHaveCount(0);
@@ -330,7 +332,7 @@ test('偏好页是“会话与临时目录”卡片：左说明右控件；保�
 
   // 恢复后再保存：原因消失，显示“已保存”。
   await page.unroute('**/api/preferences');
-  await retention.selectOption('90');
+  await pickOption(retention, '归档 90 天后');
   await expect(mark).toHaveText('已保存');
   await expect(error).toHaveCount(0);
   await expect(retention).not.toHaveAttribute('aria-invalid');
