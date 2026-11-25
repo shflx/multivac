@@ -60,12 +60,20 @@ test('分析本桌面流程保存资料、项目、回答、版本与独立导�
   await page.getByRole('button', { name: '新建笔记', exact: true }).click();
   const body = page.getByRole('textbox', { name: '笔记正文', exact: true });
   await body.fill('笔记开头。笔记结尾。');
-  await body.press('ControlOrMeta+Home');
-  await body.press('ArrowRight');
-  await body.press('ArrowRight');
   await page.getByRole('textbox', { name: '向分析助手提问' }).fill('对照第 2 页与实现');
   await page.getByRole('button', { name: '发送问题' }).click();
   await expect(page.locator('.an-trace')).toContainText('读取了 2 项资料或文件');
+  // 用文字实际位置点击「笔记」之后，避免依赖不同平台的 Home 键行为。
+  const cursor = await body.locator('p').first().evaluate(paragraph => {
+    const range = document.createRange();
+    range.setStart(paragraph.firstChild!, 1);
+    range.setEnd(paragraph.firstChild!, 2);
+    const glyph = range.getBoundingClientRect();
+    const box = paragraph.getBoundingClientRect();
+    return { x: glyph.right - box.left - 1, y: glyph.top + glyph.height / 2 - box.top };
+  });
+  await body.locator('p').first().click({ position: cursor });
+  await expect.poll(() => body.evaluate(() => window.getSelection()?.anchorOffset)).toBe(2);
   await page.getByRole('button', { name: '插入当前笔记', exact: true }).click();
   await expect(body.getByText('将插入到这里 · 光标位置')).toBeVisible();
   const insert = page.getByRole('dialog', { name: '插入当前笔记' });
