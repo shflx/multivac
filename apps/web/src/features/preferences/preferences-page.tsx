@@ -275,14 +275,14 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
           details="修改立即生效，关闭后停止采集并保留已有日志；完整请求记录从开启后的新请求开始。"
           hintId={diagnosticsHintId} error={diagnosticsSaveError} errorId={diagnosticsErrorId}>
           <SavedMark saved={saved} target="diagnostics" />
-          <select aria-labelledby={diagnosticsLabelId}
+          <button type="button" role="switch" className="preference-switch"
+            aria-labelledby={diagnosticsLabelId}
             aria-describedby={diagnosticsSaveError ? `${diagnosticsHintId} ${diagnosticsErrorId}` : diagnosticsHintId}
-            aria-invalid={diagnosticsSaveError ? true : undefined}
-            value={String(preferences.executionDiagnosticsEnabled ?? DEFAULT_PREFERENCES.executionDiagnosticsEnabled)} disabled={saving}
-            onChange={event => void changeDiagnostics(event.target.value === 'true')}>
-            <option value="true">开启</option>
-            <option value="false">关闭</option>
-          </select>
+            aria-checked={preferences.executionDiagnosticsEnabled ?? DEFAULT_PREFERENCES.executionDiagnosticsEnabled}
+            aria-invalid={diagnosticsSaveError ? true : undefined} disabled={saving}
+            onClick={() => void changeDiagnostics(!(preferences.executionDiagnosticsEnabled ?? DEFAULT_PREFERENCES.executionDiagnosticsEnabled))}>
+            <span aria-hidden="true" />
+          </button>
         </SettingsRow>
       </SettingsCard>
     </div>
