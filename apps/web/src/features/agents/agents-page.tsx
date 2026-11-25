@@ -7,6 +7,7 @@ import {
 } from '@multivac/contracts';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { useDiscardGuard, useReportDirty } from '../../components/discard-guard.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
 import { createAgent, deleteAgent, updateAgent } from '../../data/agent-api.js';
 import { newCommandId } from '../../data/command-id.js';
@@ -43,6 +44,7 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
   const [snapshot, setSnapshot] = useState<ModelSettingsSnapshot | null>(null);
   const [modelError, setModelError] = useState('');
   const newButtonRef = useRef<HTMLButtonElement>(null);
+  const { reportDirty, guard } = useDiscardGuard();
 
   const loadModels = useCallback(async () => {
     try {
@@ -69,7 +71,7 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
   return (
     <div className="projects-page agents-page" data-management-page="agents">
       <ManagementPageActions>
-        <button type="button" ref={newButtonRef} className="secondary-button" disabled={creating} onClick={() => setCreating(true)}>
+        <button type="button" ref={newButtonRef} className="secondary-button" disabled={creating} onClick={() => void guard(() => setCreating(true))}>
           <Plus aria-hidden="true" />
           新建智能体
         </button>
@@ -82,7 +84,7 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
               return (
                 <div key={agent.agentId} role="listitem">
                   <button type="button" className={current ? 'selected' : ''} aria-current={current ? 'true' : undefined} data-agent-id={agent.agentId}
-                    onClick={() => { setCreating(false); setSelectedId(agent.agentId); }}>
+                    onClick={() => { if (!current) void guard(() => { setCreating(false); setSelectedId(agent.agentId); }); }}>
                     <span className="agent-list-icon">{agent.fixed ? <Lock aria-hidden="true" /> : <Bot aria-hidden="true" />}</span>
                     <span className="session-list-copy">
                       <strong>{agent.name}</strong>
@@ -96,14 +98,14 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
           <p className="settings-list-hint">在任务确认卡中选择执行智能体。模型、推理等级与指令会用于任务执行会话。</p>
         </div>
         {creating ? (
-          <NewAgentForm snapshot={snapshot} modelSettingsError={modelError} onManageModels={onManageModels}
+          <NewAgentForm snapshot={snapshot} modelSettingsError={modelError} onManageModels={onManageModels} onDirtyChange={reportDirty}
             onCreated={(agent) => { setCreating(false); setSelectedId(agent.agentId); reloadAgents(); }}
             onCancel={() => { setCreating(false); requestAnimationFrame(() => newButtonRef.current?.focus()); }} />
         ) : selected.fixed ? (
           <CoordinatorDetail key={selected.agentId} agent={selected} coordinatorTools={agents.coordinatorTools} />
         ) : (
           <AgentDetail key={selected.agentId} agent={selected} modelState={agents.modelStates[selected.agentId] ?? null} snapshot={snapshot} modelSettingsError={modelError}
-            onManageModels={onManageModels}
+            onManageModels={onManageModels} onDirtyChange={reportDirty}
             onDeleted={() => { setSelectedId(DEFAULT_AGENT_ID); reloadAgents(); newButtonRef.current?.focus(); }} />
         )}
       </div>
@@ -186,9 +188,9 @@ function CoordinatorDetail({ agent, coordinatorTools }: { agent: Agent; coordina
 type SavedPart = 'name' | 'model' | 'instructions';
 
 /** 可编辑的智能体：名称与用途、模型与推理（即改即存）、指令（保存 / 还原）与删除。 */
-function AgentDetail({ agent: listed, modelState, snapshot, modelSettingsError, onManageModels, onDeleted }: {
+function AgentDetail({ agent: listed, modelState, snapshot, modelSettingsError, onManageModels, onDirtyChange, onDeleted }: {
   agent: Agent; modelState: AgentModelState | null; snapshot: ModelSettingsSnapshot | null; modelSettingsError: string;
-  onManageModels: () => void; onDeleted: () => void;
+  onManageModels: () => void; onDirtyChange: (dirty: boolean) => void; onDeleted: () => void;
 }) {
   const confirm = useConfirm();
   const titleId = useId();
@@ -263,6 +265,8 @@ function AgentDetail({ agent: listed, modelState, snapshot, modelSettingsError, 
   }
 
   const instructionsChanged = instructions.trim() !== agent.instructions;
+  // 名称、用途与指令草稿切换智能体后会丢失，报告给页面拦截。
+  useReportDirty(identityChanged || instructionsChanged, onDirtyChange);
   async function saveInstructions(event: FormEvent) {
     event.preventDefault();
     if (!instructionsChanged || busy) return;
@@ -379,8 +383,9 @@ function AgentDetail({ agent: listed, modelState, snapshot, modelSettingsError, 
 }
 
 /** 页内新建：名称、用途、模型、推理等级与指令；创建成功后选中新智能体。 */
-function NewAgentForm({ snapshot, modelSettingsError, onCreated, onCancel, onManageModels }: {
+function NewAgentForm({ snapshot, modelSettingsError, onCreated, onCancel, onManageModels, onDirtyChange }: {
   snapshot: ModelSettingsSnapshot | null; modelSettingsError: string; onCreated: (agent: Agent) => void; onCancel: () => void; onManageModels: () => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const titleId = useId();
   const [name, setName] = useState('');
@@ -392,6 +397,8 @@ function NewAgentForm({ snapshot, modelSettingsError, onCreated, onCancel, onMan
   const [busy, setBusy] = useState(false);
   // 同一次填写重试时沿用命令 ID，结果未知后重试不会建出两份。
   const commandId = useRef(newCommandId());
+  // 填过任何一项后点列表切走会丢失；“取消”是明确放弃，不再确认。
+  useReportDirty(!!name.trim() || !!description.trim() || !!instructions.trim() || delegable || model.modelProfileId !== null || model.thinkingLevel !== null, onDirtyChange);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

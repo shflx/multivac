@@ -548,3 +548,32 @@ test('设置 · 项目按自身可用宽度排版：侧栏打开把页面挤窄�
   await expect(detail(page).getByRole('button', { name: '挂载' })).toBeVisible();
   await expect(detail(page).getByRole('button', { name: '保存', exact: true })).toBeVisible();
 });
+
+test('设置 · 项目：默认约束未保存时切换项目先确认，继续编辑保留草稿，放弃后切换；离开项目页不丢草稿', async ({ page, request }) => {
+  await createProjectByApi(request, '甲项目');
+  await createProjectByApi(request, '乙项目');
+  await page.reload();
+  await openProjectsPage(page);
+  await projectList(page).getByRole('button', { name: /甲项目/ }).click();
+  const constraints = detail(page).getByRole('textbox', { name: '默认约束' });
+  await constraints.fill('未保存的约束');
+
+  // 离开管理页再回来：页面保持挂载，草稿还在。
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '统计' }).click();
+  await openProjectsPage(page);
+  await expect(constraints).toHaveValue('未保存的约束');
+
+  const card = page.getByRole('dialog', { name: '放弃未保存的更改？' });
+  await projectList(page).getByRole('button', { name: /乙项目/ }).click();
+  await card.getByRole('button', { name: '继续编辑' }).click();
+  await expect(detail(page).getByRole('heading', { level: 2 })).toHaveText('甲项目');
+  await expect(constraints).toHaveValue('未保存的约束');
+
+  await projectList(page).getByRole('button', { name: /乙项目/ }).click();
+  await card.getByRole('button', { name: '放弃并切换' }).click();
+  await expect(detail(page).getByRole('heading', { level: 2 })).toHaveText('乙项目');
+  // 回到甲项目：草稿已放弃，切换没有确认卡。
+  await projectList(page).getByRole('button', { name: /甲项目/ }).click();
+  await expect(card).toHaveCount(0);
+  await expect(constraints).toHaveValue('');
+});

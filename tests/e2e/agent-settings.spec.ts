@@ -204,3 +204,30 @@ test('详情不展示最近任务，仍有未完成任务的智能体不能删�
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(agentList(page).getByRole('button', { name: /周报整理/ })).toBeVisible();
 });
+
+test('指令或新建表单未保存时切换智能体先确认，继续编辑保留草稿，放弃后切换', async ({ page, request }) => {
+  await resetE2eState(request);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openAgentsPage(page);
+  const card = page.getByRole('dialog', { name: '放弃未保存的更改？' });
+  const instructions = detail(page).getByRole('textbox', { name: '通用执行 的指令' });
+  await instructions.fill('未保存的指令');
+
+  await agentList(page).getByRole('button', { name: /Multivac（协调）/ }).click();
+  await card.getByRole('button', { name: '继续编辑' }).click();
+  await expect(instructions).toHaveValue('未保存的指令');
+  await agentsPage(page).getByRole('button', { name: '新建智能体' }).click();
+  await card.getByRole('button', { name: '放弃并切换' }).click();
+  const form = agentsPage(page).locator('.agent-new-form');
+  await expect(form).toBeVisible();
+
+  // 新建表单填了内容后点列表同样确认；“取消”是明确放弃，不再确认。
+  await form.getByRole('textbox', { name: '名称' }).fill('草稿');
+  await agentList(page).getByRole('button', { name: /^通用执行/ }).click();
+  await card.getByRole('button', { name: '继续编辑' }).click();
+  await expect(form.getByRole('textbox', { name: '名称' })).toHaveValue('草稿');
+  await form.getByRole('button', { name: '取消' }).click();
+  await expect(card).toHaveCount(0);
+  await expect(form).toHaveCount(0);
+  await expect(instructions).toHaveValue('');
+});

@@ -21,6 +21,7 @@ import {
 } from '@multivac/contracts';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { useDiscardGuard, useReportDirty } from '../../components/discard-guard.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
 import { updateProject } from '../../data/workspace-api.js';
 import { GrantList } from '../authorizations/grant-list.js';
@@ -71,6 +72,7 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const newButtonRef = useRef<HTMLButtonElement>(null);
+  const { reportDirty, guard } = useDiscardGuard();
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -85,13 +87,14 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
     void load();
   }, [load]);
 
-  // “项目设置”直达当前项目；从默认工作区进入时不指定项目，保留当前选择。
-  useEffect(() => {
-    if (request?.projectId) setSelectedId(request.projectId);
-  }, [request?.id]);
-
   const projects = projectsOf(workspaces);
   const selected = projects.find((project) => project.projectId === selectedId) ?? projects[0] ?? null;
+  // “项目设置”直达当前项目；从默认工作区进入时不指定项目，保留当前选择；有未保存的更改时先确认。
+  useEffect(() => {
+    const projectId = request?.projectId;
+    if (projectId && projectId !== selected?.projectId) void guard(() => setSelectedId(projectId));
+  }, [request?.id]);
+
   // 列表未读完时没有选中；改名后以最新的项目报告（提示随之更新）。
   useEffect(() => {
     onSelectionChange?.(selected);
@@ -138,7 +141,7 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
     <div className="projects-page" data-management-page="projects">
       {/* 列表读完后才放“新建项目…”：新建成功要写回共享的工作区列表并选中新项目。 */}
       <ManagementPageActions>
-        <button type="button" ref={newButtonRef} className="secondary-button" onClick={() => setCreating(true)}>
+        <button type="button" ref={newButtonRef} className="secondary-button" onClick={() => void guard(() => setCreating(true))}>
           <Plus aria-hidden="true" />
           新建项目…
         </button>
@@ -163,7 +166,7 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
                       className={current ? 'selected' : ''}
                       aria-current={current ? 'true' : undefined}
                       data-project-id={project.projectId}
-                      onClick={() => setSelectedId(project.projectId)}
+                      onClick={() => { if (!current) void guard(() => setSelectedId(project.projectId)); }}
                     >
                       <Folder aria-hidden="true" />
                       <span className="session-list-copy">
@@ -182,7 +185,7 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
           </div>
 
           {/* 按项目挂载详情：切换项目时改名、输入、忙碌、错误与“已保存”状态随之重置。 */}
-          <ProjectDetail key={selected.projectId} project={selected} active={active} />
+          <ProjectDetail key={selected.projectId} project={selected} active={active} onDirtyChange={reportDirty} />
         </div>
       )}
       {newProject}
@@ -207,7 +210,7 @@ type SavedPart = 'name' | 'directories' | 'constraints';
  * 选中项目的详情：标题（原地改名）与工作目录，目录（挂载、卸载、主目录）与默认约束。
  * 各处的错误显示在出错的输入框或小节里，修改成功后在对应位置短暂显示“已保存”。
  */
-function ProjectDetail({ project, active }: { project: Project; active: boolean }) {
+function ProjectDetail({ project, active, onDirtyChange }: { project: Project; active: boolean; onDirtyChange: (dirty: boolean) => void }) {
   const confirm = useConfirm();
   const { upsert } = useWorkspaces();
   const titleId = useId();
@@ -360,6 +363,8 @@ function ProjectDetail({ project, active }: { project: Project; active: boolean 
 
   // 与上次保存的值（去掉首尾空白后）不同才算改动；“还原”与“保存”只在有改动时可用。
   const constraintsChanged = constraints.trim() !== project.defaultConstraints;
+  // 默认约束与改名草稿切换项目后会丢失，报告给页面拦截。
+  useReportDirty(constraintsChanged || (renaming !== null && normalizeProjectName(renaming) !== project.name), onDirtyChange);
   // 默认约束被别处（其他窗口、Multivac）改动时：输入框没有改过就跟着更新，正在编辑的内容原样保留。
   const syncedConstraintsRef = useRef(project.defaultConstraints);
   useEffect(() => {
