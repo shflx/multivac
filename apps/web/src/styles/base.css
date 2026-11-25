@@ -917,9 +917,12 @@ svg {
   grid-template-columns: 196px minmax(0, 1fr);
 }
 
+/* 矮屏或分屏窗口放不下全部导航项时，侧栏自身滚动，保证每一项都可达。 */
 .management-sidebar {
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 10px;
   border-right: 1px solid var(--line);
   background: var(--bg);
@@ -929,8 +932,7 @@ svg {
 .management-sidebar nav {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
+  min-height: 100%;
   gap: 1px;
 }
 
