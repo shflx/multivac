@@ -19,7 +19,7 @@ export function DesktopOnlyNotice({
     <section className="desktop-only" aria-labelledby="desktop-only-title">
       <Columns2 aria-hidden="true" />
       <h2 id="desktop-only-title">{surface}请在桌面使用</h2>
-      <p>窄屏可以和 Multivac 对话、处理待处理事项和读书。并排、栈式深入和批量管理需要更宽的屏幕。</p>
+      <p>窄屏可以和 Multivac 对话、处理 Inbox 和读书。并排、栈式深入和批量管理需要更宽的屏幕。</p>
       <button type="button" className="primary-button" onClick={onGoHome} disabled={goHomeDisabled}>
         <MultivacIcon aria-hidden="true" />
         回到 Multivac

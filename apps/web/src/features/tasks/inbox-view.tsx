@@ -110,7 +110,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   return <div className={`inbox-view${compact ? ' compact' : ''}${mobile ? ' mobile' : ''}`}>
     {compact ? <header className="inbox-header">
       {detailOpen && <button className="icon-button" aria-label="返回 Inbox 列表" onClick={returnToList}><ArrowLeft /></button>}
-      <h2>{mobile ? '待处理' : 'Inbox'}</h2><span>{state.pendingCount} 项待处理</span>
+      <h2>Inbox</h2><span>{state.pendingCount} 项待处理</span>
       {onExpand && <button className="icon-button" aria-label="展开到管理" onClick={onExpand}><Maximize2 /></button>}
       {!mobile && <button className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>}
     </header> : <ManagementPageActions><span className="inbox-pending-count">{state.pendingCount} 项待处理</span></ManagementPageActions>}
@@ -151,7 +151,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
 
 export function MobileInboxView(props: InboxViewProps) {
   const remote = useRemoteConversation();
-  return <section className="mobile-inbox-surface" aria-label="待处理">
+  return <section className="mobile-inbox-surface" aria-label="Inbox">
     {remote ? <InboxPanel {...props} compact mobile source={REMOTE_SOURCE} /> : <InboxView {...props} compact mobile />}
   </section>;
 }

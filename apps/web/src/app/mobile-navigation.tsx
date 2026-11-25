@@ -9,7 +9,7 @@ export function MobileNavigation({ current, onConversation, onInbox }: { current
   return <nav className="mobile-navigation" aria-label="手机导航">
     <button type="button" aria-current={current === 'conversation' ? 'page' : undefined} onClick={onConversation}><MessageCircle aria-hidden="true" />对话</button>
     <button type="button" aria-current={current === 'inbox' ? 'page' : undefined} onClick={onInbox}>
-      <Inbox aria-hidden="true" />待处理{pendingCount > 0 && <span className="mobile-pending-count">{pendingCount}</span>}
+      <Inbox aria-hidden="true" />Inbox{pendingCount > 0 && <span className="mobile-pending-count">{pendingCount}</span>}
     </button>
   </nav>;
 }

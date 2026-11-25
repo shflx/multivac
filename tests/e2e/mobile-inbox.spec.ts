@@ -12,9 +12,9 @@ async function remoteLogin(page: Page, width = 390) {
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
 }
-const drawer = (page: Page) => page.getByRole('region', { name: '待处理', exact: true });
+const drawer = (page: Page) => page.getByRole('region', { name: 'Inbox', exact: true });
 const tabs = (page: Page) => page.getByRole('navigation', { name: '手机导航' });
-const pending = (page: Page, count: number) => tabs(page).getByRole('button', { name: count ? `待处理 ${count}` : '待处理', exact: true });
+const pending = (page: Page, count: number) => tabs(page).getByRole('button', { name: count ? `Inbox ${count}` : 'Inbox', exact: true });
 
 test.beforeEach(async ({ request }) => { await resetE2eState(request); });
 

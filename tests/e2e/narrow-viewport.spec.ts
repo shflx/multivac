@@ -36,7 +36,7 @@ async function expectNotice(page: Page, surface: '管理' | '工作区'): Promis
   const region = notice(page, surface);
   await expect(region).toBeVisible();
   await expect(region.getByRole('heading', { level: 2 })).toHaveText(`${surface}请在桌面使用`);
-  await expect(region).toContainText('窄屏可以和 Multivac 对话、处理待处理事项和读书。并排、栈式深入和批量管理需要更宽的屏幕。');
+  await expect(region).toContainText('窄屏可以和 Multivac 对话、处理 Inbox 和读书。并排、栈式深入和批量管理需要更宽的屏幕。');
   // 只写窄屏已开放的能力：查看成果尚未开放。
   await expect(region).not.toContainText('成果');
   await expect(noticeHome(page, surface)).toBeVisible();
@@ -53,14 +53,14 @@ test.beforeEach(async ({ page, request }) => {
   await expect(homeDraft(page)).toBeEditable();
 });
 
-test('700px 下首页照常可用：顶栏保留 Logo 和读书，底栏切换待处理，不放“?”，⌘G 不打开面板跳转', async ({ page }) => {
+test('700px 下首页照常可用：顶栏保留 Logo 和读书，底栏切换 Inbox，不放“?”，⌘G 不打开面板跳转', async ({ page }) => {
   await resize(page, NARROW);
   expect((await header(page).boundingBox())!.height).toBe(56);
   await expect(header(page).getByRole('button')).toHaveCount(2);
   await expect(header(page).getByRole('button', { name: '读书', exact: true })).toBeVisible();
   const navigation = page.getByRole('navigation', { name: '手机导航' });
-  await navigation.getByRole('button', { name: /待处理/ }).click();
-  await expect(page.getByRole('region', { name: '待处理', exact: true })).toBeVisible();
+  await navigation.getByRole('button', { name: /^Inbox/ }).click();
+  await expect(page.getByRole('region', { name: 'Inbox', exact: true })).toBeVisible();
   await navigation.getByRole('button', { name: '对话', exact: true }).click();
   await expect(header(page).getByRole('button', { name: '回到 Multivac', exact: true })).toBeVisible();
   await expect(header(page).getByRole('button', { name: '快捷键' })).toHaveCount(0);

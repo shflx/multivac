@@ -36,18 +36,18 @@ test('Inbox 抽屉共享持久草稿、查看计数、原位回执与窄屏焦�
   await page.reload(); await trigger.click(); await drawer.locator('.inbox-item').click();
   await expect(drawer.getByRole('textbox', { name: '澄清回应' })).toHaveValue('仅采用已授权项目资料');
   await page.setViewportSize({ width: 390, height: 844 });
-  const mobileInbox = page.getByRole('region', { name: '待处理', exact: true });
+  const mobileInbox = page.getByRole('region', { name: 'Inbox', exact: true });
   const mobileNavigation = page.getByRole('navigation', { name: '手机导航' });
   await expect(mobileInbox.getByRole('textbox', { name: '澄清回应' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('inbox-narrow.png'), animations: 'disabled' });
   await mobileInbox.getByRole('button', { name: '提交回应', exact: true }).click();
   await expect(mobileInbox.locator('.mobile-inbox-receipt')).toContainText('回应已保存');
-  await expect(mobileNavigation.getByRole('button', { name: '待处理', exact: true })).toBeVisible();
+  await expect(mobileNavigation.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible();
   await expect(mobileInbox).toContainText('全部处理完毕');
   const updated = await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json();
   expect(updated.task.pauseSource).toBe('user'); expect(updated.task.currentRunId).toBe(null);
   await mobileNavigation.getByRole('button', { name: '对话', exact: true }).click();
-  await mobileNavigation.getByRole('button', { name: '待处理', exact: true }).click();
+  await mobileNavigation.getByRole('button', { name: 'Inbox', exact: true }).click();
   await expect(mobileInbox.getByRole('heading', { name: '采用哪份资料？', exact: true })).toHaveCount(0);
 });
 
@@ -166,8 +166,8 @@ test('Inbox 长证据独立滚动，选择随展开保留，默认首项处理�
   });
   await page.goto('/');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: '待处理 2', exact: true }).click();
-  const drawer = page.getByRole('region', { name: '待处理', exact: true });
+  await page.getByRole('button', { name: 'Inbox 2', exact: true }).click();
+  const drawer = page.getByRole('region', { name: 'Inbox', exact: true });
   await drawer.locator('.inbox-item').filter({ hasText: '核对资料引用范围' }).click();
   const submit = drawer.getByRole('button', { name: '确认并继续', exact: true });
   await expect(submit).toBeDisabled();

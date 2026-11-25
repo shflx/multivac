@@ -51,7 +51,7 @@ test('390px手机精简入口：错误token、历史、发送流式、停止、�
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await expect(page.getByRole('button', { name: '选择 Skill', exact: true })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: '管理导航' })).toHaveCount(0);
-  await expect(page.locator('.workspace-page')).toHaveCount(0); await expect(page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: /待处理/ })).toBeVisible();
+  await expect(page.locator('.workspace-page')).toHaveCount(0); await expect(page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: /^Inbox/ })).toBeVisible();
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm-streaming`, { data: { terminalHistory: 'persist' } })).ok()).toBe(true);
   try {
     await page.getByLabel('Multivac 草稿').fill('手机远程流式停止'); await page.getByLabel('发送消息').click();
@@ -156,7 +156,7 @@ test('360px 任务提示语仅填草稿，创建确认留在对话，任务引�
   const draft = page.getByLabel('Multivac 草稿');
   const send = page.getByRole('button', { name: '发送消息', exact: true });
   const prompts = page.getByRole('group', { name: '任务提示语' });
-  const pending = page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '待处理', exact: true });
+  const pending = page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: 'Inbox', exact: true });
   let sends = 0;
   page.on('request', r => { if (new URL(r.url()).pathname === '/api/assistant/turns' && r.method() === 'POST') sends++; });
   await prompts.getByRole('button', { name: '新建任务', exact: true }).click();

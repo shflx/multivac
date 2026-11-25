@@ -190,7 +190,7 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
         if (row) {
           const record = JSON.parse(String(row.record_json)) as NotificationDelivery;
           if (count === 0) {
-            this.saveDelivery({ ...record, state: 'cancelled', completedAt: now, diagnostic: '待处理事项已清空。' });
+            this.saveDelivery({ ...record, state: 'cancelled', completedAt: now, diagnostic: 'Inbox 已清空。' });
           } else {
             this.db.prepare('UPDATE notification_delivery SET content_json=? WHERE id=?')
               .run(JSON.stringify({ pendingCount: count, createdAt: record.createdAt }), record.id);

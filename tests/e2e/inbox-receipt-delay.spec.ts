@@ -38,8 +38,8 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 
   }
   try {
     await page.goto('/');
-    await page.getByRole('button', { name: remote ? '待处理 2' : 'Inbox，2 项待处理', exact: true }).click();
-    const drawer = remote ? page.getByRole('region', { name: '待处理', exact: true }) : page.getByRole('dialog', { name: 'Inbox', exact: true });
+    await page.getByRole('button', { name: remote ? 'Inbox 2' : 'Inbox，2 项待处理', exact: true }).click();
+    const drawer = remote ? page.getByRole('region', { name: 'Inbox', exact: true }) : page.getByRole('dialog', { name: 'Inbox', exact: true });
     await drawer.locator('.inbox-item').filter({ hasText: questions[0] }).click();
     await drawer.getByRole('textbox', { name: '澄清回应' }).fill('只使用已确认资料');
     await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/inbox/${ids[0]}`)).json()).item.state.draft).toBe('只使用已确认资料');
@@ -60,6 +60,6 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 
     const detail = await (await request.get(`${fakeApiRoot}/api/tasks/${tasks[0]}`)).json();
     expect(detail.task.pauseSource).toBe('user'); expect(detail.task.currentRunId).toBe(null);
     hold = false; release();
-    await expect(page.getByRole('button', { name: remote ? '待处理 1' : 'Inbox，1 项待处理', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: remote ? 'Inbox 1' : 'Inbox，1 项待处理', exact: true })).toBeVisible();
   } finally { hold = false; release(); }
 });
