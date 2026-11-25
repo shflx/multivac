@@ -639,7 +639,9 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
 
       if (input.config.analysisOnly && !input.config.readingOnly) throw new Error('分析会话必须使用只读运行时。');
       const readOnlyTools = input.config.analysisOnly ? ANALYSIS_TOOL_NAMES : READING_PAGE_TOOL_NAMES;
-      if (input.config.readingOnly && input.internalTools?.specs.some(spec => !readOnlyTools.includes(spec.name) || spec.effect !== 'query')) throw new Error('只读会话工具超出宿主允许的范围。');
+      if (input.config.readingOnly && input.internalTools?.specs.some(spec => !readOnlyTools.includes(spec.name) || spec.effect !== 'query')) {
+        throw new Error(input.config.analysisOnly ? '分析助手只允许注入已声明的只读工具。' : '书伴只允许注入相邻页只读工具。');
+      }
       let turnInstructions: string | undefined;
       const guardedFiles = !input.config.readingOnly && !input.taskIsolation;
       const toolBoundary: ToolBoundaryExtensionOptions = {

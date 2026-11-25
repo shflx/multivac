@@ -274,7 +274,11 @@ export function createToolBoundaryExtension(options: ToolBoundaryExtensionOption
     event: ToolCallEvent,
     context: ExtensionContext,
   ): Promise<ToolCallEventResult | undefined> => {
-    if (options.readingOnly && !((options.analysisOnly ? ANALYSIS_TOOL_NAMES : READING_PAGE_TOOL_NAMES).includes(event.toolName) && options.internalTools?.[event.toolName] === 'query')) return { block: true, reason: '当前会话仅可调用已注入的只读工具。' };
+    if (options.readingOnly && !((options.analysisOnly ? ANALYSIS_TOOL_NAMES : READING_PAGE_TOOL_NAMES).includes(event.toolName) && options.internalTools?.[event.toolName] === 'query')) {
+      return { block: true, reason: options.analysisOnly
+        ? '分析助手仅可调用已注入的只读工具。'
+        : '书伴仅可调用已注入的相邻页只读工具，不具备文件、命令或工作工具权限。' };
+    }
     if (options.fileExecutionGuarded && TOOL_BOUNDARY_RULES[event.toolName as CoordinatorToolName] === 'target-path') return undefined;
     if (context.signal?.aborted) return { block: true, reason: CANCELLED_REASON };
     const verdict = event.toolName === 'bash' && options.bashAuthorization && !options.subagent
