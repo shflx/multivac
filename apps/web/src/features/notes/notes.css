@@ -94,7 +94,8 @@
 .note-writing-surface { position: relative; min-height: 360px; font-size: 16px; line-height: 1.95; letter-spacing: .01em; }
 .note-rich-editor { min-height: 360px; padding: 0; color: var(--ink); outline: none; overflow-wrap: anywhere; white-space: pre-wrap; font-size: inherit; line-height: inherit; caret-color: var(--accent); }
 .note-rich-editor > :first-child { margin-top: 0; }
-.note-rich-editor p { margin: 0 0 20px; white-space: pre-wrap; }
+/* 富文本编辑要保留正文空格和软换行，优先于通用 Markdown 展示样式。 */
+.note-rich-editor.markdown-body p { margin: 0 0 20px; white-space: pre-wrap; }
 .note-rich-editor:has(> p:only-child > br:only-child)::before { position: absolute; color: var(--faint); content: attr(data-placeholder); pointer-events: none; }
 .note-rich-editor:has(> p:only-child > br:only-child)::after { position: absolute; top: 48px; left: 0; right: 0; padding: 14px 18px; border: 1px dashed var(--line); border-radius: var(--r-lg); background: var(--surface-subtle); color: var(--muted); font-size: var(--t-xs); line-height: 1.75; white-space: pre-wrap; pointer-events: none; content: "写作提示：支持 # 标题、- 列表、- [ ] 待办、> 引用段落，也可直接粘贴或拖入图片。\A输入 --- 后开启顶部「分块」，即可按卡片折叠与拖拽排序。"; }
 .note-rich-editor :is(h1, h2, h3) { color: var(--ink); font-weight: 650; letter-spacing: -.02em; line-height: 1.45; }

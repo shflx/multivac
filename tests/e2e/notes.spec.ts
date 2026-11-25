@@ -1,11 +1,33 @@
 import { expectNoteBody, replaceNoteBody } from './notes-helpers.js';
-import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
+import { expect, test, type Locator, type Page, type APIRequestContext } from '@playwright/test';
 import { fakeApiRoot, openPanel } from './test-state.js';
 import type { Editor } from '@tiptap/core';
 import { MODEL_SELECTION_FALLBACK_MS } from '../../apps/web/src/features/assistant/model-selection-refresh.js';
 
 const document = (page: Page) => page.locator('.notes-open-document:visible');
 const markdown = (page: Page) => document(page).getByLabel('笔记正文', { exact: true });
+
+/** 通过点击文字定位光标，避开 macOS 与其他平台的 Home 键行为差异。 */
+async function clickParagraphAfter(paragraph: Locator, offset: number) {
+  const position = await paragraph.evaluate((element, index) => {
+    const box = element.getBoundingClientRect();
+    if (index === 0) return { x: 1, y: box.height / 2 };
+    const glyph = window.document.createRange();
+    glyph.setStart(element.firstChild!, index - 1);
+    glyph.setEnd(element.firstChild!, index);
+    const rect = glyph.getBoundingClientRect();
+    return { x: rect.right - box.left - 1, y: rect.top + rect.height / 2 - box.top };
+  }, offset);
+  await paragraph.click({ position });
+  await expect.poll(() => paragraph.evaluate(element => {
+    const selection = window.getSelection();
+    if (!selection?.isCollapsed || !selection.anchorNode || !element.contains(selection.anchorNode)) return null;
+    const editor = (element.closest('.note-rich-editor') as HTMLElement & { editor: Editor }).editor;
+    // 原生选区先响应点击，等编辑器也收到该选区再发键盘事件。
+    const position = editor.view.posAtDOM(selection.anchorNode, selection.anchorOffset);
+    return editor.state.selection.head === position ? selection.anchorOffset : null;
+  })).toBe(offset);
+}
 const deleteButton = (page: Page, retry = false) => page.getByRole('complementary', { name: '笔记库' }).getByRole('button', { name: retry ? '核对并重试删除' : '删除笔记', exact: true });
 async function clickDelete(page: Page, retry = false) {
   await page.locator('.notes-library-item[data-selected="true"]').hover();
@@ -117,8 +139,7 @@ test('段尾及空段落软换行可继续输入撤销重做，保存再加载�
     expect((await note(request, id)).body).toBe(original);
     await expectNoteBody(page, original);
     const body = markdown(page), paragraph = body.locator('p').first();
-    await body.focus(); await body.press('ControlOrMeta+Home');
-    for (let i = 0; i < first.length; i++) await body.press('ArrowRight');
+    await clickParagraphAfter(paragraph, first.length);
     await body.press('Shift+Enter');
     const breaks = paragraph.locator('br:not(.ProseMirror-trailingBreak)');
     await expect(breaks).toHaveCount(1);
@@ -145,7 +166,7 @@ test('含边界空格选区加粗和斜体保留选区，继续输入和保存�
     const suffix = '\n\n\n末段 **保留**。 \n';
     const id = await create(page, `格式空格-${label}-${crypto.randomUUID()}`, '前  选中文字  后' + suffix, false);
     const body = markdown(page), paragraph = body.locator('p').first();
-    await body.focus(); await body.press('ControlOrMeta+Home'); await body.press('ArrowRight');
+    await clickParagraphAfter(paragraph, '前'.length);
     for (let i = 0; i < '  选中文字  '.length; i++) await body.press('Shift+ArrowRight');
     await document(page).getByRole('button', { name: label, exact: true }).click();
     await expect(paragraph.locator(tag)).toHaveText('选中文字');
