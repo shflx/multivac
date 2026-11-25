@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useRef, type CSSProperties } from 'react';
-import { UserRound, Columns3, List, Search, Plus, X, Play, Pause, CircleX, Trash2, ChevronDown, ChevronUp, Folder, CircleDashed, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
+import { UserRound, Columns3, List, Search, Plus, X, Play, Pause, CircleX, Trash2, ChevronDown, ChevronUp, Folder, CircleDashed, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight, ArrowLeft, CornerDownRight } from 'lucide-react';
 import { type Task, type TaskDetail, type TaskControl, type TaskViewStatus, type HumanRequest } from '@multivac/contracts';
 import { useConfirm } from '../../components/confirm-card.js';
 import { ManagementPageActions } from '../../app/management-layout.js';
@@ -288,7 +288,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     </button>
     {/* 属性与动作共用底部一行；空白处点击同样打开详情，键盘仍走标题按钮。 */}
     <div className="task-card-footer" onClick={(event) => { if (!(event.target as HTMLElement).closest('button')) selectTask(task); }}>
-      <span className="task-card-meta"><TaskAssignee task={task} agents={agents} />{(opening || project === 'all') && <span className="task-card-project" title={projectName(task)}><Folder /><span>{projectName(task)}</span></span>}{/* 待处理请求已由左侧色条和文字动作表达，不再重复状态文字；异常任务保留状态文字，原因在详情中查看。 */}{!hasPending(task) && taskLabel(task, requests) !== columnLabel(taskColumn(task, requests)) && <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>}<TaskChildProgress progress={relations[task.taskId]?.children} /></span>
+      <span className="task-card-meta">{task.parentTaskId && <span className="task-card-subtask" title="子任务"><CornerDownRight aria-hidden="true" /></span>}<TaskAssignee task={task} agents={agents} />{(opening || project === 'all') && <span className="task-card-project" title={projectName(task)}><Folder /><span>{projectName(task)}</span></span>}{/* 待处理请求已由左侧色条和文字动作表达，不再重复状态文字；异常任务保留状态文字，原因在详情中查看。 */}{!hasPending(task) && taskLabel(task, requests) !== columnLabel(taskColumn(task, requests)) && <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>}<TaskChildProgress progress={relations[task.taskId]?.children} /></span>
       {actions(task, true)}
     </div>
   </article>;
@@ -325,7 +325,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
               <h2><ColumnIcon />{column.label}<span>{items.length}</span></h2>
               {dragging && target === column.id && <p className="task-drop-cue" role="status">{dropAction?.label}</p>}
               {items.map(card)}
-              {!items.length && !(column.id === 'done' && olderToggle) && <p className="task-empty">{loading && !tasks.length ? '正在读取任务…' : nextOffset !== null ? '已加载的任务中暂无' : '暂无任务'}</p>}
+              {!items.length && !(column.id === 'done' && olderToggle) && <p className="task-empty">{loading && !tasks.length ? '正在读取任务…' : '暂无任务'}</p>}
               {column.id === 'done' && olderToggle && <button type="button" className="task-column-more" aria-expanded={history} onClick={() => setHistory(!history)}>
                 {history ? <><ChevronUp />收起更早完成的任务</> : <><ChevronDown />显示更早完成的 {completed.older.length} 个任务</>}
               </button>}

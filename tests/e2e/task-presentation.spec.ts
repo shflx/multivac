@@ -118,7 +118,7 @@ test('看板在已完成列内展开较早完成任务，吸底条提示剩余�
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
   const done = page.getByRole('region', { name: '已完成', exact: true });
   await expect(done.locator('.task-board-card')).toHaveCount(5);
-  await expect(page.getByRole('region', { name: '执行中', exact: true })).toContainText('已加载的任务中暂无');
+  await expect(page.getByRole('region', { name: '执行中', exact: true })).toContainText('暂无任务');
   const older = done.getByRole('button', { name: '显示更早完成的 7 个任务', exact: true });
   await expect(older).toHaveAttribute('aria-expanded', 'false');
   await older.click();

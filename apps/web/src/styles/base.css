@@ -253,9 +253,11 @@
 .task-actions, .task-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .task-panel .inline-link { display: inline-flex; align-items: center; gap: 5px; font-size: var(--t-sm); }
 .task-panel .inline-link svg { width: 14px; height: 14px; }
-.task-panel-board { display: grid; grid-template-columns: repeat(var(--task-column-count, 6), minmax(256px, 1fr)); gap: 16px; min-width: calc(var(--task-column-count, 6) * 272px - 16px); min-height: 100%; align-items: stretch; }
+.task-panel-board { display: grid; grid-template-columns: repeat(var(--task-column-count, 6), minmax(256px, 310px)); gap: 16px; min-width: calc(var(--task-column-count, 6) * 272px - 16px); min-height: 100%; align-items: stretch; }
 .task-cancel-action { color: var(--danger); }
 .task-board-column { position: relative; padding: 0 2px 26px; min-height: 250px; border-radius: 4px; }
+.task-card-subtask { display: inline-flex; align-items: center; color: var(--faint); }
+.task-card-subtask svg { width: 12px; height: 12px; }
 .task-board-column > h2 { display: flex; align-items: center; gap: 7px; margin: 0 0 14px; padding: 2px 4px 10px; font-size: var(--t-sm); font-weight: 600; }
 .task-board-column > h2 svg { width: 15px; height: 15px; color: var(--muted); }
 .task-board-column.running > h2 svg, .task-board-column.review > h2 svg { color: var(--info); }
@@ -6948,10 +6950,9 @@ svg {
   .task-tree-entry .task-list-row .task-actions { grid-column: 2 / -1; padding: 0 12px 8px; }
 }
 
-/* 任务卡片用于扫读，详情集中处理当前请求；低频信息按需展开。 */
+/* 任务卡片保持舒适比例：适度最小高度避免过扁，同时不预留过多空洞。 */
 .task-card-open strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-/* 看板卡片等高：内容区固定预留两行标题与一行摘要，不足时留白在内容与底部之间，底部一行始终贴底。 */
-.task-board-card .task-card-open { box-sizing: border-box; flex: 1 0 auto; min-height: calc(12px + 6px + 2 * 1.55 * var(--t-md) + 4px + 1.65 * var(--t-sm)); }
+.task-board-card .task-card-open { box-sizing: border-box; flex: 1 0 auto; min-height: 60px; }
 .task-card-primary { padding: 5px; }
 .task-card-primary.attention { color: var(--warn); }
 .task-board-card.abnormal .task-card-primary.attention { color: var(--danger); }
