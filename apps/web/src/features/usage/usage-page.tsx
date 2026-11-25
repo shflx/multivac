@@ -78,7 +78,7 @@ export function UsagePage({ active }: { active: boolean }) {
       {ranges.map(range => <button type="button" key={range} role="radio" aria-checked={days === range} tabIndex={days === range ? 0 : -1} className={days === range ? 'active' : ''} onClick={() => setDays(range)}>近 {range} 天</button>)}
     </div></ManagementPageActions>
     {error && <div className="usage-error" role="alert"><AlertCircle aria-hidden="true" /><span>{data ? `更新失败，显示上次读取的数据。${error}` : error}</span><button type="button" className="secondary-button" disabled={loading} onClick={() => void refresh()}><RefreshCw aria-hidden="true" />重试</button></div>}
-    {!data || !summary ? !error && <div className="management-page-state" role="status"><LoaderCircle className="spin" aria-hidden="true" /><p>正在读取真实用量</p></div> : <>
+    {!data || !summary ? !error && <div className="management-page-state loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" /><p>正在读取真实用量</p></div> : <>
       <section className="usage-summary" aria-label="用量总览">
         <Metric label="总用量" amount={value(summary.total, summary)} note={deltaNote} />
         <Metric label="输入" amount={value(summary.input + summary.cacheRead, summary)} note={`缓存命中 ${share(summary.cacheHitRate)}`} />

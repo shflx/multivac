@@ -20,7 +20,7 @@ export function SubagentRunSection({ active }: { active: boolean }) {
   const selected = opened && (items.find(item => item.id === opened.id) ?? opened);
 
   return <section className="run-section" aria-label="子智能体运行" aria-busy={!page && !error}>
-    <div className="run-section-heading"><h2>子智能体运行</h2><span>{page ? `${page.total} 个运行中` : '读取中…'}</span></div>
+    <div className="run-section-heading"><h2>子智能体运行</h2><span>{page ? `${page.total} 个运行中` : <span className="loading-reveal">读取中…</span>}</span></div>
     {error && <p role="alert">{error} <button className="secondary-button compact" onClick={() => void refresh(offset)}>重试</button></p>}
     {items.map(item => {
       const progressing = PROGRESSING.has(item.status);

@@ -507,7 +507,7 @@ export function ModelSettingsPage({
 
   if (loading) {
     return (
-      <div className="model-page-state" data-management-page="models">
+      <div className="model-page-state loading-reveal" data-management-page="models">
         <LoaderCircle className="spin" aria-hidden="true" />
         <h2>正在加载模型设置</h2>
         <p>正在读取内置模型目录和认证状态。</p>

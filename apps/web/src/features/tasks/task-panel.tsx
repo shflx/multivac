@@ -326,7 +326,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     </div>}
     <div className={`task-panel-layout ${chosen ? 'inspecting' : ''}`}>
       <div className="task-panel-main">
-        {mode === 'list' && loading && !tasks.length && <p className="task-empty" role="status">正在读取任务…</p>}
+        {mode === 'list' && loading && !tasks.length && <p className="task-empty loading-reveal" role="status">正在读取任务…</p>}
         {mode === 'board' ? <div ref={boardRef} className="task-panel-board" style={{ '--task-column-count': boardColumns.length } as CSSProperties} aria-label="任务状态看板" aria-busy={loading}>
           {boardColumns.map((column) => {
             const items = visible.filter((task) => taskColumn(task, requests) === column.id);
@@ -337,7 +337,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
               <h2><ColumnIcon />{column.label}<span>{items.length}</span></h2>
               {dragging && target === column.id && <p className="task-drop-cue" role="status">{dropAction?.label}</p>}
               {items.map(card)}
-              {!items.length && !(column.id === 'done' && olderToggle) && <p className="task-empty">{loading && !tasks.length ? '正在读取任务…' : '暂无任务'}</p>}
+              {!items.length && !(column.id === 'done' && olderToggle) && <p className="task-empty">{loading && !tasks.length ? <span className="loading-reveal">正在读取任务…</span> : '暂无任务'}</p>}
               {column.id === 'done' && olderToggle && <button type="button" className="task-column-more" aria-expanded={history} onClick={() => setHistory(!history)}>
                 {history ? <><ChevronUp />收起更早完成的任务</> : <><ChevronDown />显示更早完成的 {completed.older.length} 个任务</>}
               </button>}

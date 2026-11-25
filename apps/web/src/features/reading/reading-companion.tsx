@@ -120,7 +120,7 @@ export function ReadingCompanion({ adjacentPages, visible, referenceKind, book, 
         <button type="button" className="reading-icon" aria-label="取消本次引用" title="取消本次引用" onClick={() => { session?.setReadingQuote(null); onClearQuote(); }}><X size={14} /></button>
       </div>}
       {pageReference?.imageIds?.length ? <small className="reading-image-capability">本页含图片。书伴接收图片说明与可见文字，暂不理解图像内容。</small> : null}
-      {!pageReference && <span className="reading-context-loading" role="status">正在读取当前页原文…</span>}
+      {!pageReference && <span className="reading-context-loading loading-reveal" role="status">正在读取当前页原文…</span>}
       <textarea ref={textarea} aria-label="向书伴提问" placeholder="围绕当前内容提问…" rows={3} value={session?.pageState.draft ?? ''} disabled={!session || session.status !== 'ready'} onChange={event => { setError(''); session?.updateDraft(event.target.value); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; compositionEnded.current = Date.now(); }} onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current && event.keyCode !== 229 && Date.now() - compositionEnded.current > 50) { event.preventDefault(); send(); }
       }} />

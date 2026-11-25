@@ -94,7 +94,7 @@ export function NoteAssistant({ bridge }: { bridge: NoteEditorBridge }) {
     <aside id={`note-companion-${noteId}`} className="note-companion" aria-label="梳理助手" hidden={!open}>
       <header className="note-companion-header"><span className="note-companion-badge" aria-hidden="true"><Sparkles size={15} /></span><div><strong>梳理助手</strong><small>围绕当前笔记与选区对话</small></div></header>{protectedNote(noteId) && <p className="notes-hint">发送提问会将笔记正文及引用发送给当前所选模型。</p>}
       {error && <div role="alert" className="notes-error">{error}{!discussion && <button type="button" onClick={() => void load().catch(e => setError((e as Error).message))}>重新读取</button>}</div>}
-      {!discussion && !error && <div className="note-companion-loading" role="status"><p className="notes-hint">正在读取对话…</p></div>}
+      {!discussion && !error && <div className="note-companion-loading loading-reveal" role="status"><p className="notes-hint">正在读取对话…</p></div>}
       {discussion && started && <NoteThread discussion={discussion} visible={open && bridge.active} quote={quote} clearQuote={() => changeQuote(null)} snapshot={snapshot} />}
     </aside>
   </div>;

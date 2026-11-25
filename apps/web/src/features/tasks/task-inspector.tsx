@@ -175,7 +175,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
     <dl className="task-exec-list">
       {/* 现行执行方式无需用户关注；只有旧原生隔离方式影响恢复，才单独说明。 */}
       {run && run.executionMode !== 'workspace' && <div><dt>执行方式</dt><dd>旧原生隔离方式：保留原记录，恢复前需先核对停止。</dd></div>}
-      <div><dt>执行目录</dt><dd>{task.humanOnly ? '无需 Agent 执行目录' : run?.directory?.path ? <code className="task-exec-path">{run.directory.path}</code> : detail ? '尚未准备' : '读取中…'}</dd></div>
+      <div><dt>执行目录</dt><dd>{task.humanOnly ? '无需 Agent 执行目录' : run?.directory?.path ? <code className="task-exec-path">{run.directory.path}</code> : detail ? '尚未准备' : <span className="loading-reveal">读取中…</span>}</dd></div>
       {/* 每轮启动时固定下来的附件版本：只列出带附件的轮次（保留原轮次编号），都没有附件时整块不显示；最近一轮默认展开。 */}
       {inputRuns.some((item) => item.inputSnapshot!.attachments.length) && <div><dt>每轮启动时的附件</dt><dd><section className="task-input-history" aria-label="每轮启动时的附件">{inputRuns.map((item, index) => ({ item, round: inputRuns.length - index })).filter(({ item }) => item.inputSnapshot!.attachments.length).map(({ item, round }, index) => {
         const files = item.inputSnapshot!.attachments;
@@ -207,7 +207,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
           {relations}
           {report}
           {outputs}
-          {!detail && !error && <p className="task-muted" role="status">正在读取任务详情…</p>}
+          {!detail && !error && <p className="task-muted loading-reveal" role="status">正在读取任务详情…</p>}
           {activity}
         </div>
         <aside className="task-page-side" aria-label="任务信息">
@@ -242,7 +242,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
     {goal}
     {report}
     {outputs}
-    {!detail && !error && <p className="task-muted" role="status">正在读取任务详情…</p>}
+    {!detail && !error && <p className="task-muted loading-reveal" role="status">正在读取任务详情…</p>}
     <section className="task-props" aria-label="任务属性">
       <dl className="task-prop-grid">
         <div className="task-prop-cell"><dt>处理方</dt><dd>{handler}</dd></div>

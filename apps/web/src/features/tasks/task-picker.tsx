@@ -46,7 +46,7 @@ export function TaskPicker({ label, projectId, excludeIds, candidateFor, relatio
         return <button type="button" key={id} className="task-picker-option" aria-label={`选择${label}：${task.title}（${id}）`} onClick={() => onPick(task)}><strong>{task.title}</strong><small>{taskLabel(task)} · {id}</small></button>;
       })}
     </div>
-    {result.loading && <p role="status">正在读取候选任务…</p>}
+    {result.loading && <p role="status" className="loading-reveal">正在读取候选任务…</p>}
     {result.error && <p role="alert">{result.error}<button type="button" className="inline-link" onClick={() => void result.reader?.refresh()}>重试候选查询</button></p>}
     {!result.loading && !result.error && !result.ids.length && <p>没有可选的同项目任务</p>}
     {result.nextOffset !== null && <button type="button" className="inline-link" disabled={result.loading} onClick={() => void result.reader?.refresh(true)}>加载更多候选任务</button>}

@@ -1,6 +1,6 @@
 import { McpScope } from '../mcp/mcp-scope.js';
 import { Bot, Check, LoaderCircle, Lock, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AGENT_DESCRIPTION_MAX_LENGTH, AGENT_INSTRUCTIONS_MAX_LENGTH, AGENT_NAME_MAX_LENGTH, COORDINATOR_TOOL_GROUPS, DEFAULT_AGENT_ID,
   internalToolDisplay, type Agent, type AgentModelState, type ModelSettingsSnapshot, type UpdateAgent,
@@ -59,8 +59,8 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
   if (agents === null) {
     return (
       <div className="management-page-state" data-management-page="agents" aria-live="polite">
-        <LoaderCircle className="spin" aria-hidden="true" />
-        <p>正在读取智能体</p>
+        <LoaderCircle className="spin loading-reveal" aria-hidden="true" />
+        <p className="loading-reveal">正在读取智能体</p>
         <button type="button" className="secondary-button" onClick={reloadAgents}><RefreshCw aria-hidden="true" />重试</button>
       </div>
     );
@@ -128,9 +128,9 @@ function groupCoordinatorTools(tools: readonly string[]): { label: string; purpo
 }
 
 /** 协调者当前所用模型：跟随 Multivac 对话的选模，读取中时给出占位。 */
-function useCoordinatorModelLabel(): string {
+function useCoordinatorModelLabel(): ReactNode {
   const data = useAssistantSession()?.model.data;
-  if (!data) return '读取中…';
+  if (!data) return <span className="loading-reveal">读取中…</span>;
   const { selection } = data;
   const option = selection.profileId ? data.options.find((item) => item.profileId === selection.profileId) : undefined;
   const name = option?.displayName ?? `${selection.provider}/${selection.modelId}`;

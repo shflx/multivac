@@ -185,7 +185,7 @@ export function ProjectResources({ project, active, onCount }: { project: Projec
       {notice && <p className={notice.error ? 'resources-notice error' : 'resources-notice'} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
       {loadError && <p className="form-error" role="alert">{loadError}</p>}
 
-      {list === null && !loadError && <p className="resources-empty" role="status"><LoaderCircle className="spin" aria-hidden="true" />正在读取资料…</p>}
+      {list === null && !loadError && <p className="resources-empty loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" />正在读取资料…</p>}
       {list !== null && resources.length === 0 && (
         <div className="resources-empty">
           <strong>还没有资料</strong>

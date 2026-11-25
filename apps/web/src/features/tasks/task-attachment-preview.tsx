@@ -27,7 +27,7 @@ export function TaskAttachmentPreview({ attachment, url }: { attachment: TaskAtt
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [url, attachment.capability]);
   return <div className="task-attachment-preview" aria-label={`预览：${attachment.name}`}>
-    {loading && <p role="status">正在读取预览…</p>}{error && <p role="alert">{error}</p>}
+    {loading && <p role="status" className="loading-reveal">正在读取预览…</p>}{error && <p role="alert">{error}</p>}
     {image && <img src={image} alt={attachment.name} />}{!loading && !error && attachment.capability === 'text' && <pre>{text}</pre>}
   </div>;
 }

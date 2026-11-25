@@ -116,7 +116,7 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
             <button className="secondary-button" onClick={() => void load()}><RefreshCw aria-hidden="true" />重试</button>
           </>
         ) : (
-          <><LoaderCircle className="spin" aria-hidden="true" /><p>正在读取归档</p></>
+          <><LoaderCircle className="spin loading-reveal" aria-hidden="true" /><p className="loading-reveal">正在读取归档</p></>
         )}
       </div>
     );

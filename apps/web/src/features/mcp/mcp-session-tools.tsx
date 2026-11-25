@@ -179,7 +179,7 @@ export function McpSessionTools({ sessionId, disabled }: { sessionId: string; di
       <div className="mcp-session-heading"><strong>MCP 工具</strong>{services.length > 0 && <span>{services.filter(service => service.status === 'ready').length} / {services.length} 可用</span>}</div>
       {error && <p className="mcp-session-error" role="alert"><CircleAlert aria-hidden="true" />{error}</p>}
       <div className="mcp-session-list">
-        {loading && !services.length && <p className="mcp-session-empty"><LoaderCircle className="spin" aria-hidden="true" />正在读取…</p>}
+        {loading && !services.length && <p className="mcp-session-empty loading-reveal"><LoaderCircle className="spin" aria-hidden="true" />正在读取…</p>}
         {usable.map(renderService)}
         {/* 不可用的服务默认折叠为一行，需要时再展开查看原因。 */}
         {unavailable.length > 0 && <button type="button" className="mcp-session-group" aria-expanded={showUnavailable} onClick={() => setShowUnavailable(value => !value)}>

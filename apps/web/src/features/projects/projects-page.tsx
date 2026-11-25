@@ -129,8 +129,8 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
           </>
         ) : (
           <>
-            <LoaderCircle className="spin" aria-hidden="true" />
-            <p>正在读取项目</p>
+            <LoaderCircle className="spin loading-reveal" aria-hidden="true" />
+            <p className="loading-reveal">正在读取项目</p>
           </>
         )}
       </div>

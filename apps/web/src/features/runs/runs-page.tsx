@@ -37,7 +37,7 @@ export function RunsPage({ active, onOpenTask, onOpenSession, children }: {
     {error && <p role="alert">{error} <button className="secondary-button compact" onClick={() => void store.refresh()}>重试</button></p>}
     {failure && <p role="alert">{failure}</p>}
     <section className="run-section" aria-label="任务会话" aria-busy={loading}>
-      <div className="run-section-heading"><h2>任务会话</h2><span>{data ? `${data.counts.running} 个执行中` : '读取中…'}</span></div>
+      <div className="run-section-heading"><h2>任务会话</h2><span>{data ? `${data.counts.running} 个执行中` : <span className="loading-reveal">读取中…</span>}</span></div>
       {data?.items.filter(item => activeRunStates.has(item.state)).map((item) => <article key={item.taskId} className={`run-row ${item.anomaly ? 'stalled' : ''}`}>
         {item.anomaly ? <CircleAlert className="run-row-mark" aria-hidden="true" /> : <LoaderCircle className="run-row-mark running spin" aria-hidden="true" />}
         <div className="run-row-main">

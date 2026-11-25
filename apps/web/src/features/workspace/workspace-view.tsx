@@ -720,8 +720,8 @@ export function WorkspaceView({
             </>
           ) : (
             <>
-              <LoaderCircle className="spin" aria-hidden="true" />
-              <p>正在读取工作区会话</p>
+              <LoaderCircle className="spin loading-reveal" aria-hidden="true" />
+              <p className="loading-reveal">正在读取工作区会话</p>
             </>
           )}
         </div>
@@ -751,7 +751,7 @@ export function WorkspaceView({
           ) : isTerminalKey(id) ? (() => {
             const record = liveTerminals.find((item) => terminalKey(item.terminalId) === id);
             return record ? (
-              <Suspense key={id} fallback={<div className="workspace-empty"><LoaderCircle className="spin" aria-hidden="true" /><p>正在加载终端</p></div>}>
+              <Suspense key={id} fallback={<div className="workspace-empty loading-reveal"><LoaderCircle className="spin" aria-hidden="true" /><p>正在加载终端</p></div>}>
                 <LazyTerminalView
                   record={record}
                   visible={active}

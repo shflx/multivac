@@ -24,7 +24,7 @@ export function ArtifactPreview({ versionId, url = `/api/artifacts/${encodeURICo
     return () => { active = false; };
   }, [url]);
   if (error) return <p role="alert" className="proposal-error">{error}</p>;
-  if (!value) return <p className="muted">正在读取成果…</p>;
+  if (!value) return <p className="muted loading-reveal">正在读取成果…</p>;
   const { version } = value;
 
   return <div className="task-artifact-preview">

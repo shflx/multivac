@@ -45,7 +45,7 @@ export function TaskSessionView({ sessionId, active, onReturn, onManageModels, o
       onActivate={() => undefined} onFocusMode={() => undefined} onReturnToParallel={onReturn}
       onManageModels={onManageModels} onHandToMultivac={onHandToMultivac}
     /> : <div className="workspace-empty">
-      <h2>任务会话</h2><p role={error || sessions ? 'alert' : 'status'}>{error || (sessions ? '任务会话不存在或已归档。' : '正在读取任务会话…')}</p>
+      <h2>任务会话</h2><p role={error || sessions ? 'alert' : 'status'}>{error || (sessions ? '任务会话不存在或已归档。' : <span className="loading-reveal">正在读取任务会话…</span>)}</p>
       <button type="button" className="secondary-button" onClick={onReturn}>返回工作区</button>
     </div>}
   </section>;

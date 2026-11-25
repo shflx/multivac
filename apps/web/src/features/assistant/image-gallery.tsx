@@ -15,7 +15,7 @@ function ImageThumbnail({ source, open }: { source: ImageSource; open: () => voi
   return <span className="message-image-item" data-entry-id={source.entryId}>
     <button type="button" className="message-image" aria-label={`查看图片 ${source.alt}`} disabled={status !== 'ready'} onClick={open}>
       <img key={attempt} src={content.url} alt={source.alt} loading="lazy" referrerPolicy="no-referrer" onLoad={() => setStatus('ready')} onError={() => setStatus('error')} />
-      {status === 'loading' && <span role="status"><LoaderCircle size={16} className="spin" />加载中</span>}
+      {status === 'loading' && <span role="status" className="loading-reveal"><LoaderCircle size={16} className="spin" />加载中</span>}
     </button>
     {status === 'error' && <span className="image-load-error" role="alert">图片不可用<button type="button" title="重新加载图片" aria-label="重新加载图片" onClick={() => { setStatus('loading'); setAttempt(value => value + 1); }}><RefreshCw size={14} /></button></span>}
   </span>;

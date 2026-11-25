@@ -153,8 +153,8 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
           </>
         ) : (
           <>
-            <LoaderCircle className="spin" aria-hidden="true" />
-            <p>正在读取偏好</p>
+            <LoaderCircle className="spin loading-reveal" aria-hidden="true" />
+            <p className="loading-reveal">正在读取偏好</p>
           </>
         )}
       </div>

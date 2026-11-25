@@ -132,7 +132,7 @@ export function ProjectDirectoryPicker({ project, resources, onAdded, onCancel }
               <button type="button" className="icon-button" aria-label="重新读取目录" title="重试" onClick={() => setRetry((value) => value + 1)}><RefreshCw /></button>
             </p>
           ) : !listing ? (
-            <p className="directory-picker-empty" role="status"><LoaderCircle className="spin" aria-hidden="true" />{searching ? '正在搜索…' : '正在读取目录…'}</p>
+            <p className="directory-picker-empty loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" />{searching ? '正在搜索…' : '正在读取目录…'}</p>
           ) : (
             <>
               <ul aria-label={searching ? '搜索结果' : '目录内容'}>

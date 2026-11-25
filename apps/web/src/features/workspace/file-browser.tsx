@@ -27,7 +27,7 @@ function DirectoryBranch({ sessionId, root, path, query, selected, onSelect, exp
   }, [sessionId, root, path, query, retry]);
   // 读取、空目录、失败与上限说明都以树内紧凑行呈现，与子项同一缩进。
   if (error) return <div className="browser-tree-note error" role="alert"><span>{error}</span><button className="icon-button" aria-label="重试目录读取" title="重试" onClick={() => setRetry(retry + 1)}><RefreshCw /></button></div>;
-  if (!listing) return <p className="browser-tree-note" role="status"><LoaderCircle className="spin" aria-hidden="true" />正在读取…</p>;
+  if (!listing) return <p className="browser-tree-note loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" />正在读取…</p>;
   return <><ul className="browser-tree">{listing.entries.map((entry) => <li key={entry.path}>
     <FileActions sessionId={sessionId} root={root} path={entry.path} kind={entry.kind} onNotice={onNotice}><button type="button" title={`${root}/${entry.path}`} aria-current={selected === entry.path ? 'true' : undefined}
       {...(entry.kind === 'directory' ? { 'aria-expanded': expanded.includes(entry.path) } : {})}

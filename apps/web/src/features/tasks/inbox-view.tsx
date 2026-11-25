@@ -115,7 +115,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
       {!mobile && <button className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>}
     </header> : <ManagementPageActions><span className="inbox-pending-count">{state.pendingCount} 项待处理</span></ManagementPageActions>}
     {state.inboxError && <div role="alert" className="inbox-error">{state.inboxError}<button className="inline-link" onClick={() => void state.store?.refreshInbox().catch(() => undefined)}>重新读取</button></div>}
-    {!state.loaded && !state.inboxError && <p className="inbox-loading" role="status">正在读取 Inbox…</p>}
+    {!state.loaded && !state.inboxError && <p className="inbox-loading loading-reveal" role="status">正在读取 Inbox…</p>}
     {mobile && <div role="status" className={receipt ? 'mobile-inbox-receipt' : 'sr-only'}>{receipt}</div>}
     <div className="inbox-layout">
       <section className="inbox-list" aria-label="待处理事项" hidden={compact && detailOpen}>

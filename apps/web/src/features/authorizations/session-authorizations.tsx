@@ -88,7 +88,7 @@ function SessionHistory({ sessionId, visible }: { sessionId: string; visible: bo
   }, [visible, load]);
 
   if (error) return <p className="form-error grant-error" role="alert">最近的授权请求读取失败：{error}<button className="inline-link" onClick={() => void load()}>重试</button></p>;
-  if (requests === null) return <p className="section-hint grant-empty" aria-live="polite">正在读取最近的授权请求…</p>;
+  if (requests === null) return <p className="section-hint grant-empty loading-reveal" aria-live="polite">正在读取最近的授权请求…</p>;
   if (requests.length === 0) {
     return (
       <p className="section-hint grant-empty">

@@ -71,7 +71,7 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
   return <div className="web-settings-panel" data-web-settings>
     <SettingsCard title="网页搜索与读取"
       description="让 Multivac 搜索最新信息、读取你提供的网页链接，对全局 Multivac、工作会话和后台任务生效。查询与链接会发送给所选服务商。">
-      {!snapshot ? <div className="web-settings-state" aria-live="polite">{error || '正在读取网页配置…'}{error && <button className="secondary-button" onClick={() => void load()}>重试</button>}</div> : <>
+      {!snapshot ? <div className="web-settings-state" aria-live="polite">{error || <span className="loading-reveal">正在读取网页配置…</span>}{error && <button className="secondary-button" onClick={() => void load()}>重试</button>}</div> : <>
         {locked && <p className="web-settings-locked" role="status"><Info aria-hidden="true" />当前由环境变量配置。若要在此修改，请先移除网页环境变量并重启服务。</p>}
         <SettingsRow label="启用网页能力" hint="保存后即时生效。关闭后不再发起新的网页请求。">
           <button type="button" role="switch" aria-label="启用网页能力" className="preference-switch" aria-checked={enabled} disabled={disabled}

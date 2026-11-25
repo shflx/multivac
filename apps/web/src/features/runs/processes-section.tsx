@@ -161,7 +161,7 @@ export function ProcessesSection({ active, onOpenTask, onOpenSession }: { active
         {logOpen && <div className="process-log-box">
           {logError && <p className="process-log-notice" role="alert">{logError}</p>}
           {log?.truncated && <p className="process-log-notice">较早日志已截断，仅显示最近的完整行。</p>}
-          <pre className="process-log" aria-label={`${item.name} 日志尾部`}>{log?.text || (log ? '尚无完整日志行。' : '正在读取日志…')}</pre>
+          <pre className="process-log" aria-label={`${item.name} 日志尾部`}>{log?.text || (log ? '尚无完整日志行。' : <span className="loading-reveal">正在读取日志…</span>)}</pre>
         </div>}
       </article>;
     })}

@@ -356,8 +356,8 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
   if (!state.loaded) {
     return (
       <div className="management-page-state" data-management-page="skills" aria-live="polite">
-        <LoaderCircle className="spin" aria-hidden="true" />
-        <p role="status">正在读取 Skill</p>
+        <LoaderCircle className="spin loading-reveal" aria-hidden="true" />
+        <p role="status" className="loading-reveal">正在读取 Skill</p>
       </div>
     );
   }
@@ -457,7 +457,7 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
         ) : !detail ? (
           <div className="management-page-state skills-detail-state" aria-live="polite">
             <LoaderCircle className="spin" aria-hidden="true" />
-            <p role="status">正在读取详情…</p>
+            <p role="status" className="loading-reveal">正在读取详情…</p>
           </div>
         ) : (
           <SkillDetail
@@ -890,7 +890,7 @@ function SkillDetail(props: {
                   <Folder aria-hidden="true" />
                   <span id={labelId}>{w.project!.name}</span>
                   {/* 开关已表达可发现，只在读取中或已隐藏时补充文字。 */}
-                  {(!value || value.hidden) && <small>{value ? '已隐藏' : '读取中…'}</small>}
+                  {(!value || value.hidden) && <small>{value ? '已隐藏' : <span className="loading-reveal">读取中…</span>}</small>}
                   <button
                     type="button"
                     role="switch"

@@ -110,7 +110,7 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
         }}>
           <div className="message-stream">
             {error && <p className="subagent-session-state" role="alert">{error}</p>}
-            {!page && !error && <p className="subagent-session-state" role="status">正在读取过程…</p>}
+            {!page && !error && <p className="subagent-session-state loading-reveal" role="status">正在读取过程…</p>}
             {page && !page.available && <p className="subagent-session-state" role="status">过程暂时不可读；未重新启动执行。</p>}
             {timeline.input && <DelegationInput entry={timeline.input} item={item} />}
             {timeline.trace && <ToolExecutionGroup records={timeline.records} trace={timeline.trace} replyVisible={!!timeline.reply} />}

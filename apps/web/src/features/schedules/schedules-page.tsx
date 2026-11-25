@@ -159,7 +159,7 @@ export function SchedulesPage({ active, onSession, onInbox }: { active: boolean;
 
     <div className={`schedule-layout ${selected ? 'inspecting' : ''}`}>
       <section className="schedule-list" aria-label="安排列表">
-        {!groups && (error ? <p className="schedule-empty">安排尚未读取，请点击“刷新安排”重试。</p> : <p className="schedule-empty" role="status">正在读取安排…</p>)}
+        {!groups && (error ? <p className="schedule-empty">安排尚未读取，请点击“刷新安排”重试。</p> : <p className="schedule-empty loading-reveal" role="status">正在读取安排…</p>)}
         {groups && GROUPS.every((group) => !groups[group.id].total) && <div className="schedule-empty"><CalendarClock aria-hidden="true" /><strong>{query || kind !== 'all' ? '没有符合筛选的安排' : '还没有定时安排'}</strong><p>可以在这里新建，也可以直接对 Multivac 说“每个工作日早上 9 点检查依赖安全公告”。</p></div>}
         {groups && GROUPS.filter((group) => groups[group.id].total > 0).map((group) => {
           const list = groups[group.id];
@@ -177,7 +177,7 @@ export function SchedulesPage({ active, onSession, onInbox }: { active: boolean;
 
       {selected && (current ? <ScheduleDetailView detail={current} locked={locked} historyOffset={historyOffset} onHistory={setHistoryOffset} onClose={() => select(null)}
         onEdit={() => openEditor(current.schedule)} onControl={(operation) => void control(current.schedule, operation, !!current.active)} onSession={onSession} onInbox={onInbox} />
-        : <section className="schedule-detail schedule-detail-empty" aria-label="安排详情"><p role="status">正在读取安排详情…</p></section>)}
+        : <section className="schedule-detail schedule-detail-empty" aria-label="安排详情"><p role="status" className="loading-reveal">正在读取安排详情…</p></section>)}
     </div>
 
     {editor && context && <ScheduleEditor key={editor.key} schedule={editor.schedule} context={context} disabled={locked} onSave={save} onClose={() => setEditor(null)} />}

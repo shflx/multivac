@@ -36,7 +36,7 @@ export function NotePasswordCard() {
     finally { setBusy(false); }
   }
   return <SettingsCard title="笔记" description="加密笔记共用一个密码，逐篇加密，在当前窗口逐篇解锁。">
-    <SettingsRow label="笔记密码" hint={loadError || (configured === null ? '正在读取…' : configured ? '已设置。忘记密码无法恢复已加密的笔记。' : '尚未设置。加密笔记前需要先设置。')}
+    <SettingsRow label="笔记密码" hint={loadError || (configured === null ? <span className="loading-reveal">正在读取…</span> : configured ? '已设置。忘记密码无法恢复已加密的笔记。' : '尚未设置。加密笔记前需要先设置。')}
       details="解锁后 15 分钟无操作、刷新或关闭窗口会重新锁定；修改密码后所有窗口需重新解锁。">
       {notice && <span className="preference-value" role="status">{notice}</span>}
       <button type="button" className="secondary-button" disabled={configured === null} onClick={() => { setNotice(''); setOpen(true); }}>{configured ? '修改密码' : '设置密码'}</button>

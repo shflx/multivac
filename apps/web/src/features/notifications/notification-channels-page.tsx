@@ -41,7 +41,7 @@ export function NotificationChannelsPage({ active }: { active: boolean }) {
   return <div className="notification-channels-page" data-management-page="notifications">
     <p>提醒到期时，除了 Inbox，还可以把提醒文本同步发到已启用的渠道。</p>
     {error && <p role="alert" className="form-error">{error}<button className="secondary-button" onClick={() => void load()}>刷新渠道</button></p>}
-    {!channels && !error && <p role="status">正在读取通知渠道…</p>}
+    {!channels && !error && <p role="status" className="loading-reveal">正在读取通知渠道…</p>}
     {channels?.map(channel => <ChannelSettings key={channel.id} channel={channel} active={active} reload={load} />)}
   </div>;
 }

@@ -86,7 +86,7 @@ export function GrantList({ owner, visible, label, empty, fallbackFocus }: {
   return (
     <>
       {grants === null ? (
-        !error && <p className="section-hint grant-empty" aria-live="polite">正在读取记住的授权…</p>
+        !error && <p className="section-hint grant-empty loading-reveal" aria-live="polite">正在读取记住的授权…</p>
       ) : grants.length > 0 ? (
         <GrantRows grants={grants} label={label} revoke={revoke} fallbackFocus={fallbackFocus} />
       ) : (
@@ -114,7 +114,7 @@ export function SessionGrantsDisclosure({ sessionId, fallbackFocus }: {
   return (
     <div className="session-grants">
       {grants === null ? (
-        !error && <span className="session-grants-loading">正在读取本会话已允许的授权…</span>
+        !error && <span className="session-grants-loading loading-reveal">正在读取本会话已允许的授权…</span>
       ) : (
         <button
           type="button"

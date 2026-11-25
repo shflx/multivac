@@ -28,7 +28,7 @@ function ChildTasks({ taskId, onOpen }: { taskId: string; onOpen: (id: string) =
       if (!task || task.parentTaskId !== taskId) return null;
       return <li key={id}><RelationTaskButton task={task} onOpen={onOpen} /></li>;
     })}</ul>
-    {page.loading && <p role="status">正在读取子任务…</p>}
+    {page.loading && <p role="status" className="loading-reveal">正在读取子任务…</p>}
     {page.error && <p role="alert">{page.error}<button type="button" className="inline-link" onClick={() => void page.reader?.refresh()}>重试关系列表</button></p>}
     {!page.loading && !page.error && !page.ids.length && <p className="task-muted">暂无直属子任务</p>}
     {page.nextOffset !== null && <button type="button" className="inline-link" disabled={page.loading} onClick={() => void page.reader?.refresh(true)}>加载更多子任务</button>}

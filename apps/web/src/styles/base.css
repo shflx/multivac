@@ -4023,6 +4023,16 @@ svg {
   to { transform: rotate(360deg); }
 }
 
+/* 被动读取提示：本机读取多在瞬间完成，前 400ms 保持透明不闪现，读得慢才淡入。
+ * 元素始终占位且文字留在读屏与状态区中，出现时不推动布局。 */
+.loading-reveal { animation: loading-reveal 160ms ease-out 400ms backwards; }
+
+@keyframes loading-reveal {
+  from { opacity: 0; }
+}
+/* 旋转图标同时延迟出现，两段动画都要保留。 */
+.spin.loading-reveal { animation: spin 900ms linear infinite, loading-reveal 160ms ease-out 400ms backwards; }
+
 @media (max-width: 640px) {
   .assistant-conversation {
     width: 100%;
@@ -7334,6 +7344,9 @@ svg {
   }
 
   .saved-mark { animation: saved-fade 1.6s ease forwards !important; }
+  /* 延迟出现不是动效，减少动效时仍保留，只去掉淡入。 */
+  .loading-reveal { animation: loading-reveal 1ms linear 400ms backwards !important; }
+  .spin.loading-reveal { animation: spin 1800ms linear infinite, loading-reveal 1ms linear 400ms backwards !important; }
   .run-status.succeeded { animation: run-status-fade 400ms ease-in 5600ms forwards !important; }
 
   :is(.task-panel, .task-panel-toolbar, .task-create-dialog) button:active:not(:disabled),

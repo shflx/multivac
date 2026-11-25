@@ -87,7 +87,7 @@ export function NoteVersions({ current, knownRevision, blocked, onRestore, onClo
         {page?.versions.map(item => <button type="button" key={item.revision} aria-current={selected === item.revision ? 'true' : undefined} disabled={restoring} onClick={() => setSelected(item.revision)}>
           <strong>v{item.revision}{item.revision === page.latestRevision && <small>当前</small>}</strong><time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleString('zh-CN')}</time><span>{item.title || '未命名笔记'}</span>
         </button>)}
-        {loading && <p role="status">正在读取版本…</p>}
+        {loading && <p role="status" className="loading-reveal">正在读取版本…</p>}
         {page?.nextBefore && <button type="button" className="note-versions-more" disabled={more || loading || restoring} onClick={() => void loadMore()}>{more ? '正在读取…' : '更早版本'}</button>}
       </nav>
       <section className="note-version-preview" aria-label="历史版本内容" key={selected}>

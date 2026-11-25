@@ -165,9 +165,9 @@ function rootClassName(variant: NonNullable<AssistantViewProps['variant']>): str
 function LoadingState() {
   return (
     <section className="assistant-state" aria-live="polite">
-      <LoaderCircle className="spin" aria-hidden="true" />
-      <h1>正在恢复会话</h1>
-      <p>正在读取上次的对话进度和页面状态。</p>
+      <LoaderCircle className="spin loading-reveal" aria-hidden="true" />
+      <h1 className="loading-reveal">正在恢复会话</h1>
+      <p className="loading-reveal">正在读取上次的对话进度和页面状态。</p>
     </section>
   );
 }

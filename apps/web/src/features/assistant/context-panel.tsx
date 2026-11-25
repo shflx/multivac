@@ -120,7 +120,7 @@ export function ContextPanel({ context }: { context: SessionContext }) {
         <div className="context-meter" role="meter" aria-label="上下文占用" aria-valuemin={0} aria-valuemax={100}
           aria-valuenow={ratio === null ? undefined : Math.round(Math.min(ratio, 1) * 100)}><span style={{ width: ratio === null ? 0 : percent(ratio, 1) }} /></div>
         <p className="context-meta" title={current.model ? `${current.model.provider} / ${current.model.modelId}` : undefined}>{meta}</p>
-      </> : <p className="context-meta">正在读取…</p>}
+      </> : <p className="context-meta loading-reveal">正在读取…</p>}
       {note && <p className="context-note" role={context.error ? 'alert' : undefined}>{note}</p>}
       {/* 只展示仍在影响 /compact 可用性的操作；已结束的结果在输入区反馈过即可。 */}
       {operation && (operation.status === 'running' || operation.status === 'reconciliation-required') &&

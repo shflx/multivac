@@ -88,7 +88,7 @@ export function TaskAttachments({ taskId, draftId, editable = false, disabled = 
       <div className="task-attachments-heading"><h3>输入附件</h3>{(items.length > 0 || uploads.length > 0) && <span>{items.length} / {MAX_FILES}</span>}</div>
       <p className="task-attachments-hint">{LIMIT_HINT}</p>
     </>}
-    {loading && <p className="task-muted" role="status">正在读取附件…</p>}
+    {loading && <p className="task-muted loading-reveal" role="status">正在读取附件…</p>}
     {!loading && !items.length && !uploads.length && !error && !editable && <p className="task-muted">暂无附件</p>}
     {(items.length > 0 || uploads.length > 0) && <ul className="task-attachment-list">
       {items.map(item => {

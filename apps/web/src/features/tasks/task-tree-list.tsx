@@ -50,7 +50,7 @@ export function TaskTreeList({ visible, selected, projectName, summary, status, 
           {status(task)}{actions(task)}
         </div>
         {!row.depth && task.parentTaskId && !presentedIds.has(task.parentTaskId) && <div className="task-tree-parent"><button type="button" className="inline-link" onClick={() => onOpen(task.parentTaskId!)}>父任务：{cache.get(task.parentTaskId)?.title ?? (facts?.parent?.taskId === task.parentTaskId ? facts.parent.title : task.parentTaskId)}</button></div>}
-        {page && <div className="task-tree-page">{page.loading && <span role="status">正在读取子任务…</span>}{page.error && <span role="alert">{page.error}<button type="button" className="inline-link" onClick={() => void query?.refresh()}>重试子任务</button></span>}
+        {page && <div className="task-tree-page">{page.loading && <span role="status" className="loading-reveal">正在读取子任务…</span>}{page.error && <span role="alert">{page.error}<button type="button" className="inline-link" onClick={() => void query?.refresh()}>重试子任务</button></span>}
           {page.nextOffset !== null && <button type="button" className="inline-link" disabled={page.loading} aria-label={`加载更多子任务：${task.title}`} onClick={() => void query?.refresh(true)}>加载更多子任务（{page.ids.length} / {page.total}）</button>}
           {!page.loading && !page.error && !page.total && <span className="task-muted">暂无直属子任务</span>}
         </div>}
