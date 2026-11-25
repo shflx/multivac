@@ -112,7 +112,7 @@ export function SchedulesPage({ active, onSession, onInbox }: { active: boolean;
     try {
       const receipt = await api.reconcileSchedule(pending.body.commandId);
       if (receipt.saved) { clearPending(); setEditor(null); if (receipt.result) setSelected(receipt.result.scheduleId); await refresh(); }
-      else { setUnsavedCommand(true); setError('尚无原命令回执。可再核对，或使用原命令身份重试。'); }
+      else { setUnsavedCommand(true); setError('尚未查到上次操作的结果。可以再核对，或重试原命令（不会重复执行）。'); }
     } catch (cause) { setError(message(cause)); } finally { lock.current = false; setBusy(false); }
   }
   async function save(draft: ScheduleDraft) {

@@ -204,7 +204,7 @@ function ChannelSettings({ channel, active, reload }: { channel: NotificationCha
           </summary>
           {record.diagnostic && <p>{record.diagnostic}</p>}
           <dl><dt>本地编号</dt><dd>{record.localMessageId}</dd><dt>外发期限</dt><dd>{date(record.expiresAt)}</dd>
-            <dt>尝试次数</dt><dd>{record.attempts}</dd><dt>绑定代次</dt><dd>{record.bindingGeneration}</dd>
+            <dt>尝试次数</dt><dd>{record.attempts}</dd><dt title="每次重新绑定账号后加一，用于区分投递发生在哪次绑定下">绑定序号</dt><dd>{record.bindingGeneration}</dd>
             {record.serverMessageId && <><dt>服务端编号</dt><dd>{record.serverMessageId}</dd></>}
           </dl>
         </details>)}

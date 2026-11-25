@@ -167,7 +167,7 @@ function LoadingState() {
     <section className="assistant-state" aria-live="polite">
       <LoaderCircle className="spin" aria-hidden="true" />
       <h1>正在恢复会话</h1>
-      <p>读取 Multivac 的 active branch 和页面现场。</p>
+      <p>正在读取上次的对话进度和页面状态。</p>
     </section>
   );
 }
