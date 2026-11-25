@@ -198,6 +198,16 @@
 .task-filter-option:disabled > svg { color: var(--faint); }
 .task-filter-option-copy { display: flex; flex-direction: column; gap: 2px; }
 .task-filter-option-copy small { color: var(--muted); font-size: var(--t-xs); font-weight: 400; }
+/* 挂到页面根部的菜单要盖过弹层与确认卡（最高 z-index 200），仍低于图片预览。 */
+body > .task-filter-menu { z-index: 1000; }
+/* 紧凑字段：代替原生下拉，高度与边框同原生下拉，宽度随所在容器。 */
+/* 常放在加粗的字段标签里，字重复位到正文。 */
+.compact-select { font-weight: 400; }
+.compact-select .task-filter-trigger { height: 28px; padding: 0 9px; gap: 6px; border-color: var(--line-strong); border-radius: var(--r-sm); }
+.compact-select .task-filter-trigger > svg:first-child { flex-basis: 14px; width: 14px; height: 14px; }
+.compact-select .task-filter-value { min-width: 0; max-width: none; margin-left: 0; }
+.compact-select .task-filter-trigger:disabled { background: var(--n-50); color: var(--faint); cursor: default; }
+.compact-select .task-filter-trigger:disabled > svg { color: var(--n-400); }
 .task-filter-option.divider { margin-top: 9px; position: relative; }
 .task-filter-option.divider::before { content: ''; position: absolute; top: -5px; left: 3px; right: 3px; height: 1px; background: var(--line); }
 .task-filter-option > svg.info { color: var(--info); }
@@ -480,7 +490,8 @@ select {
 }
 
 /*
- * 下拉框统一外观：去掉原生样式，右侧画与图标体系一致的 chevron（颜色同 --muted，禁用时同 --n-400）。
+ * 原生下拉框兜底外观。界面中的下拉统一用自绘的 TaskFilter（features/tasks/task-filter.tsx），这里只防止遗漏时露出系统样式。
+ * 去掉原生样式，右侧画与图标体系一致的 chevron（颜色同 --muted，禁用时同 --n-400）。
  * 组件只按需调整尺寸、边框与底色；改底色请用 background-color，不要用 background 简写，否则会清掉箭头；
  * 改内边距时右侧至少留 24px 给箭头。
  */

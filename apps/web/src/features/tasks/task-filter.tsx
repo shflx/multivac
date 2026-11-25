@@ -5,13 +5,17 @@ import { createPortal } from 'react-dom';
 /** count 为该选项下的条目数，显示在选项右侧，不进入触发器。 */
 export type TaskFilterOption = { id: string; label: string; description?: string; disabled?: boolean; icon?: LucideIcon; divider?: boolean; tone?: string; count?: number | undefined };
 
-/** 项目与状态共用原型筛选菜单，支持方向键、首尾跳转与输入定位。 */
-export function TaskFilter({ label, name, icon: Icon, value, options, onChange, appearance = 'filter', disabled = false, floating = appearance === 'field', portal = false }: {
+/** 全站自绘下拉（筛选与表单字段共用，代替原生 select），支持方向键、首尾跳转与输入定位。 */
+export function TaskFilter({ label, name, icon: Icon, value, options, onChange, appearance = 'filter', disabled = false, floating = appearance === 'field', portal = false, className, describedBy, invalid }: {
   label: string; name: string; icon: LucideIcon; value: string;
   options: TaskFilterOption[]; onChange: (id: string) => void;
   appearance?: 'filter' | 'field'; disabled?: boolean; floating?: boolean;
   // 滚动与容器查询可能限制固定弹层；需要时挂到页面根部，其他选择器保留原来的层级。
   portal?: boolean;
+  /** 附加在外层的样式类，如紧凑字段 compact-select。 */
+  className?: string;
+  /** 表单行的说明与错误，与原生控件一样经触发器朗读。 */
+  describedBy?: string; invalid?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -33,7 +37,8 @@ export function TaskFilter({ label, name, icon: Icon, value, options, onChange, 
       const below = window.innerHeight - rect.bottom - 16;
       const above = rect.top - 16;
       const upward = below < 180 && above > below;
-      const width = Math.min(rect.width, window.innerWidth - 32);
+      // 紧凑触发器较窄，菜单至少留出可读宽度。
+      const width = Math.min(Math.max(rect.width, 200), window.innerWidth - 32);
       setMenuStyle({
         position: 'fixed', width, left: Math.max(16, Math.min(rect.left, window.innerWidth - width - 16)),
         top: upward ? 'auto' : rect.bottom + 8,
@@ -118,8 +123,8 @@ export function TaskFilter({ label, name, icon: Icon, value, options, onChange, 
     })}
   </div> : null;
 
-  return <div ref={root} className={`task-panel-filter ${appearance} ${appearance === 'filter' && value !== 'all' ? 'active' : ''} ${open ? 'open' : ''}`}>
-    <button ref={trigger} type="button" className="task-filter-trigger" disabled={disabled} aria-label={`${name}：${selected.label}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => open ? setOpen(false) : show()} onKeyDown={(event) => {
+  return <div ref={root} className={`task-panel-filter ${appearance} ${appearance === 'filter' && value !== 'all' ? 'active' : ''} ${open ? 'open' : ''} ${className ?? ''}`}>
+    <button ref={trigger} type="button" className="task-filter-trigger" disabled={disabled} aria-label={`${name}：${selected.label}`} aria-describedby={describedBy} aria-invalid={invalid || undefined} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => open ? setOpen(false) : show()} onKeyDown={(event) => {
       if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); show(); }
     }}><Icon aria-hidden="true" />{appearance === 'filter' && <span className="task-filter-label">{label}</span>}<span className="task-filter-value" title={selected.label}>{selected.label}</span><ChevronDown className="task-filter-chevron" aria-hidden="true" /></button>
     {menu && (portal && floating ? createPortal(menu, document.body) : menu)}
