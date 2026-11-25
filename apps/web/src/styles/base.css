@@ -7144,7 +7144,8 @@ svg {
 .image-draft-item .message-image-item { width: 100px; }
 .image-draft-item .message-image { height: 72px; }
 /* 图片预览沿用 prototypes 的深色沉浸式外观：顶栏放名称与缩放，前后切图放在画面两侧。 */
-.image-preview-overlay { position: fixed; inset: 0; z-index: 500; display: grid; grid-template-rows: auto minmax(0, 1fr); background: rgb(15 18 20 / 96%); color: #fff; backdrop-filter: blur(8px); }
+/* 图片预览可从全屏的子智能体会话（z-index 1800）里打开，层级须高于它。 */
+.image-preview-overlay { position: fixed; inset: 0; z-index: 1900; display: grid; grid-template-rows: auto minmax(0, 1fr); background: rgb(15 18 20 / 96%); color: #fff; backdrop-filter: blur(8px); }
 .image-preview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 12px 8px 18px; border-bottom: 1px solid rgb(255 255 255 / 8%); }
 .image-preview-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .image-preview-name { overflow: hidden; font-size: var(--t-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
