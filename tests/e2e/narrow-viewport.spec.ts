@@ -36,8 +36,9 @@ async function expectNotice(page: Page, surface: '管理' | '工作区'): Promis
   const region = notice(page, surface);
   await expect(region).toBeVisible();
   await expect(region.getByRole('heading', { level: 2 })).toHaveText(`${surface}请在桌面使用`);
-  await expect(region).toContainText('窄屏只保留日常层：和 Multivac 对话。并排、栈式深入和批量管理需要更宽的屏幕。');
-  await expect(region).not.toContainText(/Inbox|成果|读书/);
+  await expect(region).toContainText('窄屏可以和 Multivac 对话、处理待处理事项和读书。并排、栈式深入和批量管理需要更宽的屏幕。');
+  // 只写窄屏已开放的能力：查看成果尚未开放。
+  await expect(region).not.toContainText('成果');
   await expect(noticeHome(page, surface)).toBeVisible();
 }
 

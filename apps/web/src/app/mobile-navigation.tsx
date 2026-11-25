@@ -3,11 +3,12 @@ import { Inbox, MessageCircle } from 'lucide-react';
 import { useTaskRequests } from '../features/tasks/task-requests-provider.js';
 import './mobile-navigation.css';
 
-export function MobileNavigation({ inbox, onConversation, onInbox }: { inbox: boolean; onConversation: () => void; onInbox: () => void }) {
+/** current 为当前所在的底栏项；窄屏读书等不属于任何一项的页面传 null，两项都不高亮。 */
+export function MobileNavigation({ current, onConversation, onInbox }: { current: 'conversation' | 'inbox' | null; onConversation: () => void; onInbox: () => void }) {
   const { pendingCount } = useTaskRequests();
   return <nav className="mobile-navigation" aria-label="手机导航">
-    <button type="button" aria-current={!inbox ? 'page' : undefined} onClick={onConversation}><MessageCircle aria-hidden="true" />对话</button>
-    <button type="button" aria-current={inbox ? 'page' : undefined} onClick={onInbox}>
+    <button type="button" aria-current={current === 'conversation' ? 'page' : undefined} onClick={onConversation}><MessageCircle aria-hidden="true" />对话</button>
+    <button type="button" aria-current={current === 'inbox' ? 'page' : undefined} onClick={onInbox}>
       <Inbox aria-hidden="true" />待处理{pendingCount > 0 && <span className="mobile-pending-count">{pendingCount}</span>}
     </button>
   </nav>;

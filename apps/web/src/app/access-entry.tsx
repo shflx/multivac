@@ -114,7 +114,7 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
     <RemoteConversation active={!narrow || !open} narrow={narrow} />
     {narrow ? <>
       {open && <MobileInboxView {...inbox} active />}
-      <MobileNavigation inbox={open} onConversation={inbox.onClose} onInbox={() => { if (!open) show(); }} />
+      <MobileNavigation current={open ? 'inbox' : 'conversation'} onConversation={inbox.onClose} onInbox={() => { if (!open) show(); }} />
     </> : <InboxDrawer {...inbox} open={open} active={open} />}
   </div>;
 }

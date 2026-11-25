@@ -680,7 +680,7 @@ export function App() {
           {mobileInbox && <MobileInboxView active selected={inboxSelected} onSelect={setInboxSelected} detailOpen={inboxDetail} onDetail={setInboxDetail}
             scroll={inboxScroll} choices={inboxChoices} onClose={() => setInboxOpen(false)}
             onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />}
-          {narrow && <MobileNavigation inbox={mobileInbox} onConversation={() => { if (mobileInbox && assistantVisible) setInboxOpen(false); else void goHome(); }} onInbox={() => { if (!mobileInbox) openInboxDrawer(); }} />}
+          {narrow && <MobileNavigation current={mobileInbox ? 'inbox' : assistantVisible ? 'conversation' : null} onConversation={() => { if (mobileInbox && assistantVisible) setInboxOpen(false); else void goHome(); }} onInbox={() => { if (!mobileInbox) openInboxDrawer(); }} />}
           {!narrow && <InboxDrawer onExpand={() => { setInboxOpen(false); void openManagementPage('inbox'); }} open={inboxOpen} active={inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={inboxDetail} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => setInboxOpen(false)} onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />}
           {quickSwitcherOpen && !narrow && (workspaceVisible || showManagement) && (
             <QuickSwitcher management={showManagement} page={currentPage} view={workspaceView}
