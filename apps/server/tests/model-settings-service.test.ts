@@ -50,7 +50,7 @@ class TestCatalog implements ModelSettingsCatalog {
         available,
         authenticationType: available ? 'api_key' : null,
         reason: available ? null : 'AUTH_MISSING',
-        message: available ? null : 'Pi 当前未检测到有效认证。',
+        message: available ? null : '当前未检测到有效认证。',
       };
     });
     const resolvedModels = new Map(profiles.map((item) => [item.profileId, {
@@ -345,7 +345,7 @@ test('同 provider/modelId 的失效协议 profile 不能借用可用状态设�
                   available: false,
                   authenticationType: null,
                   reason: 'MODEL_NOT_FOUND' as const,
-                  message: 'Pi 当前目录中未找到该模型。',
+                  message: '内置目录中未找到该模型。',
                 }),
             resolvedModels: new Map(profiles.map((item) => [item.profileId, {
               protocol: item.protocol,

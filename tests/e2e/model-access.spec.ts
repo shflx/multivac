@@ -530,7 +530,7 @@ test('API Key 按钮随状态变化：未保存时只有“配置”，保存后
   // 检查规则收进标题旁的说明气泡，正文不常驻。
   await expect(page.locator('.model-check-section .section-hint')).toHaveCount(0);
   await expect(page.locator('.model-check-section .info-tip-bubble')).toHaveText(
-    '检查按已保存的配置实际连接一次，结果 5 分钟内有效；可用状态由 Pi 按配置与认证判断，不以检查结果为准。');
+    '检查按已保存的配置实际连接一次，结果 5 分钟内有效；可用状态按配置与认证自动判断，不以检查结果为准。');
   await check.click();
   await expect(state).toContainText('连接成功');
   await expect(state).toHaveClass(/ok/);

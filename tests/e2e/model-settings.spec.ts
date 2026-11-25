@@ -395,7 +395,7 @@ test('模型页按原型排版：页头添加、列表的“默认”标签与�
   // “配置”小节：单列 dl，协议写名称；配置 ID 与认证类型隔开放在下方，字号与上方一致。
   const config = page.locator('.model-section').filter({ has: page.getByRole('heading', { name: '配置', exact: true }) });
   await expect(config.locator('.model-metadata dt')).toHaveText(['提供方', '协议', '模型 ID', 'API 端点', '上下文窗口', '推理能力', '默认推理等级']);
-  await expect(config.locator('.model-metadata dd')).toHaveText(['fixture', 'OpenAI Responses', 'gpt-fixture', 'https://fixture.example/v1', '128,000 token（Pi 目录）', '支持（Pi 目录）', '未设置']);
+  await expect(config.locator('.model-metadata dd')).toHaveText(['fixture', 'OpenAI Responses', 'gpt-fixture', 'https://fixture.example/v1', '128,000 token（内置目录）', '支持（内置目录）', '未设置']);
   await expect(config.locator('.model-technical dt')).toHaveText(['配置 ID', '认证类型']);
   await expect(config.locator('.model-technical dd')).toHaveText(['fixture-openai', 'API Key']);
   await expect(config.locator('.model-technical')).toHaveCSS('font-size', await config.locator('.model-metadata').evaluate((element) => getComputedStyle(element).fontSize));
@@ -404,7 +404,7 @@ test('模型页按原型排版：页头添加、列表的“默认”标签与�
   // 不可用的模型：标签与说明写原因，只有可用的模型才能设为默认。
   await rows.filter({ hasText: '未认证 Fixture' }).click();
   await expect(heading.locator('.model-availability')).toHaveText('未认证');
-  await expect(heading.locator('p')).toHaveText('Pi 当前未检测到有效认证。');
+  await expect(heading.locator('p')).toHaveText('当前未检测到有效认证。');
   await expect(heading.getByRole('button', { name: '设为默认' })).toBeDisabled();
   await expect(heading.getByRole('button', { name: '设为默认' })).toHaveAttribute('title', '只有可用的模型才能设为默认');
   await expect(page.locator('.model-default-warning')).toHaveCount(0);
@@ -418,7 +418,7 @@ test('模型页按原型排版：页头添加、列表的“默认”标签与�
     profile: { ...current, provider: missing.provider, protocol: missing.protocol, endpoint: missing.endpoint } } })).ok()).toBe(true);
   await page.getByRole('button', { name: '刷新认证与连接状态' }).click();
   const warning = page.locator('.model-default-warning');
-  await expect(warning).toHaveText('默认模型「GPT Fixture」当前不可用：Pi 当前未检测到有效认证。默认引用已保留，Multivac 不会自动换成其他模型；处理好后自动恢复，也可以把其他可用模型设为默认。');
+  await expect(warning).toHaveText('默认模型「GPT Fixture」当前不可用：当前未检测到有效认证。默认引用已保留，Multivac 不会自动换成其他模型；处理好后自动恢复，也可以把其他可用模型设为默认。');
   await expect(warning).toHaveAttribute('role', 'status');
   expect((await warning.boundingBox())!.y + (await warning.boundingBox())!.height)
     .toBeLessThanOrEqual((await page.locator('.model-settings').boundingBox())!.y);
@@ -472,14 +472,14 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   // 推理能力：分段单选，按目录判断时如实写来源；方向键切换并选中，只有选中项在 Tab 序列里。
   const reasoning = page.getByRole('radiogroup', { name: '推理能力' });
   const radios = reasoning.getByRole('radio');
-  await expect(radios).toHaveText(['自动（按 Pi 目录）', '支持', '不支持']);
-  const auto = reasoning.getByRole('radio', { name: '自动（按 Pi 目录）' });
+  await expect(radios).toHaveText(['自动（按内置目录）', '支持', '不支持']);
+  const auto = reasoning.getByRole('radio', { name: '自动（按内置目录）' });
   const supported = reasoning.getByRole('radio', { name: '支持', exact: true });
   const unsupported = reasoning.getByRole('radio', { name: '不支持' });
   await expect(auto).toHaveAttribute('aria-checked', 'true');
   await expect(auto).toHaveAttribute('tabindex', '0');
   await expect(supported).toHaveAttribute('tabindex', '-1');
-  await expect(page.locator('.reasoning-source')).toHaveText('来源：Pi 目录');
+  await expect(page.locator('.reasoning-source')).toHaveText('来源：内置目录');
   // 默认推理等级：“未设置”加 Pi 给出的可选等级，一组分段单选，放在推理能力下方。
   const levels = page.getByRole('radiogroup', { name: '默认推理等级' }).getByRole('radio');
   const levelHint = page.locator('.model-field').filter({ has: page.getByRole('radiogroup', { name: '默认推理等级' }) }).locator('small');
@@ -499,12 +499,12 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   // 不支持时只能选关闭。
   await expect(levels).toHaveText(['未设置', '关闭']);
 
-  // 改了连到的模型时，自动模式的来源与可选等级都要等保存后由 Pi 判断。
+  // 改了连到的模型时，自动模式的来源与可选等级都要等保存后自动判断。
   await auto.click();
   await page.getByLabel('模型 ID').fill('gpt-fixture-next');
-  await expect(page.locator('.reasoning-source')).toHaveText('来源：保存后由 Pi 判断');
+  await expect(page.locator('.reasoning-source')).toHaveText('来源：保存后自动判断');
   await expect(levels).toHaveText(['未设置']);
-  await expect(levelHint).toHaveText('可选等级保存后由 Pi 给出。');
+  await expect(levelHint).toHaveText('可选等级保存后自动给出。');
   await page.getByLabel('模型 ID').fill('gpt-fixture');
   await expect(levels).toHaveCount(6);
 
@@ -525,7 +525,7 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   // 已保存为“不支持”：只能选关闭；改为“支持”后 Pi 会给出哪些等级要保存后才知道。
   await expect(levels).toHaveText(['未设置', '关闭']);
   await supported.click();
-  await expect(levelHint).toHaveText('可选等级保存后由 Pi 给出。');
+  await expect(levelHint).toHaveText('可选等级保存后自动给出。');
   await page.getByLabel('显示名称').fill('不会保存');
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeFocused();
@@ -570,25 +570,25 @@ test('上下文窗口可编辑、刷新恢复、清除和校验，gpt-6.1-sol �
   const input = page.getByLabel('上下文窗口（token）', { exact: true });
   const save = page.getByRole('button', { name: '保存', exact: true });
   await expect(input).toHaveValue('');
-  await expect(page.locator('.model-profile-form')).toContainText('Pi 目录：128,000 token');
+  await expect(page.locator('.model-profile-form')).toContainText('内置目录：128,000 token');
   let saves = 0;
   page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/api/model-settings/profiles')) saves++; });
   for (const value of ['0', '-1', '1.5', '100000001']) {
     await input.fill(value);
     await save.click();
-    await expect(input).toHaveJSProperty('validationMessage', '上下文窗口必须是 1 至 100,000,000 的整数（token），或留空沿用 Pi。');
+    await expect(input).toHaveJSProperty('validationMessage', '上下文窗口必须是 1 至 100,000,000 的整数（token），或留空沿用内置值。');
   }
   expect(saves).toBe(0);
   await input.fill('1000000');
   await page.getByLabel('模型 ID', { exact: true }).fill('gpt-6.1-sol');
-  await expect(page.locator('.model-profile-form')).toContainText('保存后由 Pi 给出');
+  await expect(page.locator('.model-profile-form')).toContainText('保存后自动给出');
   await save.click();
   await expect(page.locator('.model-metadata')).toContainText('上下文窗口1,000,000 token（手动设置）');
   await page.reload();
   await openModelSettings(page);
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(input).toHaveValue('1000000');
-  await expect(page.locator('.model-profile-form')).toContainText('Pi 目录：128,000 token');
+  await expect(page.locator('.model-profile-form')).toContainText('内置目录：128,000 token');
   await page.screenshot({ path: info.outputPath('manual-context-window.png') });
   await page.getByRole('button', { name: '取消', exact: true }).click();
   const id = crypto.randomUUID();
@@ -599,7 +599,7 @@ test('上下文窗口可编辑、刷新恢复、清除和校验，gpt-6.1-sol �
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await input.fill('');
   await save.click();
-  await expect(page.locator('.model-metadata')).toContainText('上下文窗口128,000 token（Pi 目录）');
+  await expect(page.locator('.model-metadata')).toContainText('上下文窗口128,000 token（内置目录）');
   const snapshot = await (await request.get(`${fakeApiRoot}/api/model-settings`)).json();
   expect(snapshot.profiles.find((item: { profileId: string }) => item.profileId === 'fixture-openai').contextWindow).toBeUndefined();
   // 独立验证服务端边界，绕过浏览器约束仍须拒绝。

@@ -28,8 +28,8 @@ const errors: Record<string, string> = {
   SELECTION_REVISION_CONFLICT: '选择已在其他位置更新，请核对当前模型后重试。',
   SESSION_RUNNING: '会话正在运行，暂不能修改模型或推理等级。',
   MODEL_UNAVAILABLE: '模型配置或认证当前不可用，请在管理页面修复。',
-  THINKING_LEVEL_UNAVAILABLE: 'Pi 当前模型不支持该推理等级。',
-  PI_SELECTION_FAILED: 'Pi 切换失败，已读取实际选择；不会自动重发。',
+  THINKING_LEVEL_UNAVAILABLE: '当前模型不支持该推理等级。',
+  PI_SELECTION_FAILED: '模型切换失败，已读取实际选择；不会自动重发。',
   SELECTION_STORAGE_FAILED: '选择保存失败或结果未知；请核对实际选择，不会自动重发。',
   SELECTION_INTERRUPTED: '上次切换中断，已核对实际选择；不会自动重发。',
 };

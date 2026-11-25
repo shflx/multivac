@@ -8,10 +8,10 @@ import {
 export const MODEL_ACCESS_MESSAGES: Record<ModelAccessErrorCode, string> = {
   INVALID_REQUEST: '请求无效。', ACCESS_CONFLICT: '状态已更新，请刷新后重新输入并提交。',
   COMMAND_ID_CONFLICT: '该命令 ID 已被使用，请刷新状态。', ACCESS_UNAVAILABLE: '凭据或检查服务暂不可用，请稍后重试。',
-  CREDENTIAL_UNSUPPORTED: '此 Provider 的 Pi 认证需要额外字段或使用非 API Key 方式；此页面仅支持单个 API Key 输入。',
+  CREDENTIAL_UNSUPPORTED: '此提供方的认证需要额外字段或使用非 API Key 方式；此页面仅支持单个 API Key 输入。',
   CREDENTIAL_RESULT_UNKNOWN: '凭据写入结果未知；输入已清空，请查询结果，不会自动重发密钥。',
-  CHECK_AUTH_MISSING: 'Pi 当前未检测到可用于检查的 API Key 认证。',
-  CHECK_MODEL_UNAVAILABLE: 'Pi 当前模型配置不可用于连接检查。', CHECK_FAILED: '连接检查失败。',
+  CHECK_AUTH_MISSING: '当前未检测到可用于检查的 API Key 认证。',
+  CHECK_MODEL_UNAVAILABLE: '当前模型配置不可用于连接检查。', CHECK_FAILED: '连接检查失败。',
   CHECK_TIMEOUT: '连接检查超时。', CHECK_CANCELLED: '连接检查已取消。', CHECK_INVALIDATED: '配置或凭据已变化，旧检查已失效。',
   CHECK_BUSY: '已有连接检查正在执行。', NOT_FOUND: '尚未找到该命令结果，请刷新状态。',
 };

@@ -32,7 +32,7 @@ function checkTone(check: ModelConnectionCheck | undefined): '' | 'ok' | 'failed
 
 /**
  * 模型详情里的“API Key”与“连接检查”两节（按原型）。认证状态与连接检查分开建模：
- * 可用状态由 Pi 按配置与认证判断，连接检查只是按已保存的配置实际连一次，不改变可用状态。
+ * 可用状态按配置与认证自动判断，连接检查只是按已保存的配置实际连一次，不改变可用状态。
  * 编辑配置时两节仍然显示，但暂停操作并写明原因。
  */
 export function ModelAccessPanel({ profile, profileRevision, active, locked, editing, saved, onBusy, onSnapshot, snapshot, refresh, accessIssue }: {
@@ -121,7 +121,7 @@ export function ModelAccessPanel({ profile, profileRevision, active, locked, edi
     const expected = { revision: profileRevision, accessRevision: snapshot.accessRevision };
     const confirmed = await confirm({
       title: '撤销 API Key？',
-      description: `撤销提供方 ${profile.provider} 在 Pi 中保存的 API Key。`,
+      description: `撤销提供方 ${profile.provider} 已保存的 API Key。`,
       details: ['撤销后使用该提供方的模型变为未认证，需要重新配置 API Key 才能使用。'],
       tone: 'danger',
       confirmLabel: '撤销',
@@ -160,8 +160,8 @@ export function ModelAccessPanel({ profile, profileRevision, active, locked, edi
     : stored ? { tone: 'stored', label: '已配置' }
     : availability?.authenticated ? { tone: 'external', label: '已通过其他方式认证' }
     : { tone: 'missing', label: '未配置' };
-  const keyRules = <>Key 只交给 Pi 保存，提交后输入框随即清空，页面不显示已保存的值。同一提供方的模型共用这个 Key，更换或撤销后需要重新检查连接。</>;
-  const checkRule = `检查按已保存的配置实际连接一次，结果 ${MODEL_CHECK_TTL_MS / 60_000} 分钟内有效；可用状态由 Pi 按配置与认证判断，不以检查结果为准。`;
+  const keyRules = <>Key 只保存在本机，提交后输入框随即清空，页面不显示已保存的值。同一提供方的模型共用这个 Key，更换或撤销后需要重新检查连接。</>;
+  const checkRule = `检查按已保存的配置实际连接一次，结果 ${MODEL_CHECK_TTL_MS / 60_000} 分钟内有效；可用状态按配置与认证自动判断，不以检查结果为准。`;
   const tone = checkTone(check);
   return <div className="model-access-panel">
     <ModelSection title="API Key" saved={saved} target="key" className="model-key-section" info={keyRules}
@@ -169,7 +169,7 @@ export function ModelAccessPanel({ profile, profileRevision, active, locked, edi
       {credential && !credential.configurable && <p className="section-hint" role="status">{MODEL_ACCESS_MESSAGES.CREDENTIAL_UNSUPPORTED}</p>}
       <form onSubmit={(event) => { event.preventDefault(); void mutate('configure'); }} className="model-key-form">
         {/* 提供方与端点已在上方配置中展示，这里仅保留给读屏作为输入框的描述。 */}
-        <span id={targetId} className="model-key-target sr-only">提供方 {profile.provider} · {profile.endpoint ?? 'Pi 官方默认端点'}</span>
+        <span id={targetId} className="model-key-target sr-only">提供方 {profile.provider} · {profile.endpoint ?? '提供方默认地址'}</span>
         <input type="password" aria-label="API Key" autoComplete="off" aria-describedby={targetId}
           placeholder={stored ? '输入新的 API Key 以更换' : '输入 API Key'}
           value={coherent ? apiKey : ''} disabled={disabled || !credential?.configurable} onChange={(event) => setApiKey(event.target.value)} />

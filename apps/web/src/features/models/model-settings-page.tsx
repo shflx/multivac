@@ -510,7 +510,7 @@ export function ModelSettingsPage({
       <div className="model-page-state" data-management-page="models">
         <LoaderCircle className="spin" aria-hidden="true" />
         <h2>正在加载模型设置</h2>
-        <p>正在从本地服务读取 Pi 模型目录和认证状态。</p>
+        <p>正在读取内置模型目录和认证状态。</p>
       </div>
     );
   }
@@ -775,7 +775,7 @@ function ModelConfigReadonly({
         <div><dt>提供方</dt><dd>{profile.provider}</dd></div>
         <div><dt>协议</dt><dd>{protocolLabel(profile.protocol)}</dd></div>
         <div><dt>模型 ID</dt><dd><code>{profile.modelId}</code></dd></div>
-        <div><dt>API 端点</dt><dd>{profile.endpoint ? <code>{profile.endpoint}</code> : 'Pi 官方默认端点'}</dd></div>
+        <div><dt>API 端点</dt><dd>{profile.endpoint ? <code>{profile.endpoint}</code> : '提供方默认地址'}</dd></div>
         <div><dt>上下文窗口</dt><dd><WithSource text={contextWindowLabel(profile)} /></dd></div>
         <div><dt>推理能力</dt><dd><WithSource text={reasoningLabel(profile)} /></dd></div>
         <div><dt>默认推理等级</dt><dd>{profile.defaultThinkingLevel ? THINKING_LEVEL_LABELS[profile.defaultThinkingLevel] : '未设置'}</dd></div>

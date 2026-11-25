@@ -656,12 +656,12 @@ test('POST 响应丢失后按原 commandId 展示五态并跨离页恢复，最�
   reconciliationStatus = 'accepted';
   await expect(page.getByText('消息已接受')).toBeVisible();
   reconciliationStatus = 'handed_to_pi';
-  await expect(page.getByText('消息已交给 Pi')).toBeVisible();
+  await expect(page.getByText('消息已交给模型')).toBeVisible();
 
   await page.goto('about:blank');
   await page.goBack();
   await expect(page.getByLabel('Multivac 草稿')).toHaveValue(submittedText);
-  await expect(page.getByText('消息已交给 Pi')).toBeVisible();
+  await expect(page.getByText('消息已交给模型')).toBeVisible();
   reconciliationStatus = 'running';
   await expect(page.getByText('Multivac 正在处理')).toBeVisible();
   await page.getByLabel('Multivac 草稿').fill('用户在对账期间输入的新草稿');

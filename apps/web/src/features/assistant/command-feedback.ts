@@ -34,7 +34,7 @@ export function commandStatusFeedback(status: CommandProgressStatus): RunFeedbac
   switch (status) {
     case 'unknown': return { phase: 'reconciling', message: '正在确认消息是否已接受' };
     case 'accepted': return { phase: 'accepted', message: '消息已接受' };
-    case 'handed_to_pi': return { phase: 'handed', message: '消息已交给 Pi' };
+    case 'handed_to_pi': return { phase: 'handed', message: '消息已交给模型' };
     case 'running': return PROCESSING_FEEDBACK;
   }
 }

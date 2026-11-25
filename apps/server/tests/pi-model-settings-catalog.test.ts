@@ -303,7 +303,7 @@ test('启动恢复保留 Pi 已移除的旧 profile，严格变更仍拒绝官�
       available: false,
       authenticationType: null,
       reason: 'MODEL_NOT_FOUND',
-      message: 'Pi 当前目录中未找到该模型。',
+      message: '内置目录中未找到该模型。',
     }]);
     await assert.rejects(
       factory.create([officialProfile], { strictProfileIds: [profile.profileId] }),
@@ -336,7 +336,7 @@ test('同 provider/modelId 不同 protocol 按完整维度隔离可用性', asyn
       available: false,
       authenticationType: null,
       reason: 'MODEL_NOT_FOUND',
-      message: 'Pi 当前目录中未找到该模型。',
+      message: '内置目录中未找到该模型。',
     });
     assert.equal(inspection.capabilities.get(invalid.profileId), null);
   } finally {

@@ -120,13 +120,13 @@ export function ModelProfileForm({
           <input className="model-mono" aria-label="API 端点" value={draft.endpoint ?? ''} disabled={locked}
             onChange={(event) => onChange('endpoint', event.target.value || null)} placeholder="官方提供方可留空" />
         </FormRow>
-        <FormRow label="上下文窗口" info="单位为 token，留空沿用 Pi；已打开的会话空闲时生效，运行中的会话会等待本轮结束。">
+        <FormRow label="上下文窗口" info="单位为 token，留空沿用内置值；已打开的会话空闲时生效，运行中的会话会等待本轮结束。">
           {/* 单位内嵌在输入框右侧。 */}
           <span className="model-input-unit">
           <input aria-label="上下文窗口（token）" type="number" min={1} max={MODEL_CONTEXT_WINDOW_MAX} step={1}
-            value={draft.contextWindow ?? ''} disabled={locked} placeholder="留空沿用 Pi"
+            value={draft.contextWindow ?? ''} disabled={locked} placeholder="留空沿用内置值"
             aria-describedby={contextHintId}
-            onInvalid={event => event.currentTarget.setCustomValidity(`上下文窗口必须是 1 至 ${MODEL_CONTEXT_WINDOW_MAX.toLocaleString('en-US')} 的整数（token），或留空沿用 Pi。`)}
+            onInvalid={event => event.currentTarget.setCustomValidity(`上下文窗口必须是 1 至 ${MODEL_CONTEXT_WINDOW_MAX.toLocaleString('en-US')} 的整数（token），或留空沿用内置值。`)}
             onChange={event => {
               event.currentTarget.setCustomValidity('');
               onChange('contextWindow', event.currentTarget.value === '' ? undefined : event.currentTarget.valueAsNumber);
@@ -139,14 +139,14 @@ export function ModelProfileForm({
           <div className="model-form-inline">
             <SegmentedRadio labelledBy={reasoningId} options={REASONING_MODES} value={reasoning} disabled={locked}
               onChange={(mode) => onChange('reasoning', mode)} />
-            <span className="reasoning-source">来源：{source ?? '保存后由 Pi 判断'}</span>
+            <span className="reasoning-source">来源：{source ?? '保存后自动判断'}</span>
           </div>
-          {reasoning === 'auto' && source === 'Pi 默认' && (
+          {reasoning === 'auto' && source === '默认规则' && (
             <p className="reasoning-hint">
-              该模型不在 Pi 模型目录中，自动模式按 Pi 默认视为不支持推理。如果确认它支持（例如自建地址的 Responses 模型），请选择“支持”。
+              该模型不在内置模型目录中，自动模式默认视为不支持推理。如果确认它支持（例如自建地址的 Responses 模型），请选择“支持”。
             </p>
           )}
-          {reasoning === 'auto' && source === null && <small>不在 Pi 模型目录中的模型（如自定义端点）在自动模式下按 Pi 默认视为不支持推理；确认它支持时请选择“支持”。</small>}
+          {reasoning === 'auto' && source === null && <small>不在内置模型目录中的模型（如自定义端点）在自动模式下默认视为不支持推理；确认它支持时请选择“支持”。</small>}
         </FormRow>
         <DefaultThinkingLevel id={levelId} value={draft.defaultThinkingLevel} levels={levels} disabled={locked}
           onChange={(level) => onChange('defaultThinkingLevel', level)} />
@@ -180,7 +180,7 @@ function DefaultThinkingLevel({ id, value, levels, disabled, onChange }: {
     <FormRow className="model-field" label={<span id={id}>默认推理等级</span>} info="新会话使用默认模型或主动切换到此模型时应用，不修改已有会话的当前等级。">
       <SegmentedRadio labelledBy={id} options={options} value={value ?? ''} disabled={disabled}
         onChange={(level) => onChange(level || undefined)} />
-      {levels.kind === 'pending' && <small>可选等级保存后由 Pi 给出。</small>}
+      {levels.kind === 'pending' && <small>可选等级保存后自动给出。</small>}
     </FormRow>
   );
 }

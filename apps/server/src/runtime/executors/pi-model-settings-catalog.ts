@@ -184,7 +184,7 @@ class PiModelSettingsCatalog implements ModelSettingsCatalog {
           available: false,
           authenticationType: null,
           reason: 'MODEL_NOT_FOUND',
-          message: 'Pi 当前目录中未找到该模型。',
+          message: '内置目录中未找到该模型。',
         });
       }
       const auth = authByProvider.get(profile.provider);
@@ -194,7 +194,7 @@ class PiModelSettingsCatalog implements ModelSettingsCatalog {
           available: false,
           authenticationType: null,
           reason: 'RUNTIME_ERROR',
-          message: 'Pi 当前无法读取该模型的可用状态。',
+          message: '暂时无法读取该模型的可用状态。',
         });
       }
       if (!auth) {
@@ -203,7 +203,7 @@ class PiModelSettingsCatalog implements ModelSettingsCatalog {
           available: false,
           authenticationType: null,
           reason: 'AUTH_MISSING',
-          message: 'Pi 当前未检测到有效认证。',
+          message: '当前未检测到有效认证。',
         });
       }
       if (endpointErrors.has(profile.profileId)) {
@@ -212,7 +212,7 @@ class PiModelSettingsCatalog implements ModelSettingsCatalog {
           available: false,
           authenticationType: auth.type,
           reason: 'CONFIGURATION_INVALID',
-          message: 'Pi 认证解析后无法保证该模型端点安全且符合配置。',
+          message: '认证解析后无法保证该模型端点安全且符合配置。',
         });
       }
       if (!availableKeys.has(key)) {
@@ -221,7 +221,7 @@ class PiModelSettingsCatalog implements ModelSettingsCatalog {
           available: false,
           authenticationType: auth.type,
           reason: 'MODEL_UNAVAILABLE',
-          message: 'Pi 已检测到认证，但当前未将该模型判定为可用。',
+          message: '已检测到认证，但该模型当前未被判定为可用。',
         });
       }
       return {

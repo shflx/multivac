@@ -90,7 +90,7 @@ export function ModelSelector({ active, running, onManage, compact = false, port
       }
     }}>
       <div className="model-selector-heading"><span>当前会话模型</span><strong title={title}>{title}</strong></div>
-      {selection?.source === 'base' && <p className="model-selector-note">基础 Pi 模型 / {selection.provider} / {selection.modelId}</p>}
+      {selection?.source === 'base' && <p className="model-selector-note">内置模型 / {selection.provider} / {selection.modelId}</p>}
       {disabledReason && <p role="status" className="model-selector-note">{disabledReason}</p>}
       {(readError || error || selection?.availability.message) && <p role="alert" className="model-selector-error">{readError ?? error ?? selection?.availability.message}</p>}
       <div className="model-options">

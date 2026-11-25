@@ -41,14 +41,14 @@ function availability(patch: Partial<ModelAvailability> = {}): ModelAvailability
 
 test('可用状态：可用写 Pi 的确认，不可用按原因给出短标签与 Pi 的说明', () => {
   assert.deepEqual(availabilityView(availability()), {
-    available: true, state: 'ok', label: '可用', message: 'Pi 当前已确认该模型具备有效认证并可用。',
+    available: true, state: 'ok', label: '可用', message: '已确认该模型认证有效、当前可用。',
   });
   const missing = availabilityView(availability({
-    authenticated: false, available: false, authenticationType: null, reason: 'AUTH_MISSING', message: 'Pi 当前未检测到有效认证。',
+    authenticated: false, available: false, authenticationType: null, reason: 'AUTH_MISSING', message: '当前未检测到有效认证。',
   }));
   assert.equal(missing.state, 'auth');
   assert.equal(missing.label, '未认证');
-  assert.equal(missing.message, 'Pi 当前未检测到有效认证。');
+  assert.equal(missing.message, '当前未检测到有效认证。');
   assert.equal(availabilityView(availability({ available: false, reason: 'CONFIGURATION_INVALID' })).label, '配置需修复');
   assert.equal(availabilityView(availability({ available: false, reason: 'CONFIGURATION_INVALID' })).state, 'invalid');
   assert.equal(availabilityView(availability({ authenticated: false, available: false, reason: 'MODEL_NOT_FOUND' })).label, '未找到模型');
@@ -65,7 +65,7 @@ test('可用状态：可用写 Pi 的确认，不可用按原因给出短标签�
 test('配置的显示：协议写名称，推理能力写来源，认证类型放在次要位置', () => {
   assert.equal(protocolLabel('openai-responses'), 'OpenAI Responses');
   assert.equal(protocolLabel('anthropic-messages'), 'Anthropic Messages');
-  assert.equal(reasoningLabel(profile()), '支持（Pi 目录）');
+  assert.equal(reasoningLabel(profile()), '支持（内置目录）');
   assert.equal(reasoningLabel(profile({ reasoning: 'disabled' })), '不支持（手动设置）');
   assert.equal(reasoningLabel(profile({ capabilities: null })), '未知');
   assert.equal(authenticationTypeLabel(availability()), 'API Key');
@@ -77,8 +77,8 @@ test('编辑中的推理能力来源：手动设置优先；自动时只在连�
   const saved = profile({ capabilities: { source: 'pi-default', input: ['text'], contextWindow: 1000, maxOutputTokens: 100, reasoning: false } });
   const draft = { ...saved, endpoint: null };
   assert.equal(draftReasoningSource({ ...draft, reasoning: 'enabled' }, saved), '手动设置');
-  assert.equal(draftReasoningSource(draft, saved), 'Pi 默认');
-  assert.equal(draftReasoningSource({ ...draft, displayName: '改名不影响' }, saved), 'Pi 默认');
+  assert.equal(draftReasoningSource(draft, saved), '默认规则');
+  assert.equal(draftReasoningSource({ ...draft, displayName: '改名不影响' }, saved), '默认规则');
   assert.equal(draftReasoningSource({ ...draft, modelId: 'other-model' }, saved), null);
   assert.equal(draftReasoningSource({ ...draft, protocol: 'openai-completions' }, saved), null);
   assert.equal(draftReasoningSource(draft, null), null);
@@ -139,13 +139,13 @@ test('默认模型失效的提示：写明原因、保留引用且不自动替�
   assert.equal(defaultModelWarning(snapshot({ defaultProfileId: null })), null);
   const warning = defaultModelWarning(snapshot({
     availability: [
-      availability({ authenticated: false, available: false, authenticationType: null, reason: 'AUTH_MISSING', message: 'Pi 当前未检测到有效认证。' }),
+      availability({ authenticated: false, available: false, authenticationType: null, reason: 'AUTH_MISSING', message: '当前未检测到有效认证。' }),
       availability({ profileId: 'other' }),
     ],
   }));
   assert.equal(
     warning,
-    '默认模型「GPT Fixture」当前不可用：Pi 当前未检测到有效认证。默认引用已保留，Multivac 不会自动换成其他模型；' +
+    '默认模型「GPT Fixture」当前不可用：当前未检测到有效认证。默认引用已保留，Multivac 不会自动换成其他模型；' +
       '处理好后自动恢复，也可以把其他可用模型设为默认。',
   );
   // 读不到可用状态时同样提示（说明补上句号）。
@@ -155,15 +155,15 @@ test('默认模型失效的提示：写明原因、保留引用且不自动替�
 
 test('上下文窗口显示手动值和 Pi 来源，清除草稿显示原始窗口且不复用别的模型能力', () => {
   const catalog = profile();
-  assert.equal(contextWindowLabel(catalog), '1,000 token（Pi 目录）');
-  assert.equal(draftDefaultContextWindow(catalog, catalog), 'Pi 目录：1,000 token');
+  assert.equal(contextWindowLabel(catalog), '1,000 token（内置目录）');
+  assert.equal(draftDefaultContextWindow(catalog, catalog), '内置目录：1,000 token');
   const manual = profile({ contextWindow: 1_000_000,
     capabilities: { ...catalog.capabilities!, contextWindow: 1_000_000, defaultContextWindow: 1000 } });
   assert.equal(contextWindowLabel(manual), '1,000,000 token（手动设置）');
-  assert.equal(draftDefaultContextWindow({ ...manual, contextWindow: undefined }, manual), 'Pi 目录：1,000 token');
-  assert.equal(draftDefaultContextWindow({ ...manual, modelId: 'other' }, manual), '保存后由 Pi 给出');
+  assert.equal(draftDefaultContextWindow({ ...manual, contextWindow: undefined }, manual), '内置目录：1,000 token');
+  assert.equal(draftDefaultContextWindow({ ...manual, modelId: 'other' }, manual), '保存后自动给出');
   const defaults = profile({ capabilities: { ...catalog.capabilities!, source: 'pi-default' } });
-  assert.equal(contextWindowLabel(defaults), '1,000 token（Pi 默认）');
+  assert.equal(contextWindowLabel(defaults), '1,000 token（默认规则）');
   assert.equal(contextWindowLabel(profile({ capabilities: null })), '未知');
-  assert.equal(draftDefaultContextWindow(catalog, null), '保存后由 Pi 给出');
+  assert.equal(draftDefaultContextWindow(catalog, null), '保存后自动给出');
 });

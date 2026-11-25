@@ -199,12 +199,12 @@ test('实际 setter 失败与部分成功显示真实选择，不自动重发', 
   await page.goto('/'); const popup = await menu(page);
   await request.post(`${fakeApiRoot}/api/__e2e/model-selection`, { data: { failure: 'fail' } });
   await popup.getByRole('button', { name: /Claude Fixture/ }).click();
-  await expect(popup.getByRole('alert')).toContainText('Pi 切换失败');
+  await expect(popup.getByRole('alert')).toContainText('模型切换失败');
   await expect(page.getByRole('button', { name: '当前会话模型' })).toContainText('GPT Fixture');
   await request.post(`${fakeApiRoot}/api/__e2e/model-selection`, { data: { failure: 'partial' } });
   await popup.getByRole('button', { name: /Claude Fixture/ }).click();
   await expect(page.getByRole('button', { name: '当前会话模型' })).toContainText('Claude Fixture');
-  await expect(popup.getByRole('alert')).toContainText('Pi 切换失败');
+  await expect(popup.getByRole('alert')).toContainText('模型切换失败');
   await expect.poll(async () => (await (await request.get(root)).json()).selection.profileId).toBe('fixture-anthropic');
   expect(writes).toBe(2);
 });
@@ -298,10 +298,10 @@ test('模型配置手动开启推理能力后，已打开会话无需重新选�
   const models = page.locator('.model-list-items');
   await models.getByText('GPT Fixture', { exact: true }).click();
   const metadata = page.locator('.model-metadata');
-  await expect(metadata).toContainText('推理能力支持（Pi 目录）');
+  await expect(metadata).toContainText('推理能力支持（内置目录）');
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   const reasoning = page.getByRole('radiogroup', { name: '推理能力' });
-  await expect(reasoning.getByRole('radio', { name: '自动（按 Pi 目录）' })).toHaveAttribute('aria-checked', 'true');
+  await expect(reasoning.getByRole('radio', { name: '自动（按内置目录）' })).toHaveAttribute('aria-checked', 'true');
   // 推理能力的规则说明收在名称旁的说明气泡里。
   await expect(page.locator('.model-form-row', { has: reasoning }).locator('.info-tip-bubble')).toContainText('不保证模型一定返回可展示的思考内容');
   await reasoning.getByRole('radio', { name: '支持', exact: true }).click();

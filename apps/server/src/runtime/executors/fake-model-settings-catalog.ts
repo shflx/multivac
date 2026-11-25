@@ -48,7 +48,7 @@ class FakeModelSettingsCatalog implements ModelSettingsCatalog {
         available: authenticated,
         authenticationType: authenticated ? 'api_key' : null,
         reason: authenticated ? null : 'AUTH_MISSING',
-        message: authenticated ? null : 'Pi 当前未检测到有效认证。',
+        message: authenticated ? null : '当前未检测到有效认证。',
       };
     });
     return { capabilities, availability, resolvedModels };

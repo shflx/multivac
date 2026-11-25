@@ -27,16 +27,16 @@ export function protocolLabel(protocol: ModelProtocol): string {
 }
 
 export const REASONING_MODES: Array<{ value: ModelReasoningMode; label: string }> = [
-  { value: 'auto', label: '自动（按 Pi 目录）' },
+  { value: 'auto', label: '自动（按内置目录）' },
   { value: 'enabled', label: '支持' },
   { value: 'disabled', label: '不支持' },
 ];
 
-export type ReasoningSource = '手动设置' | 'Pi 目录' | 'Pi 默认';
+export type ReasoningSource = '手动设置' | '内置目录' | '默认规则';
 
 const CAPABILITY_SOURCES: Record<NonNullable<ModelProfile['capabilities']>['source'], ReasoningSource> = {
-  'pi-catalog': 'Pi 目录',
-  'pi-default': 'Pi 默认',
+  'pi-catalog': '内置目录',
+  'pi-default': '默认规则',
 };
 
 /** 推理能力与来源：手动设置优先；auto 时按 Pi 解析出的能力说明来源。 */
@@ -55,10 +55,10 @@ export function contextWindowLabel(profile: ModelProfile): string {
 
 /** 清除覆盖后的窗口，只使用与草稿连接模型一致的 Pi 数据。 */
 export function draftDefaultContextWindow(draft: ModelProfileInput, saved: ModelProfile | null): string {
-  if (!saved?.capabilities || !sameConnectedModel(draft, saved)) return '保存后由 Pi 给出';
+  if (!saved?.capabilities || !sameConnectedModel(draft, saved)) return '保存后自动给出';
   const capabilities = saved.capabilities;
   const window = capabilities.defaultContextWindow ?? (saved.contextWindow === undefined ? capabilities.contextWindow : undefined);
-  return window === undefined ? '保存后由 Pi 给出' : `${CAPABILITY_SOURCES[capabilities.source]}：${window.toLocaleString('en-US')} token`;
+  return window === undefined ? '保存后自动给出' : `${CAPABILITY_SOURCES[capabilities.source]}：${window.toLocaleString('en-US')} token`;
 }
 
 /** 草稿连到的模型（提供方、模型 ID、协议）是否仍是已保存配置的那个；端点不影响 Pi 目录中的能力。 */
@@ -123,7 +123,7 @@ export interface AvailabilityView {
   message: string;
 }
 
-const AVAILABLE_MESSAGE = 'Pi 当前已确认该模型具备有效认证并可用。';
+const AVAILABLE_MESSAGE = '已确认该模型认证有效、当前可用。';
 
 export function availabilityView(availability: ModelAvailability | undefined): AvailabilityView {
   if (!availability) {
@@ -138,17 +138,17 @@ export function availabilityView(availability: ModelAvailability | undefined): A
     case 'CONFIGURATION_INVALID':
       return unavailable('invalid', '配置需修复', '模型配置需要修复。');
     case 'MODEL_NOT_FOUND':
-      return unavailable('invalid', '未找到模型', 'Pi 当前目录中未找到该模型。');
+      return unavailable('invalid', '未找到模型', '内置目录中未找到该模型。');
     case 'AUTH_MISSING':
-      return unavailable('auth', '未认证', 'Pi 当前未检测到有效认证。');
+      return unavailable('auth', '未认证', '当前未检测到有效认证。');
     case 'MODEL_UNAVAILABLE':
-      return unavailable('invalid', '当前不可用', 'Pi 当前未将该模型判定为可用。');
+      return unavailable('invalid', '当前不可用', '该模型当前未被判定为可用。');
     case 'RUNTIME_ERROR':
-      return unavailable('unknown', '状态未知', 'Pi 当前无法读取该模型的可用状态。');
+      return unavailable('unknown', '状态未知', '暂时无法读取该模型的可用状态。');
     default:
       return availability.authenticated
-        ? unavailable('invalid', '当前不可用', 'Pi 当前未将该模型判定为可用。')
-        : unavailable('auth', '未认证', 'Pi 当前未检测到有效认证。');
+        ? unavailable('invalid', '当前不可用', '该模型当前未被判定为可用。')
+        : unavailable('auth', '未认证', '当前未检测到有效认证。');
   }
 }
 

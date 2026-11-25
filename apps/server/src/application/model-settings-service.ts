@@ -385,7 +385,7 @@ export class ModelSettingsService {
       if (!availability?.authenticated || !availability.available) {
         throw new ModelSettingsServiceError(
           'DEFAULT_MODEL_UNAVAILABLE',
-          '仅可将 Pi 当前判定已认证且可用的模型设为默认。',
+          '仅可将当前已认证且可用的模型设为默认。',
         );
       }
       const nextState = this.nextState(
@@ -503,7 +503,7 @@ export class ModelSettingsService {
               available: false,
               authenticationType: null,
               reason: 'RUNTIME_ERROR',
-              message: 'Pi 当前无法读取该模型的可用状态。',
+              message: '暂时无法读取该模型的可用状态。',
             }),
     };
   }
