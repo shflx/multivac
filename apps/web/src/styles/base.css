@@ -3103,16 +3103,36 @@ svg {
   color: var(--muted);
   font-size: var(--t-xs);
   line-height: 1.6;
+  margin-top: 2px;
 }
 
+/* 去掉原生三角，改为文字后跟小箭头的轻量文字按钮，展开时箭头朝上。 */
 .settings-more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   width: max-content;
-  color: var(--accent);
+  margin-left: -4px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  font-weight: 500;
   cursor: pointer;
+  list-style: none;
+  transition: color 120ms ease, background 120ms ease;
 }
 
+.settings-more summary::-webkit-details-marker { display: none; }
+.settings-more summary:hover { background: var(--surface-subtle); color: var(--ink); }
+.settings-more summary svg { width: 12px; height: 12px; transition: transform 150ms ease; }
+.settings-more[open] summary svg { transform: rotate(180deg); }
+
+/* 展开的细则以左侧细线与说明区分，不再加灰底说明框。 */
 .settings-more > div {
-  margin-top: 4px;
+  max-width: 64ch;
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
 }
 
 /* 控件放不下时整块折到说明下方；行下的错误独占一行。 */

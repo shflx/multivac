@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { InfoTip } from './info-tip.js';
 
 interface SettingsCardProps {
@@ -73,7 +74,7 @@ export function SettingsRow({ label, hint, details, labelId, hintId, error, erro
 function SettingsMore({ children }: { children: ReactNode }) {
   return (
     <details className="settings-more">
-      <summary>了解更多</summary>
+      <summary>了解更多<ChevronDown aria-hidden="true" /></summary>
       <div>{children}</div>
     </details>
   );
