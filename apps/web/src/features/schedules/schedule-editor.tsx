@@ -157,7 +157,8 @@ export function ScheduleEditor({ schedule, context, disabled, onSave, onClose }:
       <form noValidate onSubmit={(event) => void submit(event)}>
         <header><div><h2 id={titleId}>{editing ? '编辑安排' : '新建安排'}</h2><p>到点提醒你，或在独立会话里执行一段指令。</p></div><TaskIconButton label="关闭" disabled={disabled} onClick={() => void requestClose()}><X /></TaskIconButton></header>
 
-        <fieldset className="schedule-editor-body" disabled={disabled}>
+        <div className="schedule-editor-scroll">
+          <fieldset className="schedule-editor-body" disabled={disabled}>
           <label className="schedule-field"><span>名称</span><input ref={nameInput} maxLength={200} value={form.name} onChange={(event) => set({ name: event.target.value })} placeholder="例如：检查依赖安全公告" /></label>
 
           <div className="schedule-field"><span>到时做什么</span>
@@ -215,7 +216,8 @@ export function ScheduleEditor({ schedule, context, disabled, onSave, onClose }:
               : <p role="status">{built.error || '没有可触发的时间。'}</p>}
             <p className="schedule-preview-note">{agentAction ? '同一安排上一轮未结束时，本轮记为跳过；' : ''}服务关闭或系统休眠时不执行，按“错过的时间”处理。</p>
           </section>
-        </fieldset>
+          </fieldset>
+        </div>
 
         {(touched && problem || error) && <p className="schedule-problem" role="alert">{error || problem}</p>}
         <footer>

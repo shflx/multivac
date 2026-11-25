@@ -1,8 +1,9 @@
 import { Check } from 'typebox/value';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { type ControlSchedule, type ScheduleDetail, type ScheduleDraft, type ScheduleList, type ScheduleOccurrence, type Schedule, CreateScheduleSchema, UpdateScheduleSchema, ControlScheduleSchema } from '@multivac/contracts';
-import { Bell, Bot, CalendarClock, ChevronRight, CircleAlert, Globe, Inbox, LoaderCircle, MessageSquare, Pause, Pencil, Play, Plus, RefreshCw, Search, Square, Trash2, X, Zap } from 'lucide-react';
+import { Bell, Bot, CalendarClock, ChevronLeft, ChevronRight, CircleAlert, Globe, Inbox, LoaderCircle, MessageSquare, Pause, Pencil, Play, Plus, RefreshCw, Search, Square, Trash2, X, Zap } from 'lucide-react';
 import { useConfirm } from '../../components/confirm-card.js';
+import { InfoTip } from '../../components/info-tip.js';
 import { AssistantApiError } from '../../data/assistant-api.js';
 import { newCommandId } from '../../data/command-id.js';
 import * as api from '../../data/schedules-api.js';
@@ -30,7 +31,7 @@ const KIND_OPTIONS = [
   { id: 'reminder', label: '提醒', description: '到点在 Inbox 生成通知', icon: Bell },
   { id: 'agent', label: 'Agent 执行', description: '在独立会话中执行指令', icon: Bot },
 ];
-const GROUP_LIMIT = 100, HISTORY_SIZE = 20;
+const GROUP_LIMIT = 100, HISTORY_SIZE = 5;
 
 const pendingKey = 'multivac.schedule.pending-command';
 function readPending(): api.ScheduleWrite | null {
@@ -70,7 +71,7 @@ export function SchedulesPage({ active, onSession, onInbox }: { active: boolean;
     const seq = ++detailSeq.current;
     if (!selected) { setDetail(null); return; }
     try {
-      const result = await api.getSchedule(selected, historyOffset);
+      const result = await api.getSchedule(selected, historyOffset, HISTORY_SIZE);
       if (seq !== detailSeq.current) return;
       setDetail(result);
       if (historyOffset && !result.history.items.length) setHistoryOffset(0);
@@ -240,34 +241,38 @@ function ScheduleDetailView({ detail, locked, historyOffset, onHistory, onClose,
       <button type="button" className="secondary-button compact" disabled={locked} title="不改变原计划的下次时间" onClick={() => onControl('trigger')}><Zap aria-hidden="true" />立即执行一次</button>
       {schedule.state !== 'completed' && <button type="button" className="secondary-button compact" disabled={locked} onClick={onEdit}><Pencil aria-hidden="true" />编辑</button>}
       {/* 删除不会替你停止执行：本轮未结束时先停止或等待结束。 */}
-      <button type="button" className="secondary-button compact danger" disabled={locked || !!busy} title={busy ? `这一轮仍${busyLabel}，请先停止本次或等待结束` : undefined} onClick={() => onControl('delete')}><Trash2 aria-hidden="true" />删除</button>
+      <button type="button" className="schedule-delete-button" disabled={locked || !!busy} title={busy ? `这一轮仍${busyLabel}，请先停止本次或等待结束` : undefined} onClick={() => onControl('delete')}><Trash2 aria-hidden="true" />删除</button>
     </div>}
 
     <div className="schedule-detail-scroll">
       {busy && <ActiveOccurrence occurrence={busy} schedule={schedule} locked={locked} onStop={() => onControl('stop')} onSession={onSession} onInbox={onInbox} />}
 
       {live && <section className="schedule-section" aria-label="接下来">
-        <h3><CalendarClock aria-hidden="true" />接下来</h3>
+        <h3>
+          <CalendarClock aria-hidden="true" />接下来
+          <span className="schedule-zone-inline" title={timeZoneLabel(schedule.timeZone)}><Globe aria-hidden="true" />{timeZoneLabel(schedule.timeZone)}</span>
+        </h3>
         {schedule.state === 'paused' ? <p className="schedule-muted">已暂停，不会触发。启用后从未来的时间继续，暂停期间的轮次按“错过的时间”处理。</p>
           : schedule.state === 'completed' || !preview.length ? <p className="schedule-muted">不再触发。</p>
-            : <ol className="schedule-upcoming">{preview.map((item, index) => <li key={item.scheduledAt}><time dateTime={item.scheduledAt}>{formatAt(item.scheduledAt, schedule.timeZone)}</time>
+            : <ol className="schedule-upcoming">{preview.map((item, index) => <li key={item.scheduledAt} className={index === 0 ? 'next' : undefined}>
+              <time dateTime={item.scheduledAt}>{formatAt(item.scheduledAt, schedule.timeZone)}</time>
               {/* 不重叠：这一轮到时仍未结束，下一次就记为跳过。 */}
-              {index === 0 && busy ? <small>本轮仍{busyLabel}时将跳过</small> : item.skipReason && <small>夏令时不存在，将跳过并记录</small>}</li>)}</ol>}
-        <p className="schedule-zone"><Globe aria-hidden="true" />{timeZoneLabel(schedule.timeZone)}</p>
+              {index === 0 && busy ? <small>本轮仍{busyLabel}时将跳过</small> : item.skipReason ? <small>夏令时不存在，将跳过并记录</small> : index === 0 ? <em className="schedule-next-tag">下次触发</em> : null}
+            </li>)}</ol>}
       </section>}
 
       <section className="schedule-section" aria-label="配置">
-        <h3>{action.kind === 'agent' ? '执行内容' : '提醒内容'}</h3>
+        <h3>
+          {action.kind === 'agent' ? '执行内容' : '提醒内容'}
+          {action.kind === 'agent' && <InfoTip label="运行策略说明">
+            每次额度 {durationLabel(action.budget.maxMillis)}（输出 {bytesLabel(action.budget.maxOutputBytes)}，最多 {action.budget.maxToolCalls} 次工具调用）；新建独立会话，不继承上一轮历史；错过时间：{MISSED_POLICIES[schedule.missedPolicy].label}；上一轮未结束时本轮跳过；结果均在 Inbox 生成通知，不外发。
+          </InfoTip>}
+        </h3>
         <blockquote className="schedule-content">{action.kind === 'agent' ? action.instruction : action.text}</blockquote>
         <dl className="schedule-facts">
           {action.kind === 'agent' ? <>
             <Fact label="执行范围">{action.projectId ? `${project?.name ?? action.projectId} · ${action.directory ?? '项目主目录'}` : '独立执行目录'}</Fact>
             <Fact label="智能体">{agents?.agents.some((agent) => agent.agentId === action.agentId && !agent.fixed) ? agentName(agents, action.agentId) : `当前不可用（${action.agentId}），到时会明确失败`}</Fact>
-            <Fact label="每次额度">{durationLabel(action.budget.maxMillis)}；输出 {bytesLabel(action.budget.maxOutputBytes)}，最多 {action.budget.maxToolCalls} 次工具调用</Fact>
-            <Fact label="每次会话">新建独立会话，不继承上一轮历史</Fact>
-            <Fact label="错过时间">{MISSED_POLICIES[schedule.missedPolicy].label}</Fact>
-            <Fact label="重叠">上一轮未结束时，本轮记为跳过</Fact>
-            <Fact label="结果通知">成功、失败或停止都在 Inbox 生成一条通知，不外发</Fact>
           </> : <>
             <Fact label="通知方式">到点在 Inbox 生成通知；已启用的渠道（如微信）发送副本</Fact>
             <Fact label="错过时间">{MISSED_POLICIES[schedule.missedPolicy].label}</Fact>
@@ -277,9 +282,13 @@ function ScheduleDetailView({ detail, locked, historyOffset, onHistory, onClose,
 
       <section className="schedule-section" aria-label="触发记录">
         <h3>触发记录<span>{history.total} 次</span></h3>
-        {history.items.length ? <ol className="schedule-history">{history.items.map((item) => <OccurrenceRow key={item.occurrenceId} item={item} schedule={schedule} onSession={onSession} onInbox={onInbox} />)}</ol>
+        {history.items.length ? <ol className={`schedule-history${history.total > HISTORY_SIZE ? ' paginated' : ''}`}>{history.items.map((item) => <OccurrenceRow key={item.occurrenceId} item={item} schedule={schedule} onSession={onSession} onInbox={onInbox} />)}</ol>
           : <p className="schedule-muted">还没有触发过。</p>}
-        {(historyOffset > 0 || history.nextOffset !== null) && <div className="schedule-pagination"><button type="button" disabled={!historyOffset} onClick={() => onHistory(Math.max(0, historyOffset - HISTORY_SIZE))}>较新记录</button><button type="button" disabled={history.nextOffset === null} onClick={() => onHistory(history.nextOffset!)}>更早记录</button></div>}
+        {(historyOffset > 0 || history.nextOffset !== null) && <div className="schedule-pagination">
+          {history.items.length > 0 && <small>第 {historyOffset + 1}–{historyOffset + history.items.length} / {history.total} 次</small>}
+          <button type="button" aria-label="较新记录" title="较新记录" disabled={!historyOffset} onClick={() => onHistory(Math.max(0, historyOffset - HISTORY_SIZE))}><ChevronLeft aria-hidden="true" /></button>
+          <button type="button" aria-label="更早记录" title="更早记录" disabled={history.nextOffset === null} onClick={() => onHistory(history.nextOffset!)}><ChevronRight aria-hidden="true" /></button>
+        </div>}
       </section>
     </div>
   </section>;
@@ -324,7 +333,7 @@ function OccurrenceRow({ item, schedule, onSession, onInbox }: { item: ScheduleO
       <StatePill label={occurrenceLabel(item.status, schedule.action.kind)} tone={OCCURRENCE_STATES[item.status].tone} spinning={item.status === 'running'} />
       {minutes !== null && schedule.action.kind === 'agent' && <span className="schedule-duration">用时 {minutes || '<1'} 分钟</span>}
     </div>
-    {text && <p>{text}</p>}
+    {text && <p title={text}>{text}</p>}
     {(item.sessionId || item.notificationId) && <div className="schedule-occurrence-links">
       {item.sessionId && <button type="button" className="inline-link" onClick={() => onSession(item.sessionId!)}><MessageSquare aria-hidden="true" />执行会话</button>}
       {item.notificationId && <button type="button" className="inline-link" onClick={() => onInbox(item.notificationId)}><Inbox aria-hidden="true" />Inbox 通知</button>}
