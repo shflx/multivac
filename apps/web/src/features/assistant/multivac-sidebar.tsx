@@ -1,4 +1,4 @@
-import { Layers, PanelLeftClose, PanelRight } from 'lucide-react';
+import { Layers, PanelRight, PanelRightClose } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import type { AssistantQuote } from '@multivac/contracts';
 import { AssistantView } from './assistant-view.js';
@@ -107,7 +107,7 @@ export function MultivacSidebar({
             title={`收起 Multivac${hint}`}
             onClick={onCollapse}
           >
-            <PanelLeftClose aria-hidden="true" />
+            <PanelRightClose aria-hidden="true" />
           </button>
         </div>
       </header>
