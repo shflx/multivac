@@ -216,7 +216,6 @@ body > .task-filter-menu { z-index: 1000; }
 .task-filter-option > .task-filter-check { color: var(--accent); }
 .task-filter-option > .task-filter-count { flex: 0 0 auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-size: var(--t-xs); font-weight: 400; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; }
 .task-filter-option.selected > .task-filter-count { background: var(--surface); color: var(--accent); }
-.task-properties select { padding: 7px 28px 7px 10px; border: 1px solid transparent; border-radius: var(--r-sm); font-size: var(--t-sm); background-color: var(--surface-subtle); color: var(--ink); }
 .task-panel-tools { display: flex; align-items: center; flex-shrink: 0; gap: 8px; margin-left: auto; }
 .task-view-modes { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 3px; background: var(--surface-subtle); }
 .task-view-modes button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; height: 30px; border: 0; border-radius: var(--r-sm); background: transparent; font-size: var(--t-sm); color: var(--muted); transition: background 150ms, color 150ms; }
@@ -1726,14 +1725,12 @@ svg {
 }
 
 .receipt-agent {
+  width: 220px;
   max-width: 100%;
-  height: 28px;
 }
 
-.receipt-agent:focus {
-  border-color: var(--accent-focus);
-  outline: 0;
-  box-shadow: var(--focus-halo);
+.receipt-agent .task-filter-trigger {
+  height: 28px;
 }
 
 .receipt-agent-summary {
@@ -2522,10 +2519,12 @@ svg {
   font-size: var(--t-xs);
 }
 
-.thinking-select select {
+.thinking-select .compact-select {
+  width: 140px;
+}
+
+.thinking-select .task-filter-trigger {
   height: 28px;
-  max-width: 140px;
-  border-color: var(--line);
   font-size: var(--t-xs);
 }
 
@@ -3156,13 +3155,8 @@ svg {
   gap: 10px;
 }
 
-.settings-row-control select {
-  min-width: 160px;
-}
-
-.settings-row-control select:disabled {
-  background-color: var(--n-50);
-  color: var(--faint);
+.settings-row-control .compact-select {
+  width: 160px;
 }
 
 .preference-switch {
@@ -3677,8 +3671,7 @@ svg {
   min-width: 0;
 }
 
-.model-form-rows input,
-.model-form-rows select {
+.model-form-rows input {
   width: 100%;
   max-width: 520px;
   height: 32px;
@@ -3692,18 +3685,12 @@ svg {
   font-size: var(--t-sm);
 }
 
-.model-form-rows select {
-  padding-right: 30px;
-}
-
-.model-form-rows input:disabled,
-.model-form-rows select:disabled {
+.model-form-rows input:disabled {
   background-color: var(--surface-subtle);
   color: var(--muted);
 }
 
-.model-form-rows input:focus,
-.model-form-rows select:focus {
+.model-form-rows input:focus {
   border-color: var(--accent-focus);
   box-shadow: var(--focus-halo);
 }
@@ -4591,38 +4578,6 @@ svg {
   opacity: 0.55;
 }
 
-/* 并排数设置：与并排 / 聚焦切换并列，选项 2 / 3 / 4。 */
-.parallel-count {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  height: 32px;
-  gap: 6px;
-  margin-left: auto;
-  padding: 0 4px 0 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--n-0);
-  color: var(--muted);
-  font-size: var(--t-xs);
-  white-space: nowrap;
-}
-
-.parallel-count + .view-mode-switch {
-  margin-left: 8px;
-}
-
-.parallel-count select {
-  height: 24px;
-  min-height: 0;
-  padding: 0 20px 0 6px;
-  border: 0;
-  background-color: var(--n-50);
-  background-position: right 5px center;
-  background-size: 10px 10px;
-  font-variant-numeric: tabular-nums;
-}
-
 .view-mode-switch {
   display: flex;
   align-items: center;
@@ -5452,26 +5407,16 @@ svg {
   line-height: 1.6;
 }
 
-/* WebKit 的长目录选项也必须在选择框内裁剪，不能成为卡片的横向滚动内容。 */
-.terminal-creation-fields select {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.confirm-card-fields dd:not(:has(input, select)) {
+.confirm-card-fields dd:not(:has(input, .task-panel-filter)) {
   padding-top: 7px;
 }
 
-.confirm-card-fields select {
+.confirm-card-fields .compact-select {
   width: 100%;
-  min-width: 0;
-  height: 34px;
 }
 
-.confirm-card-fields select:focus {
-  border-color: var(--accent-focus);
-  outline: 0;
-  box-shadow: var(--focus-halo);
+.confirm-card-fields .compact-select .task-filter-trigger {
+  height: 34px;
 }
 
 .confirm-card-fields input {

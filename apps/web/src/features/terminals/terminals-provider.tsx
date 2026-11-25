@@ -1,5 +1,6 @@
 import { rememberedTerminalSelections, TERMINAL_SELECTIONS_KEY, type TerminalSelection } from './terminal-selection.js';
-import { SquareTerminal } from 'lucide-react';
+import { Folder, SquareTerminal } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { terminalWorkspaceId, type ProjectTerminal, type TerminalPreset, type Workspace } from '@multivac/contracts';
 import { ConfirmCard } from '../../components/confirm-card.js';
@@ -190,9 +191,9 @@ function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCr
       </div>
       <dl className="confirm-card-fields terminal-creation-fields">
         {directories.length > 1 && <div><dt>目录</dt><dd>
-          <select aria-label="终端目录" title={directory} value={directory} onChange={event => setDirectory(event.target.value)}>
-            {directories.map((dir, index) => <option key={dir.path} value={dir.path}>{index === 0 ? '主目录 · ' : ''}{dir.path}</option>)}
-          </select>
+          <TaskFilter label="目录" name="终端目录" icon={Folder} appearance="field" className="compact-select" value={directory}
+            options={directories.map((dir, index) => ({ id: dir.path, label: `${index === 0 ? '主目录 · ' : ''}${dir.path}` }))}
+            onChange={setDirectory} />
         </dd></div>}
         {kind === 'custom' && <div><dt>命令</dt><dd>
           <input aria-label="终端命令" autoFocus value={command} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="例如 npm run dev" onChange={event => setCommand(event.target.value)} />

@@ -194,6 +194,8 @@
 .reading-note-card { z-index: 10; display: flex; flex-direction: column; gap: 10px; width: min(340px, calc(100% - 24px)); max-height: min(520px, calc(100% - 100px)); overflow-y: auto; padding: 14px; font-size: 13px; }
 .reading-note-card header, .reading-note-card footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .reading-note-card header strong { margin-right: auto; font-size: 14px; }
+.reading-note-switch { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.reading-note-switch .compact-select { flex: 1; min-width: 0; }
 .reading-note-card blockquote { max-height: 110px; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.8; color: var(--muted); }
 .reading-note-card textarea { width: 100%; min-height: 110px; resize: vertical; max-height: 180px; padding: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
 .reading-note-card footer small { font-size: 11px; color: var(--muted); flex-basis: 100%; }

@@ -1,7 +1,8 @@
 import { positionRank, validBookReference, validBookLocation, type ReadingBook } from './reading-book.js';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { useReadingTextPreview } from './use-reading-text-preview.js';
-import { ArrowLeft, Pencil, Quote, Save, Trash2, X } from 'lucide-react';
+import { ArrowLeft, NotebookPen, Pencil, Quote, Save, Trash2, X } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import { bookLocation, readingNoteLocation, hasUnsavedReadingNote, type BookReference, type ReadingNoteDraft, type ReadingNote } from '@multivac/contracts';
 import type { useReadingNotes } from './use-reading-notes.js';
 import { useReadingFloating } from './reading-floating.js';
@@ -80,7 +81,9 @@ export function ReadingNoteCard({ root, book, pageReference, notes, edit, return
   return <div {...floating} className="reading-note-card" role="dialog" aria-label="阅读笔记草稿" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}><header><strong>{notes.target ? '处理未保存草稿' : saved ? '编辑阅读笔记' : '阅读笔记草稿'}</strong><button className="reading-command" title="收起笔记，保留草稿" aria-label="收起笔记，保留草稿" onClick={close}><X size={16} /></button></header>
     {notes.target && <div className="reading-draft-conflict"><p>已有未保存草稿。</p><button disabled={notes.busy} onClick={() => void notes.save(notes.target)}>保存并继续</button><button disabled={notes.busy} onClick={() => void notes.discard(notes.target)}>放弃并继续</button><button onClick={notes.continueDraft}>继续原草稿</button></div>}
     {notes.draft.discussion && <button className="reading-command" onClick={() => returnDiscussion(notes.draft!.discussion!)}><ArrowLeft size={16} />返回来源讨论</button>}
-    {related.length > 1 && <label>此处笔记<select aria-label="选择此处笔记" value={notes.draft.id} onChange={event => { const note = related.find(n => n.id === event.target.value); if (note) edit(noteDraft(note)); }}><option value={notes.draft.id}>当前草稿</option>{related.filter(n => n.id !== notes.draft!.id).map(n => <option value={n.id} key={n.id}>{n.body.slice(0, 24)}</option>)}</select></label>}
+    {related.length > 1 && <div className="reading-note-switch"><span>此处笔记</span><TaskFilter label="此处笔记" name="选择此处笔记" icon={NotebookPen} appearance="field" className="compact-select" portal value={notes.draft.id}
+      options={[{ id: notes.draft.id, label: '当前草稿' }, ...related.filter(n => n.id !== notes.draft!.id).map(n => ({ id: n.id, label: n.body.slice(0, 24) }))]}
+      onChange={id => { const note = related.find(n => n.id === id); if (note) edit(noteDraft(note)); }} /></div>}
     <div className="reading-note-meta"><span>{chapter?.title || '阅读笔记'}</span>{!notes.draft.reference && <small>· 阅读时记下</small>}</div>
     {notes.draft.reference && <div className="reading-note-quote"><blockquote>引用：{notes.draft.reference.text}</blockquote><button className="reading-tool" aria-label="移除引用" disabled={notes.locked} onClick={() => { const { reference: _reference, ...draft } = notes.draft!; notes.change({ ...draft, location }); }}><X size={14} />移除引用</button></div>}
     {!locatable && <small>{notes.draft.reference ? '原文暂不可定位，摘录已保留' : '原文位置暂不可定位，笔记已保留'}</small>}<textarea ref={textarea} aria-label="笔记内容" rows={6} maxLength={12000} disabled={notes.locked} value={notes.draft.body} onChange={event => notes.change({ ...notes.draft!, body: event.target.value })} />

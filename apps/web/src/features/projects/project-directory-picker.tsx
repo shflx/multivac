@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, ChevronRight, File as FileIcon, Folder, FolderSearch, LoaderCircle, RefreshCw, Search } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import type { Project, ProjectDirectoryEntry, ProjectDirectoryListing, ProjectResource } from '@multivac/contracts';
 import { ConfirmCard } from '../../components/confirm-card.js';
 import { browseProjectDirectory, createProjectResource } from '../../data/project-resources-api.js';
@@ -93,9 +94,9 @@ export function ProjectDirectoryPicker({ project, resources, onAdded, onCancel }
       <div className="directory-picker">
         <div className="directory-picker-bar">
           {project.directories.length > 1 && (
-            <select aria-label="项目目录" value={root} title={root} onChange={(event) => { setRoot(event.target.value); setPath(''); }}>
-              {project.directories.map((directory) => <option key={directory.path} value={directory.path}>{directoryName(directory.path)}</option>)}
-            </select>
+            <TaskFilter label="项目目录" name="项目目录" icon={Folder} appearance="field" className="compact-select" value={root}
+              options={project.directories.map((directory) => ({ id: directory.path, label: directoryName(directory.path), description: directory.path }))}
+              onChange={(next) => { setRoot(next); setPath(''); }} />
           )}
           <label className="directory-picker-search">
             <Search aria-hidden="true" />

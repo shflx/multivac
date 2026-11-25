@@ -1,9 +1,10 @@
-import { Check, ChevronDown, Cpu, Settings2, ArrowRight } from 'lucide-react';
+import { Check, ChevronDown, Cpu, Settings2, ArrowRight, Brain } from 'lucide-react';
 import { focusableWithin } from '../../components/focus-trap.js';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { CoordinatorThinkingLevel, ModelConnectionCheck } from '@multivac/contracts';
 import { THINKING_LEVEL_LABELS } from '../models/model-profile-view.js';
+import { TaskFilter } from '../tasks/task-filter.js';
 import { useSessionModel, type SessionModelChange } from './session-model.js';
 
 const connectionLabels: Record<ModelConnectionCheck['status'], string> = {
@@ -31,9 +32,11 @@ export function ModelSelector({ active, running, onManage, compact = false, port
   useEffect(() => { if (active) void refresh(); else setOpen(false); }, [active, refresh]);
   useEffect(() => {
     if (!open) return;
-    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node) && !popup.current?.contains(event.target as Node)) setOpen(false); };
+    // 推理等级的下拉菜单挂在页面根部，点它和在它里面按 Esc 都不算离开弹层。
+    const inLevelMenu = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('.task-filter-menu'));
+    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node) && !popup.current?.contains(event.target as Node) && !inLevelMenu(event.target)) setOpen(false); };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || inLevelMenu(event.target)) return;
       // 提交时禁用选项可能让焦点退回 body 或会话容器；仍允许 Esc 关闭菜单，不拦截其他浮层内的按键。
       if (!portal && !(event.target instanceof Node && event.target.contains(root.current))) return;
       event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus({ preventScroll: true });
@@ -120,13 +123,13 @@ export function ModelSelector({ active, running, onManage, compact = false, port
         </div>;
         })}
       </div>
-      <label className="thinking-select"><span>推理等级</span><select aria-label="推理等级" value={selection?.thinkingLevel ?? ''}
+      <div className="thinking-select"><span>推理等级</span><TaskFilter label="推理等级" name="推理等级" icon={Brain} appearance="field" className="compact-select" portal
+        value={selection?.thinkingLevel ?? ''}
         disabled={Boolean(disabledReason) || !selection?.availability.available || Boolean(readError)}
-        onChange={(event) => void change({ thinkingLevel: event.target.value as CoordinatorThinkingLevel })}>
-        {selection?.availableThinkingLevels.length
-          ? selection.availableThinkingLevels.map((level) => <option key={level} value={level}>{THINKING_LEVEL_LABELS[level]}</option>)
-          : <option value={selection?.thinkingLevel ?? ''}>等级不可读取</option>}
-      </select></label>
+        options={selection?.availableThinkingLevels.length
+          ? selection.availableThinkingLevels.map((level) => ({ id: level, label: THINKING_LEVEL_LABELS[level] }))
+          : [{ id: selection?.thinkingLevel ?? '', label: '等级不可读取' }]}
+        onChange={(id) => void change({ thinkingLevel: id as CoordinatorThinkingLevel })} /></div>
       {onManage && <button type="button" className="manage-models-link" data-shell-navigation onClick={() => {
         setOpen(false);
         if (originalFocus.current?.isConnected) originalFocus.current.focus({ preventScroll: true });

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { UserRound } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import type { McpAccount, McpManagementDetail, McpStaticCredentials } from '@multivac/contracts';
 import { mcpApi, mcpCommand, McpRequestError } from './mcp-api.js';
 
@@ -35,10 +37,9 @@ export function McpImportAccount({ detail, credentials, disabled, run, onFinish 
   return <form className="mcp-form" aria-label={`导入账号凭据 ${service.name}`} onSubmit={event => { event.preventDefault(); void run(save); }}>
     <fieldset disabled={disabled}>
       <p className="section-hint">为「{service.name}」服务版本 {service.revision} 保存导入的私有值。{target && `这将替换「${target.label}」账号版本 ${target.revision} 的凭据。`}</p>
-      <label className="mcp-field"><span>目标账号</span><select value={accountId} onChange={event => setAccountId(event.target.value)}>
-        <option value="">新建私有账号</option>
-        {eligible.map(account => <option key={account.accountId} value={account.accountId}>{account.label} · {account.accountId} · 版本 {account.revision}</option>)}
-      </select></label>
+      <div className="mcp-field"><span>目标账号</span><TaskFilter label="目标账号" name="目标账号" icon={UserRound} appearance="field" className="compact-select" portal disabled={disabled} value={accountId}
+        options={[{ id: '', label: '新建私有账号' }, ...eligible.map(account => ({ id: account.accountId, label: account.label, description: `${account.accountId} · 版本 ${account.revision}` }))]}
+        onChange={setAccountId} /></div>
       {!target && <label className="mcp-field"><span>新账号名称</span><input value={label} required maxLength={128} onChange={event => setLabel(event.target.value)} /></label>}
       <div className="project-constraints-actions">
         <button type="button" className="secondary-button" onClick={onFinish}>取消账号配置</button>

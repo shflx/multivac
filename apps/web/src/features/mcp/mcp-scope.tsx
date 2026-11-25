@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { UserRound } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import type { McpRule, McpRuleTarget, McpScopeEntry } from '@multivac/contracts';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { MCP_EFFECTS, MCP_EFFECT_LABELS, mcpApi, mcpCommand, mcpStateLabel } from './mcp-api.js';
@@ -37,7 +39,9 @@ function ScopeRow({ entry, kind, ownerId, reload }: { entry: McpScopeEntry; kind
   return <form className="mcp-rule-row" onSubmit={event => { event.preventDefault(); void save(); }}>
     <strong>{entry.service.name} · {entry.service.enabled ? '已启用' : '已停用'}</strong>
     <fieldset disabled={busy || !entry.editable}>
-      {draft.kind === 'project' && <><label><input type="checkbox" checked={draft.excluded} onChange={event => change({ ...draft, excluded: event.target.checked })} />在本项目排除</label><label>项目账号<select value={draft.accountId ?? ''} onChange={event => change({ ...draft, accountId: event.target.value || null })}><option value="">未选择</option>{entry.accounts.filter(account => account.state !== 'revoked').map(account => <option key={account.accountId} value={account.accountId}>{account.label} · {mcpStateLabel(account.state)}</option>)}</select></label></>}
+      {draft.kind === 'project' && <><label><input type="checkbox" checked={draft.excluded} onChange={event => change({ ...draft, excluded: event.target.checked })} />在本项目排除</label><div className="mcp-scope-field">项目账号<TaskFilter label="项目账号" name="项目账号" icon={UserRound} appearance="field" className="compact-select" portal disabled={busy || !entry.editable} value={draft.accountId ?? ''}
+        options={[{ id: '', label: '未选择' }, ...entry.accounts.filter(account => account.state !== 'revoked').map(account => ({ id: account.accountId, label: `${account.label} · ${mcpStateLabel(account.state)}` }))]}
+        onChange={id => change({ ...draft, accountId: id || null })} /></div></>}
       {draft.kind === 'agent' && <><label><input type="checkbox" checked={draft.preferred} onChange={event => change({ ...draft, preferred: event.target.checked })} />优先使用</label><span>效果上限</span>{MCP_EFFECTS.map(effect => <label key={effect}><input type="checkbox" checked={draft.effectCeiling.includes(effect)} onChange={event => change({ ...draft, effectCeiling: event.target.checked ? [...draft.effectCeiling, effect] : draft.effectCeiling.filter(value => value !== effect) })} />{MCP_EFFECT_LABELS[effect]}</label>)}</>}
       {draft.kind === 'session' && <label><input type="checkbox" checked={draft.disabled} onChange={event => change({ ...draft, disabled: event.target.checked })} />在本会话临时停用</label>}
     </fieldset>

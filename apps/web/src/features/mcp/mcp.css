@@ -157,7 +157,6 @@
 .mcp-form-row .secondary-button { height: 38px; }
 
 .mcp-page input:not([type='checkbox']):not([type='file']),
-.mcp-page select,
 .mcp-page textarea {
   box-sizing: border-box;
   width: 100%;
@@ -173,14 +172,14 @@
   font-weight: 400;
 }
 
-.mcp-page select { padding-right: 30px; }
+.mcp-page .compact-select { width: 100%; }
+.mcp-page .compact-select .task-filter-trigger { height: 38px; border-color: var(--line); border-radius: var(--r-md); }
 
 .mcp-page textarea { height: auto; padding: 10px 12px; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--t-xs); line-height: 1.6; resize: vertical; }
 .mcp-page input::placeholder,
 .mcp-page textarea::placeholder { color: var(--faint); }
 
 .mcp-page input:not([type='checkbox']):focus,
-.mcp-page select:focus,
 .mcp-page textarea:focus { border-color: var(--accent-focus); outline: 0; box-shadow: var(--focus-halo); }
 
 .mcp-preview header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -202,7 +201,8 @@
 .mcp-add-row > fieldset { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
 .mcp-add-row > fieldset > svg { flex-shrink: 0; width: 15px; height: 15px; color: var(--muted); }
 .mcp-page .mcp-add-row input:not([type='checkbox']) { flex: 1; height: 32px; }
-.mcp-page .mcp-add-row select { width: auto; height: 32px; }
+.mcp-page .mcp-add-row .compact-select { flex: 0 0 160px; width: 160px; }
+.mcp-page .mcp-add-row .compact-select .task-filter-trigger { height: 32px; }
 
 .mcp-record { align-items: flex-start; padding: 10px 0; }
 .mcp-record > .mcp-status-dot { margin-top: 7px; }
@@ -274,11 +274,12 @@
 .mcp-account fieldset,
 .mcp-scope fieldset { display: grid; gap: 10px; min-width: 0; margin: 8px 0; padding: 0; border: 0; }
 .mcp-account label,
-.mcp-scope label { display: grid; gap: 6px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; }
+.mcp-scope label,
+.mcp-scope-field { display: grid; gap: 6px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; }
 .mcp-scope label:has(> input[type='checkbox']),
 .mcp-account label:has(> input[type='checkbox']) { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: var(--t-sm); font-weight: 400; }
-.mcp-account input:not([type='checkbox']),
-.mcp-scope select { box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 0 30px 0 10px; border-color: var(--line); border-radius: var(--r-md); }
+.mcp-account input:not([type='checkbox']) { box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 0 30px 0 10px; border-color: var(--line); border-radius: var(--r-md); }
+.mcp-page .mcp-scope .compact-select .task-filter-trigger { height: 36px; }
 .mcp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 .mcp-actions .secondary-button,
 .mcp-actions .primary-button { min-height: 30px; padding: 0 10px; font-size: var(--t-xs); }
@@ -302,6 +303,7 @@
   .mcp-facts { grid-template-columns: minmax(0, 1fr); }
   .mcp-form-row,
   .mcp-add-row > fieldset { flex-direction: column; align-items: stretch; }
+  .mcp-page .mcp-add-row .compact-select { flex-basis: auto; width: 100%; }
   .mcp-record { flex-wrap: wrap; }
   .mcp-tool-body { padding-left: 14px; }
 }

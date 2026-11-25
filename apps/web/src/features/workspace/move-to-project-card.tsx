@@ -1,4 +1,5 @@
-import { FolderInput, LoaderCircle } from 'lucide-react';
+import { FolderInput, FolderKanban, LoaderCircle } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import { useEffect, useState } from 'react';
 import type { SessionMovePreview, SessionMoveResult, WorkingDirectory, WorkspaceSession } from '@multivac/contracts';
 import { ConfirmCard } from '../../components/confirm-card.js';
@@ -102,9 +103,9 @@ export function MoveToProjectCard({ session, onMoved, onCancel, fallbackFocus }:
           <dt>项目</dt>
           <dd>
             {targets.length ? (
-              <select aria-label="归入的项目" value={projectId} disabled={busy} onChange={(event) => setProjectId(event.target.value)}>
-                {targets.map((item) => <option key={item.workspaceId} value={item.workspaceId}>{item.name}</option>)}
-              </select>
+              <TaskFilter label="项目" name="归入的项目" icon={FolderKanban} appearance="field" className="compact-select" value={projectId} disabled={busy}
+                options={targets.map((item) => ({ id: item.workspaceId, label: item.name }))}
+                onChange={setProjectId} />
             ) : '还没有其他项目，可以先在工作区切换菜单中“新建项目…”。'}
           </dd>
         </div>

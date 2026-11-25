@@ -1,4 +1,6 @@
+import { Bot } from 'lucide-react';
 import { DEFAULT_AGENT_ID, type AgentList } from '@multivac/contracts';
+import { TaskFilter } from '../tasks/task-filter.js';
 import { THINKING_LEVEL_LABELS } from '../models/model-profile-view.js';
 import { agentName, useAgents } from './use-agents.js';
 
@@ -45,11 +47,13 @@ export function TaskAgentPicker({ value, disabled, onChange }: { value: string; 
   const missing = list !== null && !agents.some((agent) => agent.agentId === value);
   return (
     <span className="receipt-agent-field">
-      <select className="receipt-agent" aria-label="执行智能体" value={value} disabled={disabled || !list} onChange={(event) => onChange(event.target.value)}>
-        {!list && <option value={value}>{agentName(null, value)}</option>}
-        {missing && <option value={value} disabled>已删除的智能体</option>}
-        {agents.map((agent) => <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
-      </select>
+      <TaskFilter label="执行智能体" name="执行智能体" icon={Bot} appearance="field" className="compact-select receipt-agent" value={value} disabled={disabled || !list}
+        options={[
+          ...(!list ? [{ id: value, label: agentName(null, value) }] : []),
+          ...(missing ? [{ id: value, label: '已删除的智能体', disabled: true }] : []),
+          ...agents.map((agent) => ({ id: agent.agentId, label: agent.name })),
+        ]}
+        onChange={onChange} />
       {list && <ModelSummary list={list} agentId={value} />}
     </span>
   );

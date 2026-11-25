@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Info } from 'lucide-react';
+import { Check, Globe, Info } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import type { WebSettings } from '@multivac/contracts';
 import { SettingsCard, SettingsRow } from '../../components/settings-card.js';
 import { useConfirm } from '../../components/confirm-card.js';
@@ -78,10 +79,8 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
             onClick={() => { setEnabled(!enabled); setEdited(true); setNotice(''); }}><span aria-hidden="true" /></button>
         </SettingsRow>
         <SettingsRow label="服务商" hint="与会话使用的模型独立。">
-          <span className="web-settings-select">
-            <select aria-label="网页服务商" value="deepseek" disabled={disabled} onChange={() => {}}><option value="deepseek">DeepSeek</option></select>
-            <ChevronDown aria-hidden="true" />
-          </span>
+          <TaskFilter label="服务商" name="网页服务商" icon={Globe} appearance="field" className="compact-select web-settings-select" portal disabled={disabled}
+            value="deepseek" options={[{ id: 'deepseek', label: 'DeepSeek' }]} onChange={() => {}} />
         </SettingsRow>
         <SettingsRow label="API Key" hint={snapshot.configured ? '已配置。留空保留现有密钥，填写新值可替换。' : '尚未配置。密钥仅保存在本实例，保存后不回显。'}>
           <input type="password" aria-label="网页 API Key" autoComplete="new-password" spellCheck={false} maxLength={4096}

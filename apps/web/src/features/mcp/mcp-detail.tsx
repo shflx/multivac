@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, CircleAlert, Globe, Info, KeyRound, Link2, Pencil, Plus, Power, SquareTerminal, Trash2, Wrench } from 'lucide-react';
+import { ChevronRight, CircleAlert, Globe, Info, KeyRound, Link2, MessageSquare, Pencil, Plus, Power, SquareTerminal, Trash2, Wrench } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, type McpAccount, type McpCall, type McpConnectionPreview, type McpConnectionResult, type McpEffect, type McpManagementDetail, type WorkspaceSession } from '@multivac/contracts';
 import { useConfirm, ConfirmCard } from '../../components/confirm-card.js';
 import { listWorkspaceSessions } from '../../data/workspace-api.js';
@@ -84,7 +85,9 @@ export function McpDetail({ detail, refresh, onEdit, onBusy, onDirty, onOpenSess
           <fieldset disabled={disabled}>
             <Plus aria-hidden="true" />
             <input aria-label="新账号名称" placeholder="新账号名称，如“个人账号”" value={label} maxLength={128} required onChange={event => { setLabel(event.target.value); createIntent.current = null; }} />
-            <select aria-label="认证方式" value={auth} onChange={event => { setAuth(event.target.value as McpAccount['auth']); createIntent.current = null; }}><option value="none">无需认证</option><option value="bearer">{service.transport.kind === 'stdio' ? '私有环境变量' : '静态 Bearer'}</option>{service.transport.kind === 'streamable-http' && <option value="oauth">OAuth 公共客户端</option>}</select>
+            <TaskFilter label="认证方式" name="认证方式" icon={KeyRound} appearance="field" className="compact-select" portal disabled={disabled} value={auth}
+              options={[{ id: 'none', label: '无需认证' }, { id: 'bearer', label: service.transport.kind === 'stdio' ? '私有环境变量' : '静态 Bearer' }, ...(service.transport.kind === 'streamable-http' ? [{ id: 'oauth', label: 'OAuth 公共客户端' }] : [])]}
+              onChange={id => { setAuth(id as McpAccount['auth']); createIntent.current = null; }} />
             <button className="secondary-button compact" disabled={!label.trim()}>添加账号</button>
           </fieldset>
         </form>
@@ -94,7 +97,9 @@ export function McpDetail({ detail, refresh, onEdit, onBusy, onDirty, onOpenSess
 
     <McpSection title="连接" hint="连接会在所选会话的实际目录和宿主边界内启动服务或访问地址；连接不执行工具，也不读取资源内容。">
       <div className="mcp-card mcp-connect">
-        <label className="mcp-field"><span>实际执行会话</span><select value={sessionId} disabled={disabled || Boolean(unknownConnect)} onChange={event => { setSessionId(event.target.value); setProof(null); }}><option value={GLOBAL_ASSISTANT_SESSION_ID}>Multivac · 仅获准读取</option>{sessions.filter(value => value.sessionId !== GLOBAL_ASSISTANT_SESSION_ID).map(value => <option key={value.sessionId} value={value.sessionId}>{value.title}</option>)}</select></label>
+        <div className="mcp-field"><span>实际执行会话</span><TaskFilter label="实际执行会话" name="实际执行会话" icon={MessageSquare} appearance="field" className="compact-select" portal disabled={disabled || Boolean(unknownConnect)} value={sessionId}
+          options={[{ id: GLOBAL_ASSISTANT_SESSION_ID, label: 'Multivac · 仅获准读取' }, ...sessions.filter(value => value.sessionId !== GLOBAL_ASSISTANT_SESSION_ID).map(value => ({ id: value.sessionId, label: value.title }))]}
+          onChange={id => { setSessionId(id); setProof(null); }} /></div>
         <button type="button" className="primary-button" disabled={disabled || !account || !service.enabled || Boolean(unknownConnect)} onClick={() => void run(async () => setProof(await mcpApi('/connect-preview', { serviceId: service.serviceId, accountId, sessionId })))}><Link2 aria-hidden="true" />预览连接范围</button>
         {(!service.enabled || !account) && !service.removed && <p className="section-hint">{!service.enabled ? '先启用服务' : '先在上方选择账号'}，再预览连接。</p>}
       </div>

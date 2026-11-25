@@ -9,6 +9,7 @@ import {
   Folder,
   FolderOpen,
   FolderSearch,
+  FolderKanban,
   Info,
   Layers,
   LoaderCircle,
@@ -22,6 +23,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import {
   SKILL_DRAFT_SOURCE_PREFIX,
   SKILL_UPLOAD_SOURCE_PREFIX,
@@ -671,17 +673,13 @@ function SkillImportPanel(props: {
               disabled={busy}
             />
           </label>
-          <label className="skills-field">
+          <div className="skills-field">
             <span>发现范围</span>
-            <select value={props.projectId} disabled={busy || !!editing} onChange={(e) => props.onProjectId(e.target.value)}>
-              <option value="">全局</option>
-              {props.projects.map((w) => (
-                <option key={w.workspaceId} value={w.project!.projectId}>
-                  {w.project!.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            <TaskFilter label="发现范围" name="发现范围" icon={FolderKanban} appearance="field" className="compact-select" portal
+              value={props.projectId} disabled={busy || !!editing}
+              options={[{ id: '', label: '全局' }, ...props.projects.map((w) => ({ id: w.project!.projectId, label: w.project!.name }))]}
+              onChange={props.onProjectId} />
+          </div>
         </div>
         <div className="project-constraints-actions">
           {props.cancellable && (

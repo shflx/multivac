@@ -1,4 +1,4 @@
-import { AlertCircle, LoaderCircle, RefreshCw } from 'lucide-react';
+import { AlertCircle, History, LoaderCircle, RefreshCw, Timer, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { RECENT_DAY_OPTIONS, DEFAULT_RECENT_DAYS, DEFAULT_TASK_BUDGET_MILLIS, DEFAULT_PREFERENCES, type TempDirectoryUsage, type TempRetentionDays, type TaskBudgetMillis } from '@multivac/contracts';
 import { usePreferences } from './use-preferences.js';
@@ -12,6 +12,7 @@ import {
   retentionOptionValue,
   TEMP_RETENTION_CHOICES,
 } from '../workspace/temp-retention.js';
+import { TaskFilter } from '../tasks/task-filter.js';
 import { TASK_BUDGET_MILLIS_CHOICES, taskBudgetDetails, taskBudgetHint, taskBudgetMillisFromOption } from '../tasks/task-budget.js';
 
 interface PreferencesPageProps {
@@ -186,14 +187,15 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
       >
         <SettingsRow label="最近会话" hint="按最后工作活动跨项目汇总未归档会话。" error={recentSaveError}>
           <SavedMark saved={saved} target="recent" />
-          <select aria-label="最近会话" value={preferences.recentDays ?? DEFAULT_RECENT_DAYS} disabled={saving} onChange={async (event) => {
-            setSaving(true); setRecentSaveError('');
-            try { setPreferences(await updatePreferences({ recentDays: Number(event.target.value) as 0 | 1 | 3 | 7 | 14 })); saved.flash('recent'); }
-            catch (cause) { setRecentSaveError(errorText(cause, '偏好保存失败，请重试。')); }
-            finally { setSaving(false); }
-          }}>
-            {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>{days ? `${days} 天` : '不显示'}</option>)}
-          </select>
+          <TaskFilter label="最近会话" name="最近会话" icon={History} appearance="field" className="compact-select" portal disabled={saving}
+            value={String(preferences.recentDays ?? DEFAULT_RECENT_DAYS)}
+            options={RECENT_DAY_OPTIONS.map((days) => ({ id: String(days), label: days ? `${days} 天` : '不显示' }))}
+            onChange={async (id) => {
+              setSaving(true); setRecentSaveError('');
+              try { setPreferences(await updatePreferences({ recentDays: Number(id) as 0 | 1 | 3 | 7 | 14 })); saved.flash('recent'); }
+              catch (cause) { setRecentSaveError(errorText(cause, '偏好保存失败，请重试。')); }
+              finally { setSaving(false); }
+            }} />
         </SettingsRow>
         <SettingsRow
           label="临时目录清理"
@@ -205,20 +207,12 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
           errorId={retentionErrorId}
         >
           <SavedMark saved={saved} target="retention" />
-          <select
-            aria-labelledby={retentionLabelId}
-            aria-describedby={saveError ? `${retentionHintId} ${retentionErrorId}` : retentionHintId}
-            aria-invalid={saveError ? true : undefined}
+          <TaskFilter label="临时目录清理" name="临时目录清理" icon={Trash2} appearance="field" className="compact-select" portal disabled={saving}
+            describedBy={saveError ? `${retentionHintId} ${retentionErrorId}` : retentionHintId}
+            invalid={Boolean(saveError)}
             value={retentionOptionValue(preferences.tempRetentionDays)}
-            disabled={saving}
-            onChange={(event) => void changeRetention(retentionFromOption(event.target.value))}
-          >
-            {TEMP_RETENTION_CHOICES.map((choice) => (
-              <option key={retentionOptionValue(choice.value)} value={retentionOptionValue(choice.value)}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
+            options={TEMP_RETENTION_CHOICES.map((choice) => ({ id: retentionOptionValue(choice.value), label: choice.label }))}
+            onChange={(id) => void changeRetention(retentionFromOption(id))} />
         </SettingsRow>
         <SettingsRow
           label="临时目录占用"
@@ -257,15 +251,12 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
       >
         <SettingsRow label="执行时长上限" labelId={budgetLabelId} hint={taskBudgetHint()} details={taskBudgetDetails()} hintId={budgetHintId} error={budgetSaveError} errorId={budgetErrorId}>
           <SavedMark saved={saved} target="budget" />
-          <select aria-labelledby={budgetLabelId}
-            aria-describedby={budgetSaveError ? `${budgetHintId} ${budgetErrorId}` : budgetHintId}
-            aria-invalid={budgetSaveError ? true : undefined}
-            value={preferences.taskBudgetMillis ?? DEFAULT_TASK_BUDGET_MILLIS} disabled={saving}
-            onChange={(event) => void changeBudget(taskBudgetMillisFromOption(event.target.value))}>
-            {TASK_BUDGET_MILLIS_CHOICES.map((choice) => (
-              <option key={choice.value} value={choice.value}>{choice.label}</option>
-            ))}
-          </select>
+          <TaskFilter label="执行时长上限" name="执行时长上限" icon={Timer} appearance="field" className="compact-select" portal disabled={saving}
+            describedBy={budgetSaveError ? `${budgetHintId} ${budgetErrorId}` : budgetHintId}
+            invalid={Boolean(budgetSaveError)}
+            value={String(preferences.taskBudgetMillis ?? DEFAULT_TASK_BUDGET_MILLIS)}
+            options={TASK_BUDGET_MILLIS_CHOICES.map((choice) => ({ id: String(choice.value), label: choice.label }))}
+            onChange={(id) => void changeBudget(taskBudgetMillisFromOption(id))} />
         </SettingsRow>
       </SettingsCard>
       <NotePasswordCard />

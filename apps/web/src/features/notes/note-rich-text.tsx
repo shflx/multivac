@@ -10,7 +10,8 @@ import { ImagePreview, type ImageSource } from '../assistant/image-gallery.js';
 import { Plugin, EditorState, AllSelection, Selection } from '@tiptap/pm/state';
 import type { Transaction } from '@tiptap/pm/state';
 import { Slice } from '@tiptap/pm/model';
-import { Bold, Italic, Strikethrough, List, ListOrdered, Quote, Code, Undo2, Redo2, ImagePlus, PanelsTopLeft } from 'lucide-react';
+import { Bold, Heading, Italic, Strikethrough, List, ListOrdered, Quote, Code, Undo2, Redo2, ImagePlus, PanelsTopLeft } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import type { NoteSelection } from '@multivac/contracts';
 import { prepareNoteEdit, type NoteEditError } from './note-edit-protection.js';
 import { parseNoteMarkdown, updateNoteMarkdown, noteMarkdownSelection, type NoteMarkdown } from './note-markdown.js';
@@ -158,11 +159,16 @@ export function NoteRichTextTools({ editor, disabled = false, onImages, noteId, 
     { label: '引用段落', icon: Quote, active: state?.quote, run: () => editor?.chain().focus().toggleBlockquote().run() },
   ];
   return <div className="note-format-tools" role="group" aria-label="正文格式">
-    <select aria-label="段落样式" disabled={disabled || !state?.editable} value={state?.heading ?? '0'} onChange={event => {
-      const level = Number(event.target.value);
-      if (level === 0) editor?.chain().focus().setParagraph().run();
-      else editor?.chain().focus().setHeading({ level: level as 1 | 2 | 3 }).run();
-    }}><option value="0">正文</option>{[1, 2, 3, 4, 5, 6].map(level => <option key={level} value={String(level)}>标题 {level}</option>)}</select>
+    <TaskFilter label="段落样式" name="段落样式" icon={Heading} appearance="field" className="compact-select note-heading-select" portal disabled={disabled || !state?.editable} value={state?.heading ?? '0'}
+      options={[{ id: '0', label: '正文' }, ...[1, 2, 3, 4, 5, 6].map(level => ({ id: String(level), label: `标题 ${level}` }))]}
+      onChange={id => {
+        const level = Number(id);
+        // 下拉选完会把焦点交回触发器，等它完成后再回到正文，继续输入不用再点一次。
+        queueMicrotask(() => {
+          if (level === 0) editor?.chain().focus().setParagraph().run();
+          else editor?.chain().focus().setHeading({ level: level as 1 | 2 | 3 }).run();
+        });
+      }} />
     {onImages && <><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="选择笔记图片" onChange={event => { onImages(Array.from(event.target.files ?? [])); event.target.value = ''; }} /><button type="button" aria-label="插入图片" title="插入图片" disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={() => fileInput.current?.click()}><ImagePlus size={15} aria-hidden="true" /></button></>}
     {buttons.map(button => <button key={button.label} type="button" aria-label={button.label} title={button.label} aria-pressed={!!button.active} disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={button.run}><button.icon size={15} aria-hidden="true" /></button>)}
     <button type="button" className="note-block-toggle" aria-label="分块模式" title="分块模式（按顶层分割线分块，仅本笔记）" aria-pressed={!!state?.blocks} disabled={!editor} onMouseDown={event => event.preventDefault()} onClick={() => { if (editor && !toggleNoteBlocks(editor, noteId)) onPreferenceError?.('分块显示已切换，但本机设置未能保存。'); }}><PanelsTopLeft size={15} aria-hidden="true" /><span>分块</span></button>

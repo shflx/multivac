@@ -1,4 +1,5 @@
-import { AlertCircle, Archive, ChevronRight, LoaderCircle, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, Archive, ChevronRight, FolderKanban, LoaderCircle, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { TaskFilter } from '../tasks/task-filter.js';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkspaceSession } from '@multivac/contracts';
 import { SessionAuthorizationsDialog } from '../authorizations/session-authorizations-dialog.js';
@@ -135,10 +136,9 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
         </label>
         {options && (
           <div className="archive-filters">
-            <select aria-label="按项目筛选" value={filter.workspaceId}
-              onChange={(event) => setFilter({ ...filter, workspaceId: event.target.value })}>
-              {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            <TaskFilter label="项目" name="按项目筛选" icon={FolderKanban} value={filter.workspaceId}
+              options={options.map((option) => ({ id: option.value, label: option.label }))}
+              onChange={(workspaceId) => setFilter({ ...filter, workspaceId })} />
           </div>
         )}
       </div>

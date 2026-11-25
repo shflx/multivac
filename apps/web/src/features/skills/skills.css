@@ -262,8 +262,7 @@
   font-weight: 600;
 }
 
-.skills-page input:not([type='checkbox']),
-.skills-page select {
+.skills-page input:not([type='checkbox']) {
   width: 100%;
   min-width: 0;
   height: 38px;
@@ -277,19 +276,19 @@
   font-weight: 400;
 }
 
-.skills-page select { padding-right: 30px; }
+.skills-page .compact-select { width: 100%; }
+.skills-page .compact-select .task-filter-trigger { height: 38px; border-color: var(--line); border-radius: var(--r-md); }
+.skills-page .compact-select .task-filter-trigger:disabled { background: var(--surface-subtle); cursor: not-allowed; }
 
 .skills-page input::placeholder { color: var(--faint); }
 
-.skills-page input:not([type='checkbox']):focus,
-.skills-page select:focus {
+.skills-page input:not([type='checkbox']):focus {
   border-color: var(--accent-focus);
   outline: 0;
   box-shadow: var(--focus-halo);
 }
 
-.skills-page input:disabled,
-.skills-page select:disabled { background-color: var(--surface-subtle); color: var(--faint); cursor: not-allowed; }
+.skills-page input:disabled { background-color: var(--surface-subtle); color: var(--faint); cursor: not-allowed; }
 
 .skills-inline-field {
   display: flex;
