@@ -33,7 +33,7 @@
 .schedule-group-header svg { width: 14px; height: 14px; transition: transform 150ms; }
 .schedule-group-header[aria-expanded="true"] svg { transform: rotate(90deg); }
 .schedule-group-header[aria-expanded="false"] { border-bottom-color: transparent; }
-.schedule-group-count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--surface-strong); color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; }
+.schedule-group-count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; }
 .schedule-group-more { margin: 0; padding: 10px 16px; color: var(--faint); font-size: var(--t-xs); }
 
 /* 一行：类型图标 | 名称与规则 | 下次时间 | 最近一轮 | 启停开关。 */

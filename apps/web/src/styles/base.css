@@ -16,6 +16,8 @@
   --n-300: #d2d8dd;
   --n-400: #aeb6bd;
   --n-500: #7d868e;
+  /* 小号附属文字的最浅一档：白底、页面底与浅底上都达到 4.5:1。 */
+  --n-550: #6a737a;
   --n-600: #5b6469;
   --n-700: #3f474c;
   --n-900: #1b2023;
@@ -66,8 +68,8 @@
   --surface-glass: rgb(255 255 255 / 96%);
   --ink: var(--n-900);
   --muted: var(--n-600);
-  /* 比 --muted 更弱一档，用于时间、计数等附属信息。 */
-  --faint: var(--n-500);
+  /* 比 --muted 更弱一档，用于时间、计数等附属信息；落在更深的底色（选中行、--surface-strong）上时改用 --muted。 */
+  --faint: var(--n-550);
   --line: var(--n-200);
   --line-strong: var(--n-300);
   --accent: var(--a-500);
@@ -6868,6 +6870,8 @@ svg {
 .palette-title strong { min-width: 0; }
 .palette-current { flex-shrink: 0; color: var(--faint); font-size: var(--t-xs); font-style: normal; }
 .palette-meta { display: flex; align-items: center; gap: 8px; color: var(--faint); }
+/* 选中行底色更深，附属文字提一档保持对比度。 */
+.palette-item.selected :is(.palette-text small, .palette-current, .palette-meta) { color: var(--muted); }
 .palette-foot kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; font-size: var(--t-xs); background: var(--surface); color: var(--muted); }
 .palette-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 16px; color: var(--muted); font-size: var(--t-sm); }
 .palette-empty strong { overflow-wrap: anywhere; max-width: 100%; }
