@@ -38,8 +38,8 @@ test('每日一句固定居中单行显示，不增加顶栏高度或点击行�
   expect(laptopQuote.x + laptopQuote.width / 2).toBeCloseTo(640, 0);
   expect(laptopQuote.x + laptopQuote.width).toBeLessThan((await page.locator('.shell-actions').boundingBox())!.x);
   await page.setViewportSize({ width: 1440, height: 900 });
-  const title = (await page.locator('.shell-page-name').boundingBox())!;
-  expect((await quote(page).boundingBox())!.x).toBeGreaterThan(title.x + title.width);
+  const logo = (await page.locator('.logo-area').boundingBox())!;
+  expect((await quote(page).boundingBox())!.x).toBeGreaterThan(logo.x + logo.width);
   await page.screenshot({ path: testInfo.outputPath('daily-quote-preferences.png') });
   await page.getByRole('button', { name: '回到 Multivac', exact: true }).click();
   await page.reload();

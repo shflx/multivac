@@ -106,7 +106,7 @@ test('700px 下管理显示“管理请在桌面使用”：未保存的修改�
   // 回到宽屏，页面与未保存的修改都还在。
   await resize(page, WIDE);
   await expect(notice(page, '管理')).toHaveCount(0);
-  await expect(page.locator('.shell-page-name')).toHaveText('模型');
+  await expect(page.getByRole('main', { name: '模型' })).toBeVisible();
   await expect(page.getByLabel('显示名称')).toHaveValue('窄屏前没保存的名称');
 
   // 再到窄屏，放弃修改后回到首页，首页可用。
@@ -121,7 +121,7 @@ test('700px 下管理显示“管理请在桌面使用”：未保存的修改�
   await resize(page, WIDE);
   await expect(homeDraft(page)).toBeVisible();
   await openPanel(page, 'management');
-  await expect(page.locator('.shell-page-name')).toHaveText('模型');
+  await expect(page.getByRole('main', { name: '模型' })).toBeVisible();
 });
 
 test('700px 下工作区显示“工作区请在桌面使用”，工作区不卸载：回到宽屏后会话、草稿与焦点原样', async ({ page }) => {

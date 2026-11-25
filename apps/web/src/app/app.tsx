@@ -59,7 +59,7 @@ import { WorkspaceShell, type WorkspaceOpenRequest } from '../features/workspace
 import { rememberedWorkspaceId } from '../features/workspace/workspaces.js';
 import { DesktopOnlyNotice } from './desktop-only-notice.js';
 import { ManagementNav, ManagementPageFrame } from './management-layout.js';
-import { MANAGEMENT_PAGES, managementPage, resolveManagementPage, type ManagementPageId } from './management-nav.js';
+import { MANAGEMENT_PAGES, resolveManagementPage, type ManagementPageId } from './management-nav.js';
 import { TaskPanel } from '../features/tasks/task-panel.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useWorkspaceStores } from '../features/workspace/workspace-sessions-provider.js';
@@ -557,7 +557,6 @@ export function App() {
               </span>
             </button>
 
-            {showManagement && <div className="shell-page-name">{managementPage(currentPage).label}</div>}
             <DailyQuote />
 
             {/* 右侧各层一致：面板跳转（⌘G）与侧栏（⌘J）靠快捷键，“?”里列出并可直接点。窄屏没有快捷键，不放“?”。 */}

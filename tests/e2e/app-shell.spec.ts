@@ -76,15 +76,11 @@ test('顶栏：高 58px，Logo 单独一列且没有竖线；工作中不显示�
   await expect(header.getByRole('button')).toHaveCount(4);
   await expect(help).toBeVisible();
 
-  // 管理中 Logo 下方小字“管理”，页面名在左侧紧挨 Logo 列，不带“管理 /”前缀。
+  // 管理中 Logo 下方小字“管理”，顶栏不重复显示页面名，标题由内容区页头承担。
   await openPanel(page, 'management');
   await expect(logo.locator('.logo-copy small')).toHaveText('管理');
-  const pageName = page.locator('.shell-page-name');
-  await expect(pageName).toHaveText('待办');
-  await expect(pageName).toHaveCSS('font-size', '15px');
-  const pageNameBox = (await pageName.boundingBox())!;
-  expect(pageNameBox.x).toBeGreaterThanOrEqual(196);
-  expect(pageNameBox.x).toBeLessThan(240);
+  await expect(page.locator('.shell-page-name')).toHaveCount(0);
+  await expect(page.getByRole('main', { name: '待办' }).locator('.management-page-header h1')).toHaveText('待办');
   expect((await header.boundingBox())!.height).toBe(58);
   // 管理中右侧与其他层相同：没有“Multivac”侧栏开关，也没有页头的“返回”。
   await expect(header.getByRole('button')).toHaveCount(4);
@@ -181,14 +177,12 @@ test('管理导航按分组只列已实现的页面，界面统一称“管理�
   await expect(nav.getByRole('button')).toHaveText(['待办', '运行', 'Inbox', '读书', '归档', '项目', '智能体', '模型', '偏好']);
   await expect(nav.getByText('授权记录')).toHaveCount(0);
   await expect(nav.getByRole('button', { name: '待办' })).toHaveAttribute('aria-current', 'page');
-  // 顶栏称“管理”，顶栏左侧只写页面名；页头只有标题，不放眉题与说明。
+  // 顶栏称“管理”，不重复放页面名；页头只有标题，不放眉题与说明。
   await expect(page.locator('.logo-area')).toHaveAccessibleName('回到 Multivac');
   await expect(page.locator('.logo-copy small')).toHaveText('管理');
-  await expect(page.locator('.shell-page-name')).toHaveText('待办');
   await expect(page.getByRole('main', { name: '待办' }).locator('.management-page-header h1')).toHaveText('待办');
   await settings.getByRole('button', { name: '模型' }).click();
   await expect(settings.getByRole('button', { name: '模型' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.shell-page-name')).toHaveText('模型');
   const main = page.getByRole('main', { name: '模型' });
   await expect(main.getByRole('heading', { name: '模型', level: 1 })).toBeVisible();
   // 模型页页头除标题外只有主要操作位里的“添加模型”。
@@ -217,7 +211,7 @@ test('管理导航按分组只列已实现的页面，界面统一称“管理�
   await openPanel(page, 'workspace');
   await expect(page.locator('.app-shell')).toHaveClass(/work-mode/);
   await openPanel(page, 'management');
-  await expect(page.locator('.shell-page-name')).toHaveText('模型');
+  await expect(main).toBeVisible();
 });
 
 test('管理外壳按原型：导航分组有分隔线、条目 38px、选中项左侧竖条；页头只有标题；列表页铺满，偏好页正文限宽', async ({ page }) => {

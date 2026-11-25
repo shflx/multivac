@@ -637,18 +637,6 @@ svg {
   line-height: 16px;
 }
 
-/* 管理中的当前页面名，紧挨 Logo 列。 */
-.shell-page-name {
-  align-self: center;
-  min-width: 0;
-  overflow: hidden;
-  padding: 0 12px 0 24px;
-  font-size: var(--t-md);
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .shell-actions {
   display: flex;
   align-items: center;

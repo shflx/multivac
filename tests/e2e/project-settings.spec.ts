@@ -218,7 +218,7 @@ test('设置 · 项目：改名、挂载与卸载目录、切换主目录、默�
 
   // 默认工作区中的“项目设置”打开项目页；在项目工作区中直达当前项目。
   await openSwitcherFooter(page, '项目设置');
-  await expect(page.locator('.shell-page-name')).toHaveText('项目');
+  await expect(page.getByRole('main', { name: '项目' }).locator('.management-page-header h1')).toHaveText('项目');
   await expect(projectList(page).getByRole('button', { name: /技术研究/ })).toHaveAttribute('aria-current', 'true');
   await expect(projectList(page)).toContainText('1 个会话');
   await escapeFromManagement(page);
