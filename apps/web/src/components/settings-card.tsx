@@ -1,5 +1,4 @@
-import { useId, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
 import { InfoTip } from './info-tip.js';
 
 interface SettingsCardProps {
@@ -24,8 +23,7 @@ export function SettingsCard({ title, description, details, info, children }: Se
       {(title || description) && (
         <header>
           {title && <div className="settings-card-title"><h2 id={titleId}>{title}</h2>{info && <InfoTip label={`${title}说明`}>{info}</InfoTip>}</div>}
-          {description && <p>{description}</p>}
-          {details && <SettingsMore>{details}</SettingsMore>}
+          {(description || details) && <SettingsMore text={description} details={details} />}
         </header>
       )}
       {children}
@@ -57,8 +55,7 @@ export function SettingsRow({ label, hint, details, labelId, hintId, error, erro
     <div className="settings-row">
       <div className="settings-row-label">
         <strong id={labelId}>{label}</strong>
-        {hint && <small id={hintId}>{hint}</small>}
-        {details && <SettingsMore>{details}</SettingsMore>}
+        {(hint || details) && <SettingsMore text={hint} textId={hintId} details={details} />}
       </div>
       <div className="settings-row-control">{children}</div>
       {error && (
@@ -70,12 +67,20 @@ export function SettingsRow({ label, hint, details, labelId, hintId, error, erro
   );
 }
 
-/** 说明的展开部分：默认收起，避免每项设置都堆着两三行规则。 */
-function SettingsMore({ children }: { children: ReactNode }) {
+/**
+ * 说明与细则：“了解更多”作为行内链接接在说明句末，不另占一行；展开后细则显示在说明下方，链接改为“收起”。
+ * 说明文字单独成段并带 textId，控件的 aria-describedby 只引用说明本身，不含链接文字。
+ */
+function SettingsMore({ text, textId, details }: { text?: ReactNode; textId?: string | undefined; details?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
   return (
-    <details className="settings-more">
-      <summary>了解更多<ChevronDown aria-hidden="true" /></summary>
-      <div>{children}</div>
-    </details>
+    <div className="settings-more">
+      <p>
+        {text && <span id={textId}>{text}</span>}
+        {details && <button type="button" className="settings-more-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>{open ? '收起' : '了解更多'}</button>}
+      </p>
+      {details && <div id={detailsId} className="settings-more-details" hidden={!open}>{details}</div>}
+    </div>
   );
 }

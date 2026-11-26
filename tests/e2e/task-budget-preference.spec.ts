@@ -31,8 +31,8 @@ test('任务执行时长偏好：默认 6 小时、修改即生效并持久，�
   await page.keyboard.press('Escape');
   await expect(card.getByRole('alert')).toHaveCount(0);
   // 行说明一句话写清共享口径，作用范围收在“了解更多”里。
-  await expect(card.locator('.settings-row-label small')).toContainText('任务树共享这一份时长');
-  await card.locator('.settings-row-label summary', { hasText: '了解更多' }).click();
+  await expect(card.locator('.settings-row-label .settings-more > p > span')).toContainText('任务树共享这一份时长');
+  await card.locator('.settings-row-label').getByRole('button', { name: '了解更多', exact: true }).click();
   await expect(card.locator('.settings-row-label .settings-more')).toContainText('新建任务和点击“继续任务”');
 
   // 新建任务默认拿到 6 小时的执行时长。

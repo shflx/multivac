@@ -3100,43 +3100,41 @@ svg {
   visibility: visible; opacity: 1; transform: none;
 }
 
-.settings-card > header p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: var(--t-xs);
-  line-height: 1.6;
+.settings-card > header .settings-more {
+  margin-top: 4px;
 }
 
+/* 说明与细则：说明为弱化小字，“了解更多”是接在句末的行内链接，不另占一行。 */
 .settings-more {
   color: var(--muted);
   font-size: var(--t-xs);
   line-height: 1.6;
-  margin-top: 2px;
 }
 
-/* 去掉原生三角，改为文字后跟小箭头的轻量文字按钮，展开时箭头朝上。 */
-.settings-more summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  width: max-content;
-  margin-left: -4px;
-  padding: 0 4px;
-  border-radius: var(--r-sm);
+.settings-more > p {
+  margin: 0;
+}
+
+.settings-more-toggle {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--muted);
+  font: inherit;
   font-weight: 500;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--n-400);
+  text-underline-offset: 3px;
   cursor: pointer;
-  list-style: none;
-  transition: color 120ms ease, background 120ms ease;
 }
 
-.settings-more summary::-webkit-details-marker { display: none; }
-.settings-more summary:hover { background: var(--surface-subtle); color: var(--ink); }
-.settings-more summary svg { width: 12px; height: 12px; transition: transform 150ms ease; }
-.settings-more[open] summary svg { transform: rotate(180deg); }
+.settings-more > p > .settings-more-toggle:first-child { margin-left: 0; }
+.settings-more-toggle:hover { color: var(--ink); text-decoration-style: solid; text-decoration-color: currentColor; }
+.settings-more-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 
-/* 展开的细则以左侧细线与说明区分，不再加灰底说明框。 */
-.settings-more > div {
+/* 展开的细则以左侧细线与说明区分，限制行宽。 */
+.settings-more-details {
   max-width: 64ch;
   margin-top: 6px;
   padding-left: 10px;
@@ -3168,12 +3166,6 @@ svg {
 .settings-row-label strong {
   font-size: var(--t-sm);
   font-weight: 600;
-}
-
-.settings-row-label small {
-  color: var(--muted);
-  font-size: var(--t-xs);
-  line-height: 1.5;
 }
 
 .settings-row-control {
