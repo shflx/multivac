@@ -5794,6 +5794,121 @@ svg {
 }
 
 
+/* 归档列表：单列按工作区分组，组头写名称与数量；每行左侧标题与归档时间，右侧直接放授权与恢复。 */
+.archive-groups {
+  display: grid;
+  gap: 28px;
+  padding: 8px 0 32px;
+}
+
+.archive-group > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.archive-group > header svg {
+  width: 16px;
+  height: 16px;
+}
+
+.archive-group > header h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+
+.archive-group > header span {
+  margin-left: auto;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.archive-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.archive-row:hover {
+  background: var(--surface-subtle);
+}
+
+.archive-row-copy {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 2px;
+}
+
+.archive-row-copy strong {
+  overflow: hidden;
+  font-size: var(--t-md);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archive-row-copy small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archive-row-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 行内操作用浅灰底胶囊，长列表里不出现成排的深色主按钮。 */
+.archive-row-actions button:not(.icon-button) {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--n-100);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.archive-row-actions button:not(.icon-button):hover:not(:disabled) {
+  background: var(--n-200);
+}
+
+.archive-row-actions button:disabled {
+  cursor: progress;
+  opacity: .6;
+}
+
+.archive-row-actions .icon-button {
+  color: var(--faint);
+}
+
+.archive-row-actions .icon-button:hover:not(:disabled) {
+  color: var(--ink);
+}
+
 /* 分段单选（按原型 .segmented）：浅底描边，选中项白底轻浮起；不显示计数。 */
 .segmented {
   display: inline-flex;
@@ -5827,8 +5942,7 @@ svg {
 }
 
 /* 列表 + 详情：同一白底，只有上下两条分隔线（按原型桌面端的 master-detail）；项目页沿用。 */
-.sessions-layout,
-.archive-layout {
+.sessions-layout {
   display: grid;
   grid-template-columns: minmax(240px, 360px) minmax(0, 1fr);
   min-width: 0;
@@ -5839,15 +5953,13 @@ svg {
   background: var(--surface);
 }
 
-.session-list,
-.archive-list {
+.session-list {
   min-width: 0;
   max-height: 640px;
   overflow-y: auto;
   border-right: 1px solid var(--line);
 }
 
-.archive-list button,
 .session-list button {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
@@ -5863,18 +5975,15 @@ svg {
   cursor: pointer;
 }
 
-.archive-list button:hover,
 .session-list button:hover {
   background: var(--surface-subtle);
 }
 
-.archive-list button.selected,
 .session-list button.selected {
   background: var(--surface-subtle);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.archive-list button > svg,
 .session-list button > svg {
   width: 16px;
   height: 16px;
@@ -5882,15 +5991,12 @@ svg {
   color: var(--muted);
 }
 
-.archive-list-copy,
 .session-list-copy {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.archive-list-copy strong,
-.archive-list-copy small,
 .session-list-copy strong,
 .session-list-copy small {
   overflow: hidden;
@@ -5898,57 +6004,14 @@ svg {
   white-space: nowrap;
 }
 
-.archive-list-copy strong,
 .session-list-copy strong {
   font-size: var(--t-sm);
   font-weight: 650;
 }
 
-.archive-list-copy small,
 .session-list-copy small {
   color: var(--muted);
   font-size: var(--t-xs);
-}
-
-/* 归档页的列表（按原型 .document-list）：列表宽 400px；行内图标、标题 15px / 700、所在与类型，右侧箭头。 */
-.archive-page > .archive-layout {
-  grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
-  min-height: 560px;
-}
-
-.archive-page .archive-list button {
-  grid-template-columns: 22px minmax(0, 1fr) 14px;
-  align-items: center;
-  min-height: 68px;
-  gap: 11px;
-  /* 箭头离右缘的距离与原型一致。 */
-  padding: 11px 38px 11px 13px;
-}
-
-.archive-page .archive-list button.selected {
-  background: var(--accent-soft);
-}
-
-.archive-page .archive-list button > svg {
-  width: 17px;
-  height: 17px;
-  margin-top: 0;
-  color: var(--accent);
-}
-
-.archive-page .archive-list button > svg:last-child {
-  width: 14px;
-  height: 14px;
-  color: var(--faint);
-}
-
-.archive-page .archive-list-copy strong {
-  font-size: var(--t-md);
-  font-weight: 700;
-}
-
-.archive-page .archive-list-copy small {
-  margin-top: 3px;
 }
 
 .session-detail {
@@ -6701,13 +6764,11 @@ svg {
   }
 
   .sessions-layout,
-  .archive-page > .archive-layout,
   .projects-page > .projects-layout {
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
   }
 
-  .archive-list,
   .session-list {
     max-height: 280px;
     border-right: 0;
