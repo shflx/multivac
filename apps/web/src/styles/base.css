@@ -310,7 +310,6 @@ body > .task-filter-menu { z-index: 1000; }
 .task-board-column.drop-target { background: var(--info-soft); outline: 1px dashed var(--info); outline-offset: 3px; }
 .task-board-column.drop-blocked { background: var(--danger-soft); outline: 1px dashed var(--danger-line); outline-offset: 3px; }
 .task-drop-cue { position: absolute; left: 4px; right: 4px; top: -5px; z-index: 2; padding: 5px 8px; border-radius: 4px; background: var(--accent); color: var(--surface); font-size: 12px; pointer-events: none; }
-.task-history { margin-top: 20px; }
 .task-column-more { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 34px; margin-top: 2px; border: 1px dashed var(--n-300); border-radius: var(--r-md); background: transparent; color: var(--muted); font-size: var(--t-sm); }
 .task-column-more:hover { border-color: var(--n-400); background: var(--surface); color: var(--ink); }
 .task-column-more svg { width: 14px; height: 14px; }
@@ -357,7 +356,16 @@ body > .task-filter-menu { z-index: 1000; }
 .task-actions .inline-link { font-size: var(--t-sm); }
 .task-actions .task-cancel-action { color: var(--danger); }
 .task-status { color: var(--muted); }
-.task-total { font-size: var(--t-xs); color: var(--muted); margin: 18px 0 12px; }
+/* 列表末尾：较早完成入口与看板列一致；加载更多与数量居中。 */
+.task-list-older { margin-top: 12px; }
+.task-list-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; margin: 16px 0 24px; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.task-list-footer:not(:has(.task-list-footer-actions)) { margin: 0; }
+.task-list-footer-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.task-list-older { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--surface-subtle); color: var(--muted); font: inherit; font-size: var(--t-xs); font-weight: 500; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
+.task-list-older:hover { background: var(--n-100); color: var(--ink); }
+.task-list-footer > p { margin: 0; }
+.task-list-footer .secondary-button { display: inline-flex; align-items: center; gap: 6px; }
+.task-list-footer svg { width: 14px; height: 14px; }
 .task-panel-error { color: var(--danger); font-size: var(--t-sm); }
 .task-board-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .task-list-row > button { color: var(--ink); }

@@ -139,6 +139,35 @@ test('看板在已完成列内展开较早完成任务，吸底条提示剩余�
   await expect(page.getByRole('region', { name: '执行中', exact: true })).toContainText('暂无任务');
 });
 
+test('列表末尾展开较早完成任务，居中加载更多并显示数量', async ({ page, request }, testInfo) => {
+  await resetE2eState(request);
+  const create = async (title: string, fields = {}) => (await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title, goal: title, ...fields } })).json()).task;
+  for (let i = 0; i < 105; i++) await create(`待办事项 ${i + 1}`);
+  for (let i = 0; i < 12; i++) {
+    const task = await create(`已办事项 ${i + 1}`, { humanOnly: true });
+    expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/confirm-completion`, { data: { commandId: crypto.randomUUID(), revision: task.revision } })).ok()).toBeTruthy();
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/'); await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('button', { name: '任务列表', exact: true }).click();
+  const footer = page.locator('.task-list-footer');
+  // 看板的吸底胶囊不在列表中出现，加载更多与数量居中放在列表末尾。
+  await expect(page.locator('.task-load-more')).toHaveCount(0);
+  await expect(footer.getByLabel('任务数量')).toHaveText('当前显示 93 / 117 个任务');
+  await expect(footer).toContainText('还有 17 个未加载');
+  const older = page.getByRole('button', { name: '显示更早完成的 7 个任务', exact: true });
+  await expect(older).toHaveAttribute('aria-expanded', 'false');
+  await page.locator('.task-panel-main').evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await page.screenshot({ path: testInfo.outputPath('task-list-footer.png'), animations: 'disabled' });
+  await older.click();
+  await expect(footer.getByLabel('任务数量')).toHaveText('当前显示 100 / 117 个任务');
+  await expect(page.getByRole('button', { name: '收起更早完成的任务', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await footer.getByRole('button', { name: '加载更多任务', exact: true }).click();
+  await expect(footer.getByLabel('任务数量')).toHaveText('当前显示 117 / 117 个任务');
+  await expect(footer.getByRole('button', { name: '加载更多任务', exact: true })).toHaveCount(0);
+});
+
 test('完整详情默认展示全部进展，滚动到底自动读取更早记录', async ({ page, request }) => {
   await resetE2eState(request);
   let task = (await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '长进展任务', goal: '产生超过一页的进展记录' } })).json()).task;

@@ -346,10 +346,18 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
         </div> : <TaskTreeList visible={visible} selected={selected} projectName={projectName} summary={summary} actions={(task) => actions(task, true)} onOpen={openListTask} status={(task) => <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>} />}
 
         {!loading && !visible.length && <p className="task-empty"><Search />没有符合筛选条件的任务</p>}
-        {mode === 'list' && olderToggle && <button type="button" className="inline-link task-history" aria-expanded={history} onClick={() => setHistory(!history)}><ChevronDown />{history ? '收起较早完成任务' : `查看更早的 ${completed.older.length} 个完成任务`}</button>}
-        {mode === 'list' && <p className="task-total" aria-label="任务数量">当前显示 {visible.length} / {total} 个任务</p>}
-        {/* 吸附在滚动区底部，长列中途也能继续加载，不必先滚到最高一列的末尾。 */}
-        {nextOffset !== null && <div className="task-load-more">
+        {/* 列表末尾：只展示可操作入口（更早完成 / 加载更多），任务总数仅保留给辅助技术，不在视觉上额外报数。 */}
+        {mode === 'list' && <footer className="task-list-footer">
+          {(olderToggle || nextOffset !== null) && <div className="task-list-footer-actions">
+            {olderToggle && <button type="button" className="task-list-older" aria-expanded={history} onClick={() => setHistory(!history)}>
+              {history ? <><ChevronUp aria-hidden="true" />收起更早完成的任务</> : <><ChevronDown aria-hidden="true" />显示更早完成的 {completed.older.length} 个任务</>}
+            </button>}
+            {nextOffset !== null && <button type="button" className="secondary-button compact" disabled={loading} onClick={() => void loadMore()}>{loading && <LoaderCircle className="spin" aria-hidden="true" />}加载更多任务</button>}
+          </div>}
+          <p className="sr-only"><span aria-label="任务数量">当前显示 {visible.length} / {total} 个任务</span>{nextOffset !== null && total > nextOffset && <span>，还有 {total - nextOffset} 个未加载</span>}</p>
+        </footer>}
+        {/* 看板列高不一：加载入口吸附在滚动区底部，长列中途也能继续加载，不必先滚到最高一列的末尾。 */}
+        {mode === 'board' && nextOffset !== null && <div className="task-load-more">
           <div role="group" aria-label="更多任务">
             <span aria-live="polite">{loading ? '正在加载更多任务…' : total > nextOffset ? `还有 ${total - nextOffset} 个任务未加载` : '还有更多任务未加载'}</span>
             <button type="button" disabled={loading} onClick={() => void loadMore()}>{loading ? <LoaderCircle className="spin" aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}加载更多任务</button>
