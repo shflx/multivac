@@ -49,9 +49,8 @@ async function archive(page: Page, title: string): Promise<void> {
 async function restore(page: Page, title: string): Promise<void> {
   await openArchivePage(page);
   const main = page.getByRole('main', { name: '归档' });
-  await main.getByRole('list', { name: '归档会话列表' }).getByRole('button').filter({ hasText: title }).click();
-  await main.getByRole('button', { name: '恢复', exact: true }).click();
-  await expect(main.locator('.archive-list strong').filter({ hasText: title })).toHaveCount(0);
+  await main.locator('.archive-row').filter({ hasText: title }).getByRole('button', { name: '恢复', exact: true }).click();
+  await expect(main.locator('.archive-row strong').filter({ hasText: title })).toHaveCount(0);
   await openPanel(page, 'workspace');
   await ensureWorkspaceRail(page);
   await expect(activeTitles(page).filter({ hasText: title })).toHaveCount(1);

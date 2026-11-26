@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { fakeApiRoot, openPanel, openArchivePage, resetE2eState, ensureWorkspaceRail, selectWorkspace } from './test-state.js';
 import { chooseOption, selectTrigger } from './select-helpers.js';
 const archive = (page: Page) => page.getByRole('main', { name: '归档' });
-const titles = (page: Page) => archive(page).locator('.archive-list strong');
+const titles = (page: Page) => archive(page).locator('.archive-row strong');
 async function create(request: APIRequestContext, sessionId: string, title: string, workspaceId = 'default', archived = true) {
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title, workspaceId } })).ok()).toBeTruthy();
   if (archived) expect((await request.post(`${fakeApiRoot}/api/sessions/${sessionId}/archive`)).ok()).toBeTruthy();

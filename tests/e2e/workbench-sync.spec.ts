@@ -14,9 +14,9 @@ import { fakeApiRoot, openPanel, resetE2eState, currentWorkspaceGroup, ensureWor
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 const sessionMenu = (page: Page) => currentWorkspaceGroup(page);
 const sessionsPage = (page: Page) => page.getByRole('main', { name: '归档' });
-const sessionList = (page: Page) => sessionsPage(page).getByRole('list', { name: '归档会话列表' });
+const sessionList = (page: Page) => sessionsPage(page).getByRole('region', { name: '归档会话' });
 const listTitles = (page: Page) => sessionList(page).locator('strong');
-const sessionDetail = (page: Page) => sessionsPage(page).locator('.session-detail');
+const sessionDetail = (page: Page) => sessionsPage(page).locator('.archive-row[aria-current="true"]');
 const panelTitles = (page: Page) => page.locator('.conversation-panel h2');
 
 function panel(page: Page, title: string): Locator {
@@ -24,7 +24,7 @@ function panel(page: Page, title: string): Locator {
 }
 
 function row(page: Page, title: string): Locator {
-  return sessionList(page).getByRole('button').filter({ has: page.getByText(title, { exact: true }) });
+  return sessionList(page).locator('.archive-row').filter({ has: page.getByText(title, { exact: true }) });
 }
 
 /**

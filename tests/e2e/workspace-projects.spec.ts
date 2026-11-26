@@ -23,15 +23,15 @@ const switcherMenu = (page: Page) => workspaceRail(page);
 const sessionMenu = (page: Page) => currentWorkspaceGroup(page);
 const sidebar = (page: Page) => page.locator('.multivac-sidebar');
 const sessionsPage = (page: Page) => page.getByRole('main', { name: '归档' });
-const sessionList = (page: Page) => sessionsPage(page).getByRole('list', { name: '归档会话列表' });
-const detail = (page: Page) => sessionsPage(page).locator('.session-detail');
+const sessionList = (page: Page) => sessionsPage(page).getByRole('region', { name: '归档会话' });
+const detail = (page: Page) => sessionsPage(page).locator('.archive-row[aria-current="true"]');
 
 function panel(page: Page, title: string) {
   return page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
 }
 
 function row(page: Page, title: string) {
-  return sessionList(page).getByRole('button').filter({ has: page.getByText(title, { exact: true }) });
+  return sessionList(page).locator('.archive-row').filter({ has: page.getByText(title, { exact: true }) });
 }
 
 async function createProject(request: APIRequestContext, name: string, directory?: string): Promise<CreatedProject> {

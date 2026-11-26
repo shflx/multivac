@@ -112,8 +112,8 @@ test('归档确认卡：临时目录有文件时提示一次保留时长与去�
 
   // 恢复空目录的会话：按原路径补建，不另作说明。
   await openArchivePage(page);
-  await sessionsPage(page).getByRole('list', { name: '归档会话列表' }).getByText('空目录', { exact: true }).click();
-  await sessionsPage(page).getByRole('button', { name: '恢复', exact: true }).click();
+  await sessionsPage(page).getByRole('region', { name: '归档会话' }).getByText('空目录', { exact: true }).click();
+  await sessionsPage(page).locator('.archive-row[aria-current="true"]').getByRole('button', { name: '恢复', exact: true }).click();
   await openPanel(page, 'workspace');
   await ensureWorkspaceRail(page);
   await expect(menu.locator('.rail-group-items').getByText('空目录', { exact: true })).toBeVisible();
@@ -195,8 +195,8 @@ test('偏好页修改保留时长并显示占用；到期清理进入注入的�
   await openPanel(page, 'workspace');
   await openSessionMenu(page);
   await openArchivePage(page);
-  await sessionsPage(page).getByRole('list', { name: '归档会话列表' }).getByText('提前恢复', { exact: true }).click();
-  await sessionsPage(page).getByRole('button', { name: '恢复', exact: true }).click();
+  await sessionsPage(page).getByRole('region', { name: '归档会话' }).getByText('提前恢复', { exact: true }).click();
+  await sessionsPage(page).locator('.archive-row[aria-current="true"]').getByRole('button', { name: '恢复', exact: true }).click();
   await openPanel(page, 'workspace');
   await ensureWorkspaceRail(page);
   await expect(sessionMenu(page).locator('.rail-group-items').getByText('提前恢复', { exact: true })).toBeVisible();
@@ -220,8 +220,8 @@ test('偏好页修改保留时长并显示占用；到期清理进入注入的�
 
   // 在工作区恢复已清理的会话：重建空的临时目录，顶部说明何时移走、移到了哪里。
   await openArchivePage(page);
-  await sessionsPage(page).getByRole('list', { name: '归档会话列表' }).getByText('到期清理', { exact: true }).click();
-  await sessionsPage(page).getByRole('button', { name: '恢复并打开', exact: true }).click();
+  await sessionsPage(page).getByRole('region', { name: '归档会话' }).getByText('到期清理', { exact: true }).click();
+  await sessionsPage(page).locator('.archive-row[aria-current="true"]').getByRole('button', { name: '恢复并打开', exact: true }).click();
   await expect(sessionsPage(page).locator('.archive-notice')).toContainText('已恢复「到期清理」。它的临时目录已于');
   await expect(sessionsPage(page).locator('.archive-notice')).toContainText(`到期移到废纸篓（${trashOf(kept.sessionId)}），已重建空的临时目录；需要原来的文件，可以从废纸篓找回。`);
   expect(readdirSync(kept.workingDirectory.path)).toEqual([]);
@@ -233,8 +233,8 @@ test('偏好页修改保留时长并显示占用；到期清理进入注入的�
   // 在管理 · 管理页恢复另一个：说明留在页面上（会话随恢复离开“已归档”筛选）。
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '归档' }).click();
-  await sessionsPage(page).getByRole('list', { name: '归档会话列表' }).getByText('管理页恢复', { exact: true }).click();
-  await sessionsPage(page).locator('.session-detail').getByRole('button', { name: '恢复', exact: true }).click();
+  await sessionsPage(page).getByRole('region', { name: '归档会话' }).getByText('管理页恢复', { exact: true }).click();
+  await sessionsPage(page).locator('.archive-row[aria-current="true"]').getByRole('button', { name: '恢复', exact: true }).click();
   await expect(sessionsPage(page).locator('.archive-notice')).toContainText(
     `已恢复「管理页恢复」。它的临时目录已于`,
   );
