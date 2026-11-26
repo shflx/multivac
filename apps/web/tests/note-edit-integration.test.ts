@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Editor, getSchema } from '@tiptap/core';
 import { history } from '@tiptap/pm/history';
+import { Plugin } from '@tiptap/pm/state';
 import { noteRichTextExtensions } from '../src/features/notes/note-rich-text-schema.js';
 import { parseNoteMarkdown } from '../src/features/notes/note-markdown.js';
 import { prepareNoteEdit, noteEditorErrors, type NoteEditorErrors } from '../src/features/notes/note-edit-protection.js';
+import { normalizeNoteMarkDoc, normalizeNoteMarkTransaction } from '../src/features/notes/note-text-formatting.js';
 
 const schema = getSchema(noteRichTextExtensions);
 
@@ -37,6 +39,67 @@ test('Tiptap 注册的格式及软换行命令经过转换保护仍可连续编�
       assert.ok(editor.state.doc.textContent.includes('继续'));
       assert.ok(markdown.source.includes('<br />'));
       assert.ok(markdown.source.endsWith('\n\n\n末段 **保持**。 \n'));
+    } finally { editor.destroy(); }
+  }
+});
+
+test('行内格式末尾打空格和删除残留空白自动规范化，不报错且继续输入保持原格式', () => {
+  for (const [mark, initial] of [
+    ['bold', '**Hello**'],
+    ['italic', '*Hello*'],
+    ['strike', '~~Hello~~'],
+    ['code', '`Hello`'],
+  ] as const) {
+    let markdown = parseNoteMarkdown(initial, schema);
+    let refused = 0;
+    const editor = new Editor({
+      element: null,
+      extensions: noteRichTextExtensions,
+      content: markdown.doc.toJSON(),
+      onUpdate({ editor }) {
+        const result = prepareNoteEdit(markdown, editor.state.doc, content => editor.markdown!.serialize(content));
+        assert.equal(result.ok, true);
+        if (result.ok) markdown = result.markdown;
+        assert.ok(parseNoteMarkdown(markdown.source, editor.schema).doc.eq(editor.state.doc));
+      },
+    });
+    markdown = parseNoteMarkdown(markdown.source, editor.schema);
+    editor.registerPlugin(history());
+    editor.registerPlugin(new Plugin({
+      filterTransaction(transaction) {
+        if (!transaction.docChanged) return true;
+        const result = prepareNoteEdit(markdown, normalizeNoteMarkDoc(transaction.doc), content => editor.markdown!.serialize(content));
+        if (!result.ok) { refused++; return false; }
+        return true;
+      },
+      appendTransaction(transactions, _oldState, newState) {
+        if (!transactions.some(tr => tr.docChanged)) return null;
+        return normalizeNoteMarkTransaction(newState);
+      },
+    }));
+    try {
+      // 在格式词末尾敲空格：不报错，空格被剥离格式，且 storedMarks 仍保留原格式。
+      editor.commands.setTextSelection(6);
+      editor.commands.command(({ tr }) => { tr.insertText(' '); return true; });
+      assert.equal(refused, 0);
+      assert.equal(editor.state.doc.textContent, 'Hello ');
+      assert.ok((editor.state.storedMarks ?? []).some(m => m.type.name === mark));
+      // 继续输入下一个词仍带有原格式。
+      editor.commands.command(({ tr }) => { tr.insertText('world'); return true; });
+      assert.equal(refused, 0);
+      assert.equal(editor.state.doc.textContent, 'Hello world');
+      const markedTexts: string[] = [];
+      editor.state.doc.descendants(node => {
+        if (node.isText && node.marks.some(m => m.type.name === mark)) markedTexts.push(node.text!);
+      });
+      assert.deepEqual(markedTexts, ['Hello', 'world']);
+      // 删除导致只剩尾随空白或纯空白时也自动剥离格式，不报错。
+      editor.commands.command(({ tr }) => { tr.delete(7, 12); return true; });
+      assert.equal(refused, 0);
+      assert.equal(editor.state.doc.textContent, 'Hello ');
+      // 撤销能回退上一步且不触发报错。
+      assert.ok(editor.commands.undo());
+      assert.equal(refused, 0);
     } finally { editor.destroy(); }
   }
 });

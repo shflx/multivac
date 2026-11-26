@@ -7,17 +7,47 @@ import { Markdown } from '@tiptap/markdown';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskList } from '@tiptap/extension-task-list';
 import { TaskItem } from '@tiptap/extension-task-item';
-import { toggleNoteTextMark } from './note-text-formatting.js';
+import { toggleNoteTextMark, type NoteBoundaryMarkName } from './note-text-formatting.js';
+
+function encodeBoundarySpaces(text: string): string {
+  const spaces = (value: string) => value.replace(/ /g, '&#32;').replace(/\t/g, '&#9;');
+  let encoded = text.replace(/^[ \t]+/, spaces);
+  const trailing = /[ \t]+$/.exec(encoded);
+  if (trailing && trailing.index + trailing[0].length === encoded.length) {
+    encoded = encoded.slice(0, trailing.index) + spaces(trailing[0]);
+  }
+  return encoded;
+}
+
+const TOGGLE_MARK_COMMAND: Record<NoteBoundaryMarkName, string> = {
+  bold: 'toggleBold',
+  italic: 'toggleItalic',
+  strike: 'toggleStrike',
+  code: 'toggleCode',
+};
 
 const NoteStarterKit = StarterKit.extend({
   addExtensions() {
     return (this.parent?.() ?? []).map(extension => {
       // 显式换行在段尾及空段落中也能回读；不依赖下一行必须有文字。
       if (extension.name === 'hardBreak') return extension.extend({ renderMarkdown: () => '<br />' });
-      if (extension.name === 'bold' || extension.name === 'italic') {
-        const name = extension.name;
+      if (extension.name === 'heading') {
+        return extension.extend({
+          renderMarkdown: (node, helpers) => {
+            const level = Number(node.attrs?.level ?? 1);
+            const prefix = '#'.repeat(level);
+            if (!node.content?.length) return `${prefix} `;
+            // ATX 标题首尾空白及尾随 # 在解析时会被吞掉，序列化时保留字面内容。
+            const text = helpers.renderChildren(node.content)
+              .replace(/(^|[ \t])(#+)(?=[ \t]*$)/, '$1\\$2');
+            return `${prefix} ${encodeBoundarySpaces(text)}`;
+          },
+        });
+      }
+      if (extension.name === 'bold' || extension.name === 'italic' || extension.name === 'strike' || extension.name === 'code') {
+        const name = extension.name as NoteBoundaryMarkName;
         return extension.extend({ addCommands() {
-          return { ...this.parent?.(), [name === 'bold' ? 'toggleBold' : 'toggleItalic']: () => toggleNoteTextMark(name) };
+          return { ...this.parent?.(), [TOGGLE_MARK_COMMAND[name]]: () => toggleNoteTextMark(name) };
         } });
       }
       return extension;
@@ -53,15 +83,11 @@ export const noteRichTextExtensions = [
   Paragraph.extend({ renderMarkdown: (node, helpers) => {
     if (!node.content?.length) return '&nbsp;';
     // 文本节点中的块级符号尚未触发输入规则时，必须作为字面文字保存。
-    let text = helpers.renderChildren(node.content)
+    const text = helpers.renderChildren(node.content)
       .replace(/^([ \t]{0,3})(#{1,6}|[>+\-])(?=[ \t]|$)/gm, '$1\\$2')
       .replace(/^([ \t]{0,3}\d{1,9})([.)])(?=[ \t]|$)/gm, '$1\\$2')
       .replace(/^([ \t]{0,3})(=+|-+)(?=[ \t]*$)/gm, '$1\\$2');
-    const spaces = (value: string) => value.replace(/ /g, '&#32;').replace(/\t/g, '&#9;');
-    text = text.replace(/^[ \t]+/, spaces);
-    const trailing = /[ \t]+$/.exec(text);
-    if (trailing && trailing.index + trailing[0].length === text.length) text = text.slice(0, trailing.index) + spaces(trailing[0]);
-    return text;
+    return encodeBoundarySpaces(text);
   } }),
   NoteCodeBlock,
   ListItem.extend({ content: 'block+' }),

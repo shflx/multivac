@@ -16,6 +16,77 @@ function plainParagraph(node: DocumentNode): string | undefined {
   return node.type.name === 'paragraph' && node.childCount === 1 && node.firstChild?.isText && !node.firstChild.marks.length
     ? node.firstChild.text : undefined;
 }
+
+// EOF、控制符及 Unicode 空白视为定界符空白边界，用于放宽中文/标点紧邻 * / ** / ~~ 的匹配。
+function isBoundaryWhitespace(code: number | null): boolean {
+  return code === null || code <= 32 || /\s/.test(String.fromCodePoint(code));
+}
+
+function createNoteGfmExtension() {
+  const base = gfm();
+  const baseStrike = Array.isArray(base.text?.[126]) ? base.text[126][0] : base.text?.[126];
+  const starAttention = {
+    name: 'attention',
+    add: 'before' as const,
+    tokenize(this: { previous: number | null }, effects: any, ok: any) {
+      const before = this.previous;
+      return function start(code: number | null) {
+        effects.enter('attentionSequence');
+        return inside(code);
+      };
+      function inside(code: number | null): any {
+        if (code === 42) { effects.consume(code); return inside; }
+        const token = effects.exit('attentionSequence');
+        // 仅对 * / ** 放宽标点邻接限制，保持 _ 不在词内误触发。
+        token._open = !isBoundaryWhitespace(code);
+        token._close = !isBoundaryWhitespace(before);
+        return ok(code);
+      }
+    },
+    resolveAll(events: any, context: any) {
+      const native = context.parser.constructs.text[42]?.find((item: any) => item !== starAttention && item.resolveAll);
+      return native ? native.resolveAll(events, context) : events;
+    },
+  };
+  const tildeStrike = baseStrike ? {
+    name: 'strikethrough',
+    add: 'before' as const,
+    tokenize(this: { previous: number | null; events: Array<[string, { type: string }]> }, effects: any, ok: any, nok: any) {
+      const previous = this.previous;
+      const events = this.events;
+      let size = 0;
+      return function start(code: number | null) {
+        if (previous === 126 && events[events.length - 1]?.[1].type !== 'characterEscape') return nok(code);
+        effects.enter('strikethroughSequenceTemporary');
+        return more(code);
+      };
+      function more(code: number | null): any {
+        if (code === 126) {
+          if (size > 1) return nok(code);
+          effects.consume(code);
+          size++;
+          return more;
+        }
+        if (size < 2) return nok(code);
+        const token = effects.exit('strikethroughSequenceTemporary');
+        token._open = !isBoundaryWhitespace(code);
+        token._close = !isBoundaryWhitespace(previous);
+        return ok(code);
+      }
+    },
+    resolveAll: baseStrike.resolveAll,
+  } : undefined;
+  // 编辑器禁用自动链接，去掉 GFM autolink literal，避免纯文本 URL/邮箱回读成 link 节点。
+  const text: Record<number, any> = { 42: starAttention };
+  if (base.text?.[91]) text[91] = base.text[91];
+  if (base.text?.[93]) text[93] = base.text[93];
+  if (baseStrike) text[126] = tildeStrike ? [tildeStrike, baseStrike] : baseStrike;
+  return { ...base, text };
+}
+
+const NOTE_GFM_EXTENSION = createNoteGfmExtension();
+const NOTE_GFM_FROM_MARKDOWN = gfmFromMarkdown().filter(extension => !extension.transforms?.length);
+
 export interface NoteMarkdown {
   source: string;
   doc: DocumentNode;
@@ -24,7 +95,7 @@ export interface NoteMarkdown {
 
 /** 原文是持久化与引用的依据；AST 位置和编辑器位置都按 UTF-16 记录。 */
 export function parseNoteMarkdown(source: string, schema: Schema): NoteMarkdown {
-  const tree = fromMarkdown(source, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
+  const tree = fromMarkdown(source, { extensions: [NOTE_GFM_EXTENSION], mdastExtensions: [NOTE_GFM_FROM_MARKDOWN] });
   const characters: Character[] = [];
   const definitions = new Map(tree.children.filter(node => node.type === 'definition').map(node => [node.identifier, node]));
   const bounds = (node: Nodes) => ({ start: node.position?.start.offset ?? 0, end: node.position?.end.offset ?? source.length });

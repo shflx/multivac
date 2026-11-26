@@ -52,8 +52,8 @@ test('显式换行只识别无属性标签，其他 HTML 原文保持受保护',
   }
 });
 
-test('首尾含空白的选区加粗或斜体保留文字、选区和段落原文，支持撤销重做', () => {
-  for (const name of ['bold', 'italic'] as const) {
+test('首尾含空白的选区加粗、斜体、删除线或行内代码保留文字、选区和段落原文，支持撤销重做', () => {
+  for (const name of ['bold', 'italic', 'strike', 'code'] as const) {
     for (const text of ['  选中文字  ', '  选中文字', '选中文字  ', '   ']) {
       const original = parse(`开头${text}结尾\n\n\n末段 **保持**。 \n`);
       let markdown = original;
@@ -72,7 +72,7 @@ test('首尾含空白的选区加粗或斜体保留文字、选区和段落原�
         if (node.isText && node.marks.some(mark => mark.type.name === name)) marked.push(node.text!);
       });
       assert.deepEqual(marked, text.trim() ? ['选中文字'] : []);
-      assert.equal(noteMarkdownSelection(markdown, 3, 3 + text.length)?.text.replace(/\*+/g, ''), text);
+      assert.equal(noteMarkdownSelection(markdown, 3, 3 + text.length)?.text.replace(/[*~`]+/g, ''), text);
       if (text.trim()) {
         const formatted = state.doc;
         assert.ok(undo(state, dispatch)); assert.ok(state.doc.eq(original.doc));
@@ -105,4 +105,64 @@ test('不可无损表示的结构仍拒绝，既有原文及映射不变', () =>
   assert.equal(original.source, '保留的正文\n\n末段');
   assert.deepEqual(original.doc.toJSON(), snapshot);
   assert.equal(noteMarkdownSelection(original, 1, 3)?.text, '保留');
+});
+
+test('标题首尾空白及尾随 # 可无损编辑往返', () => {
+  for (const text of ['Hello ', ' 标题 ', ' ', '标题 #', '###', '标题 # ', 'C#']) {
+    const original = parse('## ');
+    const doc = schema.node('doc', null, [schema.node('heading', { level: 2 }, schema.text(text))]);
+    const saved = updateNoteMarkdown(original, doc, serialize);
+    assert.ok(parse(saved.source).doc.eq(doc), `${JSON.stringify(text)} -> ${JSON.stringify(saved.source)}`);
+  }
+});
+
+test('正文、标题与表格中直接输入纯文本网址和邮箱可无损往返，显式链接仍保留', () => {
+  for (const value of [
+    'https://example.com',
+    'www.example.com',
+    'user@example.com',
+    '访问 https://example.com/a?b=1',
+    '[text](https://a.com)',
+    '<https://a.com>',
+  ]) {
+    const original = parse('');
+    const doc = schema.node('doc', null, [schema.node('paragraph', null, schema.text(value))]);
+    const saved = updateNoteMarkdown(original, doc, serialize);
+    assert.ok(parse(saved.source).doc.eq(doc), value);
+  }
+  const headingDoc = schema.node('doc', null, [schema.node('heading', { level: 2 }, schema.text('参考 https://example.com'))]);
+  assert.ok(parse(updateNoteMarkdown(parse('## 参考 '), headingDoc, serialize).source).doc.eq(headingDoc));
+  const tableOriginal = parse('| 列一 | 列二 |\n| --- | --- |\n| A | B |');
+  let cellPos = 0;
+  tableOriginal.doc.descendants((node, pos) => { if (node.isText && node.text === 'A') cellPos = pos; });
+  const tableNext = EditorState.create({ doc: tableOriginal.doc }).tr.insertText('https://a.com', cellPos, cellPos + 1).doc;
+  assert.ok(parse(updateNoteMarkdown(tableOriginal, tableNext, serialize).source).doc.eq(tableNext));
+  // 显式 Markdown 链接仍解析为 link mark。
+  const explicitLink = parse('[链接](https://example.com)');
+  assert.equal(explicitLink.doc.firstChild?.firstChild?.marks[0]?.type.name, 'link');
+});
+
+test('中文与英文标点紧邻粗体、斜体和删除线可无损往返且不误伤普通符号', () => {
+  const samples: Array<[string, number, number]> = [
+    ['测试“你好”测试', 3, 7],
+    ['测试（你好）测试', 3, 7],
+    ['测试你好，世界', 3, 6],
+    ['测试，你好世界', 3, 6],
+    ['测试，。测试', 3, 5],
+    ['foo(bar)baz', 4, 9],
+  ];
+  for (const mark of ['bold', 'italic', 'strike'] as const) {
+    for (const [text, from, to] of samples) {
+      const original = parse(text);
+      const formatted = EditorState.create({ doc: original.doc }).tr.addMark(from, to, schema.marks[mark]!.create()).doc;
+      const saved = updateNoteMarkdown(original, formatted, serialize);
+      assert.ok(parse(saved.source).doc.eq(formatted), `${mark}: ${text} -> ${saved.source}`);
+      assert.equal(noteMarkdownSelection(saved, from, to)?.text, text.slice(from - 1, to - 1));
+    }
+  }
+  for (const plain of ['2 * 3 * 4', 'foo_bar_baz']) {
+    const parsed = parse(plain);
+    assert.equal(parsed.doc.firstChild?.childCount, 1);
+    assert.equal(parsed.doc.firstChild?.firstChild?.marks.length, 0);
+  }
 });

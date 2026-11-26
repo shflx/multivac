@@ -15,6 +15,7 @@ import { TaskFilter } from '../tasks/task-filter.js';
 import type { NoteSelection } from '@multivac/contracts';
 import { prepareNoteEdit, type NoteEditError } from './note-edit-protection.js';
 import { parseNoteMarkdown, updateNoteMarkdown, noteMarkdownSelection, type NoteMarkdown } from './note-markdown.js';
+import { normalizeNoteMarkDoc, normalizeNoteMarkTransaction } from './note-text-formatting.js';
 
 export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled, blockModeAvailable = true, active = true, elementRef, imageInputRef, onUploadsChange, onReady, onChange, onSelection, onError, onPreferenceError, previewRoot }: {
   noteId: string; body: string; disabled: boolean; blocksDisabled?: boolean; blockModeAvailable?: boolean; active?: boolean; elementRef: RefObject<HTMLDivElement | null>;
@@ -55,11 +56,17 @@ export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled
             if (props.current.disabled) return false;
             const blockSource = noteBlockTransactionSource(transaction);
             const pasted = blockSource ?? transaction.getMeta('note-markdown-paste') as NoteMarkdown | undefined;
-            if (blockSource && !blockSource.doc.eq(noteWithoutUploads(transaction.doc))) { props.current.onError({ kind: 'conversion', message: '块内容无法无损转换，本次操作未写入。' }); return false; }
-            const result = prepareNoteEdit(source.current, noteWithoutUploads(transaction.doc), content => owner.markdown!.serialize(content), pasted);
+            const cleanDoc = noteWithoutUploads(transaction.doc);
+            if (blockSource && !blockSource.doc.eq(cleanDoc)) { props.current.onError({ kind: 'conversion', message: '块内容无法无损转换，本次操作未写入。' }); return false; }
+            const candidateDoc = blockSource ? cleanDoc : normalizeNoteMarkDoc(cleanDoc);
+            const result = prepareNoteEdit(source.current, candidateDoc, content => owner.markdown!.serialize(content), pasted);
             if (!result.ok) { props.current.onError(result.error); return false; }
             pending.current.set(transaction, result.markdown);
             return true;
+          },
+          appendTransaction(transactions, _oldState, newState) {
+            if (!transactions.some(tr => tr.docChanged) || transactions.some(tr => noteBlockTransactionSource(tr))) return null;
+            return normalizeNoteMarkTransaction(newState);
           },
         })];
       },
@@ -82,6 +89,11 @@ export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled
         if (files.length) { images.insert(files); return true; }
         const value = event.clipboardData?.getData('text/plain');
         if (!value) return !!event.clipboardData?.getData('text/html');
+        // 在代码块内粘贴时按纯文本插入，不走 Markdown 解析，避免代码被切碎。
+        if (view.state.selection.$from.parent.type.name === 'codeBlock' && view.state.selection.$from.sameParent(view.state.selection.$to)) {
+          view.dispatch(view.state.tr.insertText(value.replace(/\r\n?/g, '\n')).scrollIntoView());
+          return true;
+        }
         // 只解析纯文本 Markdown；粘贴不执行 HTML，也不自动加载外部图片。
         const parsed = parseNoteMarkdown(value, view.state.schema);
         view.dispatch(view.state.tr.replaceSelection(Slice.maxOpen(parsed.doc.content)).setMeta('note-markdown-paste', parsed).scrollIntoView());
