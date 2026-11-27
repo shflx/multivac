@@ -2,7 +2,6 @@ import { McpScope } from '../mcp/mcp-scope.js';
 import { ProjectSkillsScope } from '../skills/project-skills-scope.js';
 import {
   AlertCircle,
-  ChevronRight,
   Folder,
   FolderMinus,
   FolderPlus,
@@ -20,7 +19,6 @@ import {
   type Project,
   type UpdateProject,
 } from '@multivac/contracts';
-import { ManagementPageActions } from '../../app/management-layout.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { useDiscardGuard, useReportDirty } from '../../components/discard-guard.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
@@ -140,23 +138,26 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
 
   return (
     <div className="projects-page" data-management-page="projects">
-      {/* 列表读完后才放“新建项目…”：新建成功要写回共享的工作区列表并选中新项目。 */}
-      <ManagementPageActions>
-        <button type="button" ref={newButtonRef} className="secondary-button" onClick={() => void guard(() => setCreating(true))}>
-          <Plus aria-hidden="true" />
-          新建项目…
-        </button>
-      </ManagementPageActions>
-
       {!selected ? (
         <div className="empty-state sessions-empty">
           <Folder aria-hidden="true" />
           <h2>还没有项目</h2>
           <p>项目给会话一个固定的目录，自动带一个同名工作区；不填目录时由 Multivac 托管。也可以对 Multivac 说“把 ~/code/notes 作为项目”。</p>
+          <button type="button" ref={newButtonRef} className="primary-button" onClick={() => void guard(() => setCreating(true))}>
+            <Plus aria-hidden="true" />
+            新建项目…
+          </button>
         </div>
       ) : (
         <div className="sessions-layout projects-layout">
           <div className="project-list-pane">
+            {/* 栏顶即页面标题：名称与数量，右侧图标按钮新建。 */}
+            <div className="pane-list-header">
+              <h2>项目<span>{projects.length}</span></h2>
+              <button type="button" ref={newButtonRef} className="icon-button pane-list-add" aria-label="新建项目…" title="新建项目" onClick={() => void guard(() => setCreating(true))}>
+                <Plus aria-hidden="true" />
+              </button>
+            </div>
             <div className="session-list project-list" role="list" aria-label="项目列表">
               {projects.map((project) => {
                 const current = project.projectId === selected.projectId;
@@ -169,20 +170,17 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
                       data-project-id={project.projectId}
                       onClick={() => { if (!current) void guard(() => setSelectedId(project.projectId)); }}
                     >
-                      <Folder aria-hidden="true" />
+                      <span className="pane-list-icon"><Folder aria-hidden="true" /></span>
+                      {/* 一行说明只写主目录类型与会话数，完整路径放在悬停提示里。 */}
                       <span className="session-list-copy">
                         <strong>{project.name}</strong>
-                        <small title={projectSummary(project)}>{projectSummary(project, true)}</small>
-                        <small>{sessionCount(project.projectId)} 个会话</small>
+                        <small title={projectSummary(project)}>{project.directories[0]?.kind === 'mounted' ? '挂载目录' : '托管目录'} · {sessionCount(project.projectId)} 个会话</small>
                       </span>
-                      <ChevronRight aria-hidden="true" />
                     </button>
                   </div>
                 );
               })}
             </div>
-            {/* 对话创建与“新建项目…”是同一张确认卡（原型的提示）。 */}
-            <p className="settings-list-hint">也可以对 Multivac 说“把 ~/code/notes 作为项目”，是同一张确认卡。</p>
           </div>
 
           {/* 按项目挂载详情：切换项目时改名、输入、忙碌、错误与“已保存”状态随之重置。 */}

@@ -1,5 +1,4 @@
 .management-page[data-page="notes"]:not([hidden]) { display: flex; flex-direction: column; padding: 0; overflow: hidden; scrollbar-gutter: auto; }
-.management-page[data-page="notes"] > .management-page-header { display: none; }
 .management-page[data-page="notes"] > .management-page-body { flex: 1; min-height: 0; }
 
 /* 按实际内容区宽度收拢三栏，管理导航和全局侧栏都可以独立占据窗口空间。 */

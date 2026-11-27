@@ -23,7 +23,6 @@ import {
   saveModelSettings,
   setDefaultModel,
 } from '../../data/model-settings-api.js';
-import { ManagementPageActions } from '../../app/management-layout.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { useSavedFlash } from '../../components/saved-mark.js';
 import { ModelAccessPanel } from './model-access-panel.js';
@@ -577,14 +576,7 @@ export function ModelSettingsPage({
 
   return (
     <div className="model-settings-page" data-management-page="models" ref={pageRef}>
-      <ManagementPageActions>
-        <button type="button" className="secondary-button" onClick={() => void startCreate()} disabled={commandLocked}>
-          <Plus aria-hidden="true" />
-          添加模型
-        </button>
-      </ManagementPageActions>
-
-      {/* 默认模型失效时保留引用，只在页头下方提示一次，选中其他模型时也看得到。 */}
+      {/* 默认模型失效时保留引用，在列表上方提示一次，选中其他模型时也看得到。 */}
       {defaultWarning && (
         <p className="model-default-warning" role="status">
           <AlertCircle aria-hidden="true" />
@@ -594,8 +586,11 @@ export function ModelSettingsPage({
 
       <div className="model-settings">
         <section className="model-list-pane" aria-label="模型配置列表">
-          <div className="model-list-heading">
-            <span>模型配置 · <strong>{availableCount}/{snapshot.profiles.length} 可用</strong></span>
+          <div className="pane-list-header">
+            <h2>模型<span title={`${availableCount}/${snapshot.profiles.length} 可用`}>{snapshot.profiles.length}</span></h2>
+            <button type="button" className="icon-button pane-list-add" aria-label="添加模型" title="添加模型" onClick={() => void startCreate()} disabled={commandLocked}>
+              <Plus aria-hidden="true" />
+            </button>
           </div>
 
           {snapshot.profiles.length === 0 ? (

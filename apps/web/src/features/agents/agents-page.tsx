@@ -5,7 +5,6 @@ import {
   AGENT_DESCRIPTION_MAX_LENGTH, AGENT_INSTRUCTIONS_MAX_LENGTH, AGENT_NAME_MAX_LENGTH, COORDINATOR_TOOL_GROUPS, DEFAULT_AGENT_ID,
   internalToolDisplay, type Agent, type AgentModelState, type ModelSettingsSnapshot, type UpdateAgent,
 } from '@multivac/contracts';
-import { ManagementPageActions } from '../../app/management-layout.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { useDiscardGuard, useReportDirty } from '../../components/discard-guard.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
@@ -70,14 +69,15 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
 
   return (
     <div className="projects-page agents-page" data-management-page="agents">
-      <ManagementPageActions>
-        <button type="button" ref={newButtonRef} className="secondary-button" disabled={creating} onClick={() => void guard(() => setCreating(true))}>
-          <Plus aria-hidden="true" />
-          新建智能体
-        </button>
-      </ManagementPageActions>
       <div className="sessions-layout projects-layout">
         <div className="project-list-pane">
+          {/* 栏顶即页面标题：名称与数量，右侧图标按钮新建。 */}
+          <div className="pane-list-header">
+            <h2>智能体<span>{agents.agents.length}</span></h2>
+            <button type="button" ref={newButtonRef} className="icon-button pane-list-add" aria-label="新建智能体" title="新建智能体" disabled={creating} onClick={() => void guard(() => setCreating(true))}>
+              <Plus aria-hidden="true" />
+            </button>
+          </div>
           <div className="session-list project-list" role="list" aria-label="智能体列表">
             {agents.agents.map((agent) => {
               const current = !creating && agent.agentId === selected.agentId;
@@ -85,7 +85,7 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
                 <div key={agent.agentId} role="listitem">
                   <button type="button" className={current ? 'selected' : ''} aria-current={current ? 'true' : undefined} data-agent-id={agent.agentId}
                     onClick={() => { if (!current) void guard(() => { setCreating(false); setSelectedId(agent.agentId); }); }}>
-                    <span className="agent-list-icon">{agent.fixed ? <Lock aria-hidden="true" /> : <Bot aria-hidden="true" />}</span>
+                    <span className="pane-list-icon">{agent.fixed ? <Lock aria-hidden="true" /> : <Bot aria-hidden="true" />}</span>
                     <span className="session-list-copy">
                       <strong>{agent.name}</strong>
                       <small title={agentSummary(agent)}>{agentSummary(agent)}</small>
@@ -95,7 +95,6 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
               );
             })}
           </div>
-          <p className="settings-list-hint">在任务确认卡中选择执行智能体。模型、推理等级与指令会用于任务执行会话。</p>
         </div>
         {creating ? (
           <NewAgentForm snapshot={snapshot} modelSettingsError={modelError} onManageModels={onManageModels} onDirtyChange={reportDirty}

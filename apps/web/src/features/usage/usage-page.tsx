@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { AlertCircle, LoaderCircle, RefreshCw } from 'lucide-react';
 import type { UsageDaily, UsageDays, UsageTotals } from '@multivac/contracts';
-import { ManagementPageActions } from '../../app/management-layout.js';
+import { ManagementPageTitleExtra } from '../../app/management-layout.js';
 import { SettingsCard } from '../../components/settings-card.js';
 import { useUsageStatistics } from './use-usage-statistics.js';
 import './usage.css';
@@ -74,9 +74,9 @@ export function UsagePage({ active }: { active: boolean }) {
   const summary = data?.summary;
   const deltaNote = data?.delta === null || !data ? null : `较上一周期 ${data.delta >= 0 ? '+' : '−'}${share(Math.abs(data.delta))}`;
   return <div className="usage-page" data-management-page="usage" aria-busy={loading}>
-    <ManagementPageActions><div className="segmented" role="radiogroup" aria-label="统计时间范围" onKeyDown={moveRadio}>
+    <ManagementPageTitleExtra><div className="segmented" role="radiogroup" aria-label="统计时间范围" onKeyDown={moveRadio}>
       {ranges.map(range => <button type="button" key={range} role="radio" aria-checked={days === range} tabIndex={days === range ? 0 : -1} className={days === range ? 'active' : ''} onClick={() => setDays(range)}>近 {range} 天</button>)}
-    </div></ManagementPageActions>
+    </div></ManagementPageTitleExtra>
     {error && <div className="usage-error" role="alert"><AlertCircle aria-hidden="true" /><span>{data ? `更新失败，显示上次读取的数据。${error}` : error}</span><button type="button" className="secondary-button" disabled={loading} onClick={() => void refresh()}><RefreshCw aria-hidden="true" />重试</button></div>}
     {!data || !summary ? !error && <div className="management-page-state loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" /><p>正在读取真实用量</p></div> : <>
       <section className="usage-summary" aria-label="用量总览">

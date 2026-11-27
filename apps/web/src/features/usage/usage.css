@@ -5,7 +5,7 @@
   --usage-output: var(--info-bright);
   --usage-plot-height: 200px;
   min-width: 0;
-  margin-top: 22px;
+  margin-top: 0;
   container-type: inline-size;
 }
 .usage-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }

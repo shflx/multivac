@@ -4,7 +4,6 @@ import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ArrowLeft, CheckCircle2, Maximize2, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { compareInboxItems, type InboxItem } from '@multivac/contracts';
-import { ManagementPageActions } from '../../app/management-layout.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { useTasks } from './tasks-provider.js';
@@ -108,12 +107,12 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   const next = list.find(value => value.id !== item?.id);
   const position = item ? list.findIndex(value => value.id === item.id) : -1;
   return <div className={`inbox-view${compact ? ' compact' : ''}${mobile ? ' mobile' : ''}`}>
-    {compact ? <header className="inbox-header">
+    {compact && <header className="inbox-header">
       {detailOpen && <button className="icon-button" aria-label="返回 Inbox 列表" onClick={returnToList}><ArrowLeft /></button>}
       <h2>Inbox</h2><span>{state.pendingCount} 项待处理</span>
       {onExpand && <button className="icon-button" aria-label="展开到管理" onClick={onExpand}><Maximize2 /></button>}
       {!mobile && <button className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>}
-    </header> : <ManagementPageActions><span className="inbox-pending-count">{state.pendingCount} 项待处理</span></ManagementPageActions>}
+    </header>}
     {state.inboxError && <div role="alert" className="inbox-error">{state.inboxError}<button className="inline-link" onClick={() => void state.store?.refreshInbox().catch(() => undefined)}>重新读取</button></div>}
     {!state.loaded && !state.inboxError && <p className="inbox-loading loading-reveal" role="status">正在读取 Inbox…</p>}
     {mobile && <div role="status" className={receipt ? 'mobile-inbox-receipt' : 'sr-only'}>{receipt}</div>}

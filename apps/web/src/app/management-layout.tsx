@@ -52,8 +52,8 @@ const PageTitleSlotContext = createContext<HTMLElement | null>(null);
 const PageActionsSlotContext = createContext<HTMLElement | null>(null);
 
 /**
- * 页头标题旁的附带位（如「能力」页的分段页签）：与标题同行左对齐，
- * 避免页内次级切换控件落在分隔线下方而把页头操作与正文割裂。
+ * 页头左侧附带位（如「能力」页签、「定时安排」搜索筛选、「统计」时间范围）：
+ * 左侧导航已高亮当前页，页头不再重复渲染可见大标题，仅在有工具栏内容时出现紧凑顶栏。
  */
 export function ManagementPageTitleExtra({ children }: { children: ReactNode }) {
   const slot = useContext(PageTitleSlotContext);
@@ -61,8 +61,8 @@ export function ManagementPageTitleExtra({ children }: { children: ReactNode }) 
 }
 
 /**
- * 页头的主要操作位：页面内容在任意位置写 `<ManagementPageActions>`，其中的按钮渲染到本页页头右侧
- * （如“新建项目…”“添加模型”）。按钮的状态与回调仍留在页面组件里，不需要把状态提到外壳。
+ * 页头右侧主要操作位：页面内容在任意位置写 `<ManagementPageActions>`，其中的按钮渲染到本页顶栏右侧。
+ * 按钮的状态与回调仍留在页面组件里，不需要把状态提到外壳。
  */
 export function ManagementPageActions({ children }: { children: ReactNode }) {
   const slot = useContext(PageActionsSlotContext);
@@ -70,9 +70,8 @@ export function ManagementPageActions({ children }: { children: ReactNode }) {
 }
 
 /**
- * 管理页的稳定容器：统一的页头（标题与主要操作位，下方一条分隔线，不放眉题与说明），
- * 正文宽度按注册表里声明的 width 决定。页内不放返回按钮：
- * 离开管理靠 Logo（回首页）、Esc（回到进入前的面板）与 ⌘G 面板跳转。
+ * 管理页的稳定容器：左侧管理导航已常驻高亮当前页，页头不再重复渲染可见大标题，
+ * 仅保留 `sr-only` 的 `<h1>` 维持无障碍地标语义；有工具栏或操作位时自动呈现紧凑顶栏，否则零占位。
  * 页面首次打开后保持挂载，切换页面或离开管理只隐藏，不丢失页面内状态。
  */
 export function ManagementPageFrame({
@@ -99,10 +98,8 @@ export function ManagementPageFrame({
       hidden={hidden}
     >
       <header className="management-page-header">
-        <div className="management-page-heading">
-          <h1 id={titleId}>{page.label}</h1>
-          <div className="management-page-title-extra" ref={setTitleSlot} />
-        </div>
+        <h1 id={titleId} className="sr-only">{page.label}</h1>
+        <div className="management-page-title-extra" ref={setTitleSlot} />
         <div className="management-page-actions" ref={setActionsSlot} />
       </header>
 

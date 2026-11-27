@@ -7,7 +7,7 @@ import { InfoTip } from '../../components/info-tip.js';
 import { AssistantApiError } from '../../data/assistant-api.js';
 import { newCommandId } from '../../data/command-id.js';
 import * as api from '../../data/schedules-api.js';
-import { ManagementPageActions } from '../../app/management-layout.js';
+import { ManagementPageActions, ManagementPageTitleExtra } from '../../app/management-layout.js';
 import { agentName, useAgents } from '../agents/use-agents.js';
 import { TaskFilter } from '../tasks/task-filter.js';
 import { TaskIconButton } from '../tasks/task-icon-button.js';
@@ -143,9 +143,11 @@ export function SchedulesPage({ active, onSession, onInbox }: { active: boolean;
   const locked = busy || !!pending;
 
   return <div className="schedules-page" data-management-page="schedules">
-    <ManagementPageActions>
+    <ManagementPageTitleExtra>
       <label className="schedule-search"><Search aria-hidden="true" /><input type="search" aria-label="搜索安排" placeholder="搜索安排" maxLength={200} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <TaskFilter label="类型" name="按类型筛选" icon={CalendarClock} value={kind} options={KIND_OPTIONS} onChange={setKind} />
+    </ManagementPageTitleExtra>
+    <ManagementPageActions>
       <button type="button" className="secondary-button" onClick={() => { setError(''); void refresh(); if (!context) void refreshContext(); }} aria-label="刷新安排" title="刷新安排"><RefreshCw aria-hidden="true" /></button>
       <button type="button" className="primary-button" disabled={!context || locked} onClick={() => openEditor(null)}><Plus aria-hidden="true" />新建安排</button>
     </ManagementPageActions>

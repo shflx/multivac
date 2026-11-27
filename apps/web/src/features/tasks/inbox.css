@@ -105,10 +105,10 @@
 .inbox-view.compact .inbox-layout { display: flex; flex-direction: column; margin: 0; border: 0; border-radius: 0; }
 .inbox-view.compact .inbox-list, .inbox-view.compact .inbox-detail { flex: 1; min-height: 0; border: 0; }
 .inbox-view [hidden] { display: none !important; }
-.management-page[data-page="inbox"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
-.management-page[data-page="inbox"] > .management-page-header { flex: none; }
+.management-page[data-page="inbox"]:not([hidden]) { display: flex; flex-direction: column; padding: 0; overflow: hidden; scrollbar-gutter: auto; }
 .management-page[data-page="inbox"] > .management-page-body { display: flex; flex: 1; min-height: 0; }
 .management-page[data-page="inbox"] .inbox-view { flex: 1; }
+.management-page[data-page="inbox"] .inbox-layout { margin-top: 0; border: 0; border-radius: 0; }
 @media (max-width: 1000px) { .inbox-layout { grid-template-columns: minmax(180px, .8fr) minmax(0, 1.2fr); } .inbox-detail-header, .inbox-detail-scroll { padding: 18px; } .inbox-action-bar { padding: 14px 18px; } .inbox-item { padding: 14px; } }
 @media (max-width: 759px) { .inbox-drawer { width: 100vw; border-left: 0; } }
 @media (max-width: 640px) { .inbox-header { gap: 8px; padding: 14px 12px; } .inbox-detail-header { padding: 16px; } .inbox-detail-scroll { padding: 18px 16px; } .inbox-action-bar { padding: 12px 16px max(12px, env(safe-area-inset-bottom)); } .inbox-action-bar > button { flex: 1; } .inbox-facts > div { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; } }

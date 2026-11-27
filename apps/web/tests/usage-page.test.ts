@@ -17,7 +17,7 @@ const hooks = registerHooks({
     if (url.endsWith('/features/usage/use-usage-statistics.ts')) return { format: 'module', shortCircuit: true,
       source: 'export const useUsageStatistics = () => globalThis[Symbol.for("multivac.test.usage-page")];' };
     if (url.endsWith('/app/management-layout.tsx')) return { format: 'module', shortCircuit: true,
-      source: 'export const ManagementPageActions = ({children}) => children;' };
+      source: 'export const ManagementPageActions = ({children}) => children; export const ManagementPageTitleExtra = ({children}) => children;' };
     if (url.endsWith('.css')) return { format: 'module', shortCircuit: true, source: 'export {};' };
     return nextLoad(url, context);
   },

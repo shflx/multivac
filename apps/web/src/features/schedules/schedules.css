@@ -1,20 +1,20 @@
 /* ===== 定时安排（管理 → 工作 → 定时安排），按原型 schedule 样式 ===== */
 
-/* 页面铺满可用高度：列表与详情各自滚动，页头与筛选保持可见。 */
-.management-page:has(> .management-page-body > .schedules-page):not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 24px; }
-.management-page:has(> .management-page-body > .schedules-page) > .management-page-body { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.schedules-page { display: flex; flex: 1; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding-top: 20px; container-type: inline-size; }
-/* 页头操作位：搜索与类型筛选在“新建安排”左侧，高度与页头按钮一致。 */
-.management-page-actions .schedule-search { display: flex; align-items: center; gap: 7px; width: 200px; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-subtle); color: var(--muted); }
-.management-page-actions .schedule-search:focus-within { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* 页面铺满可用高度：列表与详情各自滚动，通栏工具条保持可见。 */
+.management-page:has(> .management-page-body > .schedules-page):not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+.management-page:has(> .management-page-body > .schedules-page) > .management-page-body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 18px 24px 24px; }
+.schedules-page { display: flex; flex: 1; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding-top: 0; container-type: inline-size; }
+/* 页头工具栏：搜索与类型筛选在左侧，刷新与新建安排在右侧。 */
+.management-page-header .schedule-search { display: flex; align-items: center; gap: 7px; width: 220px; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-subtle); color: var(--muted); }
+.management-page-header .schedule-search:focus-within { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-soft); }
 .schedule-search svg { flex: 0 0 auto; width: 15px; height: 15px; }
 .schedule-search input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--t-sm); }
 .schedule-search input::placeholder { color: var(--muted); }
 .schedule-search input::-webkit-search-cancel-button { display: none; }
-.management-page-actions .task-panel-filter .task-filter-trigger { height: 36px; }
-.management-page-actions .task-filter-label { display: none; }
-.management-page-actions .task-filter-value { min-width: 0; margin-left: 0; }
-.management-page-actions .task-panel-filter .task-filter-menu { right: 0; left: auto; width: 236px; }
+.management-page-header .task-panel-filter .task-filter-trigger { height: 36px; }
+.management-page-header .task-filter-label { display: none; }
+.management-page-header .task-filter-value { min-width: 0; margin-left: 0; }
+.management-page-header .task-panel-filter .task-filter-menu { left: 0; right: auto; width: 236px; }
 
 .schedule-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border: 1px solid var(--warn-line); border-radius: var(--r-md); background: var(--warn-soft); color: var(--ink); font-size: var(--t-sm); }
 .schedule-notice > svg { flex: 0 0 15px; width: 15px; height: 15px; color: var(--warn); }
