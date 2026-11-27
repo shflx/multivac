@@ -70,15 +70,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     async function connect(name: string, tool: string) {
       const detail = mcp.getByRole('region', { name: `MCP 服务 ${name}` });
       await detail.getByRole('button', { name: '启用服务' }).click();
-      await detail.getByRole('button', { name: /^导入账号/ }).click();
-      await detail.getByRole('button', { name: '预览连接范围' }).click();
-      await page.getByRole('dialog', { name: '确认连接 MCP 服务' }).getByRole('button', { name: '按此范围连接' }).click();
-      // 工具在单独的页签里；核对后回到概览管理连接。
+      // 只有一个就绪账号时直接用它测试连接：临时握手、刷新工具目录后立即断开。
+      await detail.getByRole('button', { name: '测试连接' }).click();
+      await expect(detail.getByRole('status').filter({ hasText: '连接正常' })).toBeVisible();
+      // 工具在单独的页签里；核对后回到概览。
       await detail.getByRole('tab', { name: /^工具/ }).click();
       await expect(detail.getByText(tool, { exact: true })).toBeVisible();
       await detail.getByRole('tab', { name: '概览' }).click();
-      await detail.getByRole('button', { name: '关闭连接', exact: true }).click();
-      await expect(detail.getByText(/本地已关闭/)).toBeVisible();
       return detail;
     }
     async function serviceDetail(name: string): Promise<McpManagementDetail> {
@@ -140,7 +138,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     await detail.getByRole('button', { name: '编辑配置' }).click();
     await mcp.getByLabel('MCP 配置 JSON').fill(httpConfig(discarded));
     const edit = await preview(httpName, discarded);
-    await edit.getByRole('button', { name: '确认登记此服务' }).click();
+    await edit.getByRole('button', { name: '确认保存' }).click();
     await chooseOption(edit, '目标账号', new RegExp(`^${before.accounts[0]!.label}`));
     await edit.getByRole('button', { name: '取消账号配置' }).click();
     await expect(detail.getByRole('button', { name: '启用服务' })).toBeVisible();

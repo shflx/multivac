@@ -18,7 +18,7 @@ export function CapabilitiesPage(props: ComponentProps<typeof SkillsPage>) {
   return <div className="capabilities-page">
     {props.active && <ManagementPageTitleExtra>
       <nav className="segmented capability-tabs" aria-label="能力类型">
-        <button type="button" className={tab === 'mcp' ? 'active' : ''} aria-pressed={tab === 'mcp'} disabled={busy} onClick={() => setTab('mcp')}><Plug aria-hidden="true" />服务与工具</button>
+        <button type="button" className={tab === 'mcp' ? 'active' : ''} aria-pressed={tab === 'mcp'} disabled={busy} onClick={() => setTab('mcp')}><Plug aria-hidden="true" />MCP</button>
         <button type="button" className={tab === 'skill' ? 'active' : ''} aria-pressed={tab === 'skill'} disabled={busy} onClick={() => setTab('skill')}><Layers aria-hidden="true" />Skill</button>
         <button type="button" className={tab === 'web' ? 'active' : ''} aria-pressed={tab === 'web'} disabled={busy} onClick={() => setTab('web')}><Globe aria-hidden="true" />网页</button>
       </nav>

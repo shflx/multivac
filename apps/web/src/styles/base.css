@@ -7411,6 +7411,16 @@ svg {
 /* ---------- 展开区与长内容 ---------- */
 
 /* 展开区：去掉原生三角，标题行整行可点，右侧箭头展开时朝上。 */
+/* 详情页签（MCP 服务、Skill 等详情共用）：通栏下划线，底线贯穿详情宽度；当前页签以深色文字和下划线标出，数量用淡色小块跟在名称后。 */
+.detail-tabs { display: flex; gap: 24px; margin: 20px 0 0; border-bottom: 1px solid var(--line); }
+.detail-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 38px; margin-bottom: -1px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: var(--t-sm); font-weight: 500; cursor: pointer; }
+.detail-tabs button:hover { color: var(--ink); }
+.detail-tabs button.active { border-bottom-color: var(--ink); color: var(--ink); font-weight: 600; }
+.detail-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
+.detail-tabs button span { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--n-100); color: var(--muted); font-size: var(--t-xs); font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+/* 页签下的第一节不再画上边线，避免与页签底线叠成两条。 */
+.detail-tab-panel > .detail-section:first-child { border-top: 0; }
+
 .disclosure > summary { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; list-style: none; color: var(--ink); font-size: var(--t-sm); line-height: 24px; }
 .disclosure > summary::-webkit-details-marker { display: none; }
 .disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }

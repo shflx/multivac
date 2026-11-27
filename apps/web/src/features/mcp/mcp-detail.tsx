@@ -4,6 +4,7 @@ import { TaskFilter } from '../tasks/task-filter.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, type McpAccount, type McpCall, type McpCatalog, type McpEffect, type McpManagementDetail, type WorkspaceSession } from '@multivac/contracts';
 import { useConfirm } from '../../components/confirm-card.js';
 import { Disclosure } from '../../components/disclosure.js';
+import { DetailTabPanel, DetailTabs } from '../../components/detail-tabs.js';
 import { InfoTip } from '../../components/info-tip.js';
 import { listWorkspaceSessions } from '../../data/workspace-api.js';
 import { McpAccountEditor } from './mcp-account.js';
@@ -12,7 +13,6 @@ import { MCP_EFFECTS, MCP_EFFECT_LABELS, applicableClassifications, mcpApi, mcpE
 import './mcp-session-tools.css';
 
 type McpTab = 'overview' | 'tools' | 'calls';
-const MCP_TABS: [McpTab, string][] = [['overview', '概览'], ['tools', '工具'], ['calls', '调用记录']];
 
 export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: { detail: McpManagementDetail; refresh: () => Promise<void>; onBusy: (value: boolean) => void; onDirty: (value: boolean) => void; onOpenSession?: (id: string) => void }) {
   const confirm = useConfirm(), service = detail.service;
@@ -110,10 +110,10 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
   return <section className="session-detail project-detail mcp-detail-pane mcp-detail" aria-label={`MCP 服务 ${service.name}`}>
     <div className="project-detail-head mcp-head">
       <div className="project-title">
-        <span className="mcp-heading-icon"><TransportIcon aria-hidden="true" /></span>
+        <span className="mcp-heading-icon" title={mcpTransportLabel(service.transport.kind)}><TransportIcon aria-hidden="true" /></span>
         <h2>{service.name}</h2>
         <span className={`mcp-tag ${status.tone}`}>{status.label}</span>
-        <span className="mcp-head-kind">{mcpTransportLabel(service.transport.kind)}{service.removed ? ' · 仅保留历史' : ''}</span>
+        {service.removed && <span className="mcp-head-kind">仅保留历史</span>}
         {!service.removed && <div className="mcp-head-actions">
           <button type="button" className={`${service.enabled ? 'secondary-button' : 'primary-button'} compact`} disabled={disabled} title={service.enabled ? '停用服务并关闭当前连接' : '启用服务'} onClick={() => void run(() => mcpApi('/state', { commandId: mcpCommand(), serviceId: service.serviceId, revision: service.revision, action: service.enabled ? 'disable' : 'enable' }))}><Power aria-hidden="true" />{service.enabled ? '停用' : '启用服务'}</button>
           <button type="button" className="mcp-remove-button" disabled={disabled} onClick={() => void confirm({ title: `移除「${service.name}」`, description: '停止后续使用并关闭现有连接。保留历史事实、调用与引用；不会撤销提供方的账号。', tone: 'danger', confirmLabel: '移除服务', action: () => run(() => mcpApi('/state', { commandId: mcpCommand(), serviceId: service.serviceId, revision: service.revision, action: 'remove' })) })}><Trash2 aria-hidden="true" />移除</button>
@@ -123,13 +123,9 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
     {error && <p role="alert" className="mcp-alert"><CircleAlert aria-hidden="true" /><span>{error} 已保留输入；请核对最新状态。</span></p>}
 
     {/* 概览按服务信息到运行状态排列：配置、账号、连接、会话规则；工具与调用记录各自一页。 */}
-    <div className="mcp-detail-tabs" role="tablist" aria-label="服务详情">
-      {MCP_TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'active' : undefined} onClick={() => setTab(id)}>
-        {label}{id === 'tools' && toolCount > 0 && <span>{toolCount}</span>}{id === 'calls' && detail.calls.length > 0 && <span>{detail.calls.length}</span>}
-      </button>)}
-    </div>
+    <DetailTabs label="服务详情" value={tab} onChange={setTab} tabs={[{ id: 'overview', label: '概览' }, { id: 'tools', label: '工具', count: toolCount }, { id: 'calls', label: '调用记录', count: detail.calls.length }]} />
 
-    <div className="mcp-tab-panel" role="tabpanel" aria-label="概览" hidden={tab !== 'overview'}>
+    <DetailTabPanel label="概览" hidden={tab !== 'overview'}>
       <McpConfigCard detail={detail} disabled={busy || accountBusy || Boolean(stopId) || service.removed} onBusy={setConfigBusy} onDirty={setConfigDirty} refresh={refresh} />
 
       {showAccounts && <McpSection title="账号"
@@ -176,9 +172,9 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
       </McpSection>
 
       {service.removed && <Disclosure summary="移除前的作用域规则" className="mcp-fold"><pre className="mcp-json">{JSON.stringify(detail.rules, null, 2)}</pre></Disclosure>}
-    </div>
+    </DetailTabPanel>
 
-    <div className="mcp-tab-panel" role="tabpanel" aria-label="工具" hidden={tab !== 'tools'}>
+    <DetailTabPanel label="工具" hidden={tab !== 'tools'}>
       <McpSection title="工具与资源" info="工作会话中，工具首次被调用时会在 Inbox 许可里一并确认效果，这里的分类可预先确认或撤销。每次调用仍需许可；配置、账号或目录变化会使旧分类失效。"
           action={toolCount > 8 && <label className="mcp-tool-search"><Search aria-hidden="true" /><input type="search" aria-label="筛选工具" placeholder="筛选工具" value={toolQuery} onChange={event => setToolQuery(event.target.value)} /></label>}>
         {!detail.catalogs.length && <p className="mcp-empty-note">点击「测试连接」或在会话中连接后，这里显示工具和资源。</p>}
@@ -193,9 +189,9 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
           </div>;
         })}
       </McpSection>
-    </div>
+    </DetailTabPanel>
 
-    <div className="mcp-tab-panel" role="tabpanel" aria-label="调用记录" hidden={tab !== 'calls'}>
+    <DetailTabPanel label="调用记录" hidden={tab !== 'calls'}>
       <McpSection title="最近调用">
         {detail.calls.length ? <ul className="mcp-rows mcp-records">{detail.calls.map(value => <li key={value.callId} className="mcp-row mcp-record">
           <span className={`mcp-tag ${value.state === 'succeeded' ? 'success' : ['failed', 'unknown'].includes(value.state) ? 'warn' : 'muted'}`}>{mcpStateLabel(value.state)}</span>
@@ -204,7 +200,7 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
         </li>)}</ul> : <p className="mcp-empty-note">还没有调用记录。</p>}
         {call && <div className="mcp-card"><p className="mcp-meta"><span>调用 {call.callId.slice(0, 8)}</span><span>{mcpStateLabel(call.state)}</span></p><pre className="mcp-json">{call.resultText ?? '没有已核对的结果正文。'}</pre><button type="button" className="inline-link" onClick={() => setCall(null)}>关闭结果</button></div>}
       </McpSection>
-    </div>
+    </DetailTabPanel>
   </section>;
 }
 

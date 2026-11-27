@@ -2,20 +2,16 @@
 .capabilities-page { min-width: 0; }
 .capabilities-page > [hidden] { display: none; }
 .capabilities-page .projects-page { margin-top: 0; }
-.capabilities-page .skills-page,
 .capabilities-page .web-settings-panel { margin-top: 22px; }
 .capability-tabs { margin: 0; }
 .segmented.capability-tabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px; font-size: var(--t-sm); }
 .segmented.capability-tabs button svg { width: 14px; height: 14px; }
-
-.management-page-actions .mcp-refresh-button { width: 36px; padding: 0; justify-content: center; }
 
 .mcp-page { container-type: inline-size; min-width: 0; }
 
 /* 选择器多带一层 .projects-layout，确保不受 base.css 中列表样式加载顺序的影响。 */
 .mcp-page > .projects-layout.mcp-layout { grid-template-columns: minmax(210px, 248px) minmax(0, 1fr); gap: 0; min-height: 480px; overflow: visible; border: 0; }
 .mcp-page .project-list-pane { padding: 20px 18px 24px 0; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; }
-.mcp-list-header { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; padding: 0 8px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; letter-spacing: 0.01em; }
 .mcp-page .projects-layout .project-list { display: grid; gap: 4px; border: 0; }
 
 .mcp-page .projects-layout .project-list button {
@@ -297,16 +293,6 @@
 .mcp-remove-button:hover:not(:disabled), .mcp-remove-button:focus-visible { background: var(--danger-soft); color: var(--danger); }
 .mcp-remove-button:disabled { cursor: default; opacity: .45; }
 
-/* 详情页签：概览 / 工具 / 调用记录，与项目详情的页签一致；数量用淡色跟在名称后。 */
-/* 通栏下划线页签：底部一条分隔线贯穿详情宽度，当前页签以深色文字和下划线标出。 */
-.mcp-detail-tabs { display: flex; gap: 24px; margin: 20px 0 0; border-bottom: 1px solid var(--line); }
-.mcp-detail-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 38px; margin-bottom: -1px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: var(--t-sm); font-weight: 500; cursor: pointer; }
-.mcp-detail-tabs button:hover { color: var(--ink); }
-.mcp-detail-tabs button.active { border-bottom-color: var(--ink); color: var(--ink); font-weight: 600; }
-.mcp-detail-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
-.mcp-detail-tabs button span { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--n-100); color: var(--muted); font-size: var(--t-xs); font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-/* 页签下的第一节不再画上边线，避免与页签底线叠成两条。 */
-.mcp-tab-panel > .detail-section:first-child { border-top: 0; }
 
 /* 小节标题行：ⓘ 紧跟标题，操作（添加账号、筛选工具）靠右。 */
 .mcp-section-tools { display: inline-flex; align-items: center; margin-left: auto; }

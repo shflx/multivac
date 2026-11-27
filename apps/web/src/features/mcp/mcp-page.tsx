@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleAlert, FileJson, Globe, LoaderCircle, Plug, Plus, RefreshCw, SquareTerminal } from 'lucide-react';
+import { CircleAlert, FileJson, Globe, LoaderCircle, Plug, Plus, SquareTerminal } from 'lucide-react';
 import { splitMcpClientConfig, type McpImportPreview, type McpManagementDetail, type McpService, type McpStaticCredentials } from '@multivac/contracts';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useConfirm } from '../../components/confirm-card.js';
@@ -82,16 +82,12 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
 
   return <section className="projects-page mcp-page" data-management-page="skills" aria-label="MCP 服务与工具管理">
     {active && <ManagementPageActions>
-      <button type="button" className="secondary-button mcp-refresh-button" disabled={disabled} title="核对最新状态" aria-label="核对最新状态" onClick={() => void load()}><RefreshCw aria-hidden="true" /></button>
-      <button type="button" className="primary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加或导入 MCP</button>
+      <button type="button" className="secondary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加或导入 MCP</button>
     </ManagementPageActions>}
     {error && <p role="alert" className="mcp-alert"><CircleAlert aria-hidden="true" /><span>{error}</span><button type="button" className="inline-link" disabled={disabled} onClick={() => void load()}>只读核对</button></p>}
     {!loaded ? <div className="management-page-state loading-reveal" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" /><p role="status">正在读取 MCP 服务…</p></div> :
     <div className="sessions-layout projects-layout mcp-layout">
       <div className="project-list-pane">
-        <div className="mcp-list-header">
-          <span>已登记服务{services.length > 0 ? ` · ${services.length}` : ''}</span>
-        </div>
         {services.length ? <div className="session-list project-list" role="list" aria-label="已登记 MCP 服务">{services.map(service => {
           const current = service.serviceId === selected && !importing;
           const TransportIcon = service.transport.kind === 'stdio' ? SquareTerminal : Globe;
