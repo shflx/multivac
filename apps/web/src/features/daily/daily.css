@@ -11,3 +11,43 @@
 .daily-list { flex: 1; overflow: auto; padding: 14px 28px 28px; }
 .daily-bugs { width: min(360px, 35%); flex: none; border-left: 1px solid var(--line); background: var(--bg); }
 .daily-bugs h2 { margin: 0; padding: 16px 16px 8px; font-size: 15px; }
+.management-shell .management-page[data-page="daily"] { padding: 0; scrollbar-gutter: auto; background: var(--surface); }
+.management-page[data-page="daily"] > .management-page-body { height: 100%; }
+.daily-heading small, .daily-heading nav b { color: var(--faint); font-size: 12px; font-weight: 500; }
+.daily-heading nav b { margin-left: 4px; }
+.daily-layout button { cursor: pointer; }
+.daily-layout button:disabled { cursor: default; color: inherit; }
+.daily-hint { margin: 6px 2px 0; color: var(--faint); font-size: 11.5px; }
+.daily-group, .daily-done-today summary { margin: 18px 2px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.daily-group small, .daily-done-today small { margin-left: 4px; color: var(--faint); font: inherit; font-weight: 400; }
+.daily-done-today summary { cursor: pointer; }
+.daily-drop-group { min-height: 28px; }
+.daily-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; min-height: 34px; border-radius: var(--r-sm); }
+.daily-row:hover, .daily-row:focus-within { background: var(--surface-subtle); }
+.daily-row.soon { background: var(--info-soft, #eef6ff); }
+.daily-row .daily-time, .daily-title, .daily-options { border: 0; padding: 0; background: transparent; text-align: left; }
+.daily-row .daily-time { width: 40px; min-height: 18px; flex: none; color: var(--info, #2466a5); font: 600 12px ui-monospace, monospace; }
+.daily-row .daily-check { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border: 1.5px solid var(--line-strong); border-radius: 50%; padding: 0; background: var(--surface); }
+.daily-row .daily-check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.daily-title, .daily-title-edit { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.daily-row.starred .daily-title { font-weight: 650; }
+.daily-row.finished .daily-title { text-decoration: line-through; color: var(--faint); }
+.daily-star { color: var(--warn, #946000); margin-right: 6px; }
+.daily-options { color: var(--faint); }
+.daily-tag { display: inline-flex; align-items: center; gap: 3px; border: 0; min-height: 20px; padding: 0 7px; border-radius: 10px; background: var(--surface-strong); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.daily-tag.project { background: var(--accent-soft); color: var(--accent); }
+.daily-tag.source { background: var(--success-soft, #e6f6ec); color: var(--success, #17633d); }
+.daily-tag.time { background: var(--info-soft, #eef6ff); color: var(--info, #2466a5); }
+.daily-tag.important { background: var(--warn-soft, #fff4cf); color: var(--warn, #946000); }
+.daily-carry { color: var(--faint); font-size: 11px; white-space: nowrap; }
+.daily-now { position: relative; margin: 2px 0; height: 18px; }
+.daily-now::before { content: ''; position: absolute; left: 8px; right: 0; top: 9px; border-top: 1px solid var(--danger, #be3e38); }
+.daily-now span { position: relative; margin-left: 52px; padding: 0 6px; background: var(--surface); color: var(--danger, #be3e38); font-size: 11px; font-weight: 600; }
+.daily-quote { margin: 6px 0; padding: 5px 8px; border-left: 2px solid var(--success, #17633d); background: var(--surface-subtle); color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.daily-edit-tags { margin: 4px 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.daily-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; font-size: 12px; }
+.daily-fields label { display: grid; gap: 4px; }
+.daily-fields .daily-important-field { display: flex; align-items: center; min-height: 24px; }
+.daily-fields input:not([type="checkbox"]), .daily-fields select, .daily-title-edit { border: 1px solid var(--line-strong); border-radius: var(--r-sm); color: var(--ink); background: var(--surface); }
+.daily-inline-actions { display: flex; gap: 8px; justify-content: flex-end; margin: 4px 0; font-size: 12px; }
+.daily-more { margin: 12px 0; }

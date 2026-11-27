@@ -40,3 +40,18 @@ test('命令重放只写入一次，旧修订返回当前事项', () => {
 test('远程入口不开放日常接口', () => {
   for (const method of ['GET', 'POST']) assert.equal(remoteRouteAllowed(method, '/api/daily'), false);
 });
+
+test('拖动后保留新日期和完成前的顺序，取消完成后恢复视图归属', () => {
+  using db = new DatabaseSync(':memory:');
+  const repo = new DailyRepository(db, () => new Date('2026-11-26T12:00:00Z'));
+  const [first, second] = repo.command({ kind: 'create', commandId: 'add', items: [draft, { ...draft, date: '2026-11-29' }] }).items;
+  assert.ok(first && second);
+  const [moved] = repo.command({ kind: 'sort', commandId: 'sort', id: second.id, revision: second.revision, date: first.date, beforeId: first.id }).items;
+  assert.ok(moved);
+  assert.equal(moved.date, first.date);
+  assert.deepEqual(repo.list('later', 'UTC', 0, 50).items.map(value => value.id), [second.id, first.id]);
+  const [done] = repo.command({ kind: 'complete', commandId: 'complete', id: moved.id, revision: moved.revision, completed: true }).items;
+  assert.ok(done);
+  repo.command({ kind: 'complete', commandId: 'restore', id: done.id, revision: done.revision, completed: false });
+  assert.deepEqual(repo.list('later', 'UTC', 0, 50).items.map(value => value.id), [second.id, first.id]);
+});
