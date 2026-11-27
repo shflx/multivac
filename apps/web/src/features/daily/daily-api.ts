@@ -1,4 +1,4 @@
-import { DailyPageSchema, DailyReceiptSchema, type DailyCommand, type DailyView } from '@multivac/contracts';
+import { DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
 
 const errors: JsonRequestErrors = {
@@ -18,5 +18,11 @@ export function dailyPage(view: DailyView, zone: string, offset = 0, signal?: Ab
 export function dailyCommand(command: DailyCommand) {
   return requestJson('/api/daily', DailyReceiptSchema, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command),
+  }, errors);
+}
+
+export function dailyPreview(input: DailyPreviewInput, signal: AbortSignal) {
+  return requestJson('/api/daily/preview', DailyPreviewSchema, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal,
   }, errors);
 }

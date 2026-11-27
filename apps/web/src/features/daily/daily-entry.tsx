@@ -51,7 +51,7 @@ export function DailyEntry({ today, date, projects, mutate, onSplit }: {
             onKeyDown={event => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }}
             onPaste={event => {
               const paste = event.clipboardData.getData('text/plain').trim();
-              if (onSplit && (paste.length > dailyPasteThreshold || paste.split(/\r?\n/u).filter(line => line.trim()).length > 100)) {
+              if (onSplit && (paste.length > dailyPasteThreshold || /^[^\n]{1,36}\s\d{1,2}:\d{2}\r?\n/u.test(paste) || paste.split(/\r?\n/u).filter(line => line.trim()).length > 100)) {
                 event.preventDefault(); onSplit(paste);
               } else if (/[\r\n]/u.test(paste)) {
                 event.preventDefault(); void create(parseDailyLines(paste, today, date, projects));

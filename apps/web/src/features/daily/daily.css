@@ -66,3 +66,24 @@
 .daily-recognition-help { margin-left: auto; }
 .daily-recognition kbd { border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
 .daily-entry .daily-fields { margin-top: 8px; }
+.daily-dialog { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: 0; box-shadow: 0 12px 36px rgb(0 0 0 / 16%); font-size: 13px; }
+.daily-dialog::backdrop { background: rgb(0 0 0 / 22%); }
+.daily-dialog header, .daily-dialog footer { display: flex; align-items: center; gap: 8px; padding: 10px 14px; }
+.daily-dialog header { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.daily-dialog h2 { margin: 0; font-size: 15px; }
+.daily-dialog footer { flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid var(--line); }
+.daily-dialog footer span, .daily-dialog footer small { margin-right: auto; color: var(--faint); }
+.daily-dialog button:not(.daily-tag) { border: 1px solid var(--line); border-radius: var(--r-md); padding: 4px 8px; background: var(--surface); }
+.daily-dialog button.daily-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.daily-dialog button:disabled { opacity: .55; }
+.daily-preview { width: min(900px, 94vw); }
+.daily-preview-split { display: grid; grid-template-columns: 1fr 1.25fr; max-height: 68vh; }
+.daily-preview-source, .daily-preview-output { overflow: auto; padding: 14px 18px; min-width: 0; }
+.daily-preview-source { border-right: 1px solid var(--line); background: var(--surface-subtle); color: var(--muted); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.daily-preview-source mark { background: var(--warn-soft, #fff4cf); color: var(--ink); }
+.daily-preview h3 { margin: 0 0 8px; color: var(--faint); font-size: 11.5px; }
+.daily-extract { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px; padding: 9px 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.daily-extract input[type="checkbox"] { accent-color: var(--accent); }
+.daily-extract.excluded { opacity: .55; }
+.daily-extract-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.daily-extract fieldset { border: 0; margin: 6px 0; padding: 0; min-width: 0; }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { dailyDate, shiftDailyDate, type DailyItem, type DailyView } from '@multivac/contracts';
+import { dailyDate, shiftDailyDate, type DailyItem, type DailyPreviewInput, type DailyView } from '@multivac/contracts';
 import { projectsOf } from '../projects/project-directories.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { dailyCommand, dailyPage } from './daily-api.js';
+import { DailyPreviewDialog } from './daily-preview.js';
 import { DailyEntry } from './daily-entry.js';
 import { DailyRow, type DailyMutate } from './daily-row.js';
 import { dayLabel, groupDaily, sortDaily } from './daily-view.js';
@@ -26,6 +27,7 @@ async function readView(view: DailyView, zone: string, signal: AbortSignal, done
 }
 
 export function DailyApp({ active }: { active: boolean }) {
+  const [preview, setPreview] = useState<DailyPreviewInput | null>(null);
   const [view, setView] = useState<keyof typeof tabs>('today');
   const [clock, setClock] = useState(clockNow);
   const [pages, setPages] = useState({ today: empty, later: empty, done: empty, 'done-today': empty });
@@ -114,7 +116,8 @@ export function DailyApp({ active }: { active: boolean }) {
       <div className="daily-list">
         {error && <p role="alert">{error} <button type="button" onClick={() => { setError(''); setRefresh(value => value + 1); }}>刷新</button></p>}
         {!loaded && !error && <p role="status">正在读取事项…</p>}
-        {view !== 'done' && <DailyEntry today={today} date={view === 'today' ? today : null} projects={projects} mutate={mutate} />}
+        {view !== 'done' && <DailyEntry today={today} date={view === 'today' ? today : null} projects={projects} mutate={mutate}
+          onSplit={text => setPreview({ text, zone, fallbackDate: view === 'today' ? today : null })} />}
         {loaded && view === 'today' && <>
           <h3 className="daily-group">有时间 <small>{timed.length} · 按时间排列</small></h3>
           {timed.map((item, index) => <div key={item.id}>{index === coming && nowLine}{row(item, {
@@ -148,5 +151,6 @@ export function DailyApp({ active }: { active: boolean }) {
       </div>
     </section>
     <aside className="daily-bugs"><h2>bug 收集</h2></aside>
+    {active && preview && <DailyPreviewDialog input={preview} today={today} projects={projects} mutate={mutate} onClose={() => setPreview(null)} />}
   </div>;
 }

@@ -7,6 +7,7 @@ import { PiModelAccessBackend } from './pi-model-access-backend.js';
 import { PiModelSettingsCatalogFactory } from './pi-model-settings-catalog.js';
 import { createMcpCredentialVault } from './pi-mcp-credentials.js';
 import { mcpWireFactory } from './mcp-wire-factory.js';
+import { completePiText } from './pi-text-completion.js';
 import { PI_HARNESS } from './pi-session-factory.js';
 
 /**
@@ -31,6 +32,7 @@ export const createPiHarness: HarnessFactory = (context) => {
       bashProcesses: context.bashProcesses,
     }),
     modelSettingsCatalog: new PiModelSettingsCatalogFactory({ candidateRoot: paths.modelCandidateDir, authPath: piPaths.authPath }),
+    completeText: (model, instructions, text, signal) => completePiText(model, instructions, text, signal, { ...piPaths, temporaryRoot: paths.modelCandidateDir }),
     modelAccess: new PiModelAccessBackend({ authPath: piPaths.authPath, temporaryRoot: paths.modelCandidateDir }),
     createMcpCredentialVault: () => createMcpCredentialVault(context.paths.mcpCredentialPath, context.instance.instanceId),
     createMcpWires: mcpWireFactory,

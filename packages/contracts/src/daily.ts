@@ -50,3 +50,14 @@ export function validDailyDate(date: string): boolean {
   const value = new Date(`${date}T00:00:00Z`);
   return Number.isFinite(value.valueOf()) && value.toISOString().slice(0, 10) === date;
 }
+
+export const DailyPreviewInputSchema = Type.Object({
+  text: Type.String({ minLength: 1, maxLength: 12000 }), zone: Type.String({ minLength: 1, maxLength: 100 }),
+  fallbackDate: nullable(day),
+}, { additionalProperties: false });
+export const DailyPreviewSchema = Type.Object({ items: Type.Array(DailyDraftSchema, { maxItems: 50 }) });
+export type DailyPreviewInput = Static<typeof DailyPreviewInputSchema>;
+export const DailyModelItemsSchema = Type.Array(Type.Object({
+  title: fields.title, kind: fields.kind, date: fields.date, time: fields.time, deadline: fields.deadline,
+  important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: Type.String({ minLength: 1, maxLength: 12000 }),
+}, { additionalProperties: false }), { maxItems: 50 });

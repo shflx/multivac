@@ -16,15 +16,12 @@ import {
   writeFileSync,
   type BigIntStats,
 } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type {
   CoordinatorDiagnostic,
   CoordinatorErrorCode,
   CoordinatorRuntimeConfig,
   CoordinatorThinkingLevel,
-  ModelProfileInput,
 } from '@multivac/contracts';
 import {
   buildSessionContext,
@@ -42,7 +39,7 @@ import {
 import { createControlledResourceLoader } from './controlled-resource-loader.js';
 import { createBoundaryFileTools, createBoundarySearchTools, type OutsideWorkingDirectoryAuthorizer, type ToolBoundaryExtensionOptions } from './pi-tool-boundary.js';
 import { internalToolBoundary, type PiInternalToolSet } from './pi-internal-tools.js';
-import { buildPiModelsConfig, refreshPiModelCatalog } from './pi-model-settings-catalog.js';
+import { createPiRequestRuntime } from './pi-request-runtime.js';
 import { resolvePiRequestEndpoint, type PiResolvedRequestEndpoint } from './pi-model-auth.js';
 import { securePiAuthFile } from './pi-credential-security.js';
 import { managedBashTool, type BashExecutionPort } from './managed-bash-tool.js';
@@ -883,61 +880,7 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
   private async createRuntimeForConfig(
     input: PiCoordinatorSessionFactoryInput,
   ): Promise<ModelRuntime> {
-    const baseOptions: CreateModelRuntimeOptions = {
-      authPath: this.options.authPath ?? join(input.agentDir, 'auth.json'),
-      modelsStorePath: join(input.agentDir, 'models-store.json'),
-      modelsPath:
-        this.options.modelsPath === undefined
-          ? join(input.agentDir, 'models.json')
-          : this.options.modelsPath,
-      allowModelNetwork: false,
-    };
-    const { endpoint, protocol } = input.config.model;
-    if ((input.config.model.source ?? 'base') === 'base') {
-      const runtime = await this.createModelRuntime(baseOptions);
-      await refreshPiModelCatalog(runtime, [input.config.model]);
-      return runtime;
-    }
-
-    const temporaryRoot = this.options.temporaryRoot ?? tmpdir();
-    await mkdir(temporaryRoot, { recursive: true, mode: 0o700 });
-    const directory = await mkdtemp(join(temporaryRoot, 'multivac-session-model-'));
-    try {
-      const basePath = join(directory, 'base-models.json');
-      await writeFile(basePath, '{"providers":{}}\n', { encoding: 'utf8', mode: 0o600 });
-      const baseRuntime = await this.createModelRuntime({
-        ...baseOptions,
-        modelsPath: basePath,
-        modelsStorePath: join(input.agentDir, 'models-store.json'),
-        refreshOnCreate: true,
-      });
-      const profile: ModelProfileInput = {
-        profileId: 'active-default',
-        displayName: input.config.model.modelId,
-        provider: input.config.model.provider,
-        modelId: input.config.model.modelId,
-        protocol: protocol as ModelProfileInput['protocol'],
-        endpoint: endpoint ?? null,
-        // 会话快照中的手动能力与模型配置同源，启动与恢复构建出相同的 Pi 模型。
-        ...(input.config.model.contextWindow === undefined ? {} : { contextWindow: input.config.model.contextWindow }),
-        ...(input.config.model.reasoning === undefined ? {}
-          : { reasoning: input.config.model.reasoning ? 'enabled' as const : 'disabled' as const }),
-      };
-      await refreshPiModelCatalog(baseRuntime, [profile]);
-      const { config } = buildPiModelsConfig([profile], baseRuntime);
-      const candidatePath = join(directory, 'candidate-models.json');
-      await writeFile(candidatePath, `${JSON.stringify(config, null, 2)}\n`, {
-        encoding: 'utf8',
-        mode: 0o600,
-      });
-      return await this.createModelRuntime({
-        ...baseOptions,
-        modelsPath: candidatePath,
-        modelsStorePath: join(input.agentDir, 'models-store.json'),
-        refreshOnCreate: true,
-      });
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+    return createPiRequestRuntime(input.config.model, { agentDir: input.agentDir, authPath: this.options.authPath,
+      modelsPath: this.options.modelsPath, temporaryRoot: this.options.temporaryRoot }, this.createModelRuntime);
   }
 }

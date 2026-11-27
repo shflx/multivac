@@ -107,6 +107,7 @@ import { AssistantSessionServiceError } from '../application/assistant-session-s
 import { AssistantTurnCommandServiceError } from '../application/assistant-turn-command-service.js';
 import { noteRuntimeConfig, noteSessionPolicy, readingRuntimeConfig, readingSessionPolicy, taskSessionPolicy, workSessionPolicy, type SessionPolicy } from '../application/session-policies.js';
 import { previewWorkSessionAgent, resolveWorkSessionAgent } from '../application/work-session-agent.js';
+import { DailyPreview } from '../modules/daily/preview.js';
 import { createNewSessionRuntimeConfigResolver } from '../application/new-session-runtime-config.js';
 import { AgentService, AgentServiceError } from '../application/agent-service.js';
 import { readWorkingDirectoryAgentsFile, renderTaskConventions, taskAgentRuntimeConfig } from '../application/task-agent-runtime.js';
@@ -1529,6 +1530,12 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     webRoot: fileURLToPath(new URL('../../../web/dist/', import.meta.url)),
     reading: readingService,
     daily: store.daily,
+    dailyPreview: new DailyPreview(async (instructions, text, signal) => {
+      if (!harness.completeText) throw new Error('没有可用的模型执行器。');
+      const { model } = await createNewSessionRuntimeConfigResolver(modelSettingsService, baseRuntimeConfig)();
+      signal.throwIfAborted();
+      return harness.completeText(model, instructions, text, signal);
+    }, () => projectService.listProjects().projects),
     notes: notesService,
     noteSecurity,
     noteAccess,
