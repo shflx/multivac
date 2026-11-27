@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import type { InboxItem, McpEffect } from '@multivac/contracts';
 
 const labels: Record<string, string> = { read: '读取', 'local-write': '本地写入', 'external-write': '外部副作用', 'data-transfer': '数据传输' };
@@ -9,34 +10,57 @@ const EFFECT_OPTIONS: { value: McpEffect; label: string; hint: string }[] = [
 ];
 
 /**
- * MCP 调用许可的证据。effects 只在首次调用时传入：用户按工具实际行为确认效果，
- * 预选来自服务注解，仅作提示；确认后作为该工具版本的分类保存，之后不再询问。
+ * MCP 调用许可的证据卡片：主区仅展示做决定所需的核心信息（工具、参数、影响确认），
+ * 传输命令与版本哈希折叠在底部的技术详情中。
  */
-export function McpRequestEvidence({ request, effects, onEffects, disabled }: { request: NonNullable<InboxItem['mcp']>; effects?: McpEffect[]; onEffects?: (value: McpEffect[]) => void; disabled?: boolean }) {
+export function McpRequestEvidence({ request, effects, onEffects, disabled }: {
+  request: NonNullable<InboxItem['mcp']>;
+  effects?: McpEffect[];
+  onEffects?: (value: McpEffect[]) => void;
+  disabled?: boolean;
+}) {
   const operation = request.operation;
   const transport = operation.transport.kind === 'stdio'
-    ? [operation.transport.command, ...operation.transport.args].map(value => JSON.stringify(value)).join(' ')
+    ? [operation.transport.command, ...operation.transport.args].join(' ')
     : operation.transport.url;
-  return <section className="inbox-evidence"><h3>本次 MCP 调用</h3>
-    <dl className="inbox-facts">
-      <div><dt>服务与工具</dt><dd>{operation.serviceName} · {operation.toolName}</dd></div>
-      <div><dt>来源</dt><dd>{operation.source}</dd></div>
-      <div><dt>账号</dt><dd>{operation.accountLabel}</dd></div>
-      <div><dt>会话与项目</dt><dd>{request.identity.sessionId} · {request.identity.projectId ?? '无项目'}</dd></div>
-      <div><dt>执行目录</dt><dd><code>{request.identity.workingDirectory}</code></dd></div>
-      <div><dt>命令或地址</dt><dd><code>{transport}</code></dd></div>
-      <div><dt>效果</dt><dd>{request.effects.length ? request.effects.map(effect => labels[effect] ?? effect).join('、') : '首次调用，请在下方确认'}</dd></div>
+  const hasArgs = Object.keys(request.arguments).length > 0;
+
+  return <section className="inbox-evidence">
+    <dl className="inbox-fact-card">
+      <div><dt>服务与工具</dt><dd><strong>{operation.serviceName}</strong><span className="inbox-fact-sep">/</span><code>{operation.toolName}</code></dd></div>
+      {request.effects.length > 0 && <div><dt>工具影响</dt><dd>{request.effects.map(effect => labels[effect] ?? effect).join('、')}</dd></div>}
       <div><dt>有效期</dt><dd>{new Date(request.expiresAt).toLocaleString()}</dd></div>
     </dl>
+
+    {hasArgs && <div className="inbox-block">
+      <div className="inbox-section-label">调用参数</div>
+      <pre className="inbox-output-preview">{JSON.stringify(request.arguments, null, 2)}</pre>
+    </div>}
+
     {effects && onEffects && <fieldset className="inbox-mcp-effects" disabled={disabled}>
-      <legend>这个工具会做什么？</legend>
-      <p className="inbox-muted">首次调用需要确认。选择会作为这个工具的分类保存，之后调用不再询问；工具定义变化时会重新确认。{request.suggestedEffects?.length ? '已按服务声明预选，请核对。' : ''}</p>
-      <div className="inbox-mcp-effect-options">{EFFECT_OPTIONS.map(option => <label key={option.value} className={effects.includes(option.value) ? 'checked' : ''} title={option.hint}>
-        <input type="checkbox" checked={effects.includes(option.value)} onChange={event => onEffects(event.target.checked ? [...effects, option.value] : effects.filter(value => value !== option.value))} />{option.label}
-      </label>)}</div>
+      <legend className="inbox-section-label">确认工具影响（首次调用）</legend>
+      <p className="inbox-hint">确认后会保存为该工具版本的分类，后续调用不再询问{request.suggestedEffects?.length ? '；已按服务声明预选，请核对' : ''}。</p>
+      <div className="inbox-mcp-effect-options">
+        {EFFECT_OPTIONS.map(option => {
+          const checked = effects.includes(option.value);
+          return <label key={option.value} className={`inbox-mcp-chip${checked ? ' checked' : ''}`} title={option.hint}>
+            <input type="checkbox" checked={checked} onChange={event => onEffects(event.target.checked ? [...effects, option.value] : effects.filter(value => value !== option.value))} />
+            {checked && <Check aria-hidden="true" />}
+            <span>{option.label}</span>
+          </label>;
+        })}
+      </div>
     </fieldset>}
-    <h4>固定参数</h4><pre className="inbox-output-preview">{JSON.stringify(request.arguments, null, 2)}</pre>
-    <p className="inbox-muted">允许仅适用于这次身份、参数和版本；服务端在执行前再次核对。允许不表示调用已成功。远程工具会接收这些参数。</p>
-    <details><summary>固定版本</summary><p>配置：<code>{request.identity.configVersion}</code></p><p>账号版本：{request.identity.accountRevision}</p><p>工具：<code>{request.identity.definitionVersion}</code></p><p>目录：<code>{request.identity.catalogVersion}</code></p></details>
+
+    <details className="inbox-tech-details">
+      <summary>技术详情</summary>
+      <dl className="inbox-tech-facts">
+        <div><dt>来源</dt><dd>{operation.source}</dd></div>
+        <div><dt>账号</dt><dd>{operation.accountLabel}</dd></div>
+        <div><dt>执行目录</dt><dd><code>{request.identity.workingDirectory}</code></dd></div>
+        <div><dt>命令或地址</dt><dd><code>{transport}</code></dd></div>
+        <div><dt>版本校验</dt><dd><code>{request.identity.configVersion}</code> · <code>{request.identity.definitionVersion}</code></dd></div>
+      </dl>
+    </details>
   </section>;
 }
