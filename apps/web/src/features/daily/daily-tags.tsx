@@ -19,7 +19,7 @@ export function DailyFields({ item, projects, today, onChange, kind = false }: {
     </select></label>}
     <label>日期<input type="date" value={item.date ?? ''} onChange={event => onChange({ date: event.target.value || null })} /></label>
     <label>时间<input type="time" value={item.time ?? ''} onChange={event => onChange({ time: event.target.value || null })} /></label>
-    <label>截止日期<input type="date" value={item.deadline?.date ?? item.date ?? today}
+    <label>截止日期<input type="date" disabled={!item.deadline} value={item.deadline?.date ?? item.date ?? today}
       onChange={event => { if (event.target.value && item.deadline) onChange({ deadline: { ...item.deadline, date: event.target.value } }); }} /></label>
     <label>截止时间<input type="time" value={item.deadline?.time ?? ''} onChange={event => onChange({ deadline: event.target.value
       ? { date: item.deadline?.date ?? item.date ?? today, time: event.target.value } : null })} /></label>

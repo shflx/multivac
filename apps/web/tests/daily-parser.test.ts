@@ -23,6 +23,15 @@ test('识别 bug，保留未匹配项目和容易误识别的标题', () => {
     assert.equal(item.title, '分块复制丢空行');
     assert.equal(item.projectId, 'p');
   }
-  for (const text of ['讨论 3点建议', '附件 25:00 #未知', '你好!']) assert.equal(parse(text).item.title, text);
+  for (const text of ['讨论 3点建议', '附件 25:00 #未知', '你好!', '保留标题中的  空格']) assert.equal(parse(text).item.title, text);
   assert.deepEqual(parseDailyLines('甲\r\n乙\n\n丙', today, today, []).map(item => item.title), ['甲', '乙', '丙']);
+});
+
+test('匹配有空格的完整项目名，不把项目名中的时间当成事项时间', () => {
+  const { item } = parseDaily('复查材料 #研究 下午3点', today, today, [
+    { projectId: 'short', name: '研究' }, { projectId: 'long', name: '研究 下午3点' },
+  ]);
+  assert.equal(item.projectId, 'long');
+  assert.equal(item.time, null);
+  assert.equal(item.title, '复查材料');
 });

@@ -14,21 +14,29 @@ export function parseDaily(text: string, today: string, defaultDate: string | nu
 
   const bug = /^(\s*)(bug[:：])\s*/iu.exec(text);
   if (bug) { item.kind = 'bug'; add(bug[1]!.length, bug[2]!, 'kind'); }
-  for (const match of text.matchAll(/(?:^|\s)(#[^\s!！#]+)/gu)) {
-    const tag = match[1]!;
-    const matches = projects.filter(project => project.name.toLowerCase() === tag.slice(1).toLowerCase());
-    if (matches.length !== 1) continue;
-    item.projectId = matches[0]!.projectId;
-    add(match.index + match[0].length - tag.length, tag, 'projectId');
+  for (const match of text.matchAll(/(?:^|\s)#/gu)) {
+    const start = match.index + match[0].length - 1;
+    const remaining = text.slice(start + 1).toLowerCase();
+    const matches = projects.filter(({ name }) => remaining.startsWith(name.toLowerCase()) && /^(?:[\s!！#]|$)/u.test(remaining.slice(name.length)))
+      .sort((a, b) => b.name.length - a.name.length);
+    const project = matches[0];
+    if (!project || matches[1]?.name.length === project.name.length) continue;
+    item.projectId = project.projectId;
+    add(start, text.slice(start, start + project.name.length + 1), 'projectId');
     break;
   }
+  // 项目名称可能含有类似时间或重点的文字。
+  const insideProject = (start: number) => tokens.some(token => token.kind === 'projectId' && token.start <= start && start < token.end);
   for (const match of text.matchAll(/(?:^|\s)([!！])(?=\s|$)/gu)) {
+    const start = match.index + match[0].length - 1;
+    if (insideProject(start)) continue;
     item.important = true;
-    add(match.index + match[0].length - 1, match[1]!, 'important');
+    add(start, match[1]!, 'important');
   }
 
   for (const match of text.matchAll(/(?:^|\s|^\s*bug[:：])(?=\S)/giu)) {
     let start = match.index + match[0].length;
+    if (insideProject(start)) continue;
     const day = /^(今天|明天|后天|周[日天一二三四五六])(?=\s|$|\d|上午|早上|中午|下午|晚上)/u.exec(text.slice(start));
     if (day && !tokens.some(token => token.kind === 'date')) {
       const label = day[0];
@@ -53,12 +61,13 @@ export function parseDaily(text: string, today: string, defaultDate: string | nu
     add(start, hour[0], 'time');
   }
   tokens.sort((a, b) => a.start - b.start);
+  const parts = [];
   let cursor = 0;
   for (const token of tokens) {
-    item.title += text.slice(cursor, token.start);
+    parts.push(text.slice(cursor, token.start).trim());
     cursor = token.end;
   }
-  item.title = (item.title + text.slice(cursor)).replace(/[\t ]{2,}/gu, ' ').trim();
+  item.title = [...parts, text.slice(cursor).trim()].filter(Boolean).join(' ');
   return { item, tokens };
 }
 

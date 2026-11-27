@@ -3,12 +3,12 @@
 .management-page[data-page="daily"] > .management-page-body { padding: 0; }
 .daily-layout { display: flex; height: 100%; min-height: 0; }
 .daily-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.daily-heading { display: flex; align-items: center; gap: 14px; padding: 16px 28px 0; }
+.daily-heading { display: flex; align-items: center; gap: 14px; padding: 16px 28px 0; flex-wrap: wrap; }
 .daily-heading h2 { margin: 0; font-size: 20px; }
 .daily-heading nav { display: flex; gap: 4px; }
 .daily-heading nav button { border: 0; padding: 4px 10px; border-radius: 14px; background: transparent; color: var(--muted); }
 .daily-heading nav button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
-.daily-list { flex: 1; overflow: auto; padding: 14px 28px 28px; }
+.daily-list { flex: 1; min-height: 0; overflow: auto; padding: 14px 28px 28px; }
 .daily-bugs { width: min(360px, 35%); flex: none; border-left: 1px solid var(--line); background: var(--bg); }
 .daily-bugs h2 { margin: 0; padding: 16px 16px 8px; font-size: 15px; }
 .management-shell .management-page[data-page="daily"] { padding: 0; scrollbar-gutter: auto; background: var(--surface); }
@@ -25,14 +25,14 @@
 .daily-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; min-height: 34px; border-radius: var(--r-sm); }
 .daily-row:hover, .daily-row:focus-within { background: var(--surface-subtle); }
 .daily-row.soon { background: var(--info-soft, #eef6ff); }
-.daily-row .daily-time, .daily-title, .daily-options { border: 0; padding: 0; background: transparent; text-align: left; }
+.daily-row .daily-time, .daily-title, .daily-options, .daily-row .daily-star { border: 0; padding: 0; background: transparent; text-align: left; }
 .daily-row .daily-time { width: 40px; min-height: 18px; flex: none; color: var(--info, #2466a5); font: 600 12px ui-monospace, monospace; }
 .daily-row .daily-check { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border: 1.5px solid var(--line-strong); border-radius: 50%; padding: 0; background: var(--surface); }
 .daily-row .daily-check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .daily-title, .daily-title-edit { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 .daily-row.starred .daily-title { font-weight: 650; }
 .daily-row.finished .daily-title { text-decoration: line-through; color: var(--faint); }
-.daily-star { color: var(--warn, #946000); margin-right: 6px; }
+.daily-star { color: var(--warn, #946000); margin-right: -4px; }
 .daily-options { color: var(--faint); }
 .daily-tag { display: inline-flex; align-items: center; gap: 3px; border: 0; min-height: 20px; padding: 0 7px; border-radius: 10px; background: var(--surface-strong); color: var(--muted); font-size: 11px; white-space: nowrap; }
 .daily-tag.project { background: var(--accent-soft); color: var(--accent); }

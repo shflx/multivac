@@ -5,6 +5,17 @@ import { dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type D
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 
+export const DAILY_MIGRATION = `
+  CREATE TABLE IF NOT EXISTS app_daily_item (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, date TEXT, completed_at TEXT,
+    position INTEGER NOT NULL, data TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS app_daily_view ON app_daily_item (completed_at, kind, date, position);
+  CREATE TABLE IF NOT EXISTS app_daily_command (
+    id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, receipt TEXT NOT NULL
+  );
+`;
+
 export class DailyError extends Error {
   constructor(message: string, readonly status = 400, readonly current?: DailyItem) { super(message); }
 }
@@ -19,16 +30,6 @@ const membership: Record<DailyView, string> = {
 
 export class DailyRepository {
   constructor(private readonly db: DatabaseSync, private readonly now = () => new Date()) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS app_daily_item (
-        id TEXT PRIMARY KEY, kind TEXT NOT NULL, date TEXT, completed_at TEXT,
-        position INTEGER NOT NULL, data TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS app_daily_view ON app_daily_item (completed_at, kind, date, position);
-      CREATE TABLE IF NOT EXISTS app_daily_command (
-        id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, receipt TEXT NOT NULL
-      );
-    `);
     db.function('daily_local_day', { deterministic: true }, (at, zone) => dailyDate(new Date(String(at)), String(zone)));
   }
 
@@ -73,9 +74,10 @@ export class DailyRepository {
 
   private sort(item: DailyItem, date: string | null, beforeId: string | null): DailyItem {
     if (date !== null && !validDailyDate(date)) throw new DailyError('日期无效。');
+    if (item.completedAt) throw new DailyError('只可调整未完成事项的顺序。', 409, item);
     if (!beforeId || beforeId === item.id) return this.save({ ...item, date, position: beforeId ? item.position : this.nextPosition() });
-    const rows = this.db.prepare(`SELECT data FROM app_daily_item WHERE id != ? AND completed_at IS NULL AND kind = ? AND date IS ?
-      ORDER BY position, id`).all(item.id, item.kind, date).map(row => JSON.parse(String(row.data)) as DailyItem);
+    const rows = this.db.prepare(`SELECT data FROM app_daily_item WHERE id != ? AND completed_at IS NULL AND kind = ?
+      ORDER BY position, id`).all(item.id, item.kind).map(row => JSON.parse(String(row.data)) as DailyItem);
     const index = rows.findIndex(row => row.id === beforeId);
     if (index < 0) throw new DailyError('排序目标已变化，请重试。', 409);
     rows.splice(index, 0, { ...item, date });
@@ -126,6 +128,10 @@ export class DailyRepository {
     });
   }
 
+  resetForTest(): void {
+    runInTransaction(this.db, () => this.db.exec('DELETE FROM app_daily_command; DELETE FROM app_daily_item;'));
+  }
+
   private apply(input: DailyCommand): DailyItem[] {
     const now = this.now().toISOString();
     if (input.kind === 'create') {
@@ -139,7 +145,7 @@ export class DailyRepository {
     switch (input.kind) {
       case 'edit': return [this.save({ ...item, ...this.validate(input.item) })];
       case 'complete': return [this.save({ ...item, completedAt: input.completed ? item.completedAt ?? now : null })];
-      case 'sort': return [this.sort(item, input.date, input.beforeId)];
+      case 'sort': return [this.sort(item, input.date === undefined ? item.date : input.date, input.beforeId)];
       case 'delete':
         this.db.prepare('DELETE FROM app_daily_item WHERE id = ?').run(item.id);
         return [];

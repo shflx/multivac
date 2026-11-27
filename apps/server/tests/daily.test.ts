@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import type { DailyDraft } from '@multivac/contracts';
-import { DailyError, DailyRepository } from '../src/modules/daily/repository.js';
+import { DAILY_MIGRATION, DailyError, DailyRepository } from '../src/modules/daily/repository.js';
 import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
 
 const draft: DailyDraft = { kind: 'item', title: '会议', date: '2026-11-27', time: null, deadline: null, important: false, projectId: null, source: null };
 
 test('日常按当前时区的日期查询，并保留原日期', () => {
   using db = new DatabaseSync(':memory:');
+  db.exec(DAILY_MIGRATION);
   let now = new Date('2026-11-26T15:59:59Z');
   const repo = new DailyRepository(db, () => now);
   repo.command({ kind: 'create', commandId: 'add', items: [draft, { ...draft, date: null }, { ...draft, kind: 'bug' }] });
@@ -24,6 +25,7 @@ test('日常按当前时区的日期查询，并保留原日期', () => {
 
 test('命令重放只写入一次，旧修订返回当前事项', () => {
   using db = new DatabaseSync(':memory:');
+  db.exec(DAILY_MIGRATION);
   const repo = new DailyRepository(db, () => new Date('2026-11-27T16:00:00Z'));
   const command = { kind: 'create', commandId: 'add', items: [draft] } as const;
   const create = { ...command, items: [...command.items] };
@@ -43,6 +45,7 @@ test('远程入口不开放日常接口', () => {
 
 test('拖动后保留新日期和完成前的顺序，取消完成后恢复视图归属', () => {
   using db = new DatabaseSync(':memory:');
+  db.exec(DAILY_MIGRATION);
   const repo = new DailyRepository(db, () => new Date('2026-11-26T12:00:00Z'));
   const [first, second] = repo.command({ kind: 'create', commandId: 'add', items: [draft, { ...draft, date: '2026-11-29' }] }).items;
   assert.ok(first && second);
@@ -54,4 +57,14 @@ test('拖动后保留新日期和完成前的顺序，取消完成后恢复视�
   assert.ok(done);
   repo.command({ kind: 'complete', commandId: 'restore', id: done.id, revision: done.revision, completed: false });
   assert.deepEqual(repo.list('later', 'UTC', 0, 50).items.map(value => value.id), [second.id, first.id]);
+});
+
+test('只排序时保留各事项的原日期', () => {
+  using db = new DatabaseSync(':memory:');
+  db.exec(DAILY_MIGRATION);
+  const repo = new DailyRepository(db, () => new Date('2026-11-28T00:01:00Z'));
+  const [first, second] = repo.command({ kind: 'create', commandId: 'add', items: [draft, { ...draft, date: '2026-11-26' }] }).items;
+  assert.ok(first && second);
+  repo.command({ kind: 'sort', commandId: 'sort', id: second.id, revision: second.revision, beforeId: first.id });
+  assert.deepEqual(repo.list('today', 'UTC', 0, 50).items.map(item => [item.id, item.date]), [[second.id, second.date], [first.id, first.date]]);
 });

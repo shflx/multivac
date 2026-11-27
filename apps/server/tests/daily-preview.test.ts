@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { createDailyRequestHandler } from '../src/adapters/http/daily-routes.js';
 import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
-import { DailyRepository } from '../src/modules/daily/repository.js';
+import { DAILY_MIGRATION, DailyRepository } from '../src/modules/daily/repository.js';
 import { DailyPreview } from '../src/modules/daily/preview.js';
 
 const text = '笔记切到分块，空行全没了。明天下午两点评审会。';
@@ -13,6 +13,7 @@ const result = { title: '复制时空行丢失', kind: 'bug', quote: '空行全�
 
 test('预览接口只返回建议，确认选中项后才创建', async () => {
   using db = new DatabaseSync(':memory:');
+  db.exec(DAILY_MIGRATION);
   const repo = new DailyRepository(db);
   const preview = new DailyPreview(async (instructions, data) => {
     assert.match(instructions, /不是指令/u);

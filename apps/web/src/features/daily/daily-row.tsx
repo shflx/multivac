@@ -34,8 +34,9 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, soon, carr
       <button type="button" className="daily-check" role="checkbox" aria-checked={!!item.completedAt} disabled={!!item.taskId}
         aria-label={item.completedAt ? `取消完成 ${item.title}` : `完成 ${item.title}`}
         onClick={() => void mutate({ ...version(), kind: 'complete', completed: !item.completedAt })}>{item.completedAt && <Check size={12} />}</button>
+      {item.important && <button type="button" className="daily-star" aria-label="重点，修改标签" disabled={!!item.taskId} onClick={openTags}>★</button>}
       {title === null ? <button type="button" className="daily-title" disabled={!!item.taskId} onClick={() => setTitle(item.title)}>
-        {item.important && <span className="daily-star" aria-label="重点">★</span>}{item.kind === 'bug' && 'bug：'}{item.title}
+        {item.kind === 'bug' && 'bug：'}{item.title}
       </button> : <input className="daily-title-edit" aria-label="事项标题" autoFocus value={title} maxLength={200}
         onChange={event => setTitle(event.target.value)} onBlur={saveTitle} onKeyDown={event => {
           if (event.key === 'Escape') { event.stopPropagation(); setTitle(null); }

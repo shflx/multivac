@@ -72,6 +72,7 @@ export function createE2eControls(parts: E2eControlParts) {
       parts.subagents?.reconcileStops();
       parts.store.subagents.resetForTest();
       parts.store.resetTasksForTest();
+      parts.store.daily.resetForTest();
       parts.agents.resetForTest();
       parts.failedFakePrompts.clear();
       parts.toolAuthorization.setTimeoutForTest(null);

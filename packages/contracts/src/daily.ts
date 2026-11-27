@@ -28,7 +28,7 @@ export const DailyCommandSchema = Type.Union([
   Type.Object({ kind: Type.Literal('create'), commandId: id, items: Type.Array(DailyDraftSchema, { minItems: 1, maxItems: 100 }) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('edit'), item: DailyDraftSchema }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('complete'), completed: Type.Boolean() }, { additionalProperties: false }),
-  Type.Object({ ...version, kind: Type.Literal('sort'), date: nullable(day), beforeId: nullable(id) }, { additionalProperties: false }),
+  Type.Object({ ...version, kind: Type.Literal('sort'), date: Type.Optional(nullable(day)), beforeId: nullable(id) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('delete') }, { additionalProperties: false }),
 ]);
 export type DailyCommand = Static<typeof DailyCommandSchema>;

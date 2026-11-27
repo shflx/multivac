@@ -43,14 +43,17 @@ export function DailyPreviewDialog({ input, today, projects, mutate, onClose }: 
     const controller = new AbortController();
     source.current = controller;
     setLoading(true); setError('');
-    const start = window.setTimeout(() => { void dailyPreview(input, controller.signal).then(({ items }) => {
-      if (controller.signal.aborted) return;
-      setRows(items.map(item => ({ item, selected: true, editing: false })));
-      setModelUsed(true); setLoading(false);
-    }, error => {
-      if (controller.signal.aborted) return;
-      setError(error instanceof Error ? error.message : String(error)); setLoading(false);
-    }); }, 0);
+    // 等开发模式的 StrictMode 完成首次模拟卸载后，再发起单次模型请求。
+    const start = window.setTimeout(() => {
+      void dailyPreview(input, controller.signal).then(({ items }) => {
+        if (controller.signal.aborted) return;
+        setRows(items.map(item => ({ item, selected: true, editing: false })));
+        setModelUsed(true); setLoading(false);
+      }, error => {
+        if (controller.signal.aborted) return;
+        setError(error instanceof Error ? error.message : String(error)); setLoading(false);
+      });
+    }, 0);
     return () => { window.clearTimeout(start); controller.abort(); };
   }, [input, attempt]);
 

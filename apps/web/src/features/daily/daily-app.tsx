@@ -84,18 +84,18 @@ export function DailyApp({ active, onOpenTask }: { active: boolean; onOpenTask: 
     event.dataTransfer.setData('application/x-multivac-daily', item.id);
     event.dataTransfer.effectAllowed = 'move';
   }
-  function drop(event: DragEvent, date: string | null, beforeId: string | null = null) {
+  function drop(event: DragEvent, date: string | null | undefined, beforeId: string | null = null) {
     const item = drag.current;
     if (!item || item.id !== event.dataTransfer.getData('application/x-multivac-daily')) return;
     event.preventDefault();
     event.stopPropagation();
     drag.current = null;
-    if (item.id !== beforeId) void mutate({ kind: 'sort', id: item.id, revision: item.revision, commandId: crypto.randomUUID(), date, beforeId });
+    if (item.id !== beforeId) void mutate({ kind: 'sort', id: item.id, revision: item.revision, commandId: crypto.randomUUID(), ...(date !== undefined ? { date } : {}), beforeId });
   }
 
   const row = (item: DailyItem, options: { carry?: boolean; draggable?: boolean; soon?: number | undefined } = {}) => <DailyRow
     key={item.id} item={item} today={today} projects={projects} mutate={mutate} onOpenTask={onOpenTask} {...options}
-    {...(options.draggable ? { onDrag: startDrag, onDrop: (event: DragEvent, target: DailyItem) => drop(event, target.date, target.id) } : {})} />;
+    {...(options.draggable ? { onDrag: startDrag, onDrop: (event: DragEvent, target: DailyItem) => drop(event, view === 'today' ? undefined : target.date, target.id) } : {})} />;
   const sorted = [...pages.today.items].sort(sortDaily);
   const timed = sorted.filter(item => item.time !== null);
   const anytime = sorted.filter(item => item.time === null);
