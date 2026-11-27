@@ -33,11 +33,12 @@ test('真实 Skill 导入、预览取消、键盘确认、停用与窄容器', a
     await page.getByRole('button', { name: '预览导入', exact: true }).click();
     await page.getByRole('button', { name: '确认登记', exact: true }).press('Enter');
     await expect(page.getByRole('heading', { name: '资料审阅', exact: true })).toBeVisible();
-    await page.getByText('正文预览 · SKILL.md').click();
+    await page.getByRole('tab', { name: '正文', exact: true }).click();
     await expect(page.locator('.skills-detail pre')).toContainText('先列出证据');
     await page.locator('.skills-page').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('skills-desktop.png') });
     const downloadEvent = page.waitForEvent('download');
+    await page.getByRole('button', { name: '更多 Skill 操作', exact: true }).click();
     await page.getByRole('link', { name: '导出标准包' }).click();
     expect((await downloadEvent).suggestedFilename()).toBe('review-notes.zip');
     await page.getByRole('button', { name: '更多 Skill 操作', exact: true }).click();

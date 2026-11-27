@@ -1,4 +1,5 @@
 import { McpScope } from '../mcp/mcp-scope.js';
+import { ProjectSkillsScope } from '../skills/project-skills-scope.js';
 import {
   AlertCircle,
   ChevronRight,
@@ -557,6 +558,7 @@ function ProjectDetail({ project, active, onDirtyChange }: { project: Project; a
           </form>
         </section>
 
+        <ProjectSkillsScope projectId={project.projectId} active={active} />
         <McpScope kind="project" id={project.projectId} active={active} />
         {/* 文件授权与 MCP 规则分别记录，服务偏好不能扩大文件权限。 */}
         <section

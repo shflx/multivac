@@ -1,12 +1,9 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   CircleAlert,
   Download,
   FileArchive,
   FileText,
-  Folder,
   FolderOpen,
   FolderSearch,
   FolderKanban,
@@ -17,13 +14,14 @@ import {
   MousePointerClick,
   Plus,
   Power,
-  RefreshCw,
   Sparkles,
   Trash2,
-  Wrench,
+  Upload,
   X,
 } from 'lucide-react';
 import { TaskFilter } from '../tasks/task-filter.js';
+import { InfoTip } from '../../components/info-tip.js';
+import { DetailTabPanel, DetailTabs } from '../../components/detail-tabs.js';
 import {
   SKILL_DRAFT_SOURCE_PREFIX,
   SKILL_UPLOAD_SOURCE_PREFIX,
@@ -60,12 +58,6 @@ interface SkillDetailData {
   uses?: SkillUseView[];
 }
 
-/** 某个项目中的可见性偏好；revision 用于并发核对。 */
-interface ProjectVisibility {
-  revision: number;
-  hidden: boolean;
-}
-
 interface SkillCandidate {
   source: string;
   name: string;
@@ -89,7 +81,7 @@ function formatTime(value: string): string {
 }
 
 /** 详情中默认展示的使用记录条数，更多的按需展开。 */
-const USES_PREVIEW = 5;
+const RECENT_USES_LIMIT = 10;
 
 /** 使用记录的时间：一周内用相对时间，更早的显示日期。 */
 function formatUseTime(value: string, now = Date.now()): string {
@@ -138,9 +130,7 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
   const [preview, setPreview] = useState<SkillPreview | null>(null),
     [commandId, setCommandId] = useState(''),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
-    [visibility, setVisibility] = useState<Record<string, ProjectVisibility>>({});
-  const [dependencyDraft, setDependencyDraft] = useState('');
+    [busy, setBusy] = useState(false);
   const [candidateSource, setCandidateSource] = useState(''),
     [candidates, setCandidates] = useState<SkillCandidate[]>([]);
   const projectOptions = projects.filter((w) => w.project);
@@ -148,7 +138,6 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
   const showImport = importing || empty;
 
   const reset = () => {
-    setDependencyDraft('');
     setCandidateSource('');
     setCandidates([]);
     setSource('');
@@ -164,8 +153,8 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
     setImporting(false);
   }, [discardSignal]);
   useEffect(() => {
-    onDirtyChange(!!source || !!upload || !!preview || !!dependencyDraft || !!displayName || !!candidateSource);
-  }, [source, upload, preview, dependencyDraft, displayName, candidateSource, onDirtyChange]);
+    onDirtyChange(!!source || !!upload || !!preview || !!displayName || !!candidateSource);
+  }, [source, upload, preview, displayName, candidateSource, onDirtyChange]);
   useEffect(() => {
     onBusyChange(busy);
   }, [busy, onBusyChange]);
@@ -201,37 +190,6 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
       current = false;
     };
   }, [selected, state.records]);
-  // 逐个读取各项目中的可见性；项目专属的 Skill 只在所属项目中有意义。
-  const record = state.records.find((r) => r.skillId === selected);
-  const visibilityProjects = projectOptions.filter((w) => !record?.projectId || w.project!.projectId === record.projectId);
-  const visibilityKey = visibilityProjects.map((w) => w.project!.projectId).join(',');
-  // 切换 Skill 时清空；同一 Skill 刷新时保留旧值，开关不闪回“读取中”。
-  useEffect(() => {
-    setVisibility({});
-  }, [selected]);
-  useEffect(() => {
-    let current = true;
-    if (selected)
-      void Promise.all(
-        visibilityProjects.map(async (w) => {
-          const projectId = w.project!.projectId;
-          const value = await skillApi<ProjectVisibility>(
-            `/preference?skillId=${encodeURIComponent(selected)}&projectId=${encodeURIComponent(projectId)}`,
-          );
-          return [projectId, value] as const;
-        }),
-      )
-        .then((entries) => {
-          if (current) setVisibility(Object.fromEntries(entries));
-        })
-        .catch((e) => {
-          if (current) setError(e.message);
-        });
-    return () => {
-      current = false;
-    };
-  }, [selected, visibilityKey, state.records]);
-
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -244,26 +202,17 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
     }
   }
 
-  /** 离开当前详情前，确认是否放弃未保存的依赖补充。 */
-  async function leaveDetail(): Promise<boolean> {
-    if (!dependencyDraft) return true;
-    if (!(await confirm({ title: '放弃未保存的依赖补充？', confirmLabel: '放弃', tone: 'danger' }))) return false;
-    setDependencyDraft('');
-    return true;
-  }
-
   async function select(skillId: string) {
     if (!importing && selected === skillId) return;
     if (importing && (source || upload || displayName || candidateSource)) {
       if (!(await confirm({ title: '放弃正在进行的导入？', confirmLabel: '放弃', tone: 'danger' }))) return;
       reset();
-    } else if (!(await leaveDetail())) return;
+    }
     setImporting(false);
     setSelected(skillId);
   }
 
-  async function startImport(record?: SkillRecord) {
-    if (!importing && !(await leaveDetail())) return;
+  function startImport(record?: SkillRecord) {
     reset();
     if (record) {
       setEditing(record);
@@ -317,41 +266,6 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
         await skillsStore.refresh();
         if (action === 'remove') setSelected(null);
       },
-    });
-  }
-
-  function saveDependencies(record: SkillRecord) {
-    const commandId = crypto.randomUUID();
-    void confirm({
-      title: '保存用户补充的依赖？',
-      description: dependencyDraft.trim() || '确认无工具依赖',
-      confirmLabel: '保存',
-      action: async () => {
-        await skillApi('/dependencies', {
-          commandId,
-          skillId: record.skillId,
-          revision: record.revision,
-          tools: dependencyDraft.trim().split(/\s+/u).filter(Boolean),
-        });
-        setDependencyDraft('');
-        await skillsStore.refresh();
-      },
-    });
-  }
-
-  function changeHidden(record: SkillRecord, projectId: string, value: boolean) {
-    const current = visibility[projectId];
-    if (!current) return;
-    void run(async () => {
-      await skillApi('/preference', {
-        commandId: crypto.randomUUID(),
-        skillId: record.skillId,
-        projectId,
-        sessionId: null,
-        revision: current.revision,
-        hidden: value,
-      });
-      await skillsStore.refresh();
     });
   }
 
@@ -417,7 +331,6 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
               })}
             </div>
           )}
-          <p className="settings-list-hint">Skill 是可复用的方法。对话中输入 / 选择后，按需加载正文和资料。</p>
         </div>
 
         {showImport ? (
@@ -466,12 +379,6 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
             key={detail.record.skillId}
             detail={detail}
             busy={busy}
-            projects={visibilityProjects}
-            visibility={visibility}
-            dependencyDraft={dependencyDraft}
-            onHidden={(projectId, value) => changeHidden(detail.record, projectId, value)}
-            onDependencyDraft={setDependencyDraft}
-            onSaveDependencies={() => saveDependencies(detail.record)}
             onUpdate={() => void startImport(detail.record)}
             onState={(action) => void changeState(detail.record, action)}
             {...(onOpenSession ? { onOpenSession } : {})}
@@ -571,7 +478,7 @@ function SkillImportPanel(props: {
       <div className="project-detail-head">
         <div className="project-title">
           <span className="skill-heading-icon">
-            {editing ? <RefreshCw aria-hidden="true" /> : <Plus aria-hidden="true" />}
+            {editing ? <Upload aria-hidden="true" /> : <Plus aria-hidden="true" />}
           </span>
           <h2 id={titleId}>{editing ? `更新「${editing.displayName}」` : '导入 Skill'}</h2>
         </div>
@@ -744,25 +651,26 @@ function SkillImportPanel(props: {
   );
 }
 
-/** 本机目录来源只显示目录名，完整路径放在提示中；上传与草案显示来历。 */
-function shortSourceLabel(source: string): { text: string; title?: string } {
-  if (isPackagedSkillSource(source)) return { text: sourceLabel(source) };
-  return { text: `本机目录 · ${source.split('/').filter(Boolean).at(-1) ?? source}`, title: source };
+/** 本机目录来源只显示目录名，完整路径放在提示中；来源后缀与标题同名时不重复拼接。 */
+function shortSourceLabel(source: string, displayName?: string): { text: string; title?: string } {
+  if (isPackagedSkillSource(source)) {
+    const label = sourceLabel(source);
+    if (displayName && label.endsWith(` · ${displayName}`)) {
+      return { text: label.slice(0, -(displayName.length + 3)), title: label };
+    }
+    return { text: label };
+  }
+  const folder = source.split('/').filter(Boolean).at(-1) ?? source;
+  return { text: displayName && folder === displayName ? '本机目录' : `本机目录 · ${folder}`, title: source };
 }
 
 /**
- * Skill 详情：标题区集中名称、来历、使用情况与常用操作；下方只保留设置（项目可见性、可用性）与内容。
- * 低频且有风险的停用、移除收进“更多”菜单。
+ * Skill 详情：标题区集中名称、来历、使用次数与常用操作；下方按页签分为正文、文件与使用记录。
+ * 项目可见性归属到项目详情页；导出、停用、移除等低频操作收进“更多”菜单。
  */
 function SkillDetail(props: {
   detail: SkillDetailData;
   busy: boolean;
-  projects: Workspace[];
-  visibility: Record<string, ProjectVisibility>;
-  dependencyDraft: string;
-  onHidden: (projectId: string, hidden: boolean) => void;
-  onDependencyDraft: (value: string) => void;
-  onSaveDependencies: () => void;
   onUpdate: () => void;
   onState: (action: 'enable' | 'disable' | 'remove') => void;
   onOpenSession?: (sessionId: string) => void;
@@ -771,15 +679,9 @@ function SkillDetail(props: {
   const { detail, busy } = props;
   const { record, manifest } = detail;
   const uses = detail.uses ?? [];
-  const [usesOpen, setUsesOpen] = useState(false);
-  const [allUses, setAllUses] = useState(false);
-  const shownUses = allUses ? uses : uses.slice(0, USES_PREVIEW);
-  const [depsOpen, setDepsOpen] = useState(false);
-  const source = shortSourceLabel(record.source);
-  const dependencyUnknown = manifest.dependencies.source === 'unknown' && record.userTools === undefined;
-  const dependencySummary = record.userTools !== undefined
-    ? record.userTools.join('、') || '确认无依赖'
-    : dependencyUnknown ? '未声明，书伴等无工具场景中不可用' : manifest.dependencies.tools.join('、') || '无依赖';
+  const [tab, setTab] = useState<'body' | 'files' | 'uses'>('body');
+  const shownUses = uses.slice(0, RECENT_USES_LIMIT);
+  const source = shortSourceLabel(record.source, record.displayName);
 
   return (
     <section className="session-detail project-detail skills-detail-pane skills-detail" aria-labelledby={titleId}>
@@ -789,200 +691,48 @@ function SkillDetail(props: {
             <Layers aria-hidden="true" />
           </span>
           <h2 id={titleId}>{record.displayName}</h2>
+          <InfoTip label="Skill 元信息" trigger={`v${record.revision}`} triggerClassName="skills-version-badge">
+            <dl className="skills-meta-list">
+              {record.name !== record.displayName && <div><dt>规范名称</dt><dd><code>{record.name}</code></dd></div>}
+              <div><dt>来源</dt><dd {...(source.title ? { title: source.title } : {})}>{source.text}</dd></div>
+              <div><dt>更新时间</dt><dd title={formatTime(record.updatedAt)}>{formatUseTime(record.updatedAt)}</dd></div>
+              <div><dt>版本</dt><dd><code>{record.version.slice(0, 12)}</code></dd></div>
+            </dl>
+          </InfoTip>
           {/* 只标记例外：项目专属与已停用；全局为默认。 */}
           {record.projectId && <span className="skill-tag">项目专属</span>}
           {!record.enabled && <span className="skill-tag muted">已停用</span>}
           <div className="skills-head-actions">
             {!isDraft(record) && (
               <button type="button" className="secondary-button compact" disabled={busy} onClick={props.onUpdate}>
-                <RefreshCw aria-hidden="true" />
-                预览新版本
+                <Upload aria-hidden="true" />
+                更新版本
               </button>
             )}
-            <a
-              className="secondary-button compact"
-              href={`/api/skills/${encodeURIComponent(record.skillId)}/export?version=${record.version}`}
-              download
-            >
-              <Download aria-hidden="true" />
-              导出标准包
-            </a>
-            <SkillMoreMenu enabled={record.enabled} busy={busy} onState={props.onState} />
+            <SkillMoreMenu
+              enabled={record.enabled}
+              busy={busy}
+              exportHref={`/api/skills/${encodeURIComponent(record.skillId)}/export?version=${record.version}`}
+              onState={props.onState}
+            />
           </div>
         </div>
         {record.description && <p className="project-title-note">{record.description}</p>}
-        <p className="skills-meta">
-          {record.name !== record.displayName && <code title="SKILL.md 中的规范名称">{record.name}</code>}
-          <span {...(source.title ? { title: source.title } : {})}>{source.text}</span>
-          <span title={`版本 ${record.version.slice(0, 12)} · ${formatTime(record.updatedAt)}`}>
-            更新于 {formatUseTime(record.updatedAt)}
-          </span>
-          {/* 链接外包一层，分隔点落在链接之外，不带下划线。 */}
-          {uses.length ? (
-            <span>
-              <button type="button" className="inline-link skills-uses-link" aria-expanded={usesOpen} onClick={() => setUsesOpen((open) => !open)}>
-                使用 {uses.length} 次
-                {usesOpen ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-              </button>
-            </span>
-          ) : (
-            <span>暂未使用</span>
-          )}
-        </p>
-        {/* 使用记录是标题区元信息的展开细节，不单独成节。 */}
-        {usesOpen && uses.length > 0 && (
-          <div className="skills-uses-panel">
-            <ul className="skills-uses">
-              {shownUses.map((use) => {
-                const action = useAction(use);
-                const Icon = action.icon;
-                return (
-                  <li key={use.useId}>
-                    <span className="skill-use-icon">
-                      <Icon aria-hidden="true" />
-                    </span>
-                    <span className="skill-use-copy">
-                      <strong>
-                        {action.label}
-                        {use.kind === 'resource' && <code>{use.path}</code>}
-                        {use.version !== record.version && <em title={`版本 ${use.version.slice(0, 12)}`}>旧版本</em>}
-                      </strong>
-                      <small>
-                        {use.sessionAvailable && props.onOpenSession ? (
-                          <span>
-                            <button type="button" className="inline-link" onClick={() => props.onOpenSession!(use.sessionId)}>
-                              {use.sessionTitle ?? '工作会话'}
-                            </button>
-                          </span>
-                        ) : (
-                          <span>{use.sessionTitle ?? '会话已不可用'}</span>
-                        )}
-                        <time dateTime={use.createdAt} title={formatTime(use.createdAt)}>
-                          {formatUseTime(use.createdAt)}
-                        </time>
-                      </small>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            {uses.length > USES_PREVIEW && (
-              <button type="button" className="inline-link skills-uses-more" onClick={() => setAllUses((all) => !all)}>
-                {allUses ? '只看最近 5 次' : `查看全部 ${uses.length} 次`}
-              </button>
-            )}
-            <p>只记录正文与资源被读取，不代表脚本执行成功；工具结果请在对应会话中查看。</p>
-          </div>
-        )}
       </div>
 
-      <SkillSection title="项目可见性" hint="关闭后，该项目中的会话不再发现此 Skill；不改变工具权限。">
-        {props.projects.length ? (
-          <ul className="skills-rows">
-            {props.projects.map((w) => {
-              const projectId = w.project!.projectId;
-              const value = props.visibility[projectId];
-              const labelId = `${titleId}-project-${projectId}`;
-              return (
-                <li key={w.workspaceId} className="skills-row">
-                  <Folder aria-hidden="true" />
-                  <span id={labelId}>{w.project!.name}</span>
-                  {/* 开关已表达可发现，只在读取中或已隐藏时补充文字。 */}
-                  {(!value || value.hidden) && <small>{value ? '已隐藏' : <span className="loading-reveal">读取中…</span>}</small>}
-                  <button
-                    type="button"
-                    role="switch"
-                    className="preference-switch"
-                    aria-labelledby={labelId}
-                    aria-checked={value ? !value.hidden : false}
-                    disabled={busy || !value}
-                    onClick={() => value && props.onHidden(projectId, !value.hidden)}
-                  >
-                    <span aria-hidden="true" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="section-hint">还没有项目。</p>
-        )}
-      </SkillSection>
+      <DetailTabs
+        label="Skill 详情"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'body', label: '正文' },
+          { id: 'files', label: '文件', count: manifest.files.length },
+          { id: 'uses', label: '使用记录', count: uses.length },
+        ]}
+      />
 
-      {/* 工具依赖只决定候选是否可用（如书伴无工具），用设置行展示，按需展开调整。 */}
-      <SkillSection title="可用性" hint="会话缺少所需工具时，此 Skill 在候选中显示为不可用。依赖声明不授予任何工具权限。">
-        <div className="skills-rows">
-          <div className="skills-row">
-            <Wrench aria-hidden="true" />
-            <span>工具依赖</span>
-            <small className={dependencyUnknown ? 'warn' : undefined}>{dependencySummary}</small>
-            <button
-              type="button"
-              className="secondary-button compact"
-              aria-expanded={depsOpen}
-              onClick={() => setDepsOpen((open) => !open)}
-            >
-              {depsOpen ? '收起' : dependencyUnknown ? '确认' : '调整'}
-            </button>
-          </div>
-          {depsOpen && (
-            <div className="skills-row-panel">
-              <dl className="skills-facts">
-                <div>
-                  <dt>包内声明</dt>
-                  <dd>{declaredTools(manifest)}</dd>
-                </div>
-                <div>
-                  <dt>用户补充</dt>
-                  <dd>
-                    {record.userTools === undefined ? '未补充' : record.userTools.join('、') || '用户确认无工具依赖'}
-                  </dd>
-                </div>
-              </dl>
-              <form
-                className="skills-inline-field"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  props.onSaveDependencies();
-                }}
-              >
-                <input
-                  aria-label="补充工具依赖"
-                  value={props.dependencyDraft}
-                  onChange={(e) => props.onDependencyDraft(e.target.value)}
-                  placeholder="填写实际需要的工具名，以空格分隔；留空表示确认无工具依赖"
-                />
-                <button type="submit" className="secondary-button" disabled={busy}>
-                  确认补充
-                </button>
-              </form>
-            </div>
-          )}
-        </div>
-      </SkillSection>
-
-      <SkillSection title="内容">
-        <details className="skills-fold">
-          <summary>
-            <FileText aria-hidden="true" />
-            正文预览 · SKILL.md
-          </summary>
-          <pre>{detail.body}</pre>
-        </details>
-        <details className="skills-fold">
-          <summary>
-            <Layers aria-hidden="true" />
-            包文件 · {manifest.files.length}
-          </summary>
-          <ul className="skills-files">
-            {manifest.files.map((f) => (
-              <li key={f.path}>
-                <code>{f.path}</code>
-                <small>{formatBytes(f.bytes)}</small>
-              </li>
-            ))}
-          </ul>
-        </details>
+      <DetailTabPanel label="正文" hidden={tab !== 'body'}>
+        <pre className="skills-body">{detail.body}</pre>
         {/* 包说明是登记时的中性提示（如宿主扩展仅保留），不是错误。 */}
         {manifest.diagnostics.length > 0 && (
           <ul className="skills-package-notes" aria-label="包说明">
@@ -994,15 +744,69 @@ function SkillDetail(props: {
             ))}
           </ul>
         )}
-      </SkillSection>
+      </DetailTabPanel>
+
+      <DetailTabPanel label="文件" hidden={tab !== 'files'}>
+        <ul className="skills-files">
+          {manifest.files.map((f) => (
+            <li key={f.path}>
+              <FileText aria-hidden="true" />
+              <code>{f.path}</code>
+              <small>{formatBytes(f.bytes)}</small>
+            </li>
+          ))}
+        </ul>
+      </DetailTabPanel>
+
+      <DetailTabPanel label="使用记录" hidden={tab !== 'uses'}>
+        {uses.length ? (
+          <ul className="skills-uses">
+            {shownUses.map((use) => {
+              const action = useAction(use);
+              const Icon = action.icon;
+              return (
+                <li key={use.useId}>
+                  <span className="skill-use-icon">
+                    <Icon aria-hidden="true" />
+                  </span>
+                  <span className="skill-use-copy">
+                    <strong>
+                      {action.label}
+                      {use.kind === 'resource' && <code>{use.path}</code>}
+                      {use.version !== record.version && <em title={`版本 ${use.version.slice(0, 12)}`}>旧版本</em>}
+                    </strong>
+                    <small>
+                      {use.sessionAvailable && props.onOpenSession ? (
+                        <span>
+                          <button type="button" className="inline-link" onClick={() => props.onOpenSession!(use.sessionId)}>
+                            {use.sessionTitle ?? '工作会话'}
+                          </button>
+                        </span>
+                      ) : (
+                        <span>{use.sessionTitle ?? '会话已不可用'}</span>
+                      )}
+                      <time dateTime={use.createdAt} title={formatTime(use.createdAt)}>
+                        {formatUseTime(use.createdAt)}
+                      </time>
+                    </small>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="section-hint skills-tab-empty">还没有会话读取过这个 Skill。</p>
+        )}
+      </DetailTabPanel>
     </section>
   );
 }
 
-/** 停用、启用与移除：低频且有确认步骤，收在“更多”菜单中。 */
-function SkillMoreMenu({ enabled, busy, onState }: {
+/** 导出、停用、启用与移除：低频操作收在“更多”菜单中，停用与移除另有确认步骤。 */
+function SkillMoreMenu({ enabled, busy, exportHref, onState }: {
   enabled: boolean;
   busy: boolean;
+  exportHref: string;
   onState: (action: 'enable' | 'disable' | 'remove') => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -1010,7 +814,7 @@ function SkillMoreMenu({ enabled, busy, onState }: {
     trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    menu.current?.querySelector<HTMLElement>('a, button:not(:disabled)')?.focus();
     const close = (event: PointerEvent) => {
       if (!menu.current?.contains(event.target as Node) && !trigger.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -1052,6 +856,10 @@ function SkillMoreMenu({ enabled, busy, onState }: {
             }
           }}
         >
+          <a href={exportHref} download onClick={() => setOpen(false)}>
+            <Download aria-hidden="true" />
+            导出标准包
+          </a>
           <button type="button" onClick={() => choose(enabled ? 'disable' : 'enable')}>
             <Power aria-hidden="true" />
             {enabled ? '停用' : '启用'}
@@ -1063,18 +871,5 @@ function SkillMoreMenu({ enabled, busy, onState }: {
         </div>
       )}
     </div>
-  );
-}
-
-function SkillSection({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className="detail-section skills-section" aria-labelledby={id}>
-      <div className="section-title">
-        <h3 id={id}>{title}</h3>
-      </div>
-      {hint && <p className="section-hint">{hint}</p>}
-      {children}
-    </section>
   );
 }
