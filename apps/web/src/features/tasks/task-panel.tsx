@@ -256,17 +256,21 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     finally { setBusy(null); }
   }
   const resumable = (task: Task) => !pendingHumanResume(task) && (task.status === 'paused' || (['waiting', 'recovery'].includes(task.status) && detail?.task.taskId === task.taskId && !!detail.runs?.[0]?.stopConfirmed));
-  /** 卡片与列表返回动作组；详情只返回一个主要动作，放在标题栏。 */
-  const actions = (task: Task, compact = false) => {
+  /** 卡片、列表与详情共用动作决策：看板窄卡片常规动作只留图标，列表统一为“图标 + 简短文案”保持列齐。 */
+  const actions = (task: Task, variant: 'card' | 'list' | 'detail' = 'detail') => {
+    const compact = variant !== 'detail';
     const pending = requests.find((request) => request.taskId === task.taskId && request.status === 'pending');
     const canResume = resumable(task);
-    // 卡片上需要你处理的动作保留文字；常规动作只留图标，悬停或聚焦卡片时浮现。详情顶栏的动作统一用描边样式，不与标题争夺视觉焦点。
     const button = (label: string, Icon: typeof Play, onClick: () => void, { attention = false, requiresInputs = false } = {}) => {
       const disabled = busy === task.taskId || requiresInputs && attachmentBlocks.has(task.taskId);
-      return compact && !attention
-        ? <button type="button" className="icon-button task-card-primary" aria-label={`${label}：${task.title}`} title={label} disabled={disabled} onClick={onClick}><Icon /></button>
-        // 详情标题栏空间有限，可见文字省去“任务”后缀，无障碍名称保持完整。
-        : <button type="button" className={compact ? 'inline-link task-card-primary attention' : 'secondary-button compact'} aria-label={`${label}：${task.title}`} disabled={disabled} onClick={onClick}><Icon />{compact ? label : label.replace(/任务$/, '')}</button>;
+      const shortLabel = label.replace(/任务$/, '');
+      if (variant === 'card' && !attention) {
+        return <button type="button" className="icon-button task-card-primary" aria-label={`${label}：${task.title}`} title={label} disabled={disabled} onClick={onClick}><Icon /></button>;
+      }
+      if (variant === 'list' && !attention) {
+        return <button type="button" className="inline-link task-card-primary task-list-action" aria-label={`${label}：${task.title}`} disabled={disabled} onClick={onClick}><Icon />{shortLabel}</button>;
+      }
+      return <button type="button" className={compact ? 'inline-link task-card-primary attention' : 'secondary-button compact'} aria-label={`${label}：${task.title}`} disabled={disabled} onClick={onClick}><Icon />{compact ? label : shortLabel}</button>;
     };
     const primary = task.executionTaskId && !['done', 'review', 'cancelled'].includes(task.status) ? button('查看父任务执行', ArrowRight, () => { void navigateTask(task.executionTaskId!); })
         // 人工请求集中在 Inbox 处理；授权经原任务会话处理，会话未就绪时先打开任务。
@@ -301,7 +305,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     {/* 属性与动作共用底部一行；空白处点击同样打开详情，键盘仍走标题按钮。 */}
     <div className="task-card-footer" onClick={(event) => { if (!(event.target as HTMLElement).closest('button')) selectTask(task); }}>
       <span className="task-card-meta">{task.parentTaskId && <span className="task-card-subtask" title="子任务"><CornerDownRight aria-hidden="true" /></span>}<TaskAssignee task={task} agents={agents} />{(opening || project === 'all') && <span className="task-card-project" title={projectName(task)}><Folder /><span>{projectName(task)}</span></span>}{/* 待处理请求已由左侧色条和文字动作表达，不再重复状态文字；异常任务保留状态文字，原因在详情中查看。 */}{!hasPending(task) && taskLabel(task, requests) !== columnLabel(taskColumn(task, requests)) && <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>}<TaskChildProgress progress={relations[task.taskId]?.children} /></span>
-      {actions(task, true)}
+      {actions(task, 'card')}
     </div>
   </article>;
   return <div ref={panelRef} tabIndex={-1} className={`task-panel ${mode === 'board' ? 'board-mode' : ''} ${dragging ? 'is-dragging' : ''}`}>
@@ -343,7 +347,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
               </button>}
             </section>;
           })}
-        </div> : <TaskTreeList visible={visible} selected={selected} projectName={projectName} summary={summary} actions={(task) => actions(task, true)} onOpen={openListTask} status={(task) => <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>} />}
+        </div> : <TaskTreeList visible={visible} selected={selected} projectName={projectName} summary={summary} actions={(task) => actions(task, 'list')} onOpen={openListTask} status={(task) => <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>} />}
 
         {!loading && !visible.length && <p className="task-empty"><Search />没有符合筛选条件的任务</p>}
         {/* 列表末尾：只展示可操作入口（更早完成 / 加载更多），任务总数仅保留给辅助技术，不在视觉上额外报数。 */}
