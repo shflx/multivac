@@ -87,3 +87,18 @@
 .daily-extract.excluded { opacity: .55; }
 .daily-extract-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 .daily-extract fieldset { border: 0; margin: 6px 0; padding: 0; min-width: 0; }
+.daily-bugs { display: flex; flex-direction: column; }
+.daily-bugs header { display: flex; align-items: baseline; gap: 8px; padding: 16px 16px 8px; }
+.daily-bugs header h2 { padding: 0; }
+.daily-bugs header span { color: var(--faint); font-size: 12px; }
+.daily-bug-list { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 16px; }
+.daily-bug-list .daily-group { margin: 12px 6px 4px; }
+.daily-bug { padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); font-size: 13px; overflow-wrap: anywhere; }
+.daily-bug-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; color: var(--faint); font-size: 11.5px; }
+.daily-bug-meta button { margin-left: auto; border: 1px solid var(--line); border-radius: var(--r-md); padding: 3px 7px; background: var(--surface); }
+.daily-convert { width: min(360px, 90vw); margin: auto min(372px, 36vw) auto auto; }
+.daily-convert-fields, .daily-convert-fields fieldset, .daily-convert-fields label { display: grid; gap: 8px; }
+.daily-convert-fields { padding: 12px 14px; color: var(--muted); }
+.daily-convert-fields fieldset { margin: 0; padding: 0; border: 0; }
+.daily-convert-fields input, .daily-convert-fields select, .daily-convert-description { width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 6px 8px; background: var(--surface); color: var(--ink); }
+.daily-convert-description { margin-top: 5px; min-height: 70px; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

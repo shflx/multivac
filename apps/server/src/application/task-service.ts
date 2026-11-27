@@ -185,7 +185,8 @@ export class TaskService {
     return null;
   }
 
-  create(input: CreateTask, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN, attachmentSessionId?: string): TaskReceipt {
+  create(input: CreateTask, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN, attachmentSessionId?: string,
+    writeRelatedFacts?: (task: Task) => void): TaskReceipt {
     if (!Check(CreateTaskSchema, input)) invalid('任务创建参数无效。');
     const fields = {
       ...(input.skill ? { skill: input.skill } : {}),
@@ -222,6 +223,7 @@ export class TaskService {
         this.options.attachmentInputs.claim(input.attachmentDraftId, task.taskId, attachmentSessionId);
       }
       this.record(input.commandId, key, task, 'created', '任务已创建，尚未执行。');
+      writeRelatedFacts?.(task);
       changed = true;
       return task;
     });

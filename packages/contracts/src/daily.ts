@@ -61,3 +61,6 @@ export const DailyModelItemsSchema = Type.Array(Type.Object({
   title: fields.title, kind: fields.kind, date: fields.date, time: fields.time, deadline: fields.deadline,
   important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: Type.String({ minLength: 1, maxLength: 12000 }),
 }, { additionalProperties: false }), { maxItems: 50 });
+
+export const DailyConvertSchema = Type.Object({ ...version, projectId: id, title: fields.title }, { additionalProperties: false });
+export type DailyConvert = Static<typeof DailyConvertSchema>;

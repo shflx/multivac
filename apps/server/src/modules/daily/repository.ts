@@ -1,6 +1,7 @@
+import type { TaskService } from '../../application/task-service.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { dailyDate, validDailyDate, type DailyCommand, type DailyDraft, type DailyItem, type DailyView } from '@multivac/contracts';
+import { dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyDraft, type DailyItem, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 
@@ -83,18 +84,45 @@ export class DailyRepository {
     return sorted[index]!;
   }
 
+  private replay(id: string, fingerprint: string): { items: DailyItem[] } | null {
+    const saved = this.db.prepare('SELECT fingerprint, receipt FROM app_daily_command WHERE id = ?').get(id);
+    if (!saved) return null;
+    if (saved.fingerprint !== fingerprint) throw new DailyError('命令已用于其他操作。', 409);
+    return JSON.parse(String(saved.receipt)) as { items: DailyItem[] };
+  }
+
+  private record(id: string, fingerprint: string, items: DailyItem[]) {
+    const receipt = { items };
+    this.db.prepare('INSERT INTO app_daily_command VALUES (?, ?, ?)').run(id, fingerprint, JSON.stringify(receipt));
+    return receipt;
+  }
+
+  convert(input: DailyConvert, tasks: Pick<TaskService, 'create'>) {
+    const fingerprint = jsonSha256Fingerprint(['convert', input]);
+    const replay = this.replay(input.commandId, fingerprint);
+    if (replay) return replay;
+    const bug = this.require(input.id, input.revision);
+    if (bug.kind !== 'bug' || bug.completedAt || bug.taskId) throw new DailyError('只可转换未完成的 bug。', 409, bug);
+    const title = input.title.trim();
+    if (!title) throw new DailyError('请输入任务标题。');
+    const source = bug.source ?? { label: '自己记录', quote: bug.title };
+    const goal = `${bug.title}\n\n来源：${source.label} · ${bug.createdAt}\n原话：${source.quote}`;
+    const taskCommandId = `daily-${jsonSha256Fingerprint([bug.id, input.commandId])}`;
+    // 两张表共用 SQLite 事务。任务创建失败时，bug 和命令回执一起回滚。
+    tasks.create({ commandId: taskCommandId, title, goal, projectId: input.projectId }, undefined, undefined, task => {
+      const current = this.require(bug.id, input.revision);
+      const converted = this.save({ ...current, projectId: input.projectId, completedAt: this.now().toISOString(), taskId: task.taskId, revision: current.revision + 1 });
+      this.record(input.commandId, fingerprint, [converted]);
+    });
+    const result = this.replay(input.commandId, fingerprint);
+    if (!result) throw new DailyError('任务创建结果无法核对。', 409);
+    return result;
+  }
+
   command(input: DailyCommand): { items: DailyItem[] } {
     return runInTransaction(this.db, () => {
       const fingerprint = jsonSha256Fingerprint(input);
-      const replay = this.db.prepare('SELECT fingerprint, receipt FROM app_daily_command WHERE id = ?').get(input.commandId);
-      if (replay) {
-        if (replay.fingerprint !== fingerprint) throw new DailyError('命令已用于其他操作。', 409);
-        return JSON.parse(String(replay.receipt)) as { items: DailyItem[] };
-      }
-      const items = this.apply(input);
-      const receipt = { items };
-      this.db.prepare('INSERT INTO app_daily_command VALUES (?, ?, ?)').run(input.commandId, fingerprint, JSON.stringify(receipt));
-      return receipt;
+      return this.replay(input.commandId, fingerprint) ?? this.record(input.commandId, fingerprint, this.apply(input));
     });
   }
 

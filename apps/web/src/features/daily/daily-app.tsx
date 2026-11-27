@@ -4,6 +4,7 @@ import { projectsOf } from '../projects/project-directories.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { dailyCommand, dailyPage } from './daily-api.js';
 import { DailyPreviewDialog } from './daily-preview.js';
+import { DailyBugs } from './daily-bugs.js';
 import { DailyEntry } from './daily-entry.js';
 import { DailyRow, type DailyMutate } from './daily-row.js';
 import { dayLabel, groupDaily, sortDaily } from './daily-view.js';
@@ -26,11 +27,11 @@ async function readView(view: DailyView, zone: string, signal: AbortSignal, done
   return result;
 }
 
-export function DailyApp({ active }: { active: boolean }) {
+export function DailyApp({ active, onOpenTask }: { active: boolean; onOpenTask: (id: string) => void }) {
   const [preview, setPreview] = useState<DailyPreviewInput | null>(null);
   const [view, setView] = useState<keyof typeof tabs>('today');
   const [clock, setClock] = useState(clockNow);
-  const [pages, setPages] = useState({ today: empty, later: empty, done: empty, 'done-today': empty });
+  const [pages, setPages] = useState({ today: empty, later: empty, done: empty, 'done-today': empty, bugs: empty });
   const [doneLimit, setDoneLimit] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
@@ -61,10 +62,10 @@ export function DailyApp({ active }: { active: boolean }) {
     if (!active) return;
     const controller = new AbortController();
     const load = (view: DailyView) => readView(view, zone, controller.signal, doneLimit);
-    Promise.all([load('today'), load('later'), load('done-today'), view === 'done' ? load('done') : Promise.resolve(empty)])
-      .then(([today, later, finishedToday, done]) => {
+    Promise.all([load('today'), load('later'), load('done-today'), load('bugs'), view === 'done' ? load('done') : Promise.resolve(empty)])
+      .then(([today, later, finishedToday, bugs, done]) => {
         if (!controller.signal.aborted) {
-          setPages({ today, later, done, 'done-today': finishedToday });
+          setPages({ today, later, done, 'done-today': finishedToday, bugs });
           setLoaded(true);
         }
       }, (error: Error) => { if (!controller.signal.aborted) setError(error.message); });
@@ -93,7 +94,7 @@ export function DailyApp({ active }: { active: boolean }) {
   }
 
   const row = (item: DailyItem, options: { carry?: boolean; draggable?: boolean; soon?: number | undefined } = {}) => <DailyRow
-    key={item.id} item={item} today={today} projects={projects} mutate={mutate} {...options}
+    key={item.id} item={item} today={today} projects={projects} mutate={mutate} onOpenTask={onOpenTask} {...options}
     {...(options.draggable ? { onDrag: startDrag, onDrop: (event: DragEvent, target: DailyItem) => drop(event, target.date, target.id) } : {})} />;
   const sorted = [...pages.today.items].sort(sortDaily);
   const timed = sorted.filter(item => item.time !== null);
@@ -150,7 +151,7 @@ export function DailyApp({ active }: { active: boolean }) {
         </>}
       </div>
     </section>
-    <aside className="daily-bugs"><h2>bug 收集</h2></aside>
+    <DailyBugs items={pages.bugs.items} projects={projects} today={today} zone={zone} active={active} onChange={() => setRefresh(value => value + 1)} />
     {active && preview && <DailyPreviewDialog input={preview} today={today} projects={projects} mutate={mutate} onClose={() => setPreview(null)} />}
   </div>;
 }

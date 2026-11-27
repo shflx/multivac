@@ -196,7 +196,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const webSettingsRoutes = options.webSettings ? createWebSettingsRequestHandler(options.webSettings) : undefined;
   const scheduleRoutes = options.schedules ? createScheduleRequestHandler(options.schedules) : undefined;
   const notificationRoutes = options.notificationChannels ? createNotificationChannelRequestHandler(options.notificationChannels) : undefined;
-  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily, options.dailyPreview) : undefined;
+  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily, options.dailyPreview, options.tasks) : undefined;
   const noteSuggestionRoutes = options.noteSuggestions ? createNoteSuggestionsRequestHandler(options.noteSuggestions) : undefined;
   const noteAssistantRoutes = options.noteAssistant ? createNoteAssistantRequestHandler(options.noteAssistant) : undefined;
   const noteImageRoutes = options.noteImages ? createNoteImagesRequestHandler(options.noteImages) : undefined;

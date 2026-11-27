@@ -6,8 +6,8 @@ import { carryLabel, dailyDraft, type DailyProject } from './daily-view.js';
 
 export type DailyMutate = (command: DailyCommand) => Promise<boolean>;
 
-export function DailyRow({ item, today, projects, mutate, soon, carry = false, onDrag, onDrop }: {
-  item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate;
+export function DailyRow({ item, today, projects, mutate, onOpenTask, soon, carry = false, onDrag, onDrop }: {
+  item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onOpenTask: (id: string) => void;
   soon?: number | undefined; carry?: boolean;
   onDrag?: (event: DragEvent, item: DailyItem) => void;
   onDrop?: (event: DragEvent, item: DailyItem) => void;
@@ -45,6 +45,7 @@ export function DailyRow({ item, today, projects, mutate, soon, carry = false, o
       {item.deadline && <button type="button" className="daily-tag" onClick={openTags} disabled={!!item.taskId}
         title={`${item.deadline.date} ${item.deadline.time}`}>{item.deadline.date !== (item.date ?? today) && `${item.deadline.date.slice(5)} `}{item.deadline.time} 前</button>}
       {item.source && <button type="button" className="daily-tag source" aria-expanded={quote} onClick={() => setQuote(!quote)}>{item.source.label}</button>}
+      {item.taskId && <button type="button" className="daily-tag" onClick={() => onOpenTask(item.taskId!)}>已转任务 ↗</button>}
       {left && <span className="daily-carry">{left}</span>}
       {soon !== undefined && <span className="daily-tag">{soon} 分钟后</span>}
       <button type="button" className="daily-options" aria-label={`事项操作 ${item.title}`} aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis size={15} /></button>
