@@ -1,3 +1,5 @@
+import { createDailyRequestHandler } from '../adapters/http/daily-routes.js';
+import type { DailyRepository } from '../modules/daily/repository.js';
 import { createSubagentRequestHandler } from '../adapters/http/subagent-routes.js';
 import type { SubagentQueries } from '../application/subagent-queries.js';
 import { createTaskAttachmentHandler } from '../adapters/http/task-attachment-routes.js';
@@ -131,6 +133,7 @@ export interface MultivacHttpServerOptions {
   noteSecurity?: NoteSecurityService;
   noteEncryption?: NoteEncryption;
   noteAccess?: NoteHttpAccess;
+  daily?: DailyRepository;
   notes?: NotesService;
   noteAssistant?: NoteAssistantService;
   noteSuggestions?: NoteSuggestionsService;
@@ -191,6 +194,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const webSettingsRoutes = options.webSettings ? createWebSettingsRequestHandler(options.webSettings) : undefined;
   const scheduleRoutes = options.schedules ? createScheduleRequestHandler(options.schedules) : undefined;
   const notificationRoutes = options.notificationChannels ? createNotificationChannelRequestHandler(options.notificationChannels) : undefined;
+  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily) : undefined;
   const noteSuggestionRoutes = options.noteSuggestions ? createNoteSuggestionsRequestHandler(options.noteSuggestions) : undefined;
   const noteAssistantRoutes = options.noteAssistant ? createNoteAssistantRequestHandler(options.noteAssistant) : undefined;
   const noteImageRoutes = options.noteImages ? createNoteImagesRequestHandler(options.noteImages) : undefined;
@@ -299,6 +303,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
       if (noteEncryptionRoutes && await noteEncryptionRoutes(request, response)) return;
       if (noteSecurityRoutes && await noteSecurityRoutes(request, response)) return;
       if (noteImageRoutes && await noteImageRoutes(request, response)) return;
+      if (dailyRoutes && await dailyRoutes(request, response)) return;
       if (notesRoutes && await notesRoutes(request, response)) return;
       if (noteAssistantRoutes && await noteAssistantRoutes(request, response)) return;
       if (noteSuggestionRoutes && await noteSuggestionRoutes(request, response)) return;

@@ -24,6 +24,7 @@ interface JumpItem {
 const PAGE_KEYWORDS: Record<ManagementPageId, string[]> = { skills: ['Skill', '技能', '能力'],
   reading: ['书架', '书伴', '读书', 'reading'],
   notes: ['笔记', 'Markdown', '梳理助手', 'notes'],
+  daily: ['日常'],
   inbox: ['请求', '授权', '澄清', '验收', '恢复'],
   schedules: ['定时', '安排', '提醒', 'schedule'],
   runs: ['运行', '执行', '进程', 'runs'],

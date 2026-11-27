@@ -71,6 +71,7 @@ import { shellOwnsEscape, shellShortcut, type ShellPanel, type ShellShortcut } f
 import { ShortcutHelp } from './shortcut-help.js';
 import { useWorkStarted } from './work-started.js';
 import { rememberedTaskSessionId } from '../features/tasks/task-session-view.js';
+import { DailyApp } from '../features/daily/daily-app.js';
 import { NotesApp } from '../features/notes/notes-app.js';
 
 type AppMode = 'work' | 'management';
@@ -485,6 +486,7 @@ export function App() {
    * 归档页与项目页把选中的对象报告给外壳，作为发送时的当前视图。
    */
   const managementPageContent: Record<ManagementPageId, ReactNode> = {
+    daily: <DailyApp active={showManagement && currentPage === 'daily'} />,
     notes: <NotesApp active={showManagement && currentPage === 'notes'} />,
     reading: <ReadingApp onManageModels={() => void openManagementPage('models')} active={showManagement && currentPage === 'reading'} request={readingRequest} onReport={setReadingFocus} onHandover={handToMultivac} />,
     inbox: <InboxView active={showManagement && currentPage === 'inbox' && !inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={true} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => void openManagementPage('tasks')} onSource={(item) => { if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />,

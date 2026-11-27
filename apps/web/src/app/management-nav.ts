@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, Layers, Activity, Inbox, Cpu, Folder, Archive, SlidersHorizontal, ListTodo, BookOpen, NotebookPen, ChartColumn, UserCog, type LucideIcon } from 'lucide-react';
+import { Bell, CalendarClock, Layers, Activity, Inbox, Cpu, Folder, Archive, SlidersHorizontal, ListTodo, BookOpen, NotebookPen, CalendarDays, ChartColumn, UserCog, type LucideIcon } from 'lucide-react';
 
 /**
  * 管理导航的分组：工作（定期过一遍的事务）、应用（可长时间停留的应用页）、设置（改完就不用再管的配置）。
@@ -42,6 +42,7 @@ export const MANAGEMENT_PAGES = [
   { id: 'skills', group: 'settings', label: '能力', icon: Layers, width: 'full' },
   { id: 'reading', group: 'apps', label: '读书', icon: BookOpen, width: 'full' },
   { id: 'notes', group: 'apps', label: '笔记', icon: NotebookPen, width: 'full' },
+  { id: 'daily', group: 'apps', label: '日常', icon: CalendarDays, width: 'full' },
   {
     id: 'archive',
     group: 'settings',

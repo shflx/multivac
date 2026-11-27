@@ -385,10 +385,11 @@ export const setViewModeTool = defineInternalTool({
   },
 });
 
+const navigableManagementPages = MANAGEMENT_PAGE_IDS.filter(page => page !== 'daily');
 const ManagementPageParameter = Type.Union(
-  MANAGEMENT_PAGE_IDS.map((page) => Type.Literal(page)),
+  navigableManagementPages.map((page) => Type.Literal(page)),
   {
-    description: `管理中的页面：${MANAGEMENT_PAGE_IDS.map((page) => `${page}（${MANAGEMENT_PAGE_LABELS[page]}）`).join('、')}。`,
+    description: `管理中的页面：${navigableManagementPages.map((page) => `${page}（${MANAGEMENT_PAGE_LABELS[page]}）`).join('、')}。`,
   },
 );
 

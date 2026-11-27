@@ -1528,6 +1528,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     remoteAccess,
     webRoot: fileURLToPath(new URL('../../../web/dist/', import.meta.url)),
     reading: readingService,
+    daily: store.daily,
     notes: notesService,
     noteSecurity,
     noteAccess,

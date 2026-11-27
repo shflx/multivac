@@ -1,3 +1,4 @@
+import { DailyRepository } from '../modules/daily/repository.js';
 import { SUBAGENT_BUDGET_MIGRATION, SqliteSubagentBudget } from './sqlite-subagent-budget.js';
 import { SUBAGENT_MIGRATION, SqliteSubagentRepository } from './sqlite-subagent-repository.js';
 import { SUBAGENT_TOOL_CALL_MIGRATION, SqliteSubagentToolCallRepository } from './sqlite-subagent-tool-call-repository.js';
@@ -448,6 +449,7 @@ export class SqliteAssistantStore {
   readonly reading: SqliteReadingRepository;
   readonly noteCodec: NoteRecordCodec;
   readonly noteSecurity: SqliteNoteSecurityRepository;
+  readonly daily: DailyRepository;
   readonly notes: SqliteNotesRepository;
   readonly noteAssistant: SqliteNoteAssistantRepository;
   readonly noteSuggestions: SqliteNoteSuggestionsRepository;
@@ -524,6 +526,7 @@ export class SqliteAssistantStore {
       this.noteImages = new SqliteNoteImagesRepository(this.database, this.noteCodec);
       this.projectResources = new SqliteProjectResourceRepository(this.database);
       this.noteSecurity = new SqliteNoteSecurityRepository(this.database);
+      this.daily = new DailyRepository(this.database);
       this.notes = new SqliteNotesRepository(this.database, this.noteCodec);
       this.noteAssistant = new SqliteNoteAssistantRepository(this.database, this.noteCodec);
       this.noteSuggestions = new SqliteNoteSuggestionsRepository(this.database, this.noteCodec);
