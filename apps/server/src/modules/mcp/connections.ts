@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { McpAccount, McpCatalog, McpConnection, McpHost, McpService } from '@multivac/contracts';
+import { GLOBAL_ASSISTANT_SESSION_ID, type McpAccount, type McpCatalog, type McpConnection, type McpHost, type McpService } from '@multivac/contracts';
 import { McpClient, type McpWire } from './client.js';
 import { McpError, mcpFingerprint, type McpRepository } from './mcp.js';
 
@@ -7,6 +7,8 @@ export interface McpConnectionContext { sessionId: string; host: McpHost }
 export interface McpWireFactory {
   /** 只构造传输，启动放在 wire.start；复核宿主来源/进程/目录/网络策略，账号值只在私有边界解析。 */
   open(service: McpService, account: McpAccount, context: McpConnectionContext, signal?: AbortSignal): Promise<McpWire>;
+  /** 无会话探活：仅用于管理页测试配置与刷新目录，不绑定具体聊天会话，测完立即关闭。 */
+  openProbe?(service: McpService, account: McpAccount, signal?: AbortSignal): Promise<McpWire>;
   /** 私有凭据边界核对目录，拒绝服务将认证秘密回传到公开资料中。 */
   assertCatalog?(service: McpService, account: McpAccount, catalog: McpCatalog): Promise<void>;
 }
@@ -97,6 +99,28 @@ export class McpConnections {
     if (live.generation !== generation || live.record.state !== 'connected') throw new McpError('catalog-changed', 'MCP 目录发现期间发生变化。');
     this.repository.commit(`mcp-catalog:${catalog.catalogId}`, mcpFingerprint(catalog), this.now(), tx => tx.put('catalog', catalog, 0));
     live.catalog = catalog; return catalog;
+  }
+  /** 无会话测试连接：做一次握手与目录发现后立即断开，不落库连接记录，也不占用会话连接槽。 */
+  async probe(serviceId: string, accountId: string, signal?: AbortSignal): Promise<{ catalog: McpCatalog; protocolVersion: string | null; capabilities: McpConnection['capabilities'] }> {
+    const { service, account } = this.current(serviceId, accountId);
+    if (service.transport.kind === 'legacy-sse') throw new McpError('unsupported-transport', '不支持旧 HTTP+SSE；请提供 Streamable HTTP 地址。', 400);
+    if (signal?.aborted) throw new McpError('cancelled', 'MCP 连接测试已取消。');
+    const wire = this.factory.openProbe
+      ? await this.factory.openProbe(service, account, signal)
+      : await this.factory.open(service, account, { sessionId: GLOBAL_ASSISTANT_SESSION_ID, host: 'coordinator' }, signal);
+    const client = new McpClient(wire);
+    try {
+      await client.connect(signal);
+      const catalog = await client.discover({ serviceId, accountId, accountRevision: account.revision, configVersion: service.configVersion }, this.now(), signal);
+      await this.factory.assertCatalog?.(service, account, catalog);
+      this.assertCurrent(service, account);
+      this.repository.commit(`mcp-probe:${catalog.catalogId}`, mcpFingerprint(catalog), this.now(), tx => tx.put('catalog', catalog, 0));
+      return { catalog, protocolVersion: client.protocolVersion, capabilities: client.negotiatedCapabilities };
+    } catch (error) {
+      throw error instanceof McpError ? error : new McpError('connection-failed', 'MCP 连接测试或目录发现失败。');
+    } finally {
+      await client.close().catch(() => {});
+    }
   }
   close(connectionId: string): Promise<void> {
     const existing = this.closing.get(connectionId); if (existing) return existing;

@@ -1,4 +1,4 @@
-import { isMcpEnvironmentValue } from '@multivac/contracts';
+import { GLOBAL_ASSISTANT_SESSION_ID, isMcpEnvironmentValue } from '@multivac/contracts';
 import { spawn } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
@@ -7,6 +7,7 @@ import type { McpWireFactory, McpConnectionContext } from '../../modules/mcp/con
 import { McpHttpWire, McpStdioWire, type McpStdioChannel } from '../../modules/mcp/client.js';
 import { McpError, mcpCanonical, type McpRepository } from '../../modules/mcp/mcp.js';
 import { McpRules } from '../../modules/mcp/rules.js';
+import { runtimePathsOverlap } from '../../runtime-config.js';
 import type { McpExecutionHost } from '../../application/mcp-execution-service.js';
 import type { McpAccountService } from '../../application/mcp-account-service.js';
 import { MCP_STDIO_SUPERVISOR } from './mcp-stdio-supervisor.js';
@@ -51,6 +52,41 @@ export function mcpWireFactory(host: McpExecutionHost, accounts: Pick<McpAccount
       if (signal?.aborted) throw new McpError('cancelled', 'MCP 连接已取消。');
       if (Object.entries(credentials.environment).some(([key, value]) => !transport.environmentKeys.includes(key) || !isMcpEnvironmentValue(key, value))) throw new McpError('credential-unavailable', 'MCP 私有环境不适用。');
       return supervisedChannel(transport.command, transport.args, initial.workingDirectory, credentials.environment, verify, initial.host === 'task' ? {host, context} : undefined);
+    });
+  }, async openProbe(service, account, signal) {
+    const verify = () => {
+      accounts.assertCurrent(service.serviceId, service.revision, account.accountId, account.revision);
+    };
+    if (service.transport.kind === 'streamable-http') {
+      const targetUrl = new URL(service.transport.url);
+      if (!(targetUrl.protocol === 'https:' || targetUrl.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(targetUrl.hostname))) {
+        throw new McpError('rule-denied', 'MCP 网络地址不满足安全协议要求。');
+      }
+      return new McpHttpWire(service.transport.url, {
+        authorize: async url => { verify(); if (service.transport.kind !== 'streamable-http' || url !== service.transport.url) throw new McpError('rule-denied', 'MCP 网络地址已变化。'); },
+        credentials: async () => (await accounts.credentials(account.accountId, account.revision)).headers,
+        assertCurrent: () => verify(),
+      });
+    }
+    if (service.transport.kind !== 'stdio') throw new McpError('unsupported-transport', '不支持旧 HTTP+SSE。');
+    if (process.platform === 'win32') throw new McpError('rule-denied', '当前平台不支持本地 stdio 传输。');
+    const transport = service.transport;
+    return new McpStdioWire(async () => {
+      verify();
+      // 未配置 cwd 时使用默认助手工作目录；若显式配置了 cwd，需校验不进入内部保护目录。
+      const directory = transport.cwd !== null
+        ? await realpath(transport.cwd).catch(() => { throw new McpError('connection-failed', 'MCP 配置的工作目录不存在或不可访问。'); })
+        : host.context(GLOBAL_ASSISTANT_SESSION_ID, null).workingDirectory;
+      if (protectedPaths.some(path => runtimePathsOverlap(path, directory))) {
+        throw new McpError('rule-denied', 'MCP 工作目录进入内部保护范围，已拒绝启动。');
+      }
+      const credentials = await accounts.credentials(account.accountId, account.revision);
+      verify();
+      if (signal?.aborted) throw new McpError('cancelled', 'MCP 连接测试已取消。');
+      if (Object.entries(credentials.environment).some(([key, value]) => !transport.environmentKeys.includes(key) || !isMcpEnvironmentValue(key, value))) {
+        throw new McpError('credential-unavailable', 'MCP 私有环境不适用。');
+      }
+      return supervisedChannel(transport.command, transport.args, directory, credentials.environment, verify);
     });
   } };
 }

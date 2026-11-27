@@ -118,6 +118,12 @@ export class McpManagementService {
     const catalog = await this.execution.connections.refresh(connectionId, connection.sessionId);
     this.changed(connection.serviceId); return catalog;
   }
+  /** 无会话测试连接并刷新工具目录，测完立即关闭，不留下连接记录。 */
+  async probe(serviceId: string, accountId: string) {
+    const result = await this.execution.connections.probe(serviceId, accountId);
+    this.changed(serviceId);
+    return result;
+  }
   availability(serviceId: string, sessionId: string): McpAvailability {
     const context = this.host.context(sessionId, null), service = this.service(serviceId), live = this.execution.connections.active(sessionId).filter(value => value.serviceId === serviceId);
     return new McpRules(this.repository).resolve(serviceId, { ...context, accountId: live.length === 1 ? live[0]!.accountId : null, transportAllowed: this.host.transport(service, context) });
