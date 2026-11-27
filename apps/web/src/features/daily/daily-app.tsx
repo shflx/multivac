@@ -3,6 +3,7 @@ import { dailyDate, shiftDailyDate, type DailyItem, type DailyView } from '@mult
 import { projectsOf } from '../projects/project-directories.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { dailyCommand, dailyPage } from './daily-api.js';
+import { DailyEntry } from './daily-entry.js';
 import { DailyRow, type DailyMutate } from './daily-row.js';
 import { dayLabel, groupDaily, sortDaily } from './daily-view.js';
 import './daily.css';
@@ -113,6 +114,7 @@ export function DailyApp({ active }: { active: boolean }) {
       <div className="daily-list">
         {error && <p role="alert">{error} <button type="button" onClick={() => { setError(''); setRefresh(value => value + 1); }}>刷新</button></p>}
         {!loaded && !error && <p role="status">正在读取事项…</p>}
+        {view !== 'done' && <DailyEntry today={today} date={view === 'today' ? today : null} projects={projects} mutate={mutate} />}
         {loaded && view === 'today' && <>
           <h3 className="daily-group">有时间 <small>{timed.length} · 按时间排列</small></h3>
           {timed.map((item, index) => <div key={item.id}>{index === coming && nowLine}{row(item, {

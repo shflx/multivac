@@ -51,3 +51,18 @@
 .daily-fields input:not([type="checkbox"]), .daily-fields select, .daily-title-edit { border: 1px solid var(--line-strong); border-radius: var(--r-sm); color: var(--ink); background: var(--surface); }
 .daily-inline-actions { display: flex; gap: 8px; justify-content: flex-end; margin: 4px 0; font-size: 12px; }
 .daily-more { margin: 12px 0; }
+.daily-entry { border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: 9px 12px; }
+.daily-entry:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.daily-entry-line { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.daily-entry-text { position: relative; flex: 1; min-width: 0; }
+.daily-entry-text input, .daily-entry-shadow { width: 100%; margin: 0; padding: 0; border: 0; background: transparent; font: inherit; line-height: 22px; letter-spacing: inherit; }
+.daily-entry-text input { position: relative; outline: none; color: transparent; caret-color: var(--ink); }
+.daily-entry-text input::placeholder { color: var(--faint); }
+.daily-entry-shadow { position: absolute; overflow: hidden; white-space: pre; color: var(--ink); pointer-events: none; }
+.daily-entry-shadow mark { border-radius: 3px; color: var(--info, #2466a5); background: var(--info-soft, #eef6ff); }
+.daily-entry-shadow .important { color: var(--warn, #946000); background: var(--warn-soft, #fff4cf); }
+.daily-entry-shadow .projectId { color: var(--accent); background: var(--accent-soft); }
+.daily-recognition { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); color: var(--faint); font-size: 12px; }
+.daily-recognition-help { margin-left: auto; }
+.daily-recognition kbd { border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
+.daily-entry .daily-fields { margin-top: 8px; }

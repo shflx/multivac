@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { parseDaily, parseDailyLines } from '../src/features/daily/daily-parser.js';
+
+const today = '2026-11-23';
+const parse = (text: string) => parseDaily(text, today, today, [{ projectId: 'p', name: 'multivac' }]);
+
+test('识别日期、钟点、重点和已有项目，并保留标题', () => {
+  const { item, tokens } = parse('明天 10:30 和产品对齐 PRD ! #multivac');
+  assert.deepEqual(item, { title: '和产品对齐 PRD', date: '2026-11-24', time: '10:30', kind: 'item', important: true, projectId: 'p', deadline: null, source: null });
+  assert.equal(tokens.length, 4);
+  assert.equal(parse('3点 开会').item.time, '03:00');
+  assert.equal(parse('下午3点 开会').item.time, '15:00');
+  assert.equal(parse('15:00 开会').item.time, '15:00');
+  assert.equal(parse('周三 开会').item.date, '2026-11-25');
+  assert.equal(parse('明天下午3点 开会').item.time, '15:00');
+});
+
+test('识别 bug，保留未匹配项目和容易误识别的标题', () => {
+  for (const prefix of ['bug：', 'bug:']) {
+    const { item } = parse(`${prefix}分块复制丢空行 #multivac`);
+    assert.equal(item.kind, 'bug');
+    assert.equal(item.title, '分块复制丢空行');
+    assert.equal(item.projectId, 'p');
+  }
+  for (const text of ['讨论 3点建议', '附件 25:00 #未知', '你好!']) assert.equal(parse(text).item.title, text);
+  assert.deepEqual(parseDailyLines('甲\r\n乙\n\n丙', today, today, []).map(item => item.title), ['甲', '乙', '丙']);
+});
