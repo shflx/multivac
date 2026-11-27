@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleAlert, FileJson, Globe, LoaderCircle, Pencil, Plug, Plus, RefreshCw, SquareTerminal } from 'lucide-react';
+import { CircleAlert, FileJson, Globe, LoaderCircle, Plug, Plus, RefreshCw, SquareTerminal } from 'lucide-react';
 import { splitMcpClientConfig, type McpImportPreview, type McpManagementDetail, type McpService, type McpStaticCredentials } from '@multivac/contracts';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useConfirm } from '../../components/confirm-card.js';
@@ -16,13 +16,13 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
   const [services, setServices] = useState<McpService[]>([]), [selected, setSelected] = useState(''), [detail, setDetail] = useState<McpManagementDetail | null>(null);
   const [loaded, setLoaded] = useState(false), [busy, setBusy] = useState(false), [detailBusy, setDetailBusy] = useState(false), [detailDirty, setDetailDirty] = useState(false), [error, setError] = useState('');
   const [importing, setImporting] = useState(false), [config, setConfig] = useState(''), [source, setSource] = useState('用户粘贴');
-  const [target, setTarget] = useState<{ serviceId: string; revision: number } | null>(null), [previews, setPreviews] = useState<McpImportPreview[]>([]);
+  const [previews, setPreviews] = useState<McpImportPreview[]>([]);
   const [registered, setRegistered] = useState<McpManagementDetail | null>(null);
   const drafts = useRef(new Map<string, McpStaticCredentials>());
   const generation = useRef(0), previewCommand = useRef(mcpCommand());
   const dirty = Boolean(config || previews.length || detailDirty);
   const disabled = busy || detailBusy;
-  function reset() { drafts.current.clear(); setRegistered(null); setConfig(''); setPreviews([]); setSource('用户粘贴'); setTarget(null); setImporting(false); previewCommand.current = mcpCommand(); }
+  function reset() { drafts.current.clear(); setRegistered(null); setConfig(''); setPreviews([]); setSource('用户粘贴'); setImporting(false); previewCommand.current = mcpCommand(); }
   useEffect(() => { reset(); setSelected(''); setDetail(null); }, [discardSignal]);
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
   useEffect(() => { onBusyChange(disabled); return () => onBusyChange(false); }, [disabled, onBusyChange]);
@@ -53,7 +53,7 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
   async function previewConfig() {
     if (new TextEncoder().encode(config).length > 256000) throw new Error('MCP 配置超过上限。');
     const { publicConfig, credentials } = splitMcpClientConfig(config);
-    const result = await mcpApi<McpImportPreview[]>('/preview', { commandId: previewCommand.current, config: publicConfig, source, ...(target ?? {}) });
+    const result = await mcpApi<McpImportPreview[]>('/preview', { commandId: previewCommand.current, config: publicConfig, source });
     drafts.current = credentials;
     setPreviews(result);
   }
@@ -82,13 +82,16 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
 
   return <section className="projects-page mcp-page" data-management-page="skills" aria-label="MCP 服务与工具管理">
     {active && <ManagementPageActions>
-      <button type="button" className="secondary-button" disabled={disabled} onClick={() => void load()}><RefreshCw aria-hidden="true" />核对最新状态</button>
-      <button type="button" className="secondary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加或导入 MCP</button>
+      <button type="button" className="secondary-button mcp-refresh-button" disabled={disabled} title="核对最新状态" aria-label="核对最新状态" onClick={() => void load()}><RefreshCw aria-hidden="true" /></button>
+      <button type="button" className="primary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加或导入 MCP</button>
     </ManagementPageActions>}
     {error && <p role="alert" className="mcp-alert"><CircleAlert aria-hidden="true" /><span>{error}</span><button type="button" className="inline-link" disabled={disabled} onClick={() => void load()}>只读核对</button></p>}
     {!loaded ? <div className="management-page-state loading-reveal" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" /><p role="status">正在读取 MCP 服务…</p></div> :
     <div className="sessions-layout projects-layout mcp-layout">
       <div className="project-list-pane">
+        <div className="mcp-list-header">
+          <span>已登记服务{services.length > 0 ? ` · ${services.length}` : ''}</span>
+        </div>
         {services.length ? <div className="session-list project-list" role="list" aria-label="已登记 MCP 服务">{services.map(service => {
           const current = service.serviceId === selected && !importing;
           const TransportIcon = service.transport.kind === 'stdio' ? SquareTerminal : Globe;
@@ -98,11 +101,10 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
             <span className={`mcp-status-dot ${service.removed ? 'removed' : service.enabled ? 'on' : 'off'}`} title={service.removed ? '已移除' : service.enabled ? '已启用' : '已停用'} aria-label={service.removed ? '已移除' : service.enabled ? '已启用' : '已停用'} />
           </button></div>;
         })}</div> : <div className="mcp-list-empty"><Plug aria-hidden="true" /><p>尚无服务。可粘贴配置，或选择 JSON 文件后预览。</p></div>}
-        <p className="settings-list-hint">登记不代表已连接或获准调用；连接、工具分类和每次调用分别确认。</p>
       </div>
-      {importing ? <section className="session-detail project-detail mcp-detail-pane mcp-import" aria-label={target ? '编辑 MCP 配置' : '导入 MCP 配置'}>
+      {importing ? <section className="session-detail project-detail mcp-detail-pane mcp-import" aria-label="导入 MCP 配置">
         <div className="project-detail-head mcp-head">
-          <div className="project-title"><span className="mcp-heading-icon">{target ? <Pencil aria-hidden="true" /> : <Plus aria-hidden="true" />}</span><h2>{target ? '编辑 MCP 配置' : '导入 MCP 配置'}</h2></div>
+          <div className="project-title"><span className="mcp-heading-icon"><Plus aria-hidden="true" /></span><h2>导入 MCP 配置</h2></div>
           <p className="project-title-note">预览展示公开配置。服务登记后处于停用状态。导入的私有值需在账号步骤单独确认。</p>
         </div>
         {!previews.length && <form className="mcp-card mcp-form" onSubmit={event => { event.preventDefault(); void run(previewConfig); }}><fieldset disabled={disabled}>
@@ -118,12 +120,11 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
           {config && <button type="button" className="secondary-button" disabled={disabled} onClick={clearPreviews}>返回修改</button>}
           <button type="button" className="secondary-button" disabled={disabled} onClick={() => void (async () => { if (await leave()) reset(); })()}>结束导入</button>
         </div>}
-        {config && target && services.find(value => value.serviceId === target.serviceId)?.revision !== target.revision && <div role="status" className="mcp-card mcp-warning"><p>服务版本已变化。草稿已保留，请先核对最新配置。</p><pre className="mcp-json">{JSON.stringify(services.find(value => value.serviceId === target.serviceId)?.transport ?? '服务已移除', null, 2)}</pre><button type="button" className="secondary-button" disabled={disabled} onClick={() => { const latest = services.find(value => value.serviceId === target.serviceId); setTarget(latest ? { serviceId: latest.serviceId, revision: latest.revision } : null); clearPreviews(); }}>{services.some(value => value.serviceId === target.serviceId) ? '采用已核对的最新版本，保留草稿' : '改为按新服务导入此草稿'}</button></div>}
         {previews.map(preview => {
           const credentials = drafts.current.get(preview.name);
           return <section className="mcp-card mcp-preview" key={preview.previewId} aria-label={`导入预览 ${preview.name}`}>
             <header><strong>{preview.name}</strong><span className="mcp-tag">{mcpTransportLabel(preview.transport.kind)}</span></header>
-            <McpTransportFacts transport={preview.transport} source={preview.source} />
+            <McpTransportFacts transport={preview.transport} />
             <p className="section-hint">登记范围：本实例；服务初始停用。项目账号、排除规则、智能体上限和会话停用在对应入口单独确认。预览有效至 {new Date(preview.expiresAt).toLocaleTimeString()}。{preview.existingServiceId && `本次修改绑定服务版本 ${preview.expectedServiceRevision}，不覆盖较新修改。`}</p>
             {credentials && <p className="section-hint">此配置含私有值。登记后可为选定账号保存。</p>}
             {registered?.service.name === preview.name && credentials
@@ -131,7 +132,7 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
               : <div className="project-constraints-actions"><button type="button" className="primary-button" disabled={disabled || Boolean(registered)} onClick={() => void run(() => register(preview))}>确认登记此服务</button></div>}
           </section>;
         })}
-      </section> : detail ? <McpDetail key={detail.service.serviceId} detail={detail} refresh={load} onEdit={() => void (async () => { if (!await leave()) return; reset(); setImporting(true); setTarget({ serviceId: detail.service.serviceId, revision: detail.service.revision }); setConfig(JSON.stringify({ name: detail.service.name, transport: detail.service.transport }, null, 2)); setSource(detail.service.source); })()} onBusy={setDetailBusy} onDirty={setDetailDirty} {...(onOpenSession ? { onOpenSession } : {})} />
+      </section> : detail ? <McpDetail key={detail.service.serviceId} detail={detail} refresh={load} onBusy={setDetailBusy} onDirty={setDetailDirty} {...(onOpenSession ? { onOpenSession } : {})} />
       : services.length ? <div className="management-page-state mcp-detail-state loading-reveal" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" /><p role="status">正在读取服务详情…</p></div>
       : <div className="management-page-state mcp-detail-state"><Plug aria-hidden="true" /><h2>接入第一个 MCP 服务</h2><p>粘贴 Claude Code、Cursor 等使用的 mcpServers 配置，预览后登记。</p><button type="button" className="primary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加或导入 MCP</button></div>}
     </div>}

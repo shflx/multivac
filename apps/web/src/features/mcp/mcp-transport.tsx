@@ -1,24 +1,35 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import type { McpTransport } from '@multivac/contracts';
 
-/** 把传输配置读成“标签 · 值”的事实卡片；原始 JSON 收在折叠项里供核对。 */
-export function McpTransportFacts({ transport, source }: { transport: McpTransport; source?: string }) {
-  const [raw, setRaw] = useState(false);
-  const facts: [string, string][] = transport.kind === 'stdio'
-    ? [
-        ['命令', transport.command],
-        ['参数', transport.args.length ? transport.args.join(' ') : '无'],
-        ['工作目录', transport.cwd ?? '使用会话目录'],
-        ['私有环境变量', transport.environmentKeys.length ? transport.environmentKeys.join('、') : '无'],
-      ]
-    : [['地址', transport.url]];
+/**
+ * 传输配置代码块：单层细框代码容器，顶栏仅保留 JSON 标识与一键复制。
+ * 传入 name 时展示完整可编辑结构；在导入预览等仅需展示传输项的场景可省略 name。
+ */
+export function McpTransportFacts({ name, transport }: {
+  name?: string;
+  transport: McpTransport;
+}) {
+  const [copied, setCopied] = useState(false);
+  const rawJson = JSON.stringify(name ? { name, transport } : transport, null, 2);
 
-  return <div className="mcp-transport">
-    <dl className="mcp-facts">
-      {source !== undefined && <div><dt>来源</dt><dd>{source}</dd></div>}
-      {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>)}
-    </dl>
-    <button type="button" className="inline-link mcp-raw-toggle" aria-expanded={raw} onClick={() => setRaw(value => !value)}>{raw ? '收起原始配置' : '查看原始配置'}</button>
-    {raw && <pre className="mcp-json">{JSON.stringify(transport, null, 2)}</pre>}
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  function copy() {
+    void navigator.clipboard?.writeText(rawJson).then(() => setCopied(true)).catch(() => {});
+  }
+
+  return <div className="mcp-code-block">
+    <div className="mcp-code-bar">
+      <span className="mcp-code-lang">JSON</span>
+      <button type="button" className="mcp-copy-button" aria-label={copied ? '已复制' : '复制配置 JSON'} title={copied ? '已复制' : '复制配置 JSON'} onClick={copy}>
+        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      </button>
+    </div>
+    <pre className="mcp-code-body">{rawJson}</pre>
   </div>;
 }

@@ -25,7 +25,7 @@ export function McpAccountEditor({ account, service, onRefresh, onBusy, onDirty 
   const identity = () => ({ commandId: mcpCommand(), accountId: account.accountId, revision: base });
   return <section className="detail-section mcp-account" aria-label={`账号 ${account.label}`}>
     <h3>{account.label} · {PHASES[status?.phase ?? account.state] ?? status?.phase ?? account.state}</h3>
-    <p className="section-hint">账号版本 {account.revision}。凭据保存在本实例的私有存储中，保存后不回显。</p>
+    <p className="section-hint">账号版本 {account.revision}</p>
     {status?.expiresAt && <p>令牌到期：{new Date(status.expiresAt).toLocaleString()}</p>}
     {base !== account.revision && (edited || privateDirty) && <p role="alert">账号已在别处变化。输入已保留；请放弃草稿后重新核对。</p>}
     {error && <p role="alert" className="form-error">{error} 请先核对账号状态。秘密提交后不回显。</p>}
@@ -50,8 +50,8 @@ export function McpAccountEditor({ account, service, onRefresh, onBusy, onDirty 
         <button type="button" className="secondary-button" disabled={busy || !['ready', 'expired'].includes(status?.phase ?? '')} onClick={() => void run(() => mcpApi('/oauth-refresh', identity()))}>刷新令牌</button>
         <button type="button" className="secondary-button" disabled={busy || account.state !== 'login-required'} onClick={() => void run(() => mcpApi('/oauth-cancel', identity()))}>取消此次登录</button>
       </>}
-      <button type="button" className="secondary-button" disabled={busy || account.state === 'revoked'} onClick={() => void confirm({ title: `撤销账号「${account.label}」`, description: '使旧分类、许可和连接失效，并删除本机凭据。提供方的远程登录需在提供方自行撤销。', tone: 'danger', confirmLabel: '撤销本机账号', action: () => run(() => mcpApi('/account-revoke', identity())) })}>撤销账号</button>
       {(edited || privateDirty) && <button type="button" className="secondary-button" disabled={busy} onClick={() => { setBearer(''); setEnvironment({}); setEdited(false); setBase(account.revision); setError(''); }}>放弃账号草稿</button>}
+      <button type="button" className="mcp-remove-button" disabled={busy || account.state === 'revoked'} onClick={() => void confirm({ title: `撤销账号「${account.label}」`, description: '使旧分类、许可和连接失效，并删除本机凭据。提供方的远程登录需在提供方自行撤销。', tone: 'danger', confirmLabel: '撤销本机账号', action: () => run(() => mcpApi('/account-revoke', identity())) })}>撤销账号</button>
     </div>
   </section>;
 }

@@ -73,7 +73,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       await detail.getByRole('button', { name: /^导入账号/ }).click();
       await detail.getByRole('button', { name: '预览连接范围' }).click();
       await page.getByRole('dialog', { name: '确认连接 MCP 服务' }).getByRole('button', { name: '按此范围连接' }).click();
+      // 工具在单独的页签里；核对后回到概览管理连接。
+      await detail.getByRole('tab', { name: /^工具/ }).click();
       await expect(detail.getByText(tool, { exact: true })).toBeVisible();
+      await detail.getByRole('tab', { name: '概览' }).click();
       await detail.getByRole('button', { name: '关闭连接', exact: true }).click();
       await expect(detail.getByText(/本地已关闭/)).toBeVisible();
       return detail;

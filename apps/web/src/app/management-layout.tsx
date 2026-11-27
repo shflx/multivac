@@ -47,8 +47,18 @@ export function ManagementNav({
   );
 }
 
-/** 当前管理页页头里主要操作位的挂载点；页头渲染出来之前为 null。 */
+/** 当前管理页页头里标题旁附带位与主要操作位的挂载点；页头渲染出来之前为 null。 */
+const PageTitleSlotContext = createContext<HTMLElement | null>(null);
 const PageActionsSlotContext = createContext<HTMLElement | null>(null);
+
+/**
+ * 页头标题旁的附带位（如「能力」页的分段页签）：与标题同行左对齐，
+ * 避免页内次级切换控件落在分隔线下方而把页头操作与正文割裂。
+ */
+export function ManagementPageTitleExtra({ children }: { children: ReactNode }) {
+  const slot = useContext(PageTitleSlotContext);
+  return slot ? createPortal(children, slot) : null;
+}
 
 /**
  * 页头的主要操作位：页面内容在任意位置写 `<ManagementPageActions>`，其中的按钮渲染到本页页头右侧
@@ -77,6 +87,7 @@ export function ManagementPageFrame({
   children: ReactNode;
 }) {
   const titleId = `${page.id}-page-title`;
+  const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   return (
     <main
@@ -88,12 +99,17 @@ export function ManagementPageFrame({
       hidden={hidden}
     >
       <header className="management-page-header">
-        <h1 id={titleId}>{page.label}</h1>
+        <div className="management-page-heading">
+          <h1 id={titleId}>{page.label}</h1>
+          <div className="management-page-title-extra" ref={setTitleSlot} />
+        </div>
         <div className="management-page-actions" ref={setActionsSlot} />
       </header>
 
       <div className="management-page-body" data-width={page.width}>
-        <PageActionsSlotContext.Provider value={actionsSlot}>{children}</PageActionsSlotContext.Provider>
+        <PageTitleSlotContext.Provider value={titleSlot}>
+          <PageActionsSlotContext.Provider value={actionsSlot}>{children}</PageActionsSlotContext.Provider>
+        </PageTitleSlotContext.Provider>
       </div>
     </main>
   );
