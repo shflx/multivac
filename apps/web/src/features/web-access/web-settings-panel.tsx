@@ -71,7 +71,8 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
   }
   return <div className="web-settings-panel" data-web-settings>
     <SettingsCard title="网页搜索与读取"
-      description="让 Multivac 搜索最新信息、读取你提供的网页链接，对全局 Multivac、工作会话和后台任务生效。查询与链接会发送给所选服务商。">
+      description="让 Multivac 搜索最新信息、读取你提供的网页链接。"
+      info="对全局 Multivac、工作会话和后台任务生效。查询词与链接会发送给所选服务商。">
       {!snapshot ? <div className="web-settings-state" aria-live="polite">{error || <span className="loading-reveal">正在读取网页配置…</span>}{error && <button className="secondary-button" onClick={() => void load()}>重试</button>}</div> : <>
         {locked && <p className="web-settings-locked" role="status"><Info aria-hidden="true" />当前由环境变量配置。若要在此修改，请先移除网页环境变量并重启服务。</p>}
         <SettingsRow label="启用网页能力" hint="保存后即时生效。关闭后不再发起新的网页请求。">
@@ -88,13 +89,13 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
             onChange={event => { setKey(event.target.value); setNotice(''); }} />
         </SettingsRow>
         <div className="web-settings-actions">
-          <button type="button" className="primary-button" disabled={disabled || !dirty || (enabled && !snapshot.configured && !key.trim())} onClick={() => void save()}>{busy ? '正在保存…' : '保存网页配置'}</button>
+          <button type="button" className="primary-button compact" aria-label="保存网页配置" disabled={disabled || !dirty || (enabled && !snapshot.configured && !key.trim())} onClick={() => void save()}>{busy ? '正在保存…' : '保存'}</button>
           {/* 配置变化经工作台事件自动重读，只在有草稿或保存待核对时才需要手动操作。 */}
-          {pending ? <button type="button" className="secondary-button" disabled={busy || loading} onClick={() => void load()}>核对保存结果</button>
-            : dirty && <button type="button" className="secondary-button" disabled={busy || loading} onClick={() => void load(true)}>放弃修改并刷新</button>}
+          {pending ? <button type="button" className="secondary-button compact" disabled={busy || loading} onClick={() => void load()}>核对保存结果</button>
+            : dirty && <button type="button" className="secondary-button compact" disabled={busy || loading} onClick={() => void load(true)}>放弃修改并刷新</button>}
           {/* 结果紧跟操作按钮显示；下次修改时清除。 */}
           {notice && <span className="web-settings-saved" role="status"><Check aria-hidden="true" />{notice}</span>}
-          {snapshot.configured && <button type="button" className="secondary-button danger web-settings-remove" disabled={disabled || dirty} onClick={() => void removeKey()}>移除密钥</button>}
+          {snapshot.configured && <button type="button" className="web-settings-remove" disabled={disabled || dirty} onClick={() => void removeKey()}>移除密钥</button>}
         </div>
         {stale && <p className="form-error" role="alert">配置已在别处修改。草稿已保留，请放弃修改并刷新后重新核对。</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
