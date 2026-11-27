@@ -119,6 +119,17 @@
 .note-rich-editor th { background: var(--surface-subtle); }
 .note-rich-editor .selectedCell { background: var(--accent-soft); }
 .note-rich-editor pre { white-space: pre-wrap; }
+.note-code-block { position: relative; margin: 0 0 20px; }
+.note-code-tools { position: absolute; inset-block-start: var(--note-code-tools-top, 7px); inset-inline-end: var(--note-code-tools-right, 8px); display: flex; align-items: center; justify-content: flex-end; gap: 6px; max-width: calc(100% - var(--note-code-tools-right, 8px) - 8px); color: var(--muted); font-size: var(--t-xs); user-select: none; }
+.note-code-tools :is(select, button) { min-height: 26px; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; }
+.note-code-language { max-width: 100px; }
+.note-code-tools button { cursor: pointer; white-space: nowrap; }
+.note-code-tools button:hover:not(:disabled) { background: var(--accent-soft); }
+.note-code-tools :disabled { opacity: .6; }
+.markdown-body .note-code-block > pre { padding-block-start: 40px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-subtle); }
+.note-code-block.note-block-node { --note-code-tools-top: 13px; --note-code-tools-right: 31px; }
+/* 首个节点右侧留给块菜单，拖动与折叠控件仍位于左侧。 */
+.note-code-block.note-block-first { --note-code-tools-top: 26px; --note-code-tools-right: 43px; }
 .note-image-placeholder { display: inline-block; padding: 2px 8px; border-radius: var(--r-sm); background: var(--surface-subtle); color: var(--muted); font-size: var(--t-sm); }
 .note-raw-markdown { color: var(--muted); white-space: pre-wrap; }
 .notes-app :is(.note-title, .note-rich-editor, .note-companion-composer textarea):focus-visible { outline: none; outline-offset: 0; box-shadow: none; }

@@ -10,7 +10,7 @@ import { ImagePreview, type ImageSource } from '../assistant/image-gallery.js';
 import { Plugin, EditorState, AllSelection, Selection } from '@tiptap/pm/state';
 import type { Transaction } from '@tiptap/pm/state';
 import { Slice } from '@tiptap/pm/model';
-import { Bold, Heading, Italic, Strikethrough, List, ListOrdered, Quote, Code, Undo2, Redo2, ImagePlus, PanelsTopLeft } from 'lucide-react';
+import { Bold, Heading, Italic, Strikethrough, List, ListOrdered, Quote, Code, SquareCode, Undo2, Redo2, ImagePlus, PanelsTopLeft } from 'lucide-react';
 import { TaskFilter } from '../tasks/task-filter.js';
 import type { NoteSelection } from '@multivac/contracts';
 import { prepareNoteEdit, type NoteEditError } from './note-edit-protection.js';
@@ -145,6 +145,7 @@ export function NoteRichTextTools({ editor, disabled = false, onImages, noteId, 
   const fileInput = useRef<HTMLInputElement>(null);
   const state = useEditorState({ editor, selector: ({ editor }) => editor ? {
     bold: editor.isActive('bold'), italic: editor.isActive('italic'), strike: editor.isActive('strike'), code: editor.isActive('code'),
+    codeBlock: editor.state.selection.$head.parent.type.name === 'codeBlock',
     bullet: editor.isActive('bulletList'), ordered: editor.isActive('orderedList'), quote: editor.isActive('blockquote'),
     heading: editor.isActive('heading') ? String(editor.getAttributes('heading').level) : '0',
     undo: editor.can().undo(), redo: editor.can().redo(), editable: editor.isEditable, blocks: !!noteBlocksPlugin.getState(editor.state)?.enabled,
@@ -154,6 +155,17 @@ export function NoteRichTextTools({ editor, disabled = false, onImages, noteId, 
     { label: '斜体', icon: Italic, active: state?.italic, run: () => editor?.chain().focus().toggleItalic().run() },
     { label: '删除线', icon: Strikethrough, active: state?.strike, run: () => editor?.chain().focus().toggleStrike().run() },
     { label: '行内代码', icon: Code, active: state?.code, run: () => editor?.chain().focus().toggleCode().run() },
+    { label: '代码块', icon: SquareCode, active: state?.codeBlock, run: () => editor?.chain().focus().command(({ tr, state }) => {
+      const { $head } = tr.selection;
+      const { paragraph, codeBlock } = state.schema.nodes;
+      if ($head.parent.type !== paragraph && $head.parent.type !== codeBlock) return false;
+      // 代码块只能保存文字和换行。图片、上传占位与保留语法必须留在原段落。
+      let convertible = true;
+      $head.parent.forEach(node => { if (!node.isText && node.type.name !== 'hardBreak') convertible = false; });
+      if (!convertible) return false;
+      tr.setBlockType($head.pos, $head.pos, ($head.parent.type === codeBlock ? paragraph : codeBlock)!);
+      return tr.docChanged;
+    }).run() },
     { label: '无序列表', icon: List, active: state?.bullet, run: () => editor?.chain().focus().toggleBulletList().run() },
     { label: '有序列表', icon: ListOrdered, active: state?.ordered, run: () => editor?.chain().focus().toggleOrderedList().run() },
     { label: '引用段落', icon: Quote, active: state?.quote, run: () => editor?.chain().focus().toggleBlockquote().run() },

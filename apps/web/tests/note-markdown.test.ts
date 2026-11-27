@@ -104,6 +104,22 @@ test('编辑含围栏字符的代码与带对齐的表格不丢结构，清空�
   assert.equal(updateNoteMarkdown(updated, empty, serialize).source, '');
 });
 
+test('代码块语言修改更新围栏，保留代码和相邻原文', () => {
+  const cases = [
+    { before: '```js\nconst value = 1;\n```', after: '```typescript\nconst value = 1;\n```' },
+    { before: '```\nconst value = 2;\n```', after: '```typescript\nconst value = 2;\n```' },
+    { before: '~~~js\nconst fence = "```";\n~~~', after: '````typescript\nconst fence = "```";\n````' },
+  ];
+  for (const { before, after } of cases) {
+    const original = parse(`__前段__\n\n${before}\n\n后段  \n`);
+    const changed = EditorState.create({ doc: original.doc }).tr.setNodeAttribute(original.doc.child(0).nodeSize, 'language', 'typescript');
+    const updated = updateNoteMarkdown(original, changed.doc, serialize);
+    assert.equal(updated.source, `__前段__\n\n${after}\n\n后段  \n`);
+    assert.equal(updated.doc.child(1).textContent, original.doc.child(1).textContent);
+    assert.ok(parse(updated.source).doc.eq(changed.doc));
+  }
+});
+
 test('行内 HTML、脚注、空列表项和列表内标题保持合法结构及原文', () => {
   for (const source of ['正文 <b>文本</b> 与脚注[^a]。\n\n[^a]: 说明', '- # 列表内标题\n- ', '- [ ] # 任务内标题\n- [x] ']) {
     const original = parse(source);

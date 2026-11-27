@@ -56,6 +56,99 @@ async function create(page: Page, title: string, body: string, withAssistant = t
 }
 async function note(request: APIRequestContext, id: string) { return (await request.get(`${fakeApiRoot}/api/notes/${id}`)).json() as Promise<{ id: string; title: string; body: string; revision: number }>; }
 
+test('代码块工具栏、语言高亮和复制在编辑与历史预览中可用', async ({ page, context, request }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openNotes(page);
+  const code = 'const message = "文字";\n// 注释';
+  const original = `${code}\n\n\`\`\`unknown\nconst other = "原文";\n\`\`\`  \n\n\`\`\`ts\nconst kept = 1;\n\`\`\``;
+  const id = await create(page, '代码块工具', original, false);
+  const saved = await note(request, id);
+  const toggle = document(page).getByRole('button', { name: '代码块', exact: true });
+  const block = markdown(page).locator('.note-code-block').first();
+  const language = block.getByRole('combobox', { name: '代码语言' });
+  const copy = block.getByRole('button', { name: '复制代码', exact: true });
+  const unchangedCode = markdown(page).locator('.note-code-block').last().locator('pre code');
+  await openNotes(page, true);
+  await expect(block.locator('code .hljs-keyword')).toHaveCount(0);
+  await expect(unchangedCode.locator('.hljs-keyword')).toHaveText('const');
+  await expect(document(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
+  expect(await note(request, id)).toEqual(saved);
+
+  await clickParagraphAfter(markdown(page).locator('p').first(), 5);
+  await toggle.click();
+  await expect(block.locator('pre code')).toHaveText(code);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(markdown(page).locator('p').first()).toHaveText(code, { useInnerText: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(language).toHaveValue('');
+  await language.selectOption('typescript');
+  await expect(block.locator('.hljs-keyword')).toHaveText('const');
+  await expect(block.locator('.hljs-string')).toHaveText('"文字"');
+  await expect(block.locator('.hljs-comment')).toHaveText('// 注释');
+  await expect(unchangedCode).toHaveText('const kept = 1;');
+  await expect(unchangedCode.locator('.hljs-keyword')).toHaveText('const');
+  const tokenColors = await block.locator('.hljs-keyword, .hljs-string, .hljs-comment').evaluateAll(elements =>
+    elements.map(element => getComputedStyle(element).color));
+  expect(new Set(tokenColors).size).toBe(3);
+  await copy.click();
+  await expect(block.getByRole('status')).toHaveText('已复制');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+
+  await document(page).getByRole('button', { name: '保存笔记', exact: true }).click();
+  await expect(document(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
+  const updated = `\`\`\`typescript\n${code}\n\`\`\`${original.slice(code.length)}`;
+  expect((await note(request, id)).body).toBe(updated);
+  await openNotes(page, true);
+  await expect(language).toHaveValue('typescript');
+  await expect(block.locator('.hljs-keyword')).toHaveText('const');
+  await expect(document(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
+  expect((await note(request, id)).revision).toBe(saved.revision + 1);
+  await document(page).getByRole('button', { name: '分块模式', exact: true }).click();
+  await block.hover();
+  const menu = markdown(page).locator('.note-block-menu summary').first();
+  const handle = markdown(page).getByRole('button', { name: '拖动块 1', exact: true });
+  const controls = (await Promise.all([copy.boundingBox(), language.boundingBox()])).map(box => box!);
+  for (const control of [menu, handle]) {
+    const box = (await control.boundingBox())!;
+    expect(controls.every(tool => tool.x + tool.width <= box.x || box.x + box.width <= tool.x || tool.y + tool.height <= box.y || box.y + box.height <= tool.y)).toBe(true);
+  }
+  await menu.click();
+  await expect(markdown(page).getByRole('group', { name: '块操作', exact: true })).toBeVisible();
+  await menu.click();
+
+  await document(page).getByRole('button', { name: '版本历史', exact: true }).click();
+  const preview = page.getByRole('region', { name: '历史版本内容' }).locator('.note-code-block').first();
+  await expect(preview.locator('.hljs-keyword')).toHaveText('const');
+  await expect(preview.getByRole('combobox', { name: '代码语言' })).toBeDisabled();
+  // 关闭 Clipboard API 的写入口，读取保留用于核对真实选区复制的结果。
+  await page.evaluate(async () => {
+    await navigator.clipboard.writeText('复制前的内容');
+    Object.defineProperty(navigator.clipboard, 'write', { value: undefined });
+  });
+  await preview.getByRole('button', { name: '复制代码', exact: true }).click();
+  await expect(preview.getByRole('status')).toHaveText('已复制');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+  expect((await note(request, id)).body).toBe(updated);
+});
+
+test('围栏输入保留代码块，正文修改和纯文本切换更新高亮', async ({ page, request }) => {
+  await openNotes(page);
+  const id = await create(page, '代码围栏输入', '', false);
+  await markdown(page).pressSequentially('```typescript ');
+  const block = markdown(page).locator('.note-code-block');
+  await expect(block.getByRole('combobox', { name: '代码语言' })).toHaveValue('typescript');
+  await page.keyboard.insertText('const value = 1;');
+  await expect(block.locator('.hljs-keyword')).toHaveText('const');
+  await block.getByRole('combobox', { name: '代码语言' }).selectOption({ label: '纯文本' });
+  await expect(block.locator('.hljs-keyword')).toHaveCount(0);
+  await expect(block.locator('pre code')).toHaveText('const value = 1;');
+  await document(page).getByRole('button', { name: '保存笔记', exact: true }).click();
+  await expect(document(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
+  expect((await note(request, id)).body).toBe('```\nconst value = 1;\n```');
+});
+
 test('助手只讨论当前笔记，使用最新正文并在刷新后保留对话', async ({ page, request }, testInfo) => {
   const advancedRequests: string[] = [];
   page.on('request', request => { if (/\/api\/notes\/[^/]+\/(discussions|suggestions)(\/|$)/u.test(new URL(request.url()).pathname)) advancedRequests.push(request.url()); });

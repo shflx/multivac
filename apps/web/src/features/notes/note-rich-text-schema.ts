@@ -1,7 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { ListItem } from '@tiptap/extension-list';
 import { StarterKit } from '@tiptap/starter-kit';
-import { CodeBlock } from '@tiptap/extension-code-block';
+import { NoteCodeBlock } from './note-code-block.js';
 import { Paragraph } from '@tiptap/extension-paragraph';
 import { Markdown } from '@tiptap/markdown';
 import { TableKit } from '@tiptap/extension-table';
@@ -63,12 +63,7 @@ export const noteRichTextExtensions = [
     if (trailing && trailing.index + trailing[0].length === text.length) text = text.slice(0, trailing.index) + spaces(trailing[0]);
     return text;
   } }),
-  CodeBlock.extend({ renderMarkdown: (node, helpers) => {
-    const code = helpers.renderChildren(node.content ?? []);
-    const longest = Math.max(2, ...(code.match(/`+/g) ?? []).map(run => run.length));
-    const fence = '`'.repeat(longest + 1);
-    return `${fence}${String(node.attrs?.language ?? '').replace(/[\r\n`]/g, '')}\n${code}\n${fence}`;
-  } }),
+  NoteCodeBlock,
   ListItem.extend({ content: 'block+' }),
   Markdown, TableKit.configure({ table: { resizable: false } }), TaskList, TaskItem.extend({ content: 'block+' }).configure({ nested: true }), NoteImage, NoteImageUpload, rawMarkdown(false), rawMarkdown(true),
 ];
