@@ -6,7 +6,7 @@ test('默认 Agent，明确勾选我来处理后可筛选、切换标记并由�
   await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: 'agent', title: '会议资料整理', goal: '整理议程' } });
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务', exact: true });
   await expect(dialog.getByRole('checkbox', { name: '我来处理', exact: true })).not.toBeChecked();

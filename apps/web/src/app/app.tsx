@@ -59,7 +59,7 @@ import { WorkspaceShell, type WorkspaceOpenRequest } from '../features/workspace
 import { rememberedWorkspaceId } from '../features/workspace/workspaces.js';
 import { DesktopOnlyNotice } from './desktop-only-notice.js';
 import { ManagementNav, ManagementPageFrame } from './management-layout.js';
-import { MANAGEMENT_PAGES, resolveManagementPage, type ManagementPageId } from './management-nav.js';
+import { DEFAULT_MANAGEMENT_PAGE, MANAGEMENT_PAGES, resolveManagementPage, type ManagementPageId } from './management-nav.js';
 import { TaskPanel } from '../features/tasks/task-panel.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useWorkspaceStores } from '../features/workspace/workspace-sessions-provider.js';
@@ -89,8 +89,8 @@ export function App() {
   const [navigationError, setNavigationError] = useState('');
   const workspaceStores = useWorkspaceStores();
   const [mode, setMode] = useState<AppMode>('work');
-  // 进入管理时回到上次所在的页面，首次进入打开注册表中的第一页。
-  const [currentPage, setCurrentPage] = useState<ManagementPageId>(MANAGEMENT_PAGES[0].id);
+  // 进入管理时回到上次所在的页面，首次进入打开默认页。
+  const [currentPage, setCurrentPage] = useState<ManagementPageId>(DEFAULT_MANAGEMENT_PAGE);
   // 管理页首次打开后保持挂载，切换页面或离开管理不丢失页面内状态。
   const [openedPages, setOpenedPages] = useState<ReadonlySet<ManagementPageId>>(() => new Set());
   const [readingRequest, setReadingRequest] = useState<{ id: number; bookId: string; sessionId?: string; position?: import('@multivac/contracts').BookPosition; version?: string } | null>(null);

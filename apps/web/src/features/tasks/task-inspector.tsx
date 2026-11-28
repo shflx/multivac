@@ -187,10 +187,10 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   </Disclosure></section>;
 
   if (page) return <>
-    {/* 完整详情顶栏：左侧返回待办并标明项目与父任务位置，右侧只保留任务操作。 */}
+    {/* 完整详情顶栏：左侧返回任务并标明项目与父任务位置，右侧只保留任务操作。 */}
     <header className="task-page-bar">
       <div className="task-page-crumbs">
-        <button type="button" className="task-page-back" onClick={onClose}><ChevronLeft aria-hidden="true" />返回待办</button>
+        <button type="button" className="task-page-back" onClick={onClose}><ChevronLeft aria-hidden="true" />返回任务</button>
         {projectLabel}
         {parent}
       </div>

@@ -58,7 +58,7 @@ test('任务与已有会话互跳保留请求草稿，成果取消后仍可读�
   await expect(inspector.locator('.task-artifact-preview')).toContainText('差异尚待用户判断');
   expect((await (await request.get(`${fakeApiRoot}/api/artifacts/${version.versionId}`)).json()).version.versionId).toBe(version.versionId);
   await page.screenshot({ path: testInfo.outputPath('task-artifact-1120.png'), fullPage: true, animations: 'disabled' });
-  await expect(page.getByRole('heading', { name: '待办', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '任务', exact: true })).toBeVisible();
   const layout = await page.locator('.task-panel-layout').evaluate((element) => {
     const main = element.querySelector('.task-panel-main')!.getBoundingClientRect();
     const pane = element.querySelector('.task-inspector')!;

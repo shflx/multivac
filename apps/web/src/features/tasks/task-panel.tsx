@@ -48,7 +48,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
   const [creating, setCreating] = useState(false);
   const [creatingParent, setCreatingParent] = useState<Task | null>(null);
   const [sources, setSources] = useState<string[]>([]);
-  // 完整详情在待办区域内原地展开，看板保持挂载以保留筛选、滚动与分页。
+  // 完整详情在任务区域内原地展开，看板保持挂载以保留筛选、滚动与分页。
   const [expanded, setExpanded] = useState(false);
   const openObject = useObjectOpener();
   const navigation = useRef(0);
@@ -179,7 +179,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     const commandId = crypto.randomUUID();
     await confirm({
       title: `删除「${task.title}」`, tone: 'danger', icon: Trash2,
-      description: '任务将从待办中移除，会话与成果保留。', confirmLabel: '删除任务',
+      description: '任务将从任务列表中移除，会话与成果保留。', confirmLabel: '删除任务',
       fallbackFocus: () => panelRef.current,
       action: async () => {
         await store!.remove(task, commandId);
@@ -368,7 +368,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
           </div>
         </div>}
       </div>
-      {/* 完整详情覆盖待办区域，Esc 或“返回待办”一步关闭详情回到看板或列表；看板在下方保持挂载。 */}
+      {/* 完整详情覆盖任务区域，Esc 或“返回任务”一步关闭详情回到看板或列表；看板在下方保持挂载。 */}
       {chosen && <aside ref={inspectorRef} tabIndex={-1} className={`task-inspector ${expanded ? 'task-detail-page' : ''}`} aria-label="任务详情"
         onKeyDown={expanded ? (event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); ++navigation.current; setSources([]); setExpanded(false); store.select(null); } } : undefined}>
         <TaskInspectorContent key={chosen.taskId} layout={expanded ? 'page' : 'peek'} task={chosen} detail={detail?.task.taskId === chosen.taskId ? detail : null} requests={requests} project={projectName(chosen)} agent={agentName(agents, chosen.agentId)}

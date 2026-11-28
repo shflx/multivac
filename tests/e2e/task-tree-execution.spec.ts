@@ -11,7 +11,7 @@ test('父任务一次启动固定子任务范围，子项跳转到统一执行�
   const parent = await create('统一执行远程访问', { dependencyIds: [before.taskId] });
   const child = await create('实现访问 token', { parentTaskId: parent.taskId });
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${parent.title}`, exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
   await inspector.getByRole('button', { name: `启动任务：${parent.title}`, exact: true }).click();

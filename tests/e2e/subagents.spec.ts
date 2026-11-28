@@ -77,7 +77,7 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
   expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: task.revision, action: 'start' } })).ok()).toBe(true);
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/subagents?taskId=${task.taskId}`)).json()).items.filter((item: any) => item.status === 'succeeded').length).toBe(2);
   await page.goto('/'); await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
-  await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
   let relationReads = 0;
   page.on('request', request => { if (request.url().includes('/relations?') || request.url().includes('/api/tasks?parentTaskId=')) relationReads++; });

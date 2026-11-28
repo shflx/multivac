@@ -51,7 +51,7 @@ test('查看和切换任务不改工作区现场，刷新后返回与快速跳�
   const task = await startTask(request, '独占任务甲');
   await startTask(request, '独占任务乙');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '查看任务：独占任务甲', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
   await expandTaskDetail(page);

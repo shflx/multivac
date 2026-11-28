@@ -9,7 +9,7 @@ test('概览精简关系并保留排队等待，详情保留长目标与完整�
   let child = await create('联调登录流程', { parentTaskId: parent.taskId, dependencyIds: [dependency.taskId], goal: '验证登录成功和失败的处理。'.repeat(35) });
   for (let i = 0; i < 6; i++) child = (await (await request.patch(`${fakeApiRoot}/api/tasks/${child.taskId}`, { data: { commandId: crypto.randomUUID(), revision: child.revision, patch: i % 2 ? { scope: `参考资料 ${i}` } : { acceptanceCriteria: `核对要点 ${i}` } } })).json()).task;
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const card = page.locator(`.task-board-card[data-task-id="${child.taskId}"]`);
   await expect(card).not.toContainText('准备登录接口');
   await expect(card).not.toContainText('上线账号功能');
@@ -36,7 +36,7 @@ test('概览精简关系并保留排队等待，详情保留长目标与完整�
   // 完整进展在完整详情中，直接展示全部已读取记录。
   await expect(inspector.getByRole('button', { name: '查看全部进展', exact: true })).toHaveCount(0);
   await inspector.getByRole('button', { name: /^展开完整详情/ }).first().click();
-  await expect(inspector.getByRole('button', { name: '返回待办', exact: true })).toBeVisible();
+  await expect(inspector.getByRole('button', { name: '返回任务', exact: true })).toBeVisible();
   // 完整详情展示目标全文，不再限高。
   await expect(inspector.locator('.task-goal-section .expandable-content')).toHaveCount(0);
   await expect(inspector.locator('.task-events li')).toHaveCount(7);
@@ -53,7 +53,7 @@ test('概览精简关系并保留排队等待，详情保留长目标与完整�
   await page.screenshot({ path: testInfo.outputPath('task-density-narrow.png'), animations: 'disabled' });
   const queued = await request.post(`${fakeApiRoot}/api/tasks/${child.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: child.revision, action: 'start' } });
   expect(queued.ok()).toBeTruthy();
-  // Esc 从完整详情一步关闭详情回到待办。
+  // Esc 从完整详情一步关闭详情回到任务页。
   await inspector.focus(); await page.keyboard.press('Escape');
   await expect(inspector).toHaveCount(0);
   await expect(card.getByText('等待「准备登录接口」进入审核中或已完成', { exact: true })).toHaveCount(1);
@@ -71,7 +71,7 @@ test('概览精简关系并保留排队等待，详情保留长目标与完整�
 test('任务操作菜单支持鼠标取消，键盘离开和 Esc 关闭后不丢动作', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务', exact: true });
   const title = '核对菜单取消操作';
@@ -116,7 +116,7 @@ test('看板在已完成列内展开较早完成任务，吸底条提示剩余�
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const done = page.getByRole('region', { name: '已完成', exact: true });
   await expect(done.locator('.task-board-card')).toHaveCount(5);
   await expect(page.getByRole('region', { name: '执行中', exact: true })).toContainText('暂无任务');
@@ -149,7 +149,7 @@ test('列表末尾展开较早完成任务，居中加载更多并显示数量',
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '任务列表', exact: true }).click();
   const footer = page.locator('.task-list-footer');
   // 看板的吸底胶囊不在列表中出现，加载更多与数量居中放在列表末尾。
@@ -174,7 +174,7 @@ test('完整详情默认展示全部进展，滚动到底自动读取更早记�
   // 交替修改不同属性，避免相邻重复记录被合并。
   for (let index = 0; index < 120; index++) task = (await (await request.patch(`${fakeApiRoot}/api/tasks/${task.taskId}`, { data: { commandId: crypto.randomUUID(), revision: task.revision, patch: index % 2 ? { scope: `范围 ${index}` } : { acceptanceCriteria: `标准 ${index}` } } })).json()).task;
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
   await expandTaskDetail(page);
   const inspector = page.getByRole('complementary', { name: '任务详情' });

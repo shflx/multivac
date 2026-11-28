@@ -33,7 +33,7 @@ test('对话按关系顺序删除整组任务无需确认，其他窗口同步�
   const other = await context.newPage();
   await other.goto('/');
   await openPanel(other, 'management');
-  await other.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await other.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await other.getByRole('button', { name: `查看任务：${parent.title}`, exact: true }).click();
   await expect(other.getByRole('complementary', { name: '任务详情' })).toBeVisible();
   await page.goto('/');

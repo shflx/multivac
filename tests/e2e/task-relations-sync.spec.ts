@@ -8,7 +8,7 @@ async function create(request: APIRequestContext, title: string, fields: object 
 }
 async function select(page: Page, title: string) {
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByLabel('搜索任务', { exact: true }).fill(title);
   await page.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
   // 关系读取失败的重试与关系编辑在完整详情中。

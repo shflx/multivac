@@ -8,11 +8,11 @@ test('看板与列表仅在详情删除，删除需确认，失败可重试，�
   const second = await create('列表删除任务');
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const other = await context.newPage();
   await other.goto('/');
   await openPanel(other, 'management');
-  await other.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await other.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await other.getByRole('button', { name: '查看任务：待删除任务', exact: true }).click();
   const card = page.locator('.task-board-card').filter({ hasText: '待删除任务' });
   const start = card.getByRole('button', { name: '启动任务：待删除任务', exact: true });
@@ -57,7 +57,7 @@ test('看板与列表仅在详情删除，删除需确认，失败可重试，�
   expect((await request.get(`${fakeApiRoot}/api/tasks/${second.taskId}`)).status()).toBe(404);
   await page.reload();
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await expect(page.getByText('没有符合筛选条件的任务', { exact: true })).toBeVisible();
   expect((await (await request.get(`${fakeApiRoot}/api/tasks`)).json()).total).toBe(0);
 });

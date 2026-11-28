@@ -32,17 +32,16 @@ export interface ManagementPageDefinition {
 /**
  * 管理页注册表：只登记已实现的页面，未实现的页面不占位，也不显示为入口。
  * 同组页面按登记顺序排列。新增页面在这里加一项，再在 App 的页面内容表里给出对应内容。
- * 第一项是进入管理时默认打开的页面（之后回到上次所在的页面）。
  */
 export const MANAGEMENT_PAGES = [
-  { id: 'tasks', group: 'work', label: '待办', icon: ListTodo, width: 'full' },
+  { id: 'daily', group: 'work', label: '日常', icon: CalendarDays, width: 'full' },
+  { id: 'tasks', group: 'work', label: '任务', icon: ListTodo, width: 'full' },
   { id: 'schedules', group: 'work', label: '定时安排', icon: CalendarClock, width: 'full' },
   { id: 'runs', group: 'work', label: '运行', icon: Activity, width: 'full' },
   { id: 'inbox', group: 'work', label: 'Inbox', icon: Inbox, width: 'full' },
   { id: 'skills', group: 'settings', label: '能力', icon: Layers, width: 'full' },
   { id: 'reading', group: 'apps', label: '读书', icon: BookOpen, width: 'full' },
   { id: 'notes', group: 'apps', label: '笔记', icon: NotebookPen, width: 'full' },
-  { id: 'daily', group: 'apps', label: '日常', icon: CalendarDays, width: 'full' },
   {
     id: 'archive',
     group: 'settings',
@@ -83,6 +82,7 @@ export const MANAGEMENT_PAGES = [
 ] as const satisfies readonly ManagementPageDefinition[];
 
 export type ManagementPageId = (typeof MANAGEMENT_PAGES)[number]['id'];
+export const DEFAULT_MANAGEMENT_PAGE: ManagementPageId = 'tasks';
 export type ManagementPageEntry = ManagementPageDefinition & { id: ManagementPageId };
 
 export interface ManagementNavGroup<P extends ManagementPageDefinition> {
@@ -122,5 +122,5 @@ export function managementPage(id: ManagementPageId): ManagementPageEntry {
 export function resolveManagementPage(id: unknown): ManagementPageId {
   if (id === 'sessions') return 'archive';
   if (id === 'conversations') return 'reading';
-  return MANAGEMENT_PAGES.find((page) => page.id === id)?.id ?? MANAGEMENT_PAGES[0].id;
+  return MANAGEMENT_PAGES.find((page) => page.id === id)?.id ?? DEFAULT_MANAGEMENT_PAGE;
 }

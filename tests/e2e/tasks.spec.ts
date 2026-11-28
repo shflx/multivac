@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
 
-test('任务页面真实创建、筛选、详情、列表、启动与取消，宽屏并排与窄宽度详情覆盖', async ({ page, request }, testInfo) => {
+test('任务页面真实创建、筛选、详情、列表、启动与取消，并验证宽窄视口的详情抽屉', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const projectName = '资料整理';
   const projectResponse = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: projectName } });
@@ -10,8 +10,8 @@ test('任务页面真实创建、筛选、详情、列表、启动与取消，�
   await page.goto('/');
   await openPanel(page, 'management');
   const nav = page.getByRole('complementary', { name: '管理导航' });
-  await nav.getByRole('button', { name: '待办', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '待办', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: '任务', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '任务', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '刷新任务', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务' });
@@ -68,24 +68,17 @@ test('任务页面真实创建、筛选、详情、列表、启动与取消，�
   const card = page.getByRole('button', { name: `查看任务：${title}`, exact: true });
   await expect(card).toBeVisible();
   await card.click();
-  await page.screenshot({ path: testInfo.outputPath('tasks-1440.png'), fullPage: true });
-  const wide = await page.locator('.task-panel-layout').evaluate((element) => ({
-    mainRight: element.querySelector('.task-panel-main')!.getBoundingClientRect().right,
-    detailLeft: element.querySelector('.task-inspector')!.getBoundingClientRect().left,
-  }));
-  expect(wide.mainRight).toBeLessThanOrEqual(wide.detailLeft + 1);
-  await page.setViewportSize({ width: 1120, height: 820 });
-  await page.screenshot({ path: testInfo.outputPath('tasks-1120.png'), fullPage: true });
-  const bounds = await page.locator('.task-panel-layout').evaluate((element) => {
-    const main = element.querySelector('.task-panel-main')!.getBoundingClientRect();
-    const detail = element.querySelector('.task-inspector')!.getBoundingClientRect();
-    return { mainRight: main.right, detailLeft: detail.left, layoutRight: element.getBoundingClientRect().right, layoutLeft: element.getBoundingClientRect().left, detailRight: detail.right, overlay: getComputedStyle(element.querySelector('.task-inspector')!).position === 'absolute' };
-  });
-  if (bounds.overlay) {
+  for (const width of [1440, 1120]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 820 });
+    await page.screenshot({ path: testInfo.outputPath(`tasks-${width}.png`), fullPage: true });
+    const bounds = await page.locator('.task-panel-layout').evaluate((element) => {
+      const layout = element.getBoundingClientRect();
+      const detail = element.querySelector('.task-inspector')!.getBoundingClientRect();
+      return { layoutLeft: layout.left, layoutRight: layout.right, detailLeft: detail.left, detailRight: detail.right };
+    });
     expect(bounds.detailLeft).toBeGreaterThanOrEqual(bounds.layoutLeft);
     expect(bounds.detailRight).toBeLessThanOrEqual(bounds.layoutRight + 1);
   }
-  else expect(bounds.mainRight).toBeLessThanOrEqual(bounds.detailLeft + 1);
   await page.getByRole('complementary', { name: '任务详情' }).getByRole('button', { name: `启动任务：${title}`, exact: true }).click();
   await expect(page.getByRole('complementary', { name: '任务详情' })).toContainText('本轮执行已结束');
   await page.getByRole('button', { name: '更多任务操作', exact: true }).click();

@@ -64,7 +64,7 @@ test('局域网 HTTP 缺少 randomUUID 时仍可经手机 Inbox 单次授权', a
 
 test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且重新进入清空', async ({ page, context }, info) => {
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
   const create = page.getByRole('dialog', { name: '创建任务', exact: true });
   await create.getByLabel('任务名称', { exact: true }).fill('手机验收任务');

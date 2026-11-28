@@ -8,7 +8,7 @@ async function create(request: APIRequestContext, title: string, fields: object 
 }
 async function openTasks(page: Page, query: string) {
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill(query);
 }
 

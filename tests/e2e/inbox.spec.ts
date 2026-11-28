@@ -227,7 +227,7 @@ test('Inbox 重新进入管理页只显示剩余待处理事项，全部处理�
   await expect(management.getByRole('heading', { name: questions[0], exact: true })).toBeVisible();
   const navigation = page.getByRole('complementary', { name: '管理导航' });
   const enterInbox = () => navigation.getByRole('button', { name: /^Inbox/ }).click();
-  await navigation.getByRole('button', { name: '待办', exact: true }).click();
+  await navigation.getByRole('button', { name: '任务', exact: true }).click();
   await enterInbox();
   await expect(management.getByRole('heading', { name: questions[0], exact: true })).toHaveCount(0);
   await expect(management.getByRole('heading', { name: questions[1], exact: true })).toBeVisible();
@@ -235,7 +235,7 @@ test('Inbox 重新进入管理页只显示剩余待处理事项，全部处理�
   await management.getByRole('textbox', { name: '澄清回应' }).fill('第二项已回应');
   await management.getByRole('button', { name: '提交回应', exact: true }).click();
   await expect(management).toContainText('回应已保存：第二项已回应');
-  await navigation.getByRole('button', { name: '待办', exact: true }).click();
+  await navigation.getByRole('button', { name: '任务', exact: true }).click();
   await enterInbox();
   await expect(management).toContainText('全部处理完毕');
   await expect(management.locator('.inbox-item')).toHaveCount(0);

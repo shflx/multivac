@@ -19,7 +19,7 @@ test('任务看板、详情与任务会话显示执行智能体，缺省为通�
   await page.goto('/');
   await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const reviewedCard = page.locator(`.task-board-card[data-task-id="${reviewed.taskId}"]`);
   await expect(reviewedCard.locator('.task-card-assignee.agent')).toHaveAttribute('aria-label', '执行智能体：代码审查');
   // 默认的通用执行不在卡片上重复标注，保持看板简洁。

@@ -10,7 +10,7 @@ test('任务筛选菜单支持键盘、关闭与焦点恢复，筛选移除选�
   }
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await expect(page.getByRole('button', { name: '任务看板', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.task-board-column')).toHaveCount(6);
   await page.getByRole('button', { name: '查看任务：项目任务', exact: true }).click();
@@ -74,7 +74,7 @@ test('暂停任务保留看板列和状态筛选，实时取消后清除隐藏�
   expect(task.status).toBe('paused');
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await expect(page.locator('[data-column="paused"]')).toContainText('可暂停任务');
   await page.getByRole('button', { name: '任务列表', exact: true }).click();
   await page.getByRole('button', { name: '任务状态筛选：全部状态', exact: true }).click();
@@ -95,7 +95,7 @@ test('列表状态独立于看板，切换保留项目搜索和仍可见的详�
   }
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill('范围内');
   await page.getByRole('button', { name: '任务项目筛选：全部项目', exact: true }).click();
   await page.getByRole('option', { name: '日常', exact: true }).click();

@@ -107,9 +107,9 @@ export async function railSessionAction(page: Page, title: string, action: '改�
 /** 任务详情默认是侧栏速览；关系编辑、附件管理、执行环境与完整进展需要先展开完整详情。 */
 export async function expandTaskDetail(page: Page): Promise<void> {
   const inspector = page.getByRole('complementary', { name: '任务详情' });
-  if (await inspector.getByRole('button', { name: '返回待办', exact: true }).count()) return;
+  if (await inspector.getByRole('button', { name: '返回任务', exact: true }).count()) return;
   await inspector.getByRole('button', { name: '展开完整详情' }).first().click();
-  await expect(inspector.getByRole('button', { name: '返回待办', exact: true })).toBeVisible();
+  await expect(inspector.getByRole('button', { name: '返回任务', exact: true })).toBeVisible();
 }
 
 /** 任务中的待处理请求只做记录，经引导入口在 Inbox 抽屉中处理。 */

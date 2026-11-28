@@ -16,7 +16,7 @@ test('工作会话完成任务后面板实时更新，说明可验收、要求�
   };
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
   const detail = page.getByRole('complementary', { name: '任务详情' });
   await complete('已核对两个来源，报告位于 report.md。');
@@ -45,7 +45,7 @@ test('工作会话完成任务后面板实时更新，说明可验收、要求�
   await expect(detail.getByRole('region', { name: '工作会话完成说明' })).toContainText('已补齐两个来源日期');
   await page.reload();
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await expect(page.getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
   await detail.getByRole('button', { name: '查看来源会话', exact: true }).click();
@@ -72,7 +72,7 @@ test('连续交付的审核只在 Inbox 处理，任务详情只记录，不堆�
   }
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '查看任务：批量交付 0', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
   await expect(inspector.locator('.task-request-notice')).toContainText('成果待验收');
@@ -83,7 +83,7 @@ test('连续交付的审核只在 Inbox 处理，任务详情只记录，不堆�
   await expect(conversation.getByRole('region', { name: '任务人工请求' })).toHaveCount(0);
   await expect(conversation.getByRole('button', { name: '接受成果', exact: true })).toHaveCount(0);
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '查看任务：批量交付 0', exact: true }).click();
   const drawer = await openTaskRequestInInbox(page);
   await drawer.getByRole('button', { name: '接受成果', exact: true }).click();

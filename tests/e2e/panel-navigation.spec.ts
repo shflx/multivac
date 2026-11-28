@@ -93,7 +93,7 @@ test('三个面板经 ⌘G 互相切换，去管理保留原来的现场，离�
   await expectPanel(page, 'workspace');
   await openPanel(page, 'management');
   await expectPanel(page, 'management');
-  await expect(page.getByRole('main', { name: '待办' }).locator('.management-page-header h1')).toHaveText('待办');
+  await expect(page.getByRole('main', { name: '任务' }).locator('.management-page-header h1')).toHaveText('任务');
 
   // 管理中打开面板跳转，默认选中下一个（Multivac）。
   await page.keyboard.press('ControlOrMeta+G');

@@ -8,7 +8,7 @@ async function create(request: APIRequestContext, title: string, fields: Partial
 }
 async function openTasks(page: Page) {
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
 }
 async function select(page: Page, title: string) {
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill(title);

@@ -406,14 +406,14 @@ export const openManagementPageTool = defineInternalTool({
       page: ManagementPageParameter,
       sessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: '归档页中选中的已归档会话 id（只用于 archive）。' })),
       projectId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: '项目页中选中的项目 id（只用于 projects）。' })),
-      taskId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: '待办页中选中的任务 id（只用于 tasks）。' })),
+      taskId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: '任务页中选中的任务 id（只用于 tasks）。' })),
     },
     { additionalProperties: false },
   ),
   async execute(params, context) {
     const page = params.page as ManagementPageIdValue;
     const label = MANAGEMENT_PAGE_LABELS[page];
-    if (params.taskId !== undefined && page !== 'tasks') throw new InternalToolError('taskId 只能和待办页（tasks）一起用。');
+    if (params.taskId !== undefined && page !== 'tasks') throw new InternalToolError('taskId 只能和任务页（tasks）一起用。');
     if ([params.taskId, params.projectId, params.sessionId].filter((id) => id !== undefined).length > 1) throw new InternalToolError('一次只选中一个对象。');
     if (params.sessionId !== undefined && page !== 'archive') {
       throw new InternalToolError(`没有打开：sessionId 只能和归档页（archive）一起用，${label}没有选中的会话。`);

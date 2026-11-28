@@ -5,7 +5,7 @@ import { fakeApiRoot, openPanel, resetE2eState, expandTaskDetail } from './test-
 test('任务创建上传同名文本与图片，失败重试保留输入，详情分别展示输入、快照与独立成果', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务' });
   const title = `附件核对 ${Date.now()}`;
@@ -71,7 +71,7 @@ test('任务详情及时同步其他窗口上传与移除，其他格式准确�
   const created = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '附件同步', goal: '读取输入' } });
   const { task } = await created.json();
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
   await expandTaskDetail(page);
   const inputs = page.getByRole('region', { name: '输入附件', exact: true });
@@ -87,7 +87,7 @@ test('任务详情及时同步其他窗口上传与移除，其他格式准确�
 test('详情附件上传中与失败时阻止启动，重试或取消后按完整清单启动', async ({ page, request }, info) => {
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务' });
   const title = '上传完成后启动';

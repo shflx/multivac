@@ -4,7 +4,7 @@ import { fakeApiRoot, resetE2eState, openPanel, openTaskRequestInInbox } from '.
 async function openTasks(page: Page) {
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
 }
 
 test('搜索、项目与状态筛选在服务端分页前完成，能找到首屏之外的旧任务', async ({ page, request }) => {

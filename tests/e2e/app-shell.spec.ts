@@ -80,7 +80,7 @@ test('顶栏：高 58px，Logo 单独一列且没有竖线；工作中不显示�
   await openPanel(page, 'management');
   await expect(logo.locator('.logo-copy small')).toHaveText('管理');
   await expect(page.locator('.shell-page-name')).toHaveCount(0);
-  await expect(page.getByRole('main', { name: '待办' }).locator('.management-page-header h1')).toHaveText('待办');
+  await expect(page.getByRole('main', { name: '任务' }).locator('.management-page-header h1')).toHaveText('任务');
   expect((await header.boundingBox())!.height).toBe(58);
   // 管理中右侧与其他层相同：没有“Multivac”侧栏开关，也没有页头的“返回”。
   await expect(header.getByRole('button')).toHaveCount(4);
@@ -166,29 +166,26 @@ test('管理导航按分组只列已实现的页面，界面统一称“管理�
   await openPanel(page, 'management');
   await expect(page.locator('.app-shell')).toHaveClass(/management-mode/);
 
-  // 工作组按原型列出待办、运行与 Inbox，应用组列出读书；设置组列出归档、项目、智能体、模型、偏好。
-  // 记住的授权按归属放在项目与会话里，没有单独的“授权记录”页。
+  // 工作组以日常开头。记住的授权按归属放在项目与会话里，没有单独的“授权记录”页。
   const nav = page.getByRole('complementary', { name: '管理导航' });
   await expect(nav.getByRole('group')).toHaveCount(3);
   const settings = nav.getByRole('group', { name: '设置' });
-  await expect(nav.getByRole('group', { name: '工作' }).getByRole('button')).toHaveText(['待办', '运行', 'Inbox']);
+  await expect(nav.getByRole('group', { name: '工作' }).getByRole('button')).toHaveText(['日常', '任务', '定时安排', '运行', 'Inbox']);
   await expect(settings.getByText('设置', { exact: true })).toBeVisible();
-  await expect(nav.getByRole('group', { name: '应用' }).getByRole('button')).toHaveText(['读书']);
-  await expect(nav.getByRole('button')).toHaveText(['待办', '运行', 'Inbox', '读书', '归档', '项目', '智能体', '模型', '偏好']);
+  await expect(nav.getByRole('group', { name: '应用' }).getByRole('button')).toHaveText(['读书', '笔记']);
+  await expect(settings.getByRole('button')).toHaveText(['能力', '归档', '项目', '智能体', '模型', '偏好', '通知渠道', '统计']);
   await expect(nav.getByText('授权记录')).toHaveCount(0);
-  await expect(nav.getByRole('button', { name: '待办' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('button', { name: '任务' })).toHaveAttribute('aria-current', 'page');
   // 顶栏称“管理”，不重复放页面名；页头只有标题，不放眉题与说明。
   await expect(page.locator('.logo-area')).toHaveAccessibleName('回到 Multivac');
   await expect(page.locator('.logo-copy small')).toHaveText('管理');
-  await expect(page.getByRole('main', { name: '待办' }).locator('.management-page-header h1')).toHaveText('待办');
+  await expect(page.getByRole('main', { name: '任务' }).locator('.management-page-header h1')).toHaveText('任务');
   await settings.getByRole('button', { name: '模型' }).click();
   await expect(settings.getByRole('button', { name: '模型' })).toHaveAttribute('aria-current', 'page');
   const main = page.getByRole('main', { name: '模型' });
   await expect(main.getByRole('heading', { name: '模型', level: 1 })).toBeVisible();
-  // 模型页页头除标题外只有主要操作位里的“添加模型”。
   await expect(main.locator('.management-page-header h1')).toHaveText('模型');
-  await expect(main.locator('.management-page-actions')).toHaveText('添加模型');
-  await expect(main.locator('.management-page-header')).toHaveText('模型添加模型');
+  await expect(main.getByRole('region', { name: '模型配置列表' }).getByRole('button', { name: '添加模型', exact: true })).toBeVisible();
   await expectNoModeWording(page);
 
   // 打开 Multivac 侧栏后同样不出现。

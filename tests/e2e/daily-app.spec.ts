@@ -121,7 +121,7 @@ test('日常录入、微信预览、转换重试与跨日保留', async ({ page,
   expect(tasks[0].goal).toContain(quotes[0]);
   await tabs.getByRole('button', { name: '已完成', exact: true }).click();
   await page.getByRole('button', { name: /已转任务/ }).click();
-  await expect(page.getByRole('main', { name: '待办' })).toBeVisible();
+  await expect(page.getByRole('main', { name: '任务' })).toBeVisible();
   await openDaily();
   await tabs.getByRole('button', { name: /^今天/ }).click();
   await expect(page.getByText('昨天留下', { exact: true })).toBeVisible();

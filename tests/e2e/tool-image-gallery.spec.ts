@@ -285,7 +285,7 @@ test('真实任务回应到达后断开图片组，已打开的第二张预览�
   await page.goto('/');
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
   await page.getByRole('button', { name: `打开任务会话：${title}`, exact: true }).click();
   const view = page.getByRole('region', { name: '任务会话视图' });
@@ -302,7 +302,7 @@ test('真实任务回应到达后断开图片组，已打开的第二张预览�
     await responder.goto('/');
     await expect(responder.getByLabel('Multivac 草稿')).toBeEditable();
     await openPanel(responder, 'management');
-    await responder.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '待办', exact: true }).click();
+    await responder.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
     await responder.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
     // 任务中只记录待回应的请求，经引导入口在 Inbox 中回应。
     await expect(responder.getByRole('complementary', { name: '任务详情' }).locator('.task-request-notice')).toContainText('采用哪张图片？');
