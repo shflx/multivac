@@ -404,6 +404,42 @@ test('用户保留纯文本换行，累计流式未闭合代码与格式安全�
   expect(errors).toEqual([]);
 });
 
+test('1440px 两列表格保留哈希整行，长说明换行且单元格顶部对齐', async ({ page, request }, testInfo) => {
+  const description = '修正助手消息中的表格布局，让提交说明可以按正常断点换行，并在窄窗口中提示还有更多列。'.repeat(3);
+  await publish(request, `# Markdown 验证\n\n| 提交记录 | |\n| --- | --- |\n| \`4acb9883\` feat(web) | ${description} |`, true);
+  await page.goto('/');
+  const table = markdownRow(page).getByRole('region', { name: '表格', exact: true });
+  await expect(table).toBeVisible();
+  const layout = await table.evaluate((node) => {
+    const [commit, summary] = node.querySelectorAll('td');
+    const descriptionRange = document.createRange();
+    descriptionRange.selectNodeContents(summary);
+    const hash = commit.querySelector('code')!;
+    const hashRange = document.createRange();
+    hashRange.selectNodeContents(hash);
+    const commitStyle = getComputedStyle(commit);
+    const commitContentWidth = commit.clientWidth - parseFloat(commitStyle.paddingLeft) - parseFloat(commitStyle.paddingRight);
+    return {
+      commitWidthInEm: commitContentWidth / parseFloat(commitStyle.fontSize),
+      hashLines: hashRange.getClientRects().length,
+      hashOverflow: hash.scrollWidth - hash.clientWidth,
+      descriptionLines: descriptionRange.getClientRects().length,
+      descriptionWidthInEm: summary.getBoundingClientRect().width / parseFloat(getComputedStyle(summary).fontSize),
+      overflow: node.scrollWidth - node.clientWidth,
+      alignments: Array.from(node.querySelectorAll('th, td'), (cell) => getComputedStyle(cell).verticalAlign),
+    };
+  });
+  expect(layout.commitWidthInEm).toBeGreaterThanOrEqual(4);
+  expect(layout.hashLines).toBe(1);
+  expect(layout.hashOverflow).toBe(0);
+  expect(layout.descriptionLines).toBeGreaterThan(1);
+  expect(layout.descriptionWidthInEm).toBeLessThanOrEqual(32);
+  expect(layout.overflow).toBe(0);
+  expect(layout.alignments).toEqual(['top', 'top', 'top', 'top']);
+  await expect(markdownRow(page).locator('.markdown-table-fade')).toHaveCount(0);
+  await table.screenshot({ path: testInfo.outputPath('markdown-two-columns.png') });
+});
+
 for (const width of [1440, 390, 320]) {
   test(`${width}px 宽表格和代码局部横滚，长链接折行且不撑破页面`, async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
@@ -430,10 +466,29 @@ for (const width of [1440, 390, 320]) {
     expect(sizes.codeOverflow).toBeGreaterThan(0);
     expect(sizes.tableOverflow).toBeGreaterThan(0);
     expect(sizes.codeWidth).toBeLessThanOrEqual(sizes.rowWidth);
-    for (const area of [row.locator('pre'), row.locator('.markdown-table-scroll')]) {
+    const table = row.getByRole('region', { name: '表格', exact: true });
+    const fade = row.locator('.markdown-table-fade');
+    await expect(fade).toBeVisible();
+    for (const area of [row.locator('pre'), table]) {
       expect(await area.evaluate((node) => { node.scrollLeft = 100; return node.scrollLeft; })).toBeGreaterThan(0);
     }
+    await expect(fade).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`markdown-${width}.png`), fullPage: true });
+
+    if (width === 390) {
+      await table.evaluate((node) => { node.scrollLeft = 0; });
+      await table.focus();
+      await expect(table).toBeFocused();
+      await expect.poll(async () => {
+        await page.keyboard.press('ArrowRight');
+        return table.evaluate((node) => node.scrollWidth - node.clientWidth - node.scrollLeft);
+      }, { intervals: [100], timeout: 8_000 }).toBeLessThanOrEqual(1);
+    } else {
+      await table.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
+    }
+    await expect(fade).toHaveCount(0);
+    await table.evaluate((node) => { node.scrollLeft = 0; });
+    await expect(fade).toBeVisible();
   });
 }
 

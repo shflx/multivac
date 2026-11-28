@@ -1267,11 +1267,36 @@ svg {
 .markdown-code-toolbar button svg { width: 15px; height: 15px; }
 .markdown-body pre { max-width: 100%; margin: 0; padding: 12px; overflow-x: auto; white-space: pre; overflow-wrap: normal; line-height: 1.6; }
 .markdown-body pre code.hljs { padding: 0; overflow: visible; background: transparent; }
+.markdown-table { position: relative; min-width: 0; max-width: 100%; }
 .markdown-table-scroll { max-width: 100%; overflow-x: auto; }
+.markdown-table-fade {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 24px;
+  background: linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent);
+  pointer-events: none;
+}
 .markdown-body table { border-collapse: collapse; font-size: var(--t-sm); white-space: nowrap; }
 .markdown-body th,
 .markdown-body td { padding: 6px 10px; border: 1px solid var(--line); }
 .markdown-body th { background: var(--surface-subtle); font-weight: 600; }
+/* 笔记编辑器共用 markdown-body，但不使用 MarkdownBody 的表格容器。 */
+.markdown-body .markdown-table-scroll :is(th, td) {
+  min-width: calc(4em + 21px);
+  max-width: 32em;
+  white-space: normal;
+  overflow-wrap: break-word;
+  vertical-align: top;
+}
+.markdown-body .markdown-table-scroll a { overflow-wrap: inherit; }
+/* 超长标识符在代码块内横滚，避免盖住相邻单元格。 */
+.markdown-body .markdown-table-scroll :not(pre) > code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre;
+  vertical-align: middle;
+}
 
 /* 安全运行 Trace：贴近下方助手正文左对齐，去掉全宽分割线，仅以轻量行内触发器展示阶段与用时。 */
 .run-trace {

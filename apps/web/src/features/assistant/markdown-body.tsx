@@ -152,6 +152,37 @@ function MarkdownLink({ href, children, ...properties }: React.ComponentProps<'a
     return <a {...properties} href={href} {...linkAttributes(href)}>{children}</a>;
 }
 
+function MarkdownTable({ children }: { children: React.ReactNode }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [hasMoreColumns, setHasMoreColumns] = useState(false);
+
+  useEffect(() => {
+    const scroll = scrollRef.current!;
+    const table = tableRef.current!;
+    const update = () => setHasMoreColumns(Math.ceil(scroll.scrollLeft) < scroll.scrollWidth - scroll.clientWidth);
+    // 容器宽度与流式表格内容都可能变化，右侧提示始终按当前可见范围更新。
+    const observer = new ResizeObserver(update);
+    observer.observe(scroll);
+    observer.observe(table);
+    scroll.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      scroll.removeEventListener('scroll', update);
+    };
+  }, []);
+
+  return (
+    <div className="markdown-table">
+      <div ref={scrollRef} className="markdown-table-scroll" tabIndex={0} role="region" aria-label="表格">
+        <table ref={tableRef}>{children}</table>
+      </div>
+      {hasMoreColumns && <span className="markdown-table-fade" aria-hidden="true" />}
+    </div>
+  );
+}
+
 const components: Components = {
   a: ({ node: _node, ...properties }) => <MarkdownLink {...properties} />,
   img: ({ src, alt }) => src && !parseMultivacObjectLink(src)
@@ -165,7 +196,7 @@ const components: Components = {
     const language = /language-([^\s,]+)/.exec(classNames)?.[1] ?? '';
     return <CodeBlock code={String(properties['data-raw-code'] ?? '')} language={language}>{children}</CodeBlock>;
   },
-  table: ({ children }) => <div className="markdown-table-scroll" tabIndex={0} role="region" aria-label="表格"><table>{children}</table></div>,
+  table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
 };
 
 const remarkPlugins = [remarkGfm, preserveCode];
