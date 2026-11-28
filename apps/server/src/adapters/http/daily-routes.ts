@@ -1,36 +1,108 @@
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Check } from 'typebox/value';
-import { DailyCommandSchema, DailyConvertSchema, DailyPreviewInputSchema, type DailyView } from '@multivac/contracts';
+import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, DailyCommandSchema, DailyConvertSchema, DailyImageUploadSchema, DailyOpenSessionSchema, DailyPreviewInputSchema, IMAGE_LIMITS, truncateUtf8, WORKSPACE_SESSION_TITLE_MAX_LENGTH, type DailyView } from '@multivac/contracts';
 import { DailyError, type DailyRepository } from '../../modules/daily/repository.js';
+import type { DailyImageService } from '../../modules/daily/daily-images.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
 
 import type { TaskService } from '../../application/task-service.js';
+import type { TaskAttachmentService } from '../../application/task-attachment-service.js';
+import { ImageError, type ImageService } from '../../application/image-service.js';
 import { TaskServiceError } from '../../modules/tasks/task-error.js';
 import { ProjectServiceError } from '../../application/project-service.js';
 import type { DailyPreview } from '../../modules/daily/preview.js';
+import { WorkspaceSessionServiceError, type WorkspaceSessionService } from '../../application/workspace-session-service.js';
+import { requestOrigin } from './window-origin.js';
 
+// Base64 编码、每张图的填充，以及 JSON 文本最坏情况下的转义开销。
+const previewBodyLimit = Math.ceil(IMAGE_LIMITS.totalBytes / 3) * 4 + 128 * 1024;
+const imageUploadLimit = Math.ceil(IMAGE_LIMITS.bytes / 3) * 4 + 64 * 1024;
 const views = new Set<string>(['today', 'later', 'done', 'done-today', 'bugs']);
 
-export function createDailyRequestHandler(daily: DailyRepository, preview?: DailyPreview, tasks?: TaskService) {
+export function createDailyRequestHandler(
+  daily: DailyRepository,
+  preview?: DailyPreview,
+  tasks?: TaskService,
+  sessions?: WorkspaceSessionService,
+  dailyImages?: DailyImageService,
+  taskAttachments?: TaskAttachmentService,
+  sessionImages?: Pick<ImageService, 'upload'>,
+) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
-    if (!['/api/daily', '/api/daily/preview', '/api/daily/convert'].includes(url.pathname)) return false;
+    const imageMatch = /^\/api\/daily\/images\/([^/]+)$/u.exec(url.pathname);
+    if (!imageMatch && !['/api/daily', '/api/daily/preview', '/api/daily/convert', '/api/daily/session', '/api/daily/images'].includes(url.pathname)) return false;
     const send = (status: number, data: unknown) => {
       response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       response.end(JSON.stringify(data));
     };
     try {
-      if (url.pathname === '/api/daily/convert') {
+      if (imageMatch) {
+        if (request.method !== 'GET') throw new DailyError('不支持的图片操作。', 405);
+        if (!dailyImages) throw new DailyError('图片服务不可用。', 503);
+        const { image, data } = await dailyImages.read(decodeURIComponent(imageMatch[1]!));
+        response.writeHead(200, {
+          'content-type': image.mimeType,
+          'content-length': String(data.length),
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'private, max-age=31536000, immutable',
+        });
+        response.end(data);
+        return true;
+      } else if (url.pathname === '/api/daily/images') {
+        if (request.method !== 'POST') throw new DailyError('不支持的图片操作。', 405);
+        if (!dailyImages) throw new DailyError('图片服务不可用。', 503);
+        const input = await readJsonBody(request, imageUploadLimit);
+        if (!Check(DailyImageUploadSchema, input)) throw new DailyError('图片参数无效或超出大小限制。');
+        send(200, await dailyImages.upload(input.name, input.data));
+      } else if (url.pathname === '/api/daily/session') {
+        if (request.method !== 'POST') throw new DailyError('不支持的会话操作。', 405);
+        if (!sessions) throw new DailyError('工作会话服务不可用。', 503);
+        const input = await readJsonBody(request);
+        if (!Check(DailyOpenSessionSchema, input)) throw new DailyError('事项参数无效。');
+        const item = daily.reserveSession(input.id, input.revision);
+        const title = item.title.slice(0, WORKSPACE_SESSION_TITLE_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/u, '');
+        const quote = item.source?.quote;
+        const text = quote?.trim() && quote.trim() !== item.title ? `${item.title}\n原话：${quote}` : item.title;
+        const draft = truncateUtf8(text, ASSISTANT_DRAFT_MAX_UTF8_BYTES).text;
+        const { session, seeded } = await sessions.openWithDraft({ sessionId: item.sessionId, title,
+          ...(item.projectId ? { workspaceId: item.projectId } : {}),
+        }, draft, requestOrigin(request));
+        // 只在首次写入草稿时复制图片，用户移除后再次打开不会重新加入。
+        const images = [];
+        if (seeded && item.images?.length) {
+          if (!dailyImages || !sessionImages) throw new DailyError('图片服务不可用。', 503);
+          for (const image of item.images) {
+            const { data } = await dailyImages.read(image.id);
+            images.push({ name: image.name, image: await sessionImages.upload(session.sessionId, data) });
+          }
+        }
+        send(200, { session, images });
+      } else if (url.pathname === '/api/daily/convert') {
         if (request.method !== 'POST') throw new DailyError('不支持的转换操作。', 405);
         if (!tasks) throw new DailyError('任务服务不可用。', 503);
         const input = await readJsonBody(request);
         if (!Check(DailyConvertSchema, input)) throw new DailyError('请选择项目并填写任务标题。');
-        send(200, daily.convert(input, tasks));
+        const receipt = daily.convert(input, tasks);
+        const converted = receipt.items[0];
+        // 将开发事项附带的图片同步复制到新任务的附件输入中。
+        if (converted?.taskId && converted.images?.length && dailyImages && taskAttachments) {
+          const existing = taskAttachments.list({ taskId: converted.taskId });
+          for (const img of converted.images) {
+            if (existing.some(att => att.sha256 === img.id)) continue;
+            try {
+              const { data } = await dailyImages.read(img.id);
+              await taskAttachments.upload({ taskId: converted.taskId }, randomUUID(), img.name, data);
+            } catch { /* 图片文件不可用时不阻塞已完成创建的任务回执。 */ }
+          }
+        }
+        send(200, receipt);
       } else if (url.pathname === '/api/daily/preview') {
         if (request.method !== 'POST') throw new DailyError('不支持的预览操作。', 405);
         if (!preview) throw new DailyError('模型拆分不可用。', 503);
-        const input = await readJsonBody(request);
-        if (!Check(DailyPreviewInputSchema, input)) throw new DailyError('原文为空、超过 12000 字或参数无效。');
+        const input = await readJsonBody(request, previewBodyLimit);
+        if (!Check(DailyPreviewInputSchema, input)) throw new DailyError('原文超过 12000 字，或图片参数超出限制。');
         const controller = new AbortController();
         const abort = () => controller.abort();
         response.once('close', abort);
@@ -52,6 +124,13 @@ export function createDailyRequestHandler(daily: DailyRepository, preview?: Dail
     } catch (error) {
       if (error instanceof DailyError) send(error.status, { error: { message: error.message, current: error.current } });
       else if (error instanceof TaskServiceError) send(error.code === 'TASK_CONFLICT' ? 409 : 400, { error: { message: error.message } });
+      else if (error instanceof WorkspaceSessionServiceError) {
+        let status = 503;
+        if (error.code === 'NOT_FOUND') status = 404;
+        if (error.code === 'COMMAND_STATE_MISMATCH' || error.code === 'SESSION_ID_CONFLICT') status = 409;
+        if (error.code === 'INVALID_REQUEST') status = 400;
+        send(status, { error: { message: error.message } });
+      } else if (error instanceof ImageError) send(error.status, { error: { message: error.message } });
       else if (error instanceof ProjectServiceError) send(400, { error: { message: error.message } });
       else if (error instanceof RequestBodyTooLargeError) send(413, { error: { message: '事项内容过长。' } });
       else if (error instanceof SyntaxError) send(400, { error: { message: '请求格式无效。' } });

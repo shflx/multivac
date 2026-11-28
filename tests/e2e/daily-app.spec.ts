@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { dailyDate, shiftDailyDate } from '@multivac/contracts';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { currentWorkspaceGroup, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 async function paste(input: Locator, text: string) {
   await input.evaluate((element, text) => {
@@ -14,7 +14,7 @@ const api = `${fakeApiRoot}/api`;
 const draft = { kind: 'item', title: '需要延续的事项', date: null, time: null, deadline: null, important: false, projectId: null, source: null } as const;
 test.use({ timezoneId: 'UTC' });
 
-test('日常录入、微信预览、转换重试与跨日保留', async ({ page, request }) => {
+test('日常录入、行内事项分析、转换重试与跨日保留', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const today = dailyDate(new Date(), 'UTC');
   const tomorrow = shiftDailyDate(today, 1);
@@ -27,7 +27,8 @@ test('日常录入、微信预览、转换重试与跨日保留', async ({ page,
   const multivac = await project('multivac');
   const wechat = await project('wechat-bridge');
   const seed = await request.post(`${api}/daily`, { data: { kind: 'create', commandId: crypto.randomUUID(), items: [
-    { ...draft, date: yesterday }, { ...draft, date: shiftDailyDate(today, 3), title: '体检', time: '09:00' },
+    { ...draft, date: yesterday }, { ...draft, date: today, title: '项目例会', time: '15:00' },
+    { ...draft, date: shiftDailyDate(today, 3), title: '体检', time: '09:00' },
   ] } });
   expect(seed.ok()).toBeTruthy();
   await page.goto('/');
@@ -36,10 +37,67 @@ test('日常录入、微信预览、转换重试与跨日保留', async ({ page,
   await openDaily();
   await expect(page.getByText('昨天留下', { exact: true })).toBeVisible();
   const input = page.getByRole('textbox', { name: '写下事项' });
+  const help = page.getByRole('button', { name: '输入用法' });
+  const guide = page.getByRole('region', { name: '输入语法' });
+  const analyze = page.getByRole('button', { name: '事项分析', exact: true });
+  const entryBox = page.locator('.daily-entry');
+  await expect(guide).toBeHidden();
+  await expect(analyze).toBeDisabled();
+  const initialEntry = (await entryBox.boundingBox())!;
+  const analysisButton = (await analyze.boundingBox())!;
+  expect(analysisButton.x).toBeGreaterThanOrEqual(initialEntry.x);
+  expect(analysisButton.x + analysisButton.width).toBeLessThanOrEqual(initialEntry.x + initialEntry.width);
+  await input.press('Tab');
+  await expect(help).toBeFocused();
+  await help.press('Space');
+  await expect(guide.getByText('交水费 !', { exact: true })).toBeVisible();
+  await expect(guide.getByText('dev:', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('daily-entry-guide.png') });
+  await help.press('Escape');
+  await expect(guide).toBeHidden();
   const tabs = page.getByRole('navigation', { name: '日常视图' });
-  await input.fill('明天 10:30 和产品对齐 PRD ! #multivac');
-  await expect(page.locator('.daily-entry mark')).toHaveCount(4);
+  const dateHeading = page.getByRole('heading', { name: /^\d+ 月 \d+ 日 · 周/ });
+  await expect(dateHeading.locator('time')).toHaveAttribute('datetime', today);
+  await expect(tabs.getByRole('button', { name: /^今天/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: '今天', exact: true })).toHaveCount(0);
+  await input.fill('明天 10:30 和产品对齐 PRD ! #');
+  const projectSuggestions = page.getByRole('listbox', { name: '关联项目候选' });
+  await expect(projectSuggestions.getByRole('option', { name: 'multivac', exact: true })).toBeVisible();
+  await expect(projectSuggestions.getByRole('option', { name: 'wechat-bridge', exact: true })).toBeVisible();
+  const menu = page.locator('.daily-project-suggestions');
+  const hash = page.locator('.daily-entry-shadow').getByText('#', { exact: true });
+  await expect.poll(async () => Math.abs((await menu.boundingBox())!.x - (await hash.boundingBox())!.x)).toBeLessThan(1);
+  await page.screenshot({ path: testInfo.outputPath('daily-project-suggestions.png') });
+  await input.press('Escape');
+  await expect(projectSuggestions).toBeHidden();
+  const originalDraft = '明天 10:30 和产品对齐 PRD ! #';
+  await expect(input).toHaveValue(originalDraft);
+  await input.fill(`${'检查项目进度'.repeat(16)} #`);
+  await expect(projectSuggestions).toBeVisible();
+  await expect.poll(() => input.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  await expect.poll(async () => {
+    const menuBox = (await menu.boundingBox())!;
+    const formBox = (await entryBox.boundingBox())!;
+    return Math.abs((menuBox.x + menuBox.width) - (formBox.x + formBox.width));
+  }).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath('daily-project-suggestions-long.png') });
+  await input.fill(originalDraft);
+  await input.pressSequentially('ulti');
+  await expect(projectSuggestions.getByRole('option')).toHaveCount(1);
+  await expect(projectSuggestions.getByRole('option', { name: 'multivac', exact: true })).toHaveAttribute('aria-selected', 'true');
   await input.press('Enter');
+  await expect(input).toHaveValue('明天 10:30 和产品对齐 PRD ! #multivac ');
+  await expect(projectSuggestions).toBeHidden();
+  await expect(input).toHaveCSS('outline-style', 'none');
+  await expect(page.locator('.daily-entry')).not.toHaveCSS('box-shadow', 'none');
+  await expect(page.locator('.daily-entry mark')).toHaveCount(4);
+  const expandedEntry = (await entryBox.boundingBox())!;
+  const fixedButton = (await analyze.boundingBox())!;
+  expect(expandedEntry.height).toBeGreaterThan(initialEntry.height);
+  expect(fixedButton.y + fixedButton.height).toBeLessThanOrEqual(expandedEntry.y + expandedEntry.height);
+  expect(fixedButton.height).toBe(analysisButton.height);
+  await page.screenshot({ path: testInfo.outputPath('daily-entry-focus.png') });
+  await input.press('Control+Enter');
   await expect(input).toHaveValue('');
   await paste(input, '接电费账单\n准备说明\n交水费');
   await expect(page.getByRole('button', { name: '交水费', exact: true })).toBeVisible();
@@ -51,15 +109,44 @@ test('日常录入、微信预览、转换重试与跨日保留', async ({ page,
   await completed.locator('summary').click();
   await completed.getByRole('checkbox', { name: '取消完成 交水费', exact: true }).click();
   await expect(water).toBeVisible();
-  await input.fill('bug：未归属问题');
-  await input.press('Enter');
-  const sidebar = page.getByRole('complementary', { name: 'bug 收集' });
-  await sidebar.getByRole('button', { name: '选择项目' }).click();
+  const editDetails = page.getByRole('button', { name: '编辑详情 交水费', exact: true });
+  const deleteItem = page.getByRole('button', { name: '删除事项 交水费', exact: true });
+  await expect(editDetails).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('daily-row-actions.png') });
+  await deleteItem.click();
+  const deleteConfirm = page.getByRole('group', { name: '确认删除 交水费' });
+  await expect(deleteConfirm.getByRole('button', { name: '取消' })).toBeFocused();
+  await deleteConfirm.getByRole('button', { name: '取消' }).click();
+  await expect(deleteConfirm).toBeHidden();
+  await expect(water).toBeVisible();
+  await expect(deleteItem).toBeFocused();
+  await editDetails.press('Enter');
+  await expect(editDetails).toHaveAttribute('aria-expanded', 'true');
+  const projectField = page.getByRole('button', { name: '项目：未归属', exact: true });
+  await expect(projectField).toHaveCSS('height', '34px');
+  await projectField.press('ArrowDown');
+  const projectOptions = page.getByRole('listbox', { name: '项目' });
+  await expect(projectOptions.getByRole('option', { name: '未归属', exact: true })).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath('daily-project-menu.png'), animations: 'disabled' });
+  await projectOptions.getByRole('option', { name: 'multivac', exact: true }).click();
+  await expect(page.getByRole('button', { name: '项目：multivac', exact: true })).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath('daily-detail-fields.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'multivac', exact: true })).toBeVisible();
+  await page.locator('.daily-row').filter({ hasText: '交水费' }).getByRole('button', { name: '标为重点', exact: true }).click();
+  await expect(page.getByRole('button', { name: '取消重点' })).toBeVisible();
+  await input.fill('dev: 输入框支持粘贴截图');
+  await input.press('Control+Enter');
+  const sidebar = page.getByRole('complementary', { name: '开发事项' });
+  await sidebar.getByRole('region', { name: '未归属' }).getByRole('button', { name: '转成任务' }).click();
   const convert = page.getByRole('dialog', { name: '转成任务' });
+  await expect(convert.getByLabel('标题')).toHaveValue('输入框支持粘贴截图');
   await expect(convert.getByRole('button', { name: '创建任务' })).toBeDisabled();
   await convert.getByRole('button', { name: '取消' }).click();
 
   await tabs.getByRole('button', { name: /^之后/ }).click();
+  await expect(tabs.getByRole('button', { name: /^之后/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dateHeading).toBeVisible();
   const tomorrowGroup = page.getByRole('region', { name: /^明天/ });
   await expect(tomorrowGroup.getByRole('button', { name: '和产品对齐 PRD', exact: true })).toBeVisible();
   await page.locator('.daily-row').filter({ hasText: '体检' }).dragTo(tomorrowGroup.getByRole('heading'));
@@ -75,27 +162,91 @@ test('日常录入、微信预览、转换重试与跨日保留', async ({ page,
   const quotes = ['笔记切到分块，复制一块贴到飞书，空行全没了', 'wechat 那边群里的图片好像也没转过来', '明天下午两点那个评审会', 'PRD 记得先发我'];
   const chat = `老王 11:02\n${quotes[0]}\n另外 ${quotes[1]}，你有空看看\n对了 ${quotes[2]}别忘了，${quotes[3]}`;
   const source = (index: number) => ({ label: '手动粘贴', quote: quotes[index] });
-  await page.route('**/api/daily/preview', route => route.fulfill({ json: { items: [
-    { ...draft, kind: 'bug', title: '分块复制时丢失空行', projectId: multivac, source: source(0) },
-    { ...draft, kind: 'bug', title: '群图片未转发', projectId: wechat, source: source(1) },
-    { ...draft, title: '评审会', date: tomorrow, time: '14:00', source: source(2) },
-    { ...draft, title: '把 PRD 发给老王', date: tomorrow, deadline: { date: tomorrow, time: '14:00' }, important: true, source: source(3) },
-  ] } }));
+  const previewInputs: string[] = [];
+  const draftText = '这句是尚未保存的草稿';
+  const revisedDraft = `${draftText}，已补充`;
+  let releaseFirstPreview = () => {};
+  const firstPreview = new Promise<void>(resolve => { releaseFirstPreview = resolve; });
+  await page.route('**/api/daily/preview', async route => {
+    const { text } = route.request().postDataJSON();
+    previewInputs.push(text);
+    if (text === draftText) await firstPreview;
+    await route.fulfill({ json: { items: [
+      { ...draft, kind: 'bug', title: '分块复制时丢失空行', projectId: multivac, source: source(0) },
+      { ...draft, kind: 'bug', title: '群图片未转发', projectId: wechat, source: source(1) },
+      { ...draft, title: '评审会', date: tomorrow, time: '14:00', source: source(2) },
+      { ...draft, title: '把 PRD 发给老王', date: tomorrow, deadline: { date: tomorrow, time: '14:00' }, important: true, source: source(3) },
+    ] } });
+  });
+  const preview = page.getByRole('region', { name: '事项分析' });
+  const analysisHeading = preview.getByRole('heading', { name: '事项分析' });
+  await input.fill(draftText);
+  await analyze.click();
+  try {
+    await expect(analysisHeading).toBeFocused();
+    await expect(preview.getByRole('status')).toHaveText('正在分析…');
+    await expect.poll(() => previewInputs).toEqual([draftText]);
+    const cancelled = page.waitForEvent('requestfailed', request => request.url().endsWith('/api/daily/preview'));
+    await input.fill(revisedDraft);
+    await expect(preview).toBeHidden();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(revisedDraft);
+    await expect(analyze).toBeEnabled();
+    await cancelled;
+    expect(previewInputs).toEqual([draftText]);
+  } finally { releaseFirstPreview(); }
+  await analyze.click();
+  await expect(preview.getByRole('status')).toHaveText('识别出 4 条');
+  expect(previewInputs).toEqual([draftText, revisedDraft]);
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(revisedDraft);
+  await input.clear();
   await paste(input, chat);
-  const preview = page.getByRole('dialog', { name: '从粘贴内容生成事项' });
-  await expect(preview.getByText('拆分结果 · 4 条')).toBeVisible();
-  await expect(preview.locator('mark')).toHaveCount(4);
+  await expect(preview.getByRole('status')).toHaveText('识别出 4 条');
+  await input.fill(`${chat}\n补充：沿用原计划`);
+  await expect(preview).toBeHidden();
+  expect(previewInputs).toEqual([draftText, revisedDraft, chat]);
+  await analyze.click();
+  await expect(preview.getByRole('status')).toHaveText('识别出 4 条');
+  expect(previewInputs.at(-1)).toBe(`${chat}\n补充：沿用原计划`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(tabs).toBeVisible();
+  await expect(input).toHaveValue(`${chat}\n补充：沿用原计划`);
+  await expect(preview.getByText('查看原文', { exact: true })).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: '按行添加' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('daily-analysis-inline.png') });
   const before = await (await request.get(`${api}/daily?view=bugs`)).json();
   expect(before.total).toBe(1);
-  await preview.getByLabel('来源').selectOption('微信');
+  await expect(preview.getByText(/手动粘贴|来源/)).toHaveCount(0);
+  await preview.getByRole('button', { name: '编辑 评审会', exact: true }).click();
+  const editor = preview.getByRole('group', { name: '编辑事项' });
+  await editor.getByRole('textbox', { name: '标题' }).fill('需求评审会');
+  await editor.getByRole('button', { name: '项目：未归属' }).click();
+  await page.getByRole('listbox', { name: '项目' }).getByRole('option', { name: 'multivac', exact: true }).click();
+  await expect(editor.getByRole('button', { name: '项目：multivac' })).toBeFocused();
+  await expect(editor.getByLabel('截止时间', { exact: true })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('daily-analysis-edit.png') });
+  await preview.getByRole('button', { name: '收起编辑 需求评审会', exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(preview.getByText('multivac', { exact: true })).toBeVisible();
+  await expect(preview.getByText('multivac · 建议', { exact: true })).toBeVisible();
   await preview.getByRole('checkbox', { name: '添加 群图片未转发' }).uncheck();
   await preview.getByRole('button', { name: '添加 3 条' }).click();
-  await expect(preview).toBeHidden();
+  await expect(preview.getByRole('status')).toHaveText('识别出 1 条');
   await expect(sidebar.getByText('分块复制时丢失空行')).toBeVisible();
   await expect(sidebar.getByText('群图片未转发')).toHaveCount(0);
+  await preview.getByRole('checkbox', { name: '添加 群图片未转发' }).check();
+  await preview.getByRole('button', { name: '添加 1 条' }).click();
+  await expect(preview).toBeHidden();
+  await expect(input).toHaveValue('');
+  await expect(sidebar.getByText('群图片未转发')).toBeVisible();
   await tabs.getByRole('button', { name: /^之后/ }).click();
-  await expect(tomorrowGroup.getByRole('button', { name: '评审会', exact: true })).toBeVisible();
+  await expect(tomorrowGroup.getByRole('button', { name: '需求评审会', exact: true })).toBeVisible();
   await expect(tomorrowGroup.getByRole('button', { name: '14:00 前', exact: true })).toBeVisible();
+
+  await page.screenshot({ path: testInfo.outputPath('daily-later.png') });
 
   const commandIds: string[] = [];
   await page.route('**/api/daily/convert', async route => {
@@ -106,7 +257,10 @@ test('日常录入、微信预览、转换重试与跨日保留', async ({ page,
     } else await route.continue();
   });
   await sidebar.getByRole('region', { name: 'multivac', exact: true }).getByRole('button', { name: '转成任务' }).click();
-  await expect(convert.getByLabel('项目', { exact: true })).toHaveValue(multivac);
+  await expect(convert.getByRole('button', { name: '项目：multivac', exact: true })).toBeVisible();
+  await expect(convert.getByText(`原话：${quotes[0]}`, { exact: false })).toBeVisible();
+  await expect(convert.getByText('来源：', { exact: false })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('daily-convert.png') });
   const create = convert.getByRole('button', { name: '创建任务' });
   await create.click();
   await expect(convert.getByRole('alert')).toBeVisible();
@@ -118,8 +272,10 @@ test('日常录入、微信预览、转换重试与跨日保留', async ({ page,
   const tasks = (await (await request.get(`${api}/tasks?projectId=${multivac}`)).json()).tasks;
   expect(tasks).toHaveLength(1);
   expect(tasks[0]).toMatchObject({ status: 'idle', currentRunId: null });
-  expect(tasks[0].goal).toContain(quotes[0]);
+  expect(tasks[0].goal).toBe(`分块复制时丢失空行\n\n原话：${quotes[0]}`);
   await tabs.getByRole('button', { name: '已完成', exact: true }).click();
+  await expect(page.getByRole('button', { name: /已转任务/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('daily-done.png') });
   await page.getByRole('button', { name: /已转任务/ }).click();
   await expect(page.getByRole('main', { name: '任务' })).toBeVisible();
   await openDaily();
@@ -127,19 +283,194 @@ test('日常录入、微信预览、转换重试与跨日保留', async ({ page,
   await expect(page.getByText('昨天留下', { exact: true })).toBeVisible();
 
   await page.unroute('**/api/daily/preview');
-  await paste(input, '测试员 12:00\n模型故障保留的文字');
+  const unprocessed = '测试员 12:00\n模型故障保留的文字';
+  await paste(input, unprocessed);
   await expect(preview.getByRole('alert')).toContainText('全局默认模型不可用');
-  await preview.getByRole('button', { name: '按行添加' }).click();
-  await preview.getByRole('checkbox', { name: /添加 测试员/ }).uncheck();
-  await preview.getByRole('button', { name: '添加 1 条' }).click();
-  await expect(page.getByRole('button', { name: '模型故障保留的文字', exact: true })).toBeVisible();
+  await expect(preview.getByRole('button', { name: '重试分析' })).toBeEnabled();
+  await preview.getByRole('button', { name: '取消' }).click();
+  await expect(preview).toBeHidden();
+  await expect(input).toHaveValue(unprocessed);
 
-  // 服务器使用真实的今天。让页面时钟从昨天越过午夜，验证它主动重查且刷新分隔线。
+  // 服务器使用真实的今天。让页面时钟从昨天越过午夜，验证它主动重查并刷新超时状态。
   await page.clock.setFixedTime(new Date(`${yesterday}T23:59:59Z`));
-  await expect(page.locator('.daily-now')).toHaveText('现在 23:59');
+  await expect(dateHeading.locator('time')).toHaveAttribute('datetime', yesterday);
   const refreshed = page.waitForResponse(response => response.url().includes('/api/daily?view=today') && response.ok());
   await page.clock.setFixedTime(new Date(`${today}T00:00:02Z`));
   await refreshed;
-  await expect(page.locator('.daily-now')).toHaveText('现在 00:00');
+  await expect(dateHeading.locator('time')).toHaveAttribute('datetime', today);
   await expect(page.getByText('昨天留下', { exact: true })).toBeVisible();
+});
+
+test('日常首屏加载失败后可重试，窄窗保留输入和开发事项栏', async ({ page, request }, testInfo) => {
+  await resetE2eState(request);
+  await page.setViewportSize({ width: 840, height: 760 });
+  let failFirstRead = () => {};
+  const pendingRead = new Promise<void>(resolve => { failFirstRead = resolve; });
+  await page.route(/\/api\/daily\?view=today&/, async route => {
+    await pendingRead;
+    await route.fulfill({ status: 503, json: { error: { message: '暂时无法读取事项。' } } });
+  }, { times: 1 });
+  await page.goto('/');
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '日常', exact: true }).click();
+  const app = page.getByRole('main', { name: '日常' });
+  await expect(app.getByRole('status')).toHaveText('正在读取事项…');
+  failFirstRead();
+  await expect(app.getByRole('alert')).toContainText('暂时无法读取事项。');
+  await app.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(app.getByText('今天还没有事项', { exact: true })).toBeVisible();
+  const input = app.getByRole('textbox', { name: '写下事项' });
+  const sidebar = app.getByRole('complementary', { name: '开发事项' });
+  await expect(sidebar.getByText('暂无开发事项', { exact: false })).toBeVisible();
+  const inputPosition = await input.boundingBox();
+  const sidebarPosition = await sidebar.boundingBox();
+  expect(sidebarPosition!.y).toBeGreaterThan(inputPosition!.y + inputPosition!.height);
+  expect(await app.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  const analyze = app.getByRole('button', { name: '事项分析', exact: true });
+  await expect(analyze.getByText('事项', { exact: true })).toBeHidden();
+  await app.getByRole('button', { name: '输入用法' }).click();
+  const guide = app.getByRole('region', { name: '输入语法' });
+  await expect(guide).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('daily-narrow-guide.png') });
+  await input.click();
+  await expect(guide).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('daily-narrow-empty.png') });
+  await input.fill(`${'检查项目进度'.repeat(16)} #`);
+  const projectMenu = app.getByText('暂无可关联的项目', { exact: true });
+  await expect(projectMenu).toBeInViewport({ ratio: 1 });
+  expect(await app.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('日常可粘贴或选择图片并分析，取消保留草稿，确认后清空', async ({ page, request }, testInfo) => {
+  await resetE2eState(request);
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+  const analysisInputs: { text: string; images: string[] }[] = [];
+  await page.route('**/api/daily/preview', async route => {
+    analysisInputs.push(route.request().postDataJSON());
+    await route.fulfill({ json: { items: [{ ...draft, title: '核对截图', date: dailyDate(new Date(), 'UTC') }] } });
+  });
+  await page.goto('/');
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '日常', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '写下事项' });
+  await input.evaluate((element, base64) => {
+    const clipboardData = new DataTransfer();
+    const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+    clipboardData.items.add(new File([bytes], '剪贴板截图.png', { type: 'image/png' }));
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, png);
+  const images = page.getByRole('group', { name: '已添加的图片' });
+  const pasted = images.getByRole('img', { name: '剪贴板截图.png' });
+  await expect(pasted).toBeVisible();
+  await expect.poll(() => pasted.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
+  expect(analysisInputs).toHaveLength(0);
+  const analyze = page.getByRole('button', { name: '事项分析' });
+  await analyze.click();
+  const preview = page.getByRole('region', { name: '事项分析' });
+  await expect(preview.getByText('核对截图', { exact: true })).toBeVisible();
+  expect(analysisInputs[0]).toMatchObject({ text: '', images: [png] });
+  await preview.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(pasted).toBeVisible();
+  await images.getByRole('button', { name: '移除 剪贴板截图.png' }).click();
+  await expect(analyze).toBeDisabled();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '添加图片' }).click();
+  await (await chooser).setFiles({ name: '会议截图.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(images.getByRole('img', { name: '会议截图.png' })).toBeVisible();
+  await input.fill('整理会议截图中的待办');
+  await page.screenshot({ path: testInfo.outputPath('daily-image-draft.png') });
+  await input.press('Enter');
+  await expect(preview.getByText('核对截图', { exact: true })).toBeVisible();
+  expect(analysisInputs[1]).toMatchObject({ text: '整理会议截图中的待办', images: [png] });
+  await preview.getByRole('button', { name: '添加 1 条' }).click();
+  await expect(page.getByRole('button', { name: '核对截图', exact: true })).toBeVisible();
+  await expect(images).toBeHidden();
+  await expect(input).toHaveValue('');
+});
+
+test('从日常事项打开对应工作区的会话并保留已编辑草稿', async ({ page, request }, testInfo) => {
+  await resetE2eState(request);
+  const project = await request.post(`${api}/projects`, { data: { name: '产品项目' } });
+  expect(project.ok()).toBeTruthy();
+  const { projectId } = (await project.json()).workspace.project;
+  const date = dailyDate(new Date(), 'UTC');
+  const projectTitle = '梳理产品反馈';
+  const developmentTitle = '改进搜索';
+  const original = '客户说很难找到历史记录。';
+  const seeded = await request.post(`${api}/daily`, { data: { kind: 'create', commandId: crypto.randomUUID(), items: [
+    { ...draft, date, title: projectTitle, projectId, source: { label: '粘贴', quote: original } },
+    { ...draft, kind: 'bug', title: developmentTitle },
+  ] } });
+  expect(seeded.ok()).toBeTruthy();
+
+  const openDaily = async () => {
+    await openPanel(page, 'management');
+    await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '日常', exact: true }).click();
+  };
+  await page.goto('/');
+  await openDaily();
+  const create = page.getByRole('button', { name: `新建会话 ${projectTitle}`, exact: true });
+  await create.hover();
+  await expect(create).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: testInfo.outputPath('daily-session-entry.png') });
+  await create.press('Enter');
+  const panel = page.getByRole('region', { name: projectTitle, exact: true });
+  const composer = panel.getByRole('textbox', { name: 'Multivac 草稿' });
+  const prefill = `${projectTitle}\n原话：${original}`;
+  await expect(composer).toHaveValue(prefill);
+  await expect(composer).toBeFocused();
+  await expect.poll(() => composer.evaluate(element => (element as HTMLTextAreaElement).selectionStart)).toBe(prefill.length);
+  await expect(panel.getByText('会话还没有消息', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('daily-session-draft.png') });
+  await ensureWorkspaceRail(page);
+  await expect(currentWorkspaceGroup(page)).toContainText('产品项目');
+  const sessionId = await panel.getAttribute('data-session-id');
+  const saved = page.waitForResponse(response => response.url().endsWith(`/api/sessions/${sessionId}/page-state`) && response.request().method() !== 'GET' && response.ok());
+  await composer.fill('先汇总用户反馈，再看搜索行为。');
+  await saved;
+  await page.reload();
+  await openDaily();
+  await page.getByRole('button', { name: `打开会话 ${projectTitle}`, exact: true }).click();
+  await expect(composer).toHaveValue('先汇总用户反馈，再看搜索行为。');
+  await expect(panel).toHaveAttribute('data-session-id', sessionId!);
+
+  await openDaily();
+  const sidebar = page.getByRole('complementary', { name: '开发事项' });
+  await expect(sidebar.getByRole('button', { name: '转成任务' })).toBeVisible();
+  await sidebar.getByRole('button', { name: '新建会话' }).click();
+  const development = page.getByRole('region', { name: developmentTitle, exact: true });
+  await expect(development.getByRole('textbox', { name: 'Multivac 草稿' })).toHaveValue(developmentTitle);
+  await ensureWorkspaceRail(page);
+  await expect(currentWorkspaceGroup(page)).toContainText('默认工作区');
+});
+
+test('开发事项兼容已有记录，录入 dev 后可转成待启动的项目任务', async ({ page, request }, testInfo) => {
+  await resetE2eState(request);
+  const project = await request.post(`${api}/projects`, { data: { name: 'multivac' } });
+  expect(project.ok()).toBeTruthy();
+  const { projectId } = (await project.json()).workspace.project;
+  const legacy = await request.post(`${api}/daily`, { data: {
+    kind: 'create', commandId: crypto.randomUUID(), items: [{ ...draft, kind: 'bug', title: '历史记录', projectId }],
+  } });
+  expect(legacy.ok()).toBeTruthy();
+  await page.goto('/');
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '日常', exact: true }).click();
+  const sidebar = page.getByRole('complementary', { name: '开发事项' });
+  await expect(sidebar.getByText('历史记录', { exact: true })).toBeVisible();
+  const input = page.getByRole('textbox', { name: '写下事项' });
+  await input.fill('dev: 输入框支持粘贴截图');
+  await input.press('Control+Enter');
+  const unassigned = sidebar.getByRole('region', { name: '未归属' });
+  await expect(unassigned.getByText('输入框支持粘贴截图', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('daily-development.png') });
+  await unassigned.getByRole('button', { name: '转成任务' }).click();
+  const convert = page.getByRole('dialog', { name: '转成任务' });
+  await expect(convert.getByRole('button', { name: '创建任务' })).toBeDisabled();
+  await convert.getByRole('button', { name: '项目：选择项目', exact: true }).click();
+  await convert.getByRole('listbox', { name: '项目' }).getByRole('option', { name: 'multivac', exact: true }).click();
+  await convert.getByRole('button', { name: '创建任务' }).click();
+  await expect(unassigned).toBeHidden();
+  const tasks = (await (await request.get(`${api}/tasks?projectId=${projectId}`)).json()).tasks;
+  expect(tasks).toEqual([expect.objectContaining({ title: '输入框支持粘贴截图', status: 'idle', currentRunId: null })]);
 });

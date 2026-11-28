@@ -8,7 +8,7 @@ import type { McpRepository } from '../../modules/mcp/mcp.js';
 import type { ExecutionDiagnostics } from '../../application/execution-diagnostics.js';
 import type { ModelAccessBackend } from '../../modules/model-settings/model-access.js';
 import type { ModelSettingsCatalogFactory, StoredModelSettingsState } from '../../modules/model-settings/model-settings.js';
-import type { CoordinatorAdapter, CoordinatorToolAuthorizer, CoordinatorProjectFileScope } from '../../modules/sessions/coordinator-adapter.js';
+import type { CoordinatorAdapter, CoordinatorImage, CoordinatorToolAuthorizer, CoordinatorProjectFileScope } from '../../modules/sessions/coordinator-adapter.js';
 import type { ModelUsageRecorder } from '../../modules/usage/model-usage.js';
 import type { MultivacRuntimeConfig } from '../../runtime-config.js';
 import type { MultivacDataPaths } from '../../storage/data-paths.js';
@@ -25,7 +25,7 @@ export interface HarnessRuntime {
   readonly adapter: CoordinatorAdapter;
   readonly modelSettingsCatalog: ModelSettingsCatalogFactory;
   readonly modelAccess: ModelAccessBackend;
-  readonly completeText?: (model: import('@multivac/contracts').CoordinatorModelConfig, instructions: string, text: string, signal: AbortSignal) => Promise<string>;
+  readonly completeText?: (model: import('@multivac/contracts').CoordinatorModelConfig, instructions: string, text: string, signal: AbortSignal, images?: readonly CoordinatorImage[]) => Promise<string>;
   /** 网页私有配置沿用执行器的凭据存储，装配层只依赖工厂端口。 */
   readonly createWebSettingsStore: () => Promise<WebSettingsStore>;
   /** MCP 的私有凭据与受控传输由执行器工厂提供，应用装配不引用具体实现。 */

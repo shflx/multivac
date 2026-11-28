@@ -147,6 +147,8 @@ interface AssistantViewProps {
   onIncomingQuoteHandled?: () => void;
   /** 请求把焦点交给输入区（Multivac 侧栏被明确叫出时）；从 1 起递增，每个新值是一次新的请求。 */
   focusRequest?: number;
+  /** 事项交接时把光标放在可编辑的草稿末尾。 */
+  draftCursorAtEnd?: boolean;
   onManageModels?: () => void;
 }
 
@@ -207,7 +209,7 @@ export function AssistantView({ sessionId = GLOBAL_ASSISTANT_SESSION_ID, ...prop
 function AssistantSessionView({
   session, active = true, variant = 'page', focusOnActivate = variant === 'page',
   mobileTaskPrompts = false, collapseComposer = false, composerLabel = 'Multivac', context = null, allowAgentSelection = false, taskId = null,
-  onHandToMultivac, onDrillDown, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, onManageModels,
+  onHandToMultivac, onDrillDown, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, draftCursorAtEnd = false, onManageModels,
   readCurrentView, sessionContext,
 }: Omit<AssistantViewProps, 'sessionId'> & {
   session: AssistantSession;
@@ -500,11 +502,20 @@ function AssistantSessionView({
   // 外层明确叫出本实例时把焦点交给输入区；会话仍在恢复时等就绪后再交，每次请求只处理一次。
   // 侧栏在首次叫出时才挂载，挂载时带着的请求同样要处理。
   const handledFocusRequestRef = useRef(0);
+  const pendingFocusRef = useRef<{ id: number; cursorAtEnd: boolean } | null>(null);
   useLayoutEffect(() => {
-    if (!focusRequest || focusRequest === handledFocusRequestRef.current || !active || status !== 'ready') return;
-    handledFocusRequestRef.current = focusRequest;
-    composerRef.current?.focus({ preventScroll: true });
-  }, [active, focusRequest, status]);
+    if (focusRequest && focusRequest !== handledFocusRequestRef.current) {
+      pendingFocusRef.current = { id: focusRequest, cursorAtEnd: draftCursorAtEnd };
+    }
+    const request = pendingFocusRef.current;
+    const composer = composerRef.current;
+    if (!active) { pendingFocusRef.current = null; return; }
+    if (!request || status !== 'ready' || !composer || composer.disabled) return;
+    pendingFocusRef.current = null;
+    handledFocusRequestRef.current = request.id;
+    composer.focus({ preventScroll: true });
+    if (request.cursorAtEnd) composer.setSelectionRange(composer.value.length, composer.value.length);
+  }, [active, focusRequest, draftCursorAtEnd, status, modelState.loaded]);
 
   /**
    * 把当前选区（带上所属会话）交给外部动作：交给 Multivac 或深入一层。

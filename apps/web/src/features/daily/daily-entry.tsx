@@ -1,77 +1,361 @@
-import { useRef, useState } from 'react';
-import type { DailyCommand, DailyDraft } from '@multivac/contracts';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Pencil, Plus, Star } from 'lucide-react';
+import { IMAGE_LIMITS, type DailyCommand, type DailyDraft, type DailyImage } from '@multivac/contracts';
+import { ImagePreview } from '../assistant/image-gallery.js';
+import { uploadDailyImage, type DailyAnalysisInput } from './daily-api.js';
+import { DailyImageThumbnail } from './daily-image-thumbnail.js';
+import { DailyPreview } from './daily-preview.js';
 import { DailyFields } from './daily-tags.js';
 import { dayLabel, type DailyProject } from './daily-view.js';
-import { dailyPasteThreshold, parseDaily, parseDailyLines } from './daily-parser.js';
+import { dailyPasteThreshold, parseDaily, parseDailyLines, suggestDailyProjects } from './daily-parser.js';
 import type { DailyMutate } from './daily-row.js';
 
-export function DailyEntry({ today, date, projects, mutate, onSplit }: {
-  today: string; date: string | null; projects: readonly DailyProject[]; mutate: DailyMutate; onSplit?: (text: string) => void;
+export function DailyEntry({ today, date, zone, active, projects, mutate }: {
+  today: string; date: string | null; zone: string; active: boolean; projects: readonly DailyProject[]; mutate: DailyMutate;
 }) {
   const [text, setText] = useState('');
+  const [analysis, setAnalysis] = useState<DailyAnalysisInput | null>(null);
+  const [images, setImages] = useState<{ id: string; file: File; url: string }[]>([]);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const [savingAnalysis, setSavingAnalysis] = useState(false);
   const [patch, setPatch] = useState<Partial<DailyDraft>>({});
   const [editTags, setEditTags] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpId = useId();
+  const help = useRef<HTMLDivElement>(null);
+  const helpTrigger = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef<Extract<DailyCommand, { kind: 'create' }> | null>(null);
+  const uploaded = useRef<{ key: string; images: DailyImage[] } | null>(null);
   const shadow = useRef<HTMLDivElement>(null);
+  const projectAnchor = useRef<HTMLSpanElement>(null);
+  const projectSuggestions = useRef<HTMLDivElement>(null);
+  const entry = useRef<HTMLTextAreaElement>(null);
+  const pendingCaret = useRef<number | null>(null);
+  const projectListId = useId();
+  const [caret, setCaret] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [optionIndex, setOptionIndex] = useState(0);
+  const lines = text.split('\n').length;
+  const multiline = lines > 1;
   const { item: parsed, tokens } = parseDaily(text, today, date, projects);
   const item = { ...parsed, ...patch };
   const project = projects.find(p => p.projectId === item.projectId);
-  const syncScroll = (input: HTMLInputElement) => { if (shadow.current) shadow.current.scrollLeft = input.scrollLeft; };
+  const suggestions = caret !== null && !dismissed && !composing && !busy && !analysis && !multiline && !parsed.projectId
+    ? suggestDailyProjects(text, caret, projects) : null;
+  const activeOption = suggestions?.options[Math.min(optionIndex, suggestions.options.length - 1)];
+  const anchorOffset = suggestions?.start;
+
+  function syncScroll(input: HTMLTextAreaElement) {
+    if (shadow.current) shadow.current.scrollLeft = input.scrollLeft;
+    const anchor = projectAnchor.current;
+    const menu = projectSuggestions.current;
+    if (!anchor || !menu || !input.form) return;
+    const formRect = input.form.getBoundingClientRect();
+    const anchorRect = anchor.getBoundingClientRect();
+    const anchorLeft = Math.max(anchorRect.left, input.getBoundingClientRect().left);
+    const offset = anchorLeft - formRect.left - input.form.clientLeft;
+    const top = anchorRect.bottom - formRect.top - input.form.clientTop + 6;
+    menu.style.setProperty('--daily-project-offset', `${offset}px`);
+    menu.style.setProperty('--daily-project-top', `${top}px`);
+  }
+
+  // 项目候选沿用单行输入的镜像，按实际字形和横向滚动定位到 #。
+  function renderPlainText(start: number, end: number) {
+    if (anchorOffset === undefined || anchorOffset < start || anchorOffset >= end) return text.slice(start, end);
+    return <>{text.slice(start, anchorOffset)}<span ref={projectAnchor}>{text[anchorOffset]}</span>{text.slice(anchorOffset + 1, end)}</>;
+  }
+
+  useLayoutEffect(() => {
+    const input = entry.current;
+    if (anchorOffset === undefined || !input) return;
+    syncScroll(input);
+    const observer = new ResizeObserver(() => syncScroll(input));
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [anchorOffset, text]);
+
+  useLayoutEffect(() => {
+    if (pendingCaret.current === null) return;
+    entry.current?.focus({ preventScroll: true });
+    entry.current?.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    pendingCaret.current = null;
+  }, [text]);
+
+  useEffect(() => {
+    if (!helpOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !help.current?.contains(event.target)) setHelpOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [helpOpen]);
+
+  function updateCaret(input: HTMLTextAreaElement) {
+    const offset = input.selectionStart === input.selectionEnd ? input.selectionEnd : null;
+    if (offset === caret) return;
+    setCaret(offset);
+    setDismissed(false);
+    setOptionIndex(0);
+  }
+
+  function chooseProject(project: DailyProject) {
+    if (!suggestions) return;
+    const rest = text.slice(suggestions.end);
+    const tag = `#${project.name}`;
+    const separator = /^\s/u.test(rest) ? '' : ' ';
+    pendingCaret.current = suggestions.start + tag.length + 1;
+    setText(text.slice(0, suggestions.start) + tag + separator + rest);
+    setPatch(changes => ({ ...changes, projectId: project.projectId }));
+    setDismissed(true);
+  }
+
+  useEffect(() => () => {
+    imagesRef.current.forEach(image => URL.revokeObjectURL(image.url));
+  }, []);
+
+  function addImages(files: File[]) {
+    if (!files.length || busy || savingAnalysis) return;
+    const allFiles = [...images.map(image => image.file), ...files];
+    if (allFiles.length > IMAGE_LIMITS.count || allFiles.reduce((size, file) => size + file.size, 0) > IMAGE_LIMITS.totalBytes) {
+      setError('最多添加 4 张图片，总大小不超过 20 MiB。');
+      return;
+    }
+    if (files.some(file => file.size === 0 || file.size > IMAGE_LIMITS.bytes)) {
+      setError('请添加有效图片，单张不超过 10 MiB。');
+      return;
+    }
+    if (files.some(file => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type))) {
+      setError('支持静态 PNG、JPEG、WebP 和 GIF 图片。');
+      return;
+    }
+    setImages([...images, ...files.map(file => ({ id: crypto.randomUUID(), file, url: URL.createObjectURL(file) }))]);
+    setAnalysis(null);
+    setError('');
+    entry.current?.focus();
+  }
+
+  function removeImage(id: string) {
+    setImages(current => {
+      const removed = current.find(image => image.id === id);
+      if (removed) URL.revokeObjectURL(removed.url);
+      return current.filter(image => image.id !== id);
+    });
+    setPreviewIndex(null);
+    setAnalysis(null);
+    setError('');
+    entry.current?.focus();
+  }
 
   async function create(items: DailyDraft[]) {
     if (busy || !items.length) return;
     if (items.some(item => !item.title || item.title.length > 200)) { setError('请填写 1–200 字的事项标题。'); return; }
     setError('');
-    const command = pending.current && JSON.stringify(pending.current.items) === JSON.stringify(items) ? pending.current
-      : { kind: 'create' as const, commandId: crypto.randomUUID(), items };
-    pending.current = command;
     setBusy(true);
     try {
+      let nextItems = items;
+      if (images.length) {
+        const key = images.map(image => image.id).join(',');
+        const persisted = uploaded.current?.key === key
+          ? uploaded.current.images
+          : await Promise.all(images.map(({ file }) => uploadDailyImage(file)));
+        uploaded.current = { key, images: persisted };
+        nextItems = items.map(item => ({ ...item, images: persisted }));
+      }
+      const command = pending.current && JSON.stringify(pending.current.items) === JSON.stringify(nextItems) ? pending.current
+        : { kind: 'create' as const, commandId: crypto.randomUUID(), items: nextItems };
+      pending.current = command;
       if (await mutate(command)) {
         pending.current = null;
+        uploaded.current = null;
+        imagesRef.current.forEach(image => URL.revokeObjectURL(image.url));
+        setImages([]);
+        setPreviewIndex(null);
         setText(''); setPatch({}); setEditTags(false);
       }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '图片上传失败，请重试。');
     } finally { setBusy(false); }
   }
 
-  return <>
-    <form className="daily-entry" onSubmit={event => { event.preventDefault(); if (text.trim()) void create([item]); }}>
-      <div className="daily-entry-line"><span aria-hidden="true">＋</span>
+  function analyze(text: string) {
+    setError('');
+    setEditTags(false);
+    setHelpOpen(false);
+    setAnalysis({ text: text.trim(), zone, fallbackDate: date, files: images.map(image => image.file) });
+  }
+
+  function closeAnalysis(added: boolean) {
+    if (added) {
+      setText('');
+      imagesRef.current.forEach(image => URL.revokeObjectURL(image.url));
+      setImages([]);
+      setPreviewIndex(null);
+      setPatch({});
+    }
+    setAnalysis(null);
+    entry.current?.focus();
+  }
+
+  const showRecognition = !analysis && !multiline && !!text && (tokens.length > 0 || editTags);
+  const analyzeButton = <button type="button" className="daily-analyze" aria-label="事项分析"
+    disabled={busy || !!analysis || (!text.trim() && !images.length)} onClick={() => analyze(text)}>
+    <span aria-hidden="true">✦</span>
+    <span aria-hidden="true"><span className="daily-analyze-prefix">事项</span>分析</span>
+  </button>;
+
+  return <div className="daily-entry-compose" onKeyDownCapture={event => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || !helpOpen) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setHelpOpen(false);
+    if (document.activeElement !== entry.current) helpTrigger.current?.focus();
+  }}>
+    <form className="daily-entry" onSubmit={event => {
+      event.preventDefault();
+      if (analysis || busy) return;
+      if (text.trim() || images.length) analyze(text);
+    }}>
+      {images.length > 0 && <div className="daily-entry-images" role="group" aria-label="已添加的图片">
+        {images.map(({ id, file, url }, index) => {
+          const name = !file.name || file.name === 'image.png' ? `截图 ${index + 1}` : file.name;
+          return <DailyImageThumbnail key={id} url={url} name={name} disabled={savingAnalysis}
+            onPreview={() => setPreviewIndex(index)} onRemove={() => removeImage(id)} />;
+        })}
+        {images.length < IMAGE_LIMITS.count && <button type="button" className="daily-entry-image-more" aria-label="继续添加图片" title="继续添加图片"
+          disabled={busy || savingAnalysis} onClick={() => imagePicker.current?.click()}>
+          <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>}
+      </div>}
+      <div className="daily-entry-line">
+        <input ref={imagePicker} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif"
+          aria-label="选择图片文件" onChange={event => {
+            addImages(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = '';
+          }} />
+        <button type="button" className="daily-entry-help-trigger daily-entry-image-add" aria-label="添加图片" title="添加图片"
+          disabled={busy || savingAnalysis} onClick={() => imagePicker.current?.click()}>＋</button>
         <div className="daily-entry-text">
-          <div ref={shadow} className="daily-entry-shadow" aria-hidden="true">
-            {tokens.map(({ start, end, kind }, index) => <span key={start}>{text.slice(tokens[index - 1]?.end ?? 0, start)}
-              <mark className={kind}>{text.slice(start, end)}</mark></span>)}{text.slice(tokens.at(-1)?.end ?? 0)}
-          </div>
-          <input aria-label="写下事项" placeholder="写下事项，回车新建；粘贴多行会生成多条"
-            value={text} disabled={busy} onChange={event => {
+          {!multiline && <div ref={shadow} className="daily-entry-shadow" aria-hidden="true">
+            {tokens.map(({ start, end, kind }, index) => <span key={start}>{renderPlainText(tokens[index - 1]?.end ?? 0, start)}
+              <mark className={kind}>{text.slice(start, end)}</mark></span>)}{renderPlainText(tokens.at(-1)?.end ?? 0, text.length)}
+          </div>}
+          <textarea ref={entry} aria-label="写下事项" placeholder={images.length ? '补充一点说明，回车分析，Ctrl+回车直接添加…' : '记一件事，或粘贴文字/图片…'} rows={Math.min(lines, 5)}
+            wrap={multiline ? 'soft' : 'off'} className={multiline ? undefined : 'single-line'}
+            aria-controls={suggestions?.options.length ? projectListId : undefined}
+            aria-activedescendant={activeOption ? `${projectListId}-${activeOption.projectId}` : undefined}
+            value={text} disabled={busy} readOnly={savingAnalysis} onChange={event => {
               setText(event.target.value); setPatch({}); setError('');
-            }} onScroll={event => syncScroll(event.currentTarget)} onSelect={event => syncScroll(event.currentTarget)}
-            onKeyDown={event => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }}
+              setAnalysis(null);
+              updateCaret(event.currentTarget); setDismissed(false); setOptionIndex(0);
+            }} onFocus={event => updateCaret(event.currentTarget)} onBlur={() => setCaret(null)}
+            onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
+            onScroll={event => syncScroll(event.currentTarget)} onSelect={event => {
+              syncScroll(event.currentTarget); updateCaret(event.currentTarget);
+            }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (suggestions && event.key === 'Escape') {
+                event.preventDefault(); event.stopPropagation(); setDismissed(true); return;
+              }
+              if (activeOption && suggestions) {
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  const direction = event.key === 'ArrowDown' ? 1 : -1;
+                  const count = suggestions.options.length;
+                  event.preventDefault();
+                  setOptionIndex((suggestions.options.indexOf(activeOption) + count + direction) % count);
+                  return;
+                }
+                if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+                  event.preventDefault(); chooseProject(activeOption); return;
+                }
+              }
+              if (event.key !== 'Enter' || analysis || busy || event.shiftKey) return;
+              if (event.ctrlKey) {
+                if (!text.trim()) return;
+                event.preventDefault();
+                void create(multiline ? parseDailyLines(text, today, date, projects) : [item]);
+                return;
+              }
+              if (event.metaKey || event.altKey) return;
+              if (multiline && !images.length) return;
+              if (!text.trim() && !images.length) return;
+              event.preventDefault();
+              analyze(text);
+            }}
             onPaste={event => {
-              const paste = event.clipboardData.getData('text/plain').trim();
-              if (onSplit && (paste.length > dailyPasteThreshold || /^[^\n]{1,36}\s\d{1,2}:\d{2}\r?\n/u.test(paste) || paste.split(/\r?\n/u).filter(line => line.trim()).length > 100)) {
-                event.preventDefault(); onSplit(paste);
-              } else if (/[\r\n]/u.test(paste)) {
+              const pastedImages = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
+              if (pastedImages.length) {
+                event.preventDefault();
+                addImages(pastedImages);
+                return;
+              }
+              // 有图片或已在分析时，粘贴文字只更新草稿。
+              if (analysis || images.length) return;
+              const original = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+              const paste = original.trim();
+              if (paste.length > dailyPasteThreshold || /^[^\n]{1,36}\s\d{1,2}:\d{2}\n/u.test(paste) || paste.split('\n').filter(line => line.trim()).length > 100) {
+                event.preventDefault(); setText(original); setPatch({}); analyze(paste);
+              } else if (paste.includes('\n')) {
                 event.preventDefault(); void create(parseDailyLines(paste, today, date, projects));
               }
             }} />
         </div>
+        <div ref={help} className="daily-entry-help">
+          <button ref={helpTrigger} type="button" className="daily-entry-help-trigger" aria-label="输入用法"
+            aria-expanded={helpOpen} aria-controls={helpOpen ? helpId : undefined} onClick={() => setHelpOpen(open => !open)}>?</button>
+          {helpOpen && <section id={helpId} className="daily-entry-help-popup" aria-label="输入语法">
+            <dl>
+              <dt>时间</dt><dd><mark className="time">明天 10:30</mark> 开评审会</dd>
+              <dt>重点</dt><dd>交水费 <mark className="important">!</mark></dd>
+              <dt>开发</dt><dd><mark className="kind">dev:</mark> 输入框支持粘贴截图</dd>
+              <dt>项目</dt><dd>输入 <mark className="projectId">#</mark> 选择项目</dd>
+            </dl>
+            <ul className="daily-help-shortcuts">
+              <li><kbd>↵</kbd><span>智能分析并整理</span></li>
+              <li><kbd>Ctrl+↵</kbd><span>直接添加为事项</span></li>
+              <li><kbd>粘贴 / ＋</kbd><span>导入长文本或图片</span></li>
+            </ul>
+          </section>}
+        </div>
+        {analyzeButton}
       </div>
-      {!!text && (tokens.length > 0 || editTags) && <div className="daily-recognition">
+      {showRecognition && <div className="daily-recognition">
         <span>识别为</span>
         {(item.date || item.time) && <button type="button" className="daily-tag time" onClick={() => setEditTags(!editTags)}>{item.date && dayLabel(item.date, today).split(' · ')[0]} {item.time}</button>}
-        {item.important && <button type="button" className="daily-tag important" onClick={() => setEditTags(!editTags)}>★ 重点</button>}
-        {item.kind === 'bug' && <button type="button" className="daily-tag" onClick={() => setEditTags(!editTags)}>bug</button>}
+        {item.important && <button type="button" className="daily-tag important" onClick={() => setEditTags(!editTags)}><Star size={11} aria-hidden="true" />重点</button>}
+        {item.kind === 'bug' && <button type="button" className="daily-tag" onClick={() => setEditTags(!editTags)}>开发事项</button>}
         {project && <button type="button" className="daily-tag project" onClick={() => setEditTags(!editTags)}>{project.name}</button>}
-        <span className="daily-recognition-help"><kbd>↵</kbd> 添加 · 点标签修改</span>
+        <span className="daily-recognition-actions">
+          <span className="daily-recognition-help"><kbd>Ctrl+↵</kbd> 直接添加</span>
+          <button type="button" className="daily-recognition-edit" aria-label={editTags ? '收起属性编辑' : '修改识别属性'}
+            title={editTags ? '收起属性编辑' : '修改识别属性'} aria-expanded={editTags} onClick={() => setEditTags(!editTags)}>
+            <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </span>
       </div>}
-      {!!text && editTags && <DailyFields item={item} projects={projects} today={today} kind onChange={changes => setPatch({ ...patch, ...changes })} />}
+      {!!text && !multiline && editTags && <DailyFields item={item} projects={projects} today={today} kind onChange={changes => setPatch({ ...patch, ...changes })} />}
+      {suggestions && <div ref={projectSuggestions} className="daily-project-suggestions">
+        {suggestions.options.length ? <div role="listbox" id={projectListId} aria-label="关联项目候选">
+          {suggestions.options.map((candidate, index) => <button key={candidate.projectId} id={`${projectListId}-${candidate.projectId}`} type="button"
+            tabIndex={-1} role="option" aria-selected={candidate === activeOption}
+            className={`task-filter-option${candidate === activeOption ? ' selected' : ''}`}
+            onMouseDown={event => event.preventDefault()} onMouseEnter={() => setOptionIndex(index)} onClick={() => chooseProject(candidate)}>
+            <span>{candidate.name}</span>
+          </button>)}
+        </div> : <p role="status">{projects.length ? '没有匹配的项目' : '暂无可关联的项目'}</p>}
+      </div>}
     </form>
     {error && <p role="alert">{error}</p>}
-    <p className="daily-hint">时间如 <code>3点</code>、<code>明天 10:30</code>，<code>!</code> 标重点，<code>bug：</code> 记 bug，<code>#项目</code> 归属。
-      {onSplit && <>粘贴长段文字后先预览。{text.trim() && <button type="button" onClick={() => onSplit(text)}>拆分粘贴内容</button>}</>}
-    </p>
-  </>;
+    {active && analysis && <DailyPreview input={analysis} today={today} projects={projects} mutate={mutate}
+      saving={savingAnalysis} onSavingChange={setSavingAnalysis} onClose={closeAnalysis} />}
+    {previewIndex !== null && previewIndex < images.length && <ImagePreview
+      sources={images.map(image => ({ url: image.url, alt: image.file.name || '剪贴板图片' }))}
+      start={previewIndex} close={() => setPreviewIndex(null)} />}
+  </div>;
 }

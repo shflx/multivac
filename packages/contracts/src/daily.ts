@@ -1,11 +1,29 @@
 import { Type, type Static } from 'typebox';
+import { IMAGE_LIMITS, ImageAttachmentSchema } from './images.js';
+import { WorkspaceSessionSchema } from './workspace-session.js';
 
 const id = Type.String({ minLength: 1, maxLength: 128 });
 const day = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 const time = Type.String({ pattern: '^(?:[01]\\d|2[0-3]):[0-5]\\d$' });
 const nullable = <T extends Parameters<typeof Type.Optional>[0]>(schema: T) => Type.Union([schema, Type.Null()]);
+export const DailyImageSchema = Type.Object({
+  id,
+  name: Type.String({ minLength: 1, maxLength: 200 }),
+  mimeType: Type.String({ minLength: 1, maxLength: 64 }),
+  bytes: Type.Integer({ minimum: 1 }),
+}, { additionalProperties: false });
+export type DailyImage = Static<typeof DailyImageSchema>;
+export function dailyImageUrl(imageId: string): string {
+  return `/api/daily/images/${encodeURIComponent(imageId)}`;
+}
+export const DailyImageUploadSchema = Type.Object({
+  name: Type.String({ minLength: 1, maxLength: 200 }),
+  data: Type.String({ minLength: 4, maxLength: 4 * Math.ceil(IMAGE_LIMITS.bytes / 3) }),
+}, { additionalProperties: false });
+export type DailyImageUpload = Static<typeof DailyImageUploadSchema>;
 const fields = {
   title: Type.String({ minLength: 1, maxLength: 200 }),
+  // bug 是开发事项沿用的存储及接口值，兼容已有记录。
   kind: Type.Union([Type.Literal('item'), Type.Literal('bug')]),
   date: nullable(day),
   time: nullable(time),
@@ -13,11 +31,13 @@ const fields = {
   important: Type.Boolean(),
   projectId: nullable(id),
   source: nullable(Type.Object({ label: Type.String({ minLength: 1, maxLength: 24 }), quote: Type.String({ minLength: 1, maxLength: 12000 }) }, { additionalProperties: false })),
+  images: Type.Optional(Type.Array(DailyImageSchema, { maxItems: IMAGE_LIMITS.count })),
 };
 export const DailyDraftSchema = Type.Object(fields, { additionalProperties: false });
 export const DailyItemSchema = Type.Object({
   ...fields, id, revision: Type.Integer({ minimum: 1 }), position: Type.Integer(),
   createdAt: Type.String(), completedAt: nullable(Type.String()), taskId: nullable(id),
+  sessionId: Type.Optional(id),
 });
 export type DailyDraft = Static<typeof DailyDraftSchema>;
 export type DailyItem = Static<typeof DailyItemSchema>;
@@ -52,15 +72,24 @@ export function validDailyDate(date: string): boolean {
 }
 
 export const DailyPreviewInputSchema = Type.Object({
-  text: Type.String({ minLength: 1, maxLength: 12000 }), zone: Type.String({ minLength: 1, maxLength: 100 }),
+  text: Type.String({ maxLength: 12000 }), zone: Type.String({ minLength: 1, maxLength: 100 }),
   fallbackDate: nullable(day),
+  images: Type.Optional(Type.Array(Type.String({ minLength: 4, maxLength: 4 * Math.ceil(IMAGE_LIMITS.bytes / 3) }),
+    { minItems: 1, maxItems: IMAGE_LIMITS.count })),
 }, { additionalProperties: false });
 export const DailyPreviewSchema = Type.Object({ items: Type.Array(DailyDraftSchema, { maxItems: 50 }) });
 export type DailyPreviewInput = Static<typeof DailyPreviewInputSchema>;
 export const DailyModelItemsSchema = Type.Array(Type.Object({
   title: fields.title, kind: fields.kind, date: fields.date, time: fields.time, deadline: fields.deadline,
-  important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: Type.String({ minLength: 1, maxLength: 12000 }),
+  important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: nullable(Type.String({ minLength: 1, maxLength: 12000 })),
 }, { additionalProperties: false }), { maxItems: 50 });
+
+export const DailyOpenSessionSchema = Type.Object({ id, revision: version.revision }, { additionalProperties: false });
+/** images 只在首次写入草稿时返回：事项图片已复制为该会话的草稿图片，由界面放进输入框。 */
+export const DailyOpenSessionResultSchema = Type.Object({
+  session: WorkspaceSessionSchema,
+  images: Type.Array(Type.Object({ name: Type.String(), image: ImageAttachmentSchema }), { maxItems: IMAGE_LIMITS.count }),
+});
 
 export const DailyConvertSchema = Type.Object({ ...version, projectId: id, title: fields.title }, { additionalProperties: false });
 export type DailyConvert = Static<typeof DailyConvertSchema>;

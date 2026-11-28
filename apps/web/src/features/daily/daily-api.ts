@@ -1,4 +1,4 @@
-import { DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
+import { DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
 
 const errors: JsonRequestErrors = {
@@ -21,13 +21,48 @@ export function dailyCommand(command: DailyCommand) {
   }, errors);
 }
 
-export function dailyPreview(input: DailyPreviewInput, signal: AbortSignal) {
-  return requestJson('/api/daily/preview', DailyPreviewSchema, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal,
+export type DailyAnalysisInput = Omit<DailyPreviewInput, 'images'> & { files: readonly File[] };
+
+function encodeImage(file: File, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    const abort = () => reader.abort();
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1]!);
+    reader.onerror = () => reject(new Error('无法读取图片，请重新选择。'));
+    reader.onabort = () => reject(signal?.reason);
+    reader.onloadend = () => signal?.removeEventListener('abort', abort);
+    reader.readAsDataURL(file);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+export async function uploadDailyImage(file: File, signal?: AbortSignal): Promise<DailyImage> {
+  const data = await encodeImage(file, signal);
+  signal?.throwIfAborted();
+  return requestJson('/api/daily/images', DailyImageSchema, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: file.name || 'image.png', data }),
+    ...(signal ? { signal } : {}),
   }, errors);
 }
 
-export function convertDailyBug(input: DailyConvert) {
+export async function dailyPreview({ files, ...input }: DailyAnalysisInput, signal: AbortSignal) {
+  const images = await Promise.all(files.map(file => encodeImage(file, signal)));
+  signal.throwIfAborted();
+  return requestJson('/api/daily/preview', DailyPreviewSchema, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(images.length ? { ...input, images } : input), signal,
+  }, errors);
+}
+
+export function openDailySession({ id, revision }: DailyItem) {
+  return requestJson('/api/daily/session', DailyOpenSessionResultSchema, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, revision }),
+  }, errors);
+}
+
+export function convertDailyDevelopment(input: DailyConvert) {
   return requestJson('/api/daily/convert', DailyReceiptSchema, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
   }, errors);

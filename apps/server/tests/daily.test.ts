@@ -40,7 +40,9 @@ test('命令重放只写入一次，旧修订返回当前事项', () => {
 });
 
 test('远程入口不开放日常接口', () => {
-  for (const method of ['GET', 'POST']) assert.equal(remoteRouteAllowed(method, '/api/daily'), false);
+  for (const path of ['/api/daily', '/api/daily/session']) {
+    for (const method of ['GET', 'POST']) assert.equal(remoteRouteAllowed(method, path), false);
+  }
 });
 
 test('拖动后保留新日期和完成前的顺序，取消完成后恢复视图归属', () => {

@@ -108,6 +108,7 @@ import { AssistantTurnCommandServiceError } from '../application/assistant-turn-
 import { noteRuntimeConfig, noteSessionPolicy, readingRuntimeConfig, readingSessionPolicy, taskSessionPolicy, workSessionPolicy, type SessionPolicy } from '../application/session-policies.js';
 import { previewWorkSessionAgent, resolveWorkSessionAgent } from '../application/work-session-agent.js';
 import { DailyPreview } from '../modules/daily/preview.js';
+import { DailyImageService } from '../modules/daily/daily-images.js';
 import { createNewSessionRuntimeConfigResolver } from '../application/new-session-runtime-config.js';
 import { AgentService, AgentServiceError } from '../application/agent-service.js';
 import { readWorkingDirectoryAgentsFile, renderTaskConventions, taskAgentRuntimeConfig } from '../application/task-agent-runtime.js';
@@ -1530,11 +1531,12 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     webRoot: fileURLToPath(new URL('../../../web/dist/', import.meta.url)),
     reading: readingService,
     daily: store.daily,
-    dailyPreview: new DailyPreview(async (instructions, text, signal) => {
+    dailyImages: new DailyImageService(store.daily, join(paths.dataDir, 'daily-images')),
+    dailyPreview: new DailyPreview(async (instructions, text, signal, images) => {
       if (!harness.completeText) throw new Error('没有可用的模型执行器。');
       const { model } = await createNewSessionRuntimeConfigResolver(modelSettingsService, baseRuntimeConfig)();
       signal.throwIfAborted();
-      return harness.completeText(model, instructions, text, signal);
+      return harness.completeText(model, instructions, text, signal, images);
     }, () => projectService.listProjects().projects),
     notes: notesService,
     noteSecurity,

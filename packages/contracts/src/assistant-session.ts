@@ -145,7 +145,7 @@ export const ASSISTANT_TOOL_INPUT_MAX_BYTES = 1024;
 export const ASSISTANT_THINKING_DELTA_MAX_BYTES = 4 * 1024;
 export const ASSISTANT_THINKING_TRACE_MAX_BYTES = 32 * 1024;
 
-function truncateUtf8(value: string, maxBytes: number): { text: string; truncated: boolean } {
+export function truncateUtf8(value: string, maxBytes: number): { text: string; truncated: boolean } {
   const bytes = new TextEncoder().encode(value);
   if (bytes.length <= maxBytes) {
     return { text: value, truncated: false };

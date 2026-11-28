@@ -278,6 +278,18 @@ export class WorkspaceSessionService {
     return record;
   }
 
+  /** 打开事项关联的工作会话。改名或归入项目后，以会话的当前记录为准。 */
+  /** seeded 表示本次写入了初始草稿；之后打开不再覆盖用户的草稿。 */
+  openWithDraft(input: CreateSessionInput, draft: string, origin: WorkbenchChangeOrigin): Promise<{ session: WorkspaceSession; seeded: boolean }> {
+    const existing = this.options.repository.get(input.sessionId);
+    if (existing?.archivedAt) {
+      throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '关联会话已归档，请先在归档页恢复。');
+    }
+    const target = existing ? { sessionId: existing.sessionId, title: existing.title, workspaceId: existing.workspaceId } : input;
+    const fresh = (this.options.pageStateRepository?.get(input.sessionId).revision ?? 0) === 0;
+    return this.create(target, origin, draft).then(result => ({ session: result.session, seeded: fresh }));
+  }
+
   /**
    * 新建工作会话。sessionId 由客户端生成并作为幂等键：
    * 同 id 同标题（同工作区、同父会话）的重试返回既有会话，否则判为冲突。
@@ -291,6 +303,7 @@ export class WorkspaceSessionService {
   create(
     input: CreateSessionInput,
     origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN,
+    initialDraft?: string,
   ): Promise<{ session: WorkspaceSession; created: boolean }> {
     const title = normalizeWorkspaceSessionTitle(input.title);
     if (!title) {
@@ -301,7 +314,7 @@ export class WorkspaceSessionService {
     }
     const pending = this.creating.get(input.sessionId);
     if (pending) return pending;
-    const creation = this.createOnce(input.sessionId, title, input.workspaceId, input.parent).then((result) => {
+    const creation = this.createOnce(input.sessionId, title, input.workspaceId, input.parent, initialDraft).then((result) => {
       // 只有真正新建时发布；同 id 的重放返回既有会话，不再发布。
       if (result.created) this.sessionChanged('created', result.session, origin);
       return result;
@@ -624,17 +637,20 @@ export class WorkspaceSessionService {
     title: string,
     requestedWorkspaceId: string | undefined,
     parent: CreateSessionInput['parent'],
+    initialDraft?: string,
   ): Promise<{ session: WorkspaceSession; created: boolean }> {
     const existing = this.options.repository.get(sessionId);
     if (existing) {
       const session = this.replayCreate(existing, title, requestedWorkspaceId, parent?.sessionId);
-      // 崩溃或初始化失败留下的子会话沿用第一次保存的快照，不能重新读取父会话或全局默认。
-      if (existing.initialModel && !existing.runtimeSessionRef) {
+      // 崩溃或初始化失败留下的会话继续使用已保存的会话记录。
+      if ((existing.initialModel || initialDraft !== undefined) && !existing.runtimeSessionRef) {
         this.options.workingDirectories.ensure(requireWorkingDirectory(existing));
         await this.initializeCreatedSession(existing);
+        this.seedInitialDraft(sessionId, initialDraft);
         if (parent?.quote && existing.origin) this.seedOriginQuote(sessionId, parent.sessionId, parent.quote, existing.origin);
         return { session: this.publicSession(this.options.repository.get(sessionId) ?? existing), created: true };
       }
+      this.seedInitialDraft(sessionId, initialDraft);
       return { session, created: false };
     }
 
@@ -677,6 +693,7 @@ export class WorkspaceSessionService {
     try {
       this.options.workingDirectories.ensure(workingDirectory);
       await this.initializeCreatedSession(record);
+      this.seedInitialDraft(sessionId, initialDraft);
     } catch (error) {
       // 子会话保留创建快照供修复／重启后重试；普通顶层会话仍回收未绑定的半成品。
       this.options.runtimes.release(sessionId);
@@ -685,6 +702,14 @@ export class WorkspaceSessionService {
     }
     if (parent?.quote && origin) this.seedOriginQuote(sessionId, parent.sessionId, parent.quote, origin);
     return { session: this.publicSession(this.options.repository.get(sessionId) ?? record), created: true };
+  }
+
+  private seedInitialDraft(sessionId: string, draft: string | undefined): void {
+    const repository = this.options.pageStateRepository;
+    if (draft === undefined || !repository) return;
+    const state = repository.get(sessionId);
+    // 重试只补种缺失的草稿。用户编辑或清空后，页面状态也会保留版本。
+    if (state.revision === 0) repository.save(sessionId, { ...state, draft });
   }
 
   private async initializeCreatedSession(record: SessionRecord): Promise<void> {

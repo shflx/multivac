@@ -32,7 +32,7 @@ export const createPiHarness: HarnessFactory = (context) => {
       bashProcesses: context.bashProcesses,
     }),
     modelSettingsCatalog: new PiModelSettingsCatalogFactory({ candidateRoot: paths.modelCandidateDir, authPath: piPaths.authPath }),
-    completeText: (model, instructions, text, signal) => completePiText(model, instructions, text, signal, { ...piPaths, temporaryRoot: paths.modelCandidateDir }),
+    completeText: (model, instructions, text, signal, images) => completePiText(model, instructions, text, signal, { ...piPaths, temporaryRoot: paths.modelCandidateDir }, images),
     modelAccess: new PiModelAccessBackend({ authPath: piPaths.authPath, temporaryRoot: paths.modelCandidateDir }),
     createMcpCredentialVault: () => createMcpCredentialVault(context.paths.mcpCredentialPath, context.instance.instanceId),
     createMcpWires: mcpWireFactory,

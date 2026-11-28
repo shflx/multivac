@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { TaskService } from '../src/application/task-service.js';
+import { DailyImageService } from '../src/modules/daily/daily-images.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { createDailyRequestHandler } from '../src/adapters/http/daily-routes.js';
+import { ImageService } from '../src/application/image-service.js';
 
 test('转换与任务创建共同回滚，原命令重放只返回一个未启动任务', async () => {
   const root = await mkdtemp(join(tmpdir(), 'daily-convert-'));
@@ -35,12 +41,110 @@ test('转换与任务创建共同回滚，原命令重放只返回一个未启�
     assert.equal(task.status, 'idle');
     assert.equal(task.currentRunId, null);
     assert.equal(task.projectId, projectId);
-    assert.match(task.goal, /微信[\s\S]*空行全没了/u);
+    assert.equal(task.goal, '空行丢失\n\n原话：空行全没了');
     assert.equal(store.daily.list('bugs', 'UTC', 0, 50).total, 0);
     assert.equal(store.daily.list('done', 'UTC', 0, 50).total, 1);
     assert.equal(remoteRouteAllowed('POST', '/api/daily/convert'), false);
   } finally {
     injector.close(); store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// 1x1 透明 PNG，用于验证日常图片存储与事项绑定。
+const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+test('日常与开发事项均可附带图片，上传去重且编辑时保留图片', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'daily-images-'));
+  const store = new SqliteAssistantStore(join(root, 'store.sqlite'));
+  const images = new DailyImageService(store.daily, join(root, 'daily-images'));
+  try {
+    const first = await images.upload('截图.png', TINY_PNG);
+    const duplicate = await images.upload('重命名截图.png', TINY_PNG);
+    assert.equal(first.id, duplicate.id);
+    assert.equal(first.mimeType, 'image/png');
+    assert.equal(duplicate.name, '重命名截图.png');
+
+    const loaded = await images.read(first.id);
+    assert.equal(loaded.image.mimeType, 'image/png');
+    assert.deepEqual(loaded.data, Buffer.from(TINY_PNG, 'base64'));
+
+    const created = store.daily.command({
+      kind: 'create',
+      commandId: 'with-images',
+      items: [
+        { kind: 'item', title: '核对发票', date: '2026-11-28', time: null, deadline: null, important: false, projectId: null, images: [first] },
+        { kind: 'bug', title: '修复弹窗遮挡', date: null, time: null, deadline: null, important: false, projectId: null, images: [first] },
+      ],
+    }).items;
+    assert.equal(created.length, 2);
+    assert.deepEqual(created[0]?.images, [first]);
+    assert.deepEqual(created[1]?.images, [first]);
+
+    assert.equal(remoteRouteAllowed('POST', '/api/daily/images'), false);
+    assert.equal(remoteRouteAllowed('GET', `/api/daily/images/${first.id}`), false);
+  } finally {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('事项图片随新建会话进入草稿图片，随转任务成为任务附件', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'daily-image-handoff-'));
+  const store = new SqliteAssistantStore(join(root, 'store.sqlite'));
+  const dailyImages = new DailyImageService(store.daily, join(root, 'daily-images'));
+  const sessionImages = new ImageService(store.images, join(root, 'images'), () => {});
+  const projectId = 'project-1';
+  store.projects.create({ projectId, name: 'multivac', defaultConstraints: '', createdAt: new Date().toISOString(), directories: [{ kind: 'managed', path: root }] });
+  const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: id => assert.equal(id, projectId) });
+  // 首次打开写入草稿，之后打开以用户草稿为准。
+  let opens = 0;
+  const sessions = { openWithDraft: async (input: { sessionId: string; title: string }) => ({
+    session: { sessionId: input.sessionId, title: input.title, workspaceId: 'default' }, seeded: opens++ === 0,
+  }) };
+  const uploaded: { taskId: string; name: string; data: Buffer }[] = [];
+  const taskAttachments = {
+    list: ({ taskId }: { taskId: string }) => uploaded.filter(item => item.taskId === taskId).map(item => ({ sha256: createHash('sha256').update(item.data).digest('hex') })),
+    upload: async ({ taskId }: { taskId: string }, _id: string, name: string, data: Buffer) => { uploaded.push({ taskId, name, data }); },
+  };
+  const handler = createDailyRequestHandler(store.daily, undefined, tasks, sessions as never, dailyImages, taskAttachments as never, sessionImages);
+  const server = createServer((req, res) => { void handler(req, res).catch(() => { res.writeHead(500).end(); }); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/daily${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json() as Promise<any>;
+  };
+  try {
+    const image = await dailyImages.upload('界面截图.png', TINY_PNG);
+    const [item, bug] = store.daily.command({ kind: 'create', commandId: 'handoff', items: [
+      { kind: 'item', title: '看截图讨论', date: null, time: null, deadline: null, important: false, projectId: null, source: null, images: [image] },
+      { kind: 'bug', title: '修复截图里的错位', date: null, time: null, deadline: null, important: false, projectId: null, source: null, images: [image] },
+    ] }).items;
+    assert.ok(item && bug);
+
+    const opened = await post('/session', { id: item.id, revision: item.revision });
+    assert.equal(opened.images.length, 1);
+    assert.equal(opened.images[0].name, '界面截图.png');
+    assert.equal(opened.images[0].image.sessionId, opened.session.sessionId);
+    const copied = await sessionImages.read(opened.session.sessionId, opened.images[0].image.id);
+    assert.deepEqual(copied.data, Buffer.from(TINY_PNG, 'base64'));
+    const reopened = await post('/session', { id: item.id, revision: item.revision });
+    assert.equal(reopened.session.sessionId, opened.session.sessionId);
+    assert.deepEqual(reopened.images, []);
+
+    const receipt = await post('/convert', { commandId: 'convert-with-image', id: bug.id, revision: bug.revision, title: '修复截图里的错位', projectId });
+    const taskId = receipt.items[0].taskId;
+    assert.equal(uploaded.length, 1);
+    assert.equal(uploaded[0]?.taskId, taskId);
+    assert.equal(uploaded[0]?.name, '界面截图.png');
+    assert.deepEqual(uploaded[0]?.data, Buffer.from(TINY_PNG, 'base64'));
+    await post('/convert', { commandId: 'convert-with-image', id: bug.id, revision: bug.revision, title: '修复截图里的错位', projectId });
+    assert.equal(uploaded.length, 1);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    store.close();
     await rm(root, { recursive: true, force: true });
   }
 });

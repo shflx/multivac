@@ -38,6 +38,7 @@ export interface WorkspaceOpenRequest {
   workspaceId: string;
   sessionId: string | null;
   layout: 'focus' | 'keep' | 'navigate';
+  draftCursorAtEnd?: boolean;
 }
 
 /**

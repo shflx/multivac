@@ -1,7 +1,7 @@
 import type { TaskService } from '../../application/task-service.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyDraft, type DailyItem, type DailyView } from '@multivac/contracts';
+import { dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyDraft, type DailyImage, type DailyItem, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 
@@ -13,6 +13,12 @@ export const DAILY_MIGRATION = `
   CREATE INDEX IF NOT EXISTS app_daily_view ON app_daily_item (completed_at, kind, date, position);
   CREATE TABLE IF NOT EXISTS app_daily_command (
     id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, receipt TEXT NOT NULL
+  );
+`;
+
+export const DAILY_IMAGE_MIGRATION = `
+  CREATE TABLE IF NOT EXISTS app_daily_image (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, mime_type TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL
   );
 `;
 
@@ -52,6 +58,17 @@ export class DailyRepository {
     const item = JSON.parse(String(row.data)) as DailyItem;
     if (item.revision !== revision) throw new DailyError('事项已更新，请核对最新内容。', 409, item);
     return item;
+  }
+
+  reserveSession(id: string, revision: number): DailyItem & { sessionId: string } {
+    return runInTransaction(this.db, () => {
+      const item = this.require(id, revision);
+      if (item.sessionId) return { ...item, sessionId: item.sessionId };
+      // 在异步创建前保存身份，重试和不同窗口始终使用同一个会话 ID。
+      const linked = { ...item, sessionId: randomUUID() };
+      this.save(linked);
+      return linked;
+    });
   }
 
   private save(item: DailyItem): DailyItem {
@@ -103,16 +120,16 @@ export class DailyRepository {
     const fingerprint = jsonSha256Fingerprint(['convert', input]);
     const replay = this.replay(input.commandId, fingerprint);
     if (replay) return replay;
-    const bug = this.require(input.id, input.revision);
-    if (bug.kind !== 'bug' || bug.completedAt || bug.taskId) throw new DailyError('只可转换未完成的 bug。', 409, bug);
+    const item = this.require(input.id, input.revision);
+    if (item.kind !== 'bug' || item.completedAt || item.taskId) throw new DailyError('只可转换未完成的开发事项。', 409, item);
     const title = input.title.trim();
     if (!title) throw new DailyError('请输入任务标题。');
-    const source = bug.source ?? { label: '自己记录', quote: bug.title };
-    const goal = `${bug.title}\n\n来源：${source.label} · ${bug.createdAt}\n原话：${source.quote}`;
-    const taskCommandId = `daily-${jsonSha256Fingerprint([bug.id, input.commandId])}`;
-    // 两张表共用 SQLite 事务。任务创建失败时，bug 和命令回执一起回滚。
+    const quote = item.source?.quote;
+    const goal = quote && quote !== item.title ? `${item.title}\n\n原话：${quote}` : item.title;
+    const taskCommandId = `daily-${jsonSha256Fingerprint([item.id, input.commandId])}`;
+    // 两张表共用 SQLite 事务。任务创建失败时，开发事项和命令回执一起回滚。
     tasks.create({ commandId: taskCommandId, title, goal, projectId: input.projectId }, undefined, undefined, task => {
-      const current = this.require(bug.id, input.revision);
+      const current = this.require(item.id, input.revision);
       const converted = this.save({ ...current, projectId: input.projectId, completedAt: this.now().toISOString(), taskId: task.taskId, revision: current.revision + 1 });
       this.record(input.commandId, fingerprint, [converted]);
     });
@@ -128,8 +145,19 @@ export class DailyRepository {
     });
   }
 
+  getImage(id: string): DailyImage | null {
+    const row = this.db.prepare('SELECT id, name, mime_type, bytes FROM app_daily_image WHERE id = ?').get(id);
+    return row ? { id: String(row.id), name: String(row.name), mimeType: String(row.mime_type), bytes: Number(row.bytes) } : null;
+  }
+
+  saveImage(image: DailyImage, createdAt: string): void {
+    this.db.prepare(
+      'INSERT OR IGNORE INTO app_daily_image (id, name, mime_type, bytes, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(image.id, image.name, image.mimeType, image.bytes, createdAt);
+  }
+
   resetForTest(): void {
-    runInTransaction(this.db, () => this.db.exec('DELETE FROM app_daily_command; DELETE FROM app_daily_item;'));
+    runInTransaction(this.db, () => this.db.exec('DELETE FROM app_daily_command; DELETE FROM app_daily_item; DELETE FROM app_daily_image;'));
   }
 
   private apply(input: DailyCommand): DailyItem[] {
@@ -140,7 +168,7 @@ export class DailyRepository {
         position: start + index, createdAt: now, completedAt: null, taskId: null }));
     }
     const current = this.require(input.id, input.revision);
-    if (current.taskId && input.kind !== 'delete') throw new DailyError('该 bug 已转成任务。', 409, current);
+    if (current.taskId && input.kind !== 'delete') throw new DailyError('该开发事项已转成任务。', 409, current);
     const item = { ...current, revision: current.revision + 1 };
     switch (input.kind) {
       case 'edit': return [this.save({ ...item, ...this.validate(input.item) })];

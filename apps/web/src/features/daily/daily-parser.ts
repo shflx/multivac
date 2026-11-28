@@ -3,7 +3,21 @@ import type { DailyProject } from './daily-view.js';
 
 export type DailyToken = { start: number; end: number; kind: 'date' | 'time' | 'important' | 'projectId' | 'kind' };
 const weekdays = '日一二三四五六';
-const hourPattern = /^(?:(上午|早上|中午|下午|晚上)\s*)?(\d{1,2})(?:[:：](\d{2})|点(?:(\d{1,2})分?|半)?)(?=\s|$|[!！#])/u;
+const hourPattern = /^(?:(上午|早上|中午|下午|晚上)\s*)?(\d{1,2})(?:[:：](\d{2})|点(?:(\d{1,2})分?|半)?)(?=\s|$|[!！#＃])/u;
+
+export function suggestDailyProjects(text: string, caret: number, projects: readonly DailyProject[]) {
+  const fragment = /(?:^|\s)[#＃]([^\s#＃!！]*)$/u.exec(text.slice(0, caret));
+  if (!fragment) return null;
+  const keyword = fragment[1]!;
+  const query = keyword.toLowerCase();
+  const start = caret - keyword.length - 1;
+  const suffix = /^[^\s#＃!！]*/u.exec(text.slice(caret))![0];
+  const matches = projects.filter(project => project.name.toLowerCase().includes(query));
+  const startsWithQuery = (project: DailyProject) => project.name.toLowerCase().startsWith(query);
+  // 先显示前缀匹配，再显示名称中包含关键词的项目，同组沿用项目列表顺序。
+  const options = [...matches.filter(startsWithQuery), ...matches.filter(project => !startsWithQuery(project))].slice(0, 6);
+  return { start, end: caret + suffix.length, options };
+}
 
 export function parseDaily(text: string, today: string, defaultDate: string | null, projects: readonly DailyProject[]) {
   const item: DailyDraft = { title: '', kind: 'item', date: defaultDate, time: null, deadline: null, important: false, projectId: null, source: null };
@@ -12,12 +26,12 @@ export function parseDaily(text: string, today: string, defaultDate: string | nu
     tokens.push({ start, end: start + token.length, kind });
   }
 
-  const bug = /^(\s*)(bug[:：])\s*/iu.exec(text);
-  if (bug) { item.kind = 'bug'; add(bug[1]!.length, bug[2]!, 'kind'); }
-  for (const match of text.matchAll(/(?:^|\s)#/gu)) {
+  const development = /^(\s*)(dev[:：])\s*/iu.exec(text);
+  if (development) { item.kind = 'bug'; add(development[1]!.length, development[2]!, 'kind'); }
+  for (const match of text.matchAll(/(?:^|\s)[#＃]/gu)) {
     const start = match.index + match[0].length - 1;
     const remaining = text.slice(start + 1).toLowerCase();
-    const matches = projects.filter(({ name }) => remaining.startsWith(name.toLowerCase()) && /^(?:[\s!！#]|$)/u.test(remaining.slice(name.length)))
+    const matches = projects.filter(({ name }) => remaining.startsWith(name.toLowerCase()) && /^(?:[\s!！#＃]|$)/u.test(remaining.slice(name.length)))
       .sort((a, b) => b.name.length - a.name.length);
     const project = matches[0];
     if (!project || matches[1]?.name.length === project.name.length) continue;
@@ -34,7 +48,7 @@ export function parseDaily(text: string, today: string, defaultDate: string | nu
     add(start, match[1]!, 'important');
   }
 
-  for (const match of text.matchAll(/(?:^|\s|^\s*bug[:：])(?=\S)/giu)) {
+  for (const match of text.matchAll(/(?:^\s*dev[:：]|^|\s)(?=\S)/giu)) {
     let start = match.index + match[0].length;
     if (insideProject(start)) continue;
     const day = /^(今天|明天|后天|周[日天一二三四五六])(?=\s|$|\d|上午|早上|中午|下午|晚上)/u.exec(text.slice(start));

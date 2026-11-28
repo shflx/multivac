@@ -8,9 +8,22 @@ import { Check } from 'typebox/value';
 
 export interface DraftImage { key: string; name: string; image?: ImageAttachment | undefined; file?: File; preview?: string; status: 'uploading' | 'ready' | 'error'; error?: string | undefined }
 
+const imageDraftKey = (sessionId: string) => `multivac.image-draft:${sessionId}`;
+function imageDraftStorage(sessionId: string) {
+  const owner = sessionNoteOwner(sessionId);
+  return owner && protectedNote(owner) ? noteVaultStorage(owner, 'local') : localStorage;
+}
+
+/** 把服务端已上传到会话的图片写成该会话的图片草稿，打开会话时出现在输入框中。 */
+export function seedImageDraft(sessionId: string, images: readonly { name: string; image: ImageAttachment }[]): void {
+  imageDraftStorage(sessionId).setItem(imageDraftKey(sessionId), JSON.stringify(
+    images.slice(0, IMAGE_LIMITS.count).map(({ name, image }) => ({ key: image.id, name, image, status: 'ready' })),
+  ));
+}
+
 export function useImageDraft(sessionId: string, changed: () => void) {
-  const storageKey = `multivac.image-draft:${sessionId}`;
-  const storage = () => { const owner = sessionNoteOwner(sessionId); return owner && protectedNote(owner) ? noteVaultStorage(owner, 'local') : localStorage; };
+  const storageKey = imageDraftKey(sessionId);
+  const storage = () => imageDraftStorage(sessionId);
   const [items, setItems] = useState<DraftImage[]>(() => {
     try {
       const stored = JSON.parse(storage().getItem(storageKey) ?? '[]') as DraftImage[];

@@ -86,7 +86,7 @@ interface WorkspaceViewProps {
   onChooseLayout: (columns: number) => void;
   onManageModels: () => void;
   /** 从别处（设置 · 归档页、对话、Multivac 的导航）打开的本工作区会话；id 递增表示一次新的打开。 */
-  openRequest?: Pick<WorkspaceOpenRequest, 'id' | 'sessionId' | 'layout'> | null;
+  openRequest?: Pick<WorkspaceOpenRequest, 'id' | 'sessionId' | 'layout' | 'draftCursorAtEnd'> | null;
   /** 打开请求处理完成（已聚焦）。 */
   onOpenHandled?: () => void;
   /** 当前焦点会话变化时通知外层（Multivac 侧栏据此解析“这个”）。 */
@@ -488,7 +488,7 @@ export function WorkspaceView({
   // 焦点请求只随这一次渲染交给面板（面板在提交时处理），随后撤下，之后面板重新挂载也不会再抢焦点。
   const handledOpenRef = useRef(0);
   const openFocusCountRef = useRef(0);
-  const [openedFocus, setOpenedFocus] = useState<{ sessionId: string; request: number } | null>(null);
+  const [openedFocus, setOpenedFocus] = useState<{ sessionId: string; request: number; draftCursorAtEnd: boolean } | null>(null);
   useEffect(() => {
     if (!openRequest || !sceneLoaded || openRequest.id === handledOpenRef.current) return;
     handledOpenRef.current = openRequest.id;
@@ -502,7 +502,7 @@ export function WorkspaceView({
         else focusSession(sessionId);
       }
       openFocusCountRef.current += 1;
-      setOpenedFocus({ sessionId, request: openFocusCountRef.current });
+      setOpenedFocus({ sessionId, request: openFocusCountRef.current, draftCursorAtEnd: openRequest.draftCursorAtEnd === true });
     }
     onOpenHandled?.();
   }, [openRequest, sceneLoaded]);
@@ -782,7 +782,7 @@ export function WorkspaceView({
               current={id === currentId && !currentTerminalId}
               // 刷新时，先保留待接回的终端选择，避免会话输入框抢走焦点。
               claimFocus={id !== remoteCurrentId && !selection}
-              {...(openedFocus?.sessionId === id ? { focusRequest: openedFocus.request } : {})}
+              {...(openedFocus?.sessionId === id ? { focusRequest: openedFocus.request, draftCursorAtEnd: openedFocus.draftCursorAtEnd } : {})}
               focused={viewMode === 'focus'}
               slotLabel={viewMode === 'parallel' && columnKeys.includes(id) ? `第 ${columnKeys.indexOf(id) + 1} 栏` : ''}
               collapseComposer={viewMode === 'parallel' && id !== currentId}

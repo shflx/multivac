@@ -30,6 +30,6 @@ export function carryLabel(date: string | null, today: string): string {
   return days === 1 ? '昨天留下' : `${days} 天前留下`;
 }
 
-export function dailyDraft({ title, kind, date, time, deadline, important, projectId, source }: DailyItem): DailyDraft {
-  return { title, kind, date, time, deadline, important, projectId, source };
+export function dailyDraft({ title, kind, date, time, deadline, important, projectId, source, images }: DailyItem): DailyDraft {
+  return { title, kind, date, time, deadline, important, projectId, source, ...(images?.length ? { images } : {}) };
 }

@@ -1,67 +1,124 @@
-import { useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import type { DailyCommand, DailyItem } from '@multivac/contracts';
-import { Check, Ellipsis } from 'lucide-react';
+import { Check, MessageCircle, Pencil, Star, Trash2 } from 'lucide-react';
+import { DailyItemImages } from './daily-image-thumbnail.js';
 import { DailyFields } from './daily-tags.js';
 import { carryLabel, dailyDraft, type DailyProject } from './daily-view.js';
 
 export type DailyMutate = (command: DailyCommand) => Promise<boolean>;
 
-export function DailyRow({ item, today, projects, mutate, onOpenTask, soon, carry = false, onDrag, onDrop }: {
+export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSession, openingSession, soon, overdue, carry = false, onDrag, onDrop }: {
   item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onOpenTask: (id: string) => void;
-  soon?: number | undefined; carry?: boolean;
+  onOpenSession: (item: DailyItem) => void; openingSession: boolean;
+  soon?: boolean; overdue?: boolean; carry?: boolean;
   onDrag?: (event: DragEvent, item: DailyItem) => void;
   onDrop?: (event: DragEvent, item: DailyItem) => void;
 }) {
-  const [title, setTitle] = useState<string | null>(null);
   const [tags, setTags] = useState(false);
-  const [menu, setMenu] = useState(false);
-  const [quote, setQuote] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deleteArea = useRef<HTMLDivElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
   const [patch, setPatch] = useState<Partial<ReturnType<typeof dailyDraft>>>({});
   const draft = dailyDraft(item);
+  const edited = { ...draft, ...patch };
   const version = () => ({ commandId: crypto.randomUUID(), id: item.id, revision: item.revision });
   const project = projects.find(p => p.projectId === item.projectId);
+  const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
   const left = carry && carryLabel(item.date, today);
-  const openTags = () => { setPatch({}); setTags(!tags); };
-  function saveTitle() {
-    if (title?.trim() && title.trim() !== item.title) void mutate({ ...version(), kind: 'edit', item: { ...draft, title: title.trim() } });
-    setTitle(null);
+  const openTags = () => { setConfirmingDelete(false); setPatch({}); setTags(open => !open); };
+  const closeTags = () => { setPatch({}); setTags(false); };
+  async function saveEdit() {
+    const nextTitle = edited.title.trim();
+    if (!nextTitle) return;
+    if (await mutate({ ...version(), kind: 'edit', item: { ...edited, title: nextTitle } })) closeTags();
   }
+  function cancelDelete(restoreFocus = false) {
+    setConfirmingDelete(false);
+    if (restoreFocus) requestAnimationFrame(() => deleteButton.current?.focus());
+  }
+  async function confirmDelete() {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      if (await mutate({ ...version(), kind: 'delete' })) setConfirmingDelete(false);
+    } finally { setDeleting(false); }
+  }
+  useEffect(() => {
+    if (!confirmingDelete) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !deleteArea.current?.contains(event.target)) setConfirmingDelete(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelDelete(true);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [confirmingDelete]);
   return <div className="daily-row-wrap">
-    <div className={`daily-row${item.completedAt ? ' finished' : ''}${item.important ? ' starred' : ''}${soon !== undefined ? ' soon' : ''}`}
-      draggable={!!onDrag && title === null && !tags} onDragStart={event => onDrag?.(event, item)}
+    <div className={`daily-row${item.completedAt ? ' finished' : ''}${item.important ? ' starred' : ''}${soon ? ' soon' : ''}${overdue ? ' overdue' : ''}${tags ? ' editing' : ''}${confirmingDelete ? ' confirming-delete' : ''}`}
+      draggable={!!onDrag && !tags && !confirmingDelete} onDragStart={event => onDrag?.(event, item)}
       onDragOver={onDrop ? event => event.preventDefault() : undefined} onDrop={event => onDrop?.(event, item)}>
-      <button type="button" className="daily-time" title="修改时间" disabled={!!item.taskId} onClick={openTags}>{item.time}</button>
       <button type="button" className="daily-check" role="checkbox" aria-checked={!!item.completedAt} disabled={!!item.taskId}
         aria-label={item.completedAt ? `取消完成 ${item.title}` : `完成 ${item.title}`}
-        onClick={() => void mutate({ ...version(), kind: 'complete', completed: !item.completedAt })}>{item.completedAt && <Check size={12} />}</button>
-      {item.important && <button type="button" className="daily-star" aria-label="重点，修改标签" disabled={!!item.taskId} onClick={openTags}>★</button>}
-      {title === null ? <button type="button" className="daily-title" disabled={!!item.taskId} onClick={() => setTitle(item.title)}>
-        {item.kind === 'bug' && 'bug：'}{item.title}
-      </button> : <input className="daily-title-edit" aria-label="事项标题" autoFocus value={title} maxLength={200}
-        onChange={event => setTitle(event.target.value)} onBlur={saveTitle} onKeyDown={event => {
-          if (event.key === 'Escape') { event.stopPropagation(); setTitle(null); }
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) saveTitle();
-        }} />}
-      {project && <button type="button" className="daily-tag project" onClick={openTags} disabled={!!item.taskId}>{project.name}</button>}
-      {item.deadline && <button type="button" className="daily-tag" onClick={openTags} disabled={!!item.taskId}
-        title={`${item.deadline.date} ${item.deadline.time}`}>{item.deadline.date !== (item.date ?? today) && `${item.deadline.date.slice(5)} `}{item.deadline.time} 前</button>}
-      {item.source && <button type="button" className="daily-tag source" aria-expanded={quote} onClick={() => setQuote(!quote)}>{item.source.label}</button>}
-      {item.taskId && <button type="button" className="daily-tag" onClick={() => onOpenTask(item.taskId!)}>已转任务 ↗</button>}
-      {left && <span className="daily-carry">{left}</span>}
-      {soon !== undefined && <span className="daily-tag">{soon} 分钟后</span>}
-      <button type="button" className="daily-options" aria-label={`事项操作 ${item.title}`} aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis size={15} /></button>
+        onClick={() => void mutate({ ...version(), kind: 'complete', completed: !item.completedAt })}>{item.completedAt && <Check size={10} strokeWidth={2.5} aria-hidden="true" />}</button>
+      <div className="daily-row-content">
+        <div className="daily-row-label">
+          {item.time && <button type="button" className="daily-time" aria-label={`修改时间 ${item.time}`} title={overdue && !item.completedAt ? `已过预定时间 ${item.time}` : undefined} disabled={!!item.taskId} onClick={openTags}>{item.time}</button>}
+          {!tags ? <button type="button" className="daily-title" disabled={!!item.taskId} onDoubleClick={() => { if (!item.taskId) openTags(); }}>
+            {item.title}
+          </button> : <input className="daily-title-edit" aria-label="事项标题" value={edited.title} maxLength={200}
+            onChange={event => setPatch(current => ({ ...current, title: event.target.value }))} onKeyDown={event => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.stopPropagation(); closeTags(); }
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void saveEdit(); }
+            }} />}
+        </div>
+        {(project || item.deadline || item.taskId || left) && <div className="daily-row-meta">
+          {project && <button type="button" className="daily-tag project" onClick={openTags} disabled={!!item.taskId}>{project.name}</button>}
+          {item.deadline && <button type="button" className="daily-tag" onClick={openTags} disabled={!!item.taskId}
+            title={`${item.deadline.date} ${item.deadline.time}`}>{item.deadline.date !== (item.date ?? today) && `${item.deadline.date.slice(5)} `}{item.deadline.time} 前</button>}
+          {item.taskId && <button type="button" className="daily-tag" onClick={() => onOpenTask(item.taskId!)}>已转任务 ↗</button>}
+          {left && <span className="daily-carry">{left}</span>}
+        </div>}
+      </div>
+      {confirmingDelete ? <div key="confirm-delete" ref={deleteArea} className="daily-delete-confirm" role="group" aria-label={`确认删除 ${item.title}`}>
+        <button type="button" className="daily-delete-cancel" disabled={deleting} autoFocus onClick={() => cancelDelete(true)}>取消</button>
+        <button type="button" className="daily-delete-submit" disabled={deleting} onClick={() => void confirmDelete()}>{deleting ? '删除中…' : '确认删除'}</button>
+      </div> : <div className="daily-row-actions">
+        <button type="button" className="daily-star" aria-pressed={item.important}
+          aria-label={item.important ? '取消重点' : '标为重点'}
+          title={item.important ? '取消重点' : '标为重点'}
+          disabled={!!item.taskId}
+          onClick={() => void mutate({ ...version(), kind: 'edit', item: { ...draft, important: !item.important } })}>
+          <Star size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        {!item.taskId && <button type="button" title="编辑详情" aria-label={`编辑详情 ${item.title}`} aria-expanded={tags} onClick={openTags}>
+          <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>}
+        <button type="button" title={sessionLabel} aria-label={`${sessionLabel} ${item.title}`}
+          disabled={openingSession} onClick={() => onOpenSession(item)}>
+          <MessageCircle aria-hidden="true" />
+        </button>
+        <button ref={deleteButton} type="button" className="daily-row-delete" title="删除事项" aria-label={`删除事项 ${item.title}`} onClick={() => setConfirmingDelete(true)}>
+          <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>}
+      {!!item.images?.length && <DailyItemImages images={item.images} />}
     </div>
-    {quote && <blockquote className="daily-quote">{item.source?.quote}</blockquote>}
-    {menu && <div className="daily-inline-actions">
-      {!item.taskId && <button type="button" onClick={() => { openTags(); setMenu(false); }}>修改标签</button>}
-      <button type="button" onClick={() => { if (window.confirm('删除这条事项？')) void mutate({ ...version(), kind: 'delete' }); }}>删除</button>
-    </div>}
-    {tags && <form className="daily-edit-tags" onSubmit={async event => {
+    {tags && <form className="daily-edit-tags" onSubmit={event => {
       event.preventDefault();
-      if (await mutate({ ...version(), kind: 'edit', item: { ...draft, ...patch } })) setTags(false);
+      void saveEdit();
     }}>
-      <DailyFields item={{ ...draft, ...patch }} projects={projects} today={today} onChange={value => setPatch({ ...patch, ...value })} />
-      <div className="daily-inline-actions"><button type="button" onClick={() => setTags(false)}>取消</button><button type="submit">保存</button></div>
+      <DailyFields item={edited} projects={projects} today={today} showImportant={false} onChange={value => setPatch(current => ({ ...current, ...value }))}
+        actions={<><button type="button" className="secondary-button compact" onClick={closeTags}>取消</button><button type="submit" className="primary-button compact" disabled={!edited.title.trim()}>保存</button></>} />
     </form>}
   </div>;
 }
