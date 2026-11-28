@@ -191,6 +191,6 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
       </div>
     </section>
     <DailyDevelopment loaded={loaded} items={pages.bugs.items} projects={projects} today={today} zone={zone} active={active}
-      onOpenSession={openSession} openingSession={openingSession} onChange={() => setRefresh(value => value + 1)} />
+      onOpenSession={openSession} onOpenTask={onOpenTask} openingSession={openingSession} onChange={() => setRefresh(value => value + 1)} />
   </div>;
 }

@@ -474,3 +474,59 @@ test('开发事项兼容已有记录，录入 dev 后可转成待启动的项目
   const tasks = (await (await request.get(`${api}/tasks?projectId=${projectId}`)).json()).tasks;
   expect(tasks).toEqual([expect.objectContaining({ title: '输入框支持粘贴截图', status: 'idle', currentRunId: null })]);
 });
+
+for (const result of ['started', 'rejected', 'missing-image'] as const) {
+  test(`转成任务后立即启动（${{ started: '带附件启动', rejected: '拒绝后查看任务', 'missing-image': '附件缺失时保留任务' }[result]}）`, async ({ page, request }) => {
+    await resetE2eState(request);
+    const project = await request.post(`${api}/projects`, { data: { name: '启动测试项目' } });
+    expect(project.ok()).toBeTruthy();
+    const { projectId } = (await project.json()).workspace.project;
+    const title = '修复启动入口';
+    const uploaded = await request.post(`${api}/daily/images`, { data: {
+      name: '现场.png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    } });
+    expect(uploaded.ok()).toBeTruthy();
+    const image = await uploaded.json();
+    const expectedImage = result === 'missing-image' ? { ...image, id: '0'.repeat(64) } : image;
+    const item = await request.post(`${api}/daily`, { data: {
+      kind: 'create', commandId: crypto.randomUUID(), items: [{ ...draft, kind: 'bug', title, projectId, images: [expectedImage] }],
+    } });
+    expect(item.ok()).toBeTruthy();
+
+    let startRequests = 0;
+    await page.route('**/api/tasks/*/control', async route => {
+      startRequests++;
+      expect(route.request().postDataJSON()).toMatchObject({ action: 'start' });
+      if (result === 'rejected') {
+        await route.fulfill({ status: 409, json: { error: { code: 'TASK_CONFLICT', message: '当前无法启动任务。' } } });
+      } else await route.continue();
+    });
+    await page.goto('/');
+    await openPanel(page, 'management');
+    await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '日常', exact: true }).click();
+    const sidebar = page.getByRole('complementary', { name: '开发事项' });
+    await sidebar.getByRole('button', { name: '转成任务' }).click();
+    const convert = page.getByRole('dialog', { name: '转成任务' });
+    await convert.getByRole('button', { name: '创建并启动', exact: true }).click();
+    if (result === 'started') {
+      await expect(convert).toBeHidden();
+    } else {
+      await expect(convert.getByRole('alert')).toContainText('任务已创建，启动未确认。');
+      await expect(convert.getByRole('alert')).toContainText(result === 'rejected' ? '当前无法启动任务。' : '图片附件未全部转入。');
+      await expect(convert.getByRole('button', { name: '创建并启动', exact: true })).toHaveCount(0);
+      await convert.getByRole('button', { name: '查看任务', exact: true }).click();
+      await expect(page.getByRole('main', { name: '任务', exact: true }).getByRole('heading', { name: title, exact: true })).toBeVisible();
+    }
+    const { tasks } = await (await request.get(`${api}/tasks?projectId=${projectId}`)).json();
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].title).toBe(title);
+    expect(startRequests).toBe(result === 'missing-image' ? 0 : 1);
+    if (result === 'started') {
+      const { runs } = await (await request.get(`${api}/tasks/${tasks[0].taskId}`)).json();
+      expect(runs).toHaveLength(1);
+      expect(runs[0].inputSnapshot.attachments).toEqual([expect.objectContaining({ sha256: image.id })]);
+    } else {
+      expect(tasks[0]).toMatchObject({ status: 'idle', currentRunId: null });
+    }
+  });
+}
