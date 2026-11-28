@@ -14,6 +14,16 @@ import { useTaskRequests } from './task-requests-provider.js';
 
 export const INBOX_LABELS: Record<InboxItem['kind'], string> = { clarification: '澄清', authorization: '目录授权', external: '外发授权', review: '成果验收', recovery: '恢复确认', notification: '提醒通知', mcp: 'MCP 调用授权' };
 
+/** 清理通知文本里后端拼接的英文运行状态码，保留人类可读的中文表达。 */
+export function formatInboxTitle(item: InboxItem): string {
+  if (!item.notification) return item.title;
+  return item.title
+    .replace(/\s*·\s*succeeded\b\s*/u, ' · ')
+    .replace(/\s*·\s*failed\b/u, ' · 失败')
+    .replace(/\s*·\s*stopped\b/u, ' · 已停止')
+    .replace(/\s*·\s*cancelled\b/u, ' · 已取消');
+}
+
 function Facts({ entries }: { entries: [string, ReactNode][] }) {
   return <dl className="inbox-fact-card">{entries.filter(([, value]) => value !== null && value !== undefined && value !== '').map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
@@ -116,7 +126,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
     : !notification && !mcp && !authorization && !external && item.kind !== 'recovery' && item.kind !== 'review' ? { label: '回应', placeholder: '输入你的决定或补充说明…' }
     : null;
   let actions: ReactNode;
-  if (resolved) actions = next ? <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button inbox-next" onClick={() => onNext(next.id)}><span>处理下一项：{next.title}</span><ArrowRight /></button></> : <button className="primary-button" onClick={onFinish}>{finishLabel}</button>;
+  if (resolved) actions = next ? <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button inbox-next" aria-label={`处理下一项：${next.title}`} title={`处理下一项：${formatInboxTitle(next)}`} onClick={() => onNext(next.id)}><span>处理下一项</span><ArrowRight aria-hidden="true" /></button></> : <button className="primary-button" onClick={onFinish}>{finishLabel}</button>;
   else if (uncertain) actions = <button className="secondary-button" disabled={busy} onClick={() => void checkDecision()}>刷新核对结果</button>;
   else if (notification) actions = <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button" disabled={busy} onClick={() => decide('acknowledge')}>知道了</button></>;
   else if (external) actions = item.status === 'unknown' ? external.status === 'unknown' ? <button className="secondary-button" disabled={busy} onClick={() => void reconcile()}>只读核对远端结果</button> : <span className="inbox-action-note">正在发布，等待服务端核对结果。</span> : <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>拒绝发布</button><button className="primary-button" disabled={busy} onClick={() => decide('once')}>允许本次发布</button></>;
@@ -130,7 +140,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
   else if (item.kind === 'review') actions = choice === 'changes' ? <><button className="secondary-button" disabled={busy} onClick={() => choose('')}>返回</button><button className="primary-button" disabled={busy || !draft.trim()} onClick={() => decide('changes')}>提交修改意见</button></> : <><button className="secondary-button" disabled={busy} onClick={() => choose('changes')}>提出修改</button><button className="primary-button" disabled={busy} onClick={() => decide('accept')}>接受成果</button></>;
   else actions = <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>不采用</button><button className="primary-button" disabled={busy || !draft.trim()} onClick={() => decide('answer')}>提交回应</button></>;
   const hasEvidenceBelow = !resolved && Boolean(mcp || authorization || external || item.kind === 'recovery' || item.kind === 'review');
-  const titleBody = <MarkdownBody identity={`inbox:${item.id}`} text={item.title} />;
+  const titleBody = <MarkdownBody identity={`inbox:${item.id}`} text={formatInboxTitle(item)} />;
   const notificationDelayed = notification ? Date.parse(notification.createdAt) - Date.parse(notification.scheduledAt) > 30_000 : false;
   const hasReviewContent = Boolean(item.artifactVersionId || human?.reviewItems?.length);
   return <>
@@ -144,7 +154,16 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
           <Clock aria-hidden="true" />
           <span><strong>延迟补发</strong> · {formatDelayedNote(notification.localTime, notification.createdAt)}</span>
         </div>}
-        {resolved ? <div ref={result} className="inbox-decision-result" role="status" tabIndex={-1}><CheckCircle2 aria-hidden="true" /><h3>{inboxReceipt(item)}</h3>{human?.reason && <p>{human.reason}</p>}{!next && <div className="inbox-completion inline"><h3>全部处理完毕</h3><p>新的决策请求会显示在这里。</p></div>}</div> : <>
+        {resolved ? <div ref={result} className="inbox-decision-result" role="status" tabIndex={-1}>
+          <div className="inbox-decision-receipt">
+            <CheckCircle2 aria-hidden="true" />
+            <div>
+              <h3>{inboxReceipt(item)}</h3>
+              {human?.reason && <p>{human.reason}</p>}
+            </div>
+          </div>
+          {!next && <div className="inbox-completion inline"><h3>全部处理完毕</h3><p>新的决策请求会显示在这里。</p></div>}
+        </div> : <>
           {item.scheduleInput ? null : notification ? null : mcp ? <McpRequestEvidence request={mcp} {...(!resolved && mcp.classificationRequired && !mcp.effects.length ? { effects: mcpEffects, onEffects: setMcpEffects, disabled: busy } : {})} /> : authorization ? <section className="inbox-evidence">
             <Facts entries={[
               ['操作', AUTHORIZATION_TOOL_ACTIONS[authorization.toolName]],

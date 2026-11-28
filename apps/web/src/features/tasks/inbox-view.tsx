@@ -7,7 +7,7 @@ import { compareInboxItems, type InboxItem } from '@multivac/contracts';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { useTasks } from './tasks-provider.js';
-import { INBOX_LABELS, InboxRequestDetail, inboxReceipt } from './inbox-request-detail.js';
+import { INBOX_LABELS, InboxRequestDetail, formatInboxTitle, inboxReceipt } from './inbox-request-detail.js';
 import './inbox.css';
 
 export interface InboxViewProps {
@@ -29,16 +29,6 @@ interface InboxSource {
 /** 来源分为所属项目与具体会话/任务；远程入口只有服务端给出的整段名称，不再拆分。 */
 interface SourceName { title: string; project?: string }
 const sourceText = ({ title, project }: SourceName) => project ? `${project} / ${title}` : title;
-
-/** 清理列表摘要里后端拼接的英文运行状态码，保留人类可读的中文表达。 */
-function formatInboxListTitle(item: InboxItem): string {
-  if (!item.notification) return item.title;
-  return item.title
-    .replace(/\s*·\s*succeeded\b\s*/u, ' · ')
-    .replace(/\s*·\s*failed\b/u, ' · 失败')
-    .replace(/\s*·\s*stopped\b/u, ' · 已停止')
-    .replace(/\s*·\s*cancelled\b/u, ' · 已取消');
-}
 
 /** 去掉来源名称末尾的原始 ISO 时间戳（卡片右侧已有时间，不再重复）。 */
 function cleanSourceTitle(title: string): string {
@@ -89,13 +79,30 @@ const REMOTE_SOURCE: InboxSource = { name: item => ({ title: item.sourceLabel ??
 function InboxPanel({ active, compact = false, mobile = false, selected, onSelect, detailOpen, onDetail, scroll, choices, onClose, onExpand, source }: Omit<InboxViewProps, 'onSource'> & { source: InboxSource }) {
   const state = useTaskRequests();
   const list = state.items.filter(item => item.status === 'pending' || item.status === 'unknown').sort(compareInboxItems);
-  const item = state.items.find(value => value.id === selected) ?? (!compact ? list[0] : undefined);
   const [receipt, setReceipt] = useState('');
   const detail = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const prevListIds = useRef<string[]>([]);
   const shouldFocus = useRef(false);
   const titleId = useId();
   const visible = active && (!compact || detailOpen);
+
+  const selectedItem = state.items.find(value => value.id === selected);
+  const resolvedSelected = Boolean(selectedItem && selectedItem.status !== 'pending' && selectedItem.status !== 'unknown');
+  // 桌面端在 render 阶段直接顺延计算下一条待处理项，避免先画一帧已处理态再切换造成按钮乱闪。
+  const autoNextId = (() => {
+    if (mobile || !resolvedSelected || !selectedItem) return '';
+    const pendingSet = new Set(list.map(value => value.id));
+    const prevIndex = prevListIds.current.indexOf(selectedItem.id);
+    const orderedNextId = prevIndex >= 0
+      ? prevListIds.current.slice(prevIndex + 1).find(id => pendingSet.has(id))
+      : undefined;
+    return orderedNextId ?? list[0]?.id ?? '';
+  })();
+  const item = !mobile && resolvedSelected
+    ? list.find(value => value.id === autoNextId)
+    : (selectedItem ?? (!compact ? list[0] : undefined));
+
   useEffect(() => {
     if (!visible || !item) return;
     // 固定实际展示的首项；后来到达的高优先级请求不抢走当前详情。
@@ -109,17 +116,24 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   }, [active, visible, item?.id, scroll]);
   const select = (id: string) => { shouldFocus.current = true; onSelect(id); onDetail(true); };
   const returnToList = () => { onDetail(false); requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"],button')?.focus({ preventScroll: true })); };
+  const next = list.find(value => value.id !== item?.id);
   useEffect(() => {
-    if (!mobile || !visible || !item || item.status === 'pending' || item.status === 'unknown') return;
-    setReceipt(inboxReceipt(item));
-    onDetail(false);
-  }, [mobile, visible, item, onDetail]);
+    if (!visible || !selectedItem || !resolvedSelected) {
+      prevListIds.current = list.map(value => value.id);
+      return;
+    }
+    setReceipt(inboxReceipt(selectedItem));
+    if (mobile) {
+      onDetail(false);
+      return;
+    }
+    if (selected !== autoNextId) onSelect(autoNextId);
+  }, [mobile, visible, selectedItem, resolvedSelected, selected, autoNextId, list, onDetail, onSelect]);
   useEffect(() => {
     if (!receipt) return;
-    const timer = window.setTimeout(() => setReceipt(''), 4500);
+    const timer = window.setTimeout(() => setReceipt(''), 3200);
     return () => window.clearTimeout(timer);
   }, [receipt]);
-  const next = list.find(value => value.id !== item?.id);
   const position = item ? list.findIndex(value => value.id === item.id) : -1;
   return <div className={`inbox-view${compact ? ' compact' : ''}${mobile ? ' mobile' : ''}`}>
     {compact && <header className="inbox-header">
@@ -133,14 +147,13 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
     {mobile && <div role="status" className={receipt ? 'mobile-inbox-receipt' : 'sr-only'}>{receipt}</div>}
     <div className="inbox-layout">
       <section className="inbox-list" aria-label="待处理事项" hidden={compact && detailOpen}>
-        {!compact && <div className="pane-list-header inbox-list-heading"><h2>Inbox<span>{state.pendingCount}</span></h2></div>}
         <div ref={listRef} className="inbox-list-scroll" onScroll={event => { if (active && (!compact || !detailOpen)) scroll.current.list = event.currentTarget.scrollTop; }}>
           {list.map(value => {
             const impactText = value.status === 'unknown' || (mobile && state.uncertainDecisions.has(value.id))
               ? '结果待核对'
               : value.blocksWork ? '等待决定' : '';
             return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} aria-expanded={mobile ? detailOpen && value.id === item?.id : undefined} onClick={() => { if (mobile) setReceipt(''); select(value.id); }}>
-              <span className="inbox-item-title"><strong>{formatInboxListTitle(value)}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
+              <span className="inbox-item-title"><strong>{formatInboxTitle(value)}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
               <SourceLabel className="inbox-source" name={source.name(value)} />
               <span className="inbox-meta">
                 <span className={`inbox-type${value.blocksWork ? ' blocking' : ''}`}>{INBOX_LABELS[value.kind]}</span>
@@ -172,6 +185,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
           </div></header>
           <InboxRequestDetail key={item.id} item={item} titleId={titleId} active={visible} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
         </> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
+        {!mobile && <div role="status" className="sr-only">{receipt}</div>}
       </section>
     </div>
   </div>;
