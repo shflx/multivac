@@ -291,7 +291,7 @@ export function PanelSwitcher({ current, currentPage, onPick, onPickPage, onClos
           aria-expanded="true"
           aria-controls={listId}
           aria-activedescendant={activeId ? `${listId}-${activeId}` : undefined}
-          placeholder="跳转到… 输入筛选，或按 1–3 直达"
+          placeholder="跳转到…"
           value={query}
           onChange={(event) => {
             const next = event.target.value;

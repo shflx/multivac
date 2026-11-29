@@ -7117,9 +7117,9 @@ svg {
 .rail-handle:hover .rail-handle-button, .rail-handle:focus-visible .rail-handle-button { opacity: 1; }
 .palette-scrim { position: fixed; z-index: 200; inset: 0; display: flex; justify-content: center; padding-top: 12vh; background: #141a1e38; backdrop-filter: blur(2px); }
 .palette { display: flex; flex-direction: column; align-self: flex-start; width: min(560px, calc(100vw - 32px)); max-height: 72vh; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: 0 28px 70px #1b20233d; }
-.palette-search { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); }
-.palette-search > svg { width: 18px; height: 18px; color: var(--faint); }
-.palette-search input { flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; outline: none; background: transparent; color: var(--ink); font-size: var(--t-md); }
+.palette-search { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 12px 0 14px; border-bottom: 1px solid var(--line); }
+.palette-search > svg { width: 15px; height: 15px; color: var(--faint); }
+.palette-search input { flex: 1; min-width: 0; height: 36px; padding: 0; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 13.5px; }
 .palette-scope { flex-shrink: 0; font-size: var(--t-xs); color: var(--muted); }
 .palette-list { flex: 1; min-height: 0; margin: 0; padding: 6px; overflow-y: auto; list-style: none; }
 .palette-group { display: flex; justify-content: space-between; padding: 10px 10px 4px; color: var(--faint); font-size: var(--t-xs); }
@@ -7163,9 +7163,6 @@ svg {
 .palette-foot { display: flex; align-items: center; gap: 18px; flex-shrink: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: var(--t-xs); color: var(--faint); }
 .palette-foot span { display: inline-flex; align-items: center; gap: 4px; }
 .palette.panel-switcher { width: min(460px, calc(100vw - 32px)); padding: 0; }
-.palette.panel-switcher .panel-switcher-search { min-height: 46px; padding: 0 12px 0 14px; }
-.palette.panel-switcher .panel-switcher-search > svg { width: 15px; height: 15px; }
-.palette.panel-switcher .panel-switcher-search input { height: 36px; font-size: var(--t-sm); }
 .panel-switcher-cycle { display: inline-flex; align-items: center; flex: none; color: var(--faint); }
 .palette.panel-switcher .palette-list { padding: 6px; margin: 0; }
 .palette.panel-switcher .palette-group { padding: 4px 8px 6px; font-weight: 500; }
