@@ -1,7 +1,7 @@
 import { truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, type Locator } from '@playwright/test';
-import { dailyDate, shiftDailyDate } from '@multivac/contracts';
+import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
+import { dailyDate, shiftDailyDate, type WorkspaceSession } from '@multivac/contracts';
 import { currentWorkspaceGroup, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 async function paste(input: Locator, text: string) {
@@ -13,6 +13,13 @@ async function paste(input: Locator, text: string) {
 }
 
 const api = `${fakeApiRoot}/api`;
+async function readSession(request: APIRequestContext, sessionId: string | null): Promise<WorkspaceSession | undefined> {
+  const response = await request.get(`${api}/sessions?workspace=all&archived=include`);
+  expect(response.ok()).toBeTruthy();
+  const { sessions } = await response.json() as { sessions: WorkspaceSession[] };
+  return sessions.find(session => session.sessionId === sessionId);
+}
+
 const draft = { kind: 'item', title: '需要延续的事项', date: null, time: null, deadline: null, important: false, projectId: null, source: null } as const;
 test.use({ timezoneId: 'UTC' });
 
@@ -37,7 +44,7 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
   await openPanel(page, 'management');
   const openDaily = () => page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '日常', exact: true }).click();
   await openDaily();
-  await expect(page.getByText('昨天留下', { exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: '完成 需要延续的事项', exact: true })).toBeVisible();
   const input = page.getByRole('textbox', { name: '写下事项' });
   const help = page.getByRole('button', { name: '输入用法' });
   const guide = page.getByRole('region', { name: '输入语法' });
@@ -142,7 +149,7 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
   await input.fill('dev: 输入框支持粘贴截图');
   await input.press('Enter');
   const sidebar = page.getByRole('complementary', { name: '开发事项' });
-  await sidebar.getByRole('region', { name: '未归属' }).getByRole('button', { name: '转成任务' }).click();
+  await sidebar.getByRole('region', { name: '未归属' }).getByRole('button', { name: '转任务', exact: true }).click();
   const convert = page.getByRole('dialog', { name: '转成任务' });
   await expect(convert.getByLabel('标题')).toHaveValue('输入框支持粘贴截图');
   await expect(convert.getByRole('button', { name: '创建任务' })).toBeDisabled();
@@ -260,7 +267,7 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
       await route.abort('failed');
     } else await route.continue();
   });
-  await sidebar.getByRole('region', { name: 'multivac', exact: true }).getByRole('button', { name: '转成任务' }).click();
+  await sidebar.getByRole('region', { name: 'multivac', exact: true }).getByRole('button', { name: '转任务', exact: true }).click();
   await expect(convert.getByRole('button', { name: '项目：multivac', exact: true })).toBeVisible();
   await expect(convert.getByText(`原话：${quotes[0]}`, { exact: false })).toBeVisible();
   await expect(convert.getByText('来源：', { exact: false })).toHaveCount(0);
@@ -284,7 +291,7 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
   await expect(page.getByRole('main', { name: '任务' })).toBeVisible();
   await openDaily();
   await tabs.getByRole('button', { name: /^今天/ }).click();
-  await expect(page.getByText('昨天留下', { exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: '完成 需要延续的事项', exact: true })).toBeVisible();
 
   await page.unroute('**/api/daily/preview');
   const unprocessed = '测试员 12:00\n模型故障保留的文字';
@@ -302,7 +309,7 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
   await page.clock.setFixedTime(new Date(`${today}T00:00:02Z`));
   await refreshed;
   await expect(dateHeading.locator('time')).toHaveAttribute('datetime', today);
-  await expect(page.getByText('昨天留下', { exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: '完成 需要延续的事项', exact: true })).toBeVisible();
 });
 
 test('日常首屏加载失败后可重试，窄窗保留输入和开发事项栏', async ({ page, request }, testInfo) => {
@@ -441,14 +448,49 @@ test('从日常事项打开对应工作区的会话并保留已编辑草稿', as
   await expect(composer).toHaveValue('先汇总用户反馈，再看搜索行为。');
   await expect(panel).toHaveAttribute('data-session-id', sessionId!);
 
+  const openQuickJump = async (title: string) => {
+    await page.keyboard.press('ControlOrMeta+K');
+    const palette = page.getByRole('dialog', { name: '快速跳转' });
+    await palette.getByRole('combobox').fill(title);
+    return palette.getByRole('option').filter({ hasText: title });
+  };
+  await openDaily();
+  await expect(await openQuickJump(projectTitle)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('checkbox', { name: `完成 ${projectTitle}`, exact: true }).click();
+  await expect.poll(async () => (await readSession(request, sessionId))?.archivedAt).toEqual(expect.any(String));
+  await expect(await openQuickJump(projectTitle)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const completed = page.locator('.daily-done-today');
+  await completed.locator('summary').click();
+  await completed.getByRole('checkbox', { name: `取消完成 ${projectTitle}`, exact: true }).click();
+  await expect.poll(async () => (await readSession(request, sessionId))?.archivedAt).toBeNull();
+  await expect(await openQuickJump(projectTitle)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: `打开会话 ${projectTitle}`, exact: true }).click();
+  await expect(composer).toHaveValue('先汇总用户反馈，再看搜索行为。');
+  await expect(panel).toHaveAttribute('data-session-id', sessionId!);
+
   await openDaily();
   const sidebar = page.getByRole('complementary', { name: '开发事项' });
-  await expect(sidebar.getByRole('button', { name: '转成任务' })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: '转任务', exact: true })).toBeVisible();
   await sidebar.getByRole('button', { name: '新建会话' }).click();
   const development = page.getByRole('region', { name: developmentTitle, exact: true });
   await expect(development.getByRole('textbox', { name: 'Multivac 草稿' })).toHaveValue(developmentTitle);
   await ensureWorkspaceRail(page);
   await expect(currentWorkspaceGroup(page)).toContainText('默认工作区');
+  const developmentSessionId = await development.getAttribute('data-session-id');
+  await openDaily();
+  await sidebar.getByRole('button', { name: '转任务', exact: true }).click();
+  const convert = page.getByRole('dialog', { name: '转成任务' });
+  await convert.getByRole('button', { name: '项目：选择项目', exact: true }).click();
+  await convert.getByRole('option', { name: '产品项目', exact: true }).click();
+  await convert.getByRole('button', { name: '创建任务', exact: true }).click();
+  await expect(convert).toBeHidden();
+  await expect.poll(async () => (await readSession(request, developmentSessionId))?.archivedAt).toEqual(expect.any(String));
+  const convertedResults = await openQuickJump(developmentTitle);
+  await expect(convertedResults).toHaveCount(1);
+  await expect(convertedResults).toHaveAccessibleName(`${developmentTitle} 任务`);
 });
 
 test('开发事项兼容已有记录，录入 dev 后可转成待启动的项目任务', async ({ page, request }, testInfo) => {
@@ -471,7 +513,7 @@ test('开发事项兼容已有记录，录入 dev 后可转成待启动的项目
   const unassigned = sidebar.getByRole('region', { name: '未归属' });
   await expect(unassigned.getByText('输入框支持粘贴截图', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('daily-development.png') });
-  await unassigned.getByRole('button', { name: '转成任务' }).click();
+  await unassigned.getByRole('button', { name: '转任务', exact: true }).click();
   const convert = page.getByRole('dialog', { name: '转成任务' });
   await expect(convert.getByRole('button', { name: '创建任务' })).toBeDisabled();
   await convert.getByRole('button', { name: '项目：选择项目', exact: true }).click();
@@ -523,7 +565,7 @@ for (const result of ['started', 'rejected', 'missing-image', 'snapshot-failed']
     await openPanel(page, 'management');
     await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '日常', exact: true }).click();
     const sidebar = page.getByRole('complementary', { name: '开发事项' });
-    await sidebar.getByRole('button', { name: '转成任务' }).click();
+    await sidebar.getByRole('button', { name: '转任务', exact: true }).click();
     const convert = page.getByRole('dialog', { name: '转成任务' });
     await convert.getByRole('button', { name: '创建并启动', exact: true }).click();
     if (result === 'rejected' || result === 'missing-image') {
@@ -555,3 +597,50 @@ for (const result of ['started', 'rejected', 'missing-image', 'snapshot-failed']
     }
   });
 }
+
+
+test('会话空闲后再归档，取消完成撤回待办并保留手动归档', async ({ request }) => {
+  await resetE2eState(request);
+  const post = async (path: string, data?: object) => {
+    const response = await request.post(`${api}${path}`, { data });
+    expect(response.ok()).toBeTruthy();
+    return response.json();
+  };
+  const { items: [item] } = await post('/daily', { kind: 'create', commandId: crypto.randomUUID(), items: [draft] });
+  const { session: { sessionId } } = await post('/daily/session', { id: item.id, revision: item.revision });
+  const complete = async (revision: number, completed: boolean) => {
+    const { items: [changed] } = await post('/daily', { kind: 'complete', commandId: crypto.randomUUID(), id: item.id, revision, completed });
+    return changed;
+  };
+  const archivedAt = async () => (await readSession(request, sessionId))?.archivedAt;
+  expect((await request.post(`${api}/__e2e/assistant/prompt-completion/arm`)).ok()).toBeTruthy();
+  const running = request.post(`${api}/sessions/${sessionId}/turns`, { data: {
+    commandId: 'daily-session-running', assistantSessionId: sessionId, text: '继续梳理事项', contextRefs: [],
+  } });
+  try {
+    await expect.poll(async () => {
+      const response = await request.get(`${api}/sessions/${sessionId}/commands/daily-session-running`);
+      return response.ok() ? (await response.json()).status : null;
+    }).toBe('running');
+    const done = await complete(item.revision, true);
+    expect(await archivedAt()).toBeNull();
+    const undone = await complete(done.revision, false);
+    const doneAgain = await complete(undone.revision, true);
+    expect(await archivedAt()).toBeNull();
+    expect((await request.post(`${api}/__e2e/assistant/prompt-completion/release`)).ok()).toBeTruthy();
+    expect((await running).ok()).toBeTruthy();
+    await expect.poll(archivedAt).toEqual(expect.any(String));
+    const restored = await complete(doneAgain.revision, false);
+    expect(await archivedAt()).toBeNull();
+
+    await post(`/sessions/${sessionId}/archive`);
+    const manualArchive = await archivedAt();
+    expect(manualArchive).toEqual(expect.any(String));
+    const doneWhileArchived = await complete(restored.revision, true);
+    await complete(doneWhileArchived.revision, false);
+    expect(await archivedAt()).toBe(manualArchive);
+  } finally {
+    await request.post(`${api}/__e2e/assistant/prompt-completion/release`);
+    await running.catch(() => undefined);
+  }
+});

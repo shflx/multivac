@@ -377,13 +377,18 @@ export class WorkspaceSessionService {
    * 临时目录随之进入生命周期：为空时直接删除，有文件时从归档时间起按偏好保留，到期移到废纸篓；
    * Multivac 工作目录与项目目录永不自动清理。
    */
-  archive(sessionId: string, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): WorkspaceSession {
+  archive(
+    sessionId: string,
+    origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN,
+    commit?: (persist: () => SessionRecord | undefined) => SessionRecord | undefined,
+  ): WorkspaceSession {
     const record = this.requireWorkSession(sessionId);
     if (this.options.runtimes.get(record.sessionId)?.isRunning?.()) {
       throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '会话正在运行，请先停止后再归档。');
     }
     this.options.assertExternalToolsStopped?.(sessionId);
-    const archived = this.options.repository.archive(record.sessionId, this.now()) ?? record;
+    const persist = () => this.options.repository.archive(record.sessionId, this.now());
+    const archived = (commit ? commit(persist) : persist()) ?? record;
     this.options.runtimes.release(record.sessionId);
     this.options.workingDirectories.archive(archived);
     const session = this.publicSession(archived);

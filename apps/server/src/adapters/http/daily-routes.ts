@@ -1,3 +1,4 @@
+import type { DailySessionLifecycle } from '../../application/daily-session-lifecycle.js';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Check } from 'typebox/value';
@@ -28,6 +29,7 @@ export function createDailyRequestHandler(
   dailyImages?: DailyImageService,
   taskAttachments?: TaskAttachmentService,
   sessionImages?: Pick<ImageService, 'upload'>,
+  dailySessions?: DailySessionLifecycle,
 ) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
@@ -66,19 +68,22 @@ export function createDailyRequestHandler(
         const quote = item.source?.quote;
         const text = quote?.trim() && quote.trim() !== item.title ? `${item.title}\n原话：${quote}` : item.title;
         const draft = truncateUtf8(text, ASSISTANT_DRAFT_MAX_UTF8_BYTES).text;
-        const { session, seeded } = await sessions.openWithDraft({ sessionId: item.sessionId, title,
-          ...(item.projectId ? { workspaceId: item.projectId } : {}),
-        }, draft, requestOrigin(request));
-        // 只在首次写入草稿时复制图片，用户移除后再次打开不会重新加入。
-        const images = [];
-        if (seeded && item.images?.length) {
-          if (!dailyImages || !sessionImages) throw new DailyError('图片服务不可用。', 503);
-          for (const image of item.images) {
-            const { data } = await dailyImages.read(image.id);
-            images.push({ name: image.name, image: await sessionImages.upload(session.sessionId, data) });
+        const open = async () => {
+          const { session, seeded } = await sessions.openWithDraft({ sessionId: item.sessionId, title,
+            ...(item.projectId ? { workspaceId: item.projectId } : {}),
+          }, draft, requestOrigin(request));
+          // 只在首次写入草稿时复制图片，用户移除后再次打开不会重新加入。
+          const images = [];
+          if (seeded && item.images?.length) {
+            if (!dailyImages || !sessionImages) throw new DailyError('图片服务不可用。', 503);
+            for (const image of item.images) {
+              const { data } = await dailyImages.read(image.id);
+              images.push({ name: image.name, image: await sessionImages.upload(session.sessionId, data) });
+            }
           }
-        }
-        send(200, { session, images });
+          return { session, images };
+        };
+        send(200, await (dailySessions ? dailySessions.whileOpening(item.sessionId, open) : open()));
       } else if (url.pathname === '/api/daily/convert') {
         if (request.method !== 'POST') throw new DailyError('不支持的转换操作。', 405);
         if (!tasks) throw new DailyError('任务服务不可用。', 503);
@@ -97,6 +102,7 @@ export function createDailyRequestHandler(
             } catch { /* 图片文件不可用时不阻塞已完成创建的任务回执。 */ }
           }
         }
+        dailySessions?.reconcileSafely(input.id);
         send(200, receipt);
       } else if (url.pathname === '/api/daily/preview') {
         if (request.method !== 'POST') throw new DailyError('不支持的预览操作。', 405);
@@ -119,7 +125,9 @@ export function createDailyRequestHandler(
       } else if (request.method === 'POST') {
         const input = await readJsonBody(request, 2 * 1024 * 1024);
         if (!Check(DailyCommandSchema, input)) throw new DailyError('事项参数无效。');
-        send(200, daily.command(input));
+        const receipt = daily.command(input);
+        if (input.kind === 'complete') dailySessions?.reconcileSafely(input.id);
+        send(200, receipt);
       } else throw new DailyError('不支持的事项操作。', 405);
     } catch (error) {
       if (error instanceof DailyError) send(error.status, { error: { message: error.message, current: error.current } });

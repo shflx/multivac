@@ -148,3 +148,41 @@ test('事项图片随新建会话进入草稿图片，随转任务成为任务�
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('待归档随事项撤销，归档记录和自动恢复依据共同提交', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'daily-session-archive-'));
+  const path = join(root, 'store.sqlite');
+  const store = new SqliteAssistantStore(path);
+  const injector = new DatabaseSync(path);
+  try {
+    const [item] = store.daily.command({ kind: 'create', commandId: 'item', items: [{ kind: 'item', title: '梳理资料',
+      date: null, time: null, deadline: null, important: false, projectId: null, source: null }] }).items;
+    assert.ok(item);
+    const { sessionId } = store.daily.reserveSession(item.id, item.revision);
+    const at = '2026-11-29T00:00:00.000Z';
+    store.sessions.insertIfAbsent({ sessionId, title: item.title, kind: 'work', workspaceId: 'default', createdAt: at,
+      workingDirectory: { kind: 'session-temp', path: root } });
+    const complete = (revision: number, completed: boolean) => store.daily.command({
+      kind: 'complete', commandId: `complete-${revision}`, id: item.id, revision, completed,
+    });
+    complete(1, true);
+    assert.equal(store.daily.pendingSessionActions()[0]?.action, 'archive');
+    complete(2, false);
+    complete(1, true); // 重放旧完成命令不会重新排队。
+    assert.deepEqual(store.daily.pendingSessionActions(), []);
+    complete(3, true);
+
+    const archive = () => store.daily.commitSessionArchive(item.id, () => store.sessions.archive(sessionId, at));
+    injector.exec(`CREATE TRIGGER reject_archive_marker BEFORE UPDATE ON app_daily_session_action BEGIN SELECT RAISE(ABORT, 'injected'); END;`);
+    assert.throws(archive, /injected/u);
+    assert.equal(store.sessions.get(sessionId)?.archivedAt, null);
+    assert.equal(store.daily.pendingSessionActions()[0]?.action, 'archive');
+    injector.exec('DROP TRIGGER reject_archive_marker');
+    assert.equal(archive()?.archivedAt, at);
+    complete(4, false);
+    assert.deepEqual(store.daily.pendingSessionActions(), [{ itemId: item.id, sessionId, action: 'restore', archivedAt: at }]);
+  } finally {
+    injector.close(); store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

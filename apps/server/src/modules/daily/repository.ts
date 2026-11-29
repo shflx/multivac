@@ -22,6 +22,23 @@ export const DAILY_IMAGE_MIGRATION = `
   );
 `;
 
+export const DAILY_SESSION_MIGRATION = `
+  CREATE TABLE IF NOT EXISTS app_daily_session_action (
+    item_id TEXT PRIMARY KEY REFERENCES app_daily_item(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    action TEXT CHECK (action IN ('archive', 'restore')),
+    archived_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS app_daily_session_pending ON app_daily_session_action(item_id) WHERE action IS NOT NULL;
+`;
+
+export interface DailySessionAction {
+  itemId: string;
+  sessionId: string;
+  action: 'archive' | 'restore';
+  archivedAt: string | null;
+}
+
 export class DailyError extends Error {
   constructor(message: string, readonly status = 400, readonly current?: DailyItem) { super(message); }
 }
@@ -131,6 +148,7 @@ export class DailyRepository {
     tasks.create({ commandId: taskCommandId, title, goal, projectId: input.projectId }, undefined, undefined, task => {
       const current = this.require(item.id, input.revision);
       const converted = this.save({ ...current, projectId: input.projectId, completedAt: this.now().toISOString(), taskId: task.taskId, revision: current.revision + 1 });
+      this.queueSessionArchive(converted);
       this.record(input.commandId, fingerprint, [converted]);
     });
     const result = this.replay(input.commandId, fingerprint);
@@ -143,6 +161,41 @@ export class DailyRepository {
       const fingerprint = jsonSha256Fingerprint(input);
       return this.replay(input.commandId, fingerprint) ?? this.record(input.commandId, fingerprint, this.apply(input));
     });
+  }
+
+  pendingSessionActions(itemId?: string): DailySessionAction[] {
+    const query = 'SELECT item_id AS itemId, session_id AS sessionId, action, archived_at AS archivedAt FROM app_daily_session_action WHERE action IS NOT NULL';
+    const rows = itemId ? this.db.prepare(`${query} AND item_id = ?`).all(itemId) : this.db.prepare(query).all();
+    return rows.map(row => ({
+      itemId: String(row.itemId), sessionId: String(row.sessionId), action: row.action as DailySessionAction['action'],
+      archivedAt: row.archivedAt === null ? null : String(row.archivedAt),
+    }));
+  }
+
+  /** 归档记录和归档来源一同提交，避免重启后把自动归档误判为手动归档。 */
+  commitSessionArchive<T extends { archivedAt: string | null }>(itemId: string, persist: () => T | undefined): T | undefined {
+    return runInTransaction(this.db, () => {
+      const archived = persist();
+      if (!archived?.archivedAt) throw new Error('未保存关联会话的归档记录。');
+      this.db.prepare('UPDATE app_daily_session_action SET action = NULL, archived_at = ? WHERE item_id = ?').run(archived.archivedAt, itemId);
+      return archived;
+    });
+  }
+
+  clearSessionAction(itemId: string): void {
+    this.db.prepare('DELETE FROM app_daily_session_action WHERE item_id = ?').run(itemId);
+  }
+
+  private queueSessionArchive(item: DailyItem): void {
+    if (!item.sessionId) return;
+    this.db.prepare(`INSERT INTO app_daily_session_action (item_id, session_id, action) VALUES (?, ?, 'archive')
+      ON CONFLICT(item_id) DO UPDATE SET action = NULL`).run(item.id, item.sessionId);
+  }
+
+  private queueSessionRestore(item: DailyItem): void {
+    if (!item.sessionId) return;
+    this.db.prepare('DELETE FROM app_daily_session_action WHERE item_id = ? AND archived_at IS NULL').run(item.id);
+    this.db.prepare("UPDATE app_daily_session_action SET action = 'restore' WHERE item_id = ?").run(item.id);
   }
 
   getImage(id: string): DailyImage | null {
@@ -172,7 +225,12 @@ export class DailyRepository {
     const item = { ...current, revision: current.revision + 1 };
     switch (input.kind) {
       case 'edit': return [this.save({ ...item, ...this.validate(input.item) })];
-      case 'complete': return [this.save({ ...item, completedAt: input.completed ? item.completedAt ?? now : null })];
+      case 'complete': {
+        const saved = this.save({ ...item, completedAt: input.completed ? item.completedAt ?? now : null });
+        if (input.completed && !current.completedAt) this.queueSessionArchive(saved);
+        if (!input.completed && current.completedAt) this.queueSessionRestore(saved);
+        return [saved];
+      }
       case 'sort': return [this.sort(item, input.date === undefined ? item.date : input.date, input.beforeId)];
       case 'delete':
         this.db.prepare('DELETE FROM app_daily_item WHERE id = ?').run(item.id);

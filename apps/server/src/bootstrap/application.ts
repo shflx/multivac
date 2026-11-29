@@ -108,6 +108,7 @@ import { AssistantTurnCommandServiceError } from '../application/assistant-turn-
 import { noteRuntimeConfig, noteSessionPolicy, readingRuntimeConfig, readingSessionPolicy, taskSessionPolicy, workSessionPolicy, type SessionPolicy } from '../application/session-policies.js';
 import { previewWorkSessionAgent, resolveWorkSessionAgent } from '../application/work-session-agent.js';
 import { DailyPreview } from '../modules/daily/preview.js';
+import { DailySessionLifecycle } from '../application/daily-session-lifecycle.js';
 import { DailyImageService } from '../modules/daily/daily-images.js';
 import { createNewSessionRuntimeConfigResolver } from '../application/new-session-runtime-config.js';
 import { AgentService, AgentServiceError } from '../application/agent-service.js';
@@ -1519,6 +1520,14 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     : undefined;
   const notificationChannels = new NotificationChannelManagementService(store.notificationChannels, wechatNotifications);
   const subagentQueries = new SubagentQueries(store.subagents, store.bindings, adapter, id => store.sessions.get(id)?.title ?? id, store.usage);
+  const dailySessions = new DailySessionLifecycle(store.daily, workspaceSessionService, id =>
+    !workspaceSessionService.isRunning(id) && !images.hasPendingUploads(id) && !subagents.occupies(id)
+    && !managedProcesses.hasUnfinished({ sessionId: id }) && webAccess.stopped(id) && mcp.stopped(id)
+    && !toolAuthorization.list(id).some(request => request.status === 'pending' && Date.parse(request.expiresAt) > Date.now())
+    && !proposals.list(id).some(proposal => proposal.status === 'pending' || proposal.status === 'executing'));
+  // 忙碌时保留事项事务写下的待办，下一轮只核对仍待处理的关联会话。
+  const dailySessionObservation = setInterval(() => dailySessions.reconcileSafely(), 2000);
+  dailySessionObservation.unref();
   const server = createMultivacHttpServer({
     terminals,
     schedules,
@@ -1531,6 +1540,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     webRoot: fileURLToPath(new URL('../../../web/dist/', import.meta.url)),
     reading: readingService,
     daily: store.daily,
+    dailySessions,
     dailyImages: new DailyImageService(store.daily, join(paths.dataDir, 'daily-images')),
     dailyPreview: new DailyPreview(async (instructions, text, signal, images) => {
       if (!harness.completeText) throw new Error('没有可用的模型执行器。');
@@ -1595,6 +1605,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       images.dispose();
       noteImages.dispose();
       clearInterval(processObservation);
+      clearInterval(dailySessionObservation);
       clearInterval(attachmentMaintenance);
       managedProcesses.stopObservation();
       artifacts.dispose();

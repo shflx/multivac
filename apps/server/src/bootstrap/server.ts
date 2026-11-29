@@ -1,6 +1,7 @@
 import { createDailyRequestHandler } from '../adapters/http/daily-routes.js';
 import type { DailyPreview } from '../modules/daily/preview.js';
 import type { DailyRepository } from '../modules/daily/repository.js';
+import type { DailySessionLifecycle } from '../application/daily-session-lifecycle.js';
 import type { DailyImageService } from '../modules/daily/daily-images.js';
 import { createSubagentRequestHandler } from '../adapters/http/subagent-routes.js';
 import type { SubagentQueries } from '../application/subagent-queries.js';
@@ -136,6 +137,7 @@ export interface MultivacHttpServerOptions {
   noteEncryption?: NoteEncryption;
   noteAccess?: NoteHttpAccess;
   daily?: DailyRepository;
+  dailySessions?: DailySessionLifecycle;
   dailyImages?: DailyImageService;
   dailyPreview?: DailyPreview;
   notes?: NotesService;
@@ -198,7 +200,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const webSettingsRoutes = options.webSettings ? createWebSettingsRequestHandler(options.webSettings) : undefined;
   const scheduleRoutes = options.schedules ? createScheduleRequestHandler(options.schedules) : undefined;
   const notificationRoutes = options.notificationChannels ? createNotificationChannelRequestHandler(options.notificationChannels) : undefined;
-  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily, options.dailyPreview, options.tasks, options.workspaceSessionService, options.dailyImages, options.taskAttachments, options.images) : undefined;
+  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily, options.dailyPreview, options.tasks, options.workspaceSessionService, options.dailyImages, options.taskAttachments, options.images, options.dailySessions) : undefined;
   const noteSuggestionRoutes = options.noteSuggestions ? createNoteSuggestionsRequestHandler(options.noteSuggestions) : undefined;
   const noteAssistantRoutes = options.noteAssistant ? createNoteAssistantRequestHandler(options.noteAssistant) : undefined;
   const noteImageRoutes = options.noteImages ? createNoteImagesRequestHandler(options.noteImages) : undefined;

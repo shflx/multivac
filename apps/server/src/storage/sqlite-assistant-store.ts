@@ -1,4 +1,4 @@
-import { DAILY_IMAGE_MIGRATION, DAILY_MIGRATION, DailyRepository } from '../modules/daily/repository.js';
+import { DAILY_IMAGE_MIGRATION, DAILY_MIGRATION, DAILY_SESSION_MIGRATION, DailyRepository } from '../modules/daily/repository.js';
 import { SUBAGENT_BUDGET_MIGRATION, SqliteSubagentBudget } from './sqlite-subagent-budget.js';
 import { SUBAGENT_MIGRATION, SqliteSubagentRepository } from './sqlite-subagent-repository.js';
 import { SUBAGENT_TOOL_CALL_MIGRATION, SqliteSubagentToolCallRepository } from './sqlite-subagent-tool-call-repository.js';
@@ -360,6 +360,7 @@ const MIGRATIONS = [
   TERMINAL_WORKSPACE_MIGRATION,
   DAILY_MIGRATION,
   DAILY_IMAGE_MIGRATION,
+  DAILY_SESSION_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
