@@ -352,14 +352,16 @@ test('日常首屏加载失败后可重试，窄窗保留输入和开发事项�
   expect(await app.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test('事项分析可先添加正常事项，再核对原话', async ({ page, request }) => {
+test('事项分析可先添加正常事项，再核对原话与日期', async ({ page, request }) => {
   await resetE2eState(request);
-  const chat = '小林 11:02\n发送会议纪要\n整理旧文档\n确认参会名单';
+  const chat = '小林 11:02\n发送会议纪要\n明天整理旧文档\n明天确认参会名单，后天 14:00 前发出';
+  const selectedDate = shiftDailyDate(dailyDate(new Date(), 'UTC'), 2);
+  const selectedDeadline = { date: shiftDailyDate(selectedDate, 1), time: '14:00' };
   const create: unknown[] = [];
   await page.route('**/api/daily/preview', route => route.fulfill({ json: { items: [
     { draft: { ...draft, title: '发送会议纪要', source: { label: '手动粘贴', quote: '发送会议纪要' } }, review: [] },
-    { draft: { ...draft, title: '整理旧文档' }, review: ['quote'] },
-    { draft: { ...draft, title: '确认参会名单' }, review: ['quote'] },
+    { draft: { ...draft, title: '整理旧文档' }, review: ['quote', 'date'] },
+    { draft: { ...draft, title: '确认参会名单' }, review: ['quote', 'date', 'deadline'], deadlineTime: '14:00' },
   ], skipped: 0 } }));
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().endsWith('/api/daily')) create.push(request.postDataJSON().items);
@@ -370,6 +372,8 @@ test('事项分析可先添加正常事项，再核对原话', async ({ page, re
   await paste(page.getByRole('textbox', { name: '写下事项' }), chat);
   const preview = page.getByRole('region', { name: '事项分析' });
   await expect(preview.getByText('原话需核对', { exact: true })).toHaveCount(2);
+  await expect(preview.getByText('日期需核对', { exact: true })).toHaveCount(2);
+  await expect(preview.getByText('截止日期需核对', { exact: true })).toBeVisible();
   await expect(preview.getByRole('checkbox', { name: '添加 发送会议纪要' })).toBeChecked();
   const reviewQuote = preview.getByRole('checkbox', { name: '添加 整理旧文档' });
   await expect(reviewQuote).not.toBeChecked();
@@ -382,16 +386,32 @@ test('事项分析可先添加正常事项，再核对原话', async ({ page, re
   await expect(preview.getByRole('button', { name: '确认引用' })).toBeDisabled();
   await preview.getByLabel('引用原话').fill('整理旧文档');
   await preview.getByRole('button', { name: '确认引用' }).click();
+  await expect(reviewQuote).toBeDisabled();
+  await preview.getByRole('button', { name: '日期留空', exact: true }).click();
   await reviewQuote.check();
+  await preview.getByRole('button', { name: '收起编辑 整理旧文档', exact: true }).click();
   await preview.getByRole('button', { name: '编辑 确认参会名单', exact: true }).click();
   await preview.getByRole('button', { name: '无引用添加' }).click();
-  await preview.getByRole('checkbox', { name: '添加 确认参会名单' }).check();
+  const editor = preview.getByRole('group', { name: '编辑事项' });
+  const reviewDate = preview.getByRole('checkbox', { name: '添加 确认参会名单' });
+  await expect(editor.getByLabel('日期', { exact: true })).toHaveValue('');
+  await expect(editor.getByLabel('截止日期', { exact: true })).toHaveValue('');
+  await expect(editor.getByLabel('截止时间', { exact: true })).toHaveValue('14:00');
+  await editor.getByLabel('日期', { exact: true }).fill(selectedDate);
+  await expect(reviewDate).toBeDisabled();
+  await editor.getByLabel('截止日期', { exact: true }).fill(selectedDeadline.date);
+  await reviewDate.check();
   await preview.getByRole('button', { name: '添加 2 条' }).click();
   await expect(preview).toBeHidden();
   expect(create).toEqual([
     [{ ...draft, title: '发送会议纪要', source: { label: '手动粘贴', quote: '发送会议纪要' } }],
-    [{ ...draft, title: '整理旧文档', source: { label: '手动粘贴', quote: '整理旧文档' } }, { ...draft, title: '确认参会名单' }],
+    [{ ...draft, title: '整理旧文档', source: { label: '手动粘贴', quote: '整理旧文档' } }, { ...draft, title: '确认参会名单', date: selectedDate, deadline: selectedDeadline }],
   ]);
+  const saved = await request.get(`${api}/daily?view=later&zone=UTC`);
+  expect(saved.ok()).toBeTruthy();
+  const { items } = await saved.json();
+  expect(items.find((item: { title: string }) => item.title === '确认参会名单'))
+    .toMatchObject({ date: selectedDate, deadline: selectedDeadline, source: null });
 });
 
 test('日常可粘贴或选择图片并分析，取消保留草稿，确认后清空', async ({ page, request }, testInfo) => {

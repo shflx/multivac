@@ -79,13 +79,18 @@ export const DailyPreviewInputSchema = Type.Object({
 }, { additionalProperties: false });
 const DailyPreviewItemSchema = Type.Object({
   draft: DailyDraftSchema,
-  review: Type.Array(Type.Literal('quote'), { maxItems: 1 }),
+  review: Type.Array(Type.Union([Type.Literal('quote'), Type.Literal('date'), Type.Literal('deadline')]), { maxItems: 3 }),
+  deadlineTime: Type.Optional(time),
 });
 export const DailyPreviewSchema = Type.Object({ items: Type.Array(DailyPreviewItemSchema, { maxItems: 50 }), skipped: Type.Integer({ minimum: 0 }) });
 export type DailyPreviewResult = Static<typeof DailyPreviewSchema>;
 export type DailyPreviewInput = Static<typeof DailyPreviewInputSchema>;
 export const DailyModelItemSchema = Type.Object({
-  title: fields.title, kind: fields.kind, date: fields.date, time: fields.time, deadline: fields.deadline,
+  title: fields.title, kind: fields.kind, time: fields.time,
+  date: Type.Optional(Type.Unknown()), deadline: Type.Optional(Type.Unknown()),
+  dateText: Type.Optional(nullable(Type.String({ maxLength: 100 }))),
+  deadlineDateText: Type.Optional(nullable(Type.String({ maxLength: 100 }))),
+  historicalChat: Type.Optional(Type.Boolean()),
   important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: Type.Optional(Type.Unknown()),
 }, { additionalProperties: false });
 

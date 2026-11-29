@@ -74,3 +74,62 @@ test('无法解析成数组时报告请求错误', async () => {
   const offline = new DailyPreview(async () => { throw new Error('offline'); }, () => []);
   await assert.rejects(offline.split(input, signal), { status: 503 });
 });
+
+const june12 = () => new Date('2026-06-12T02:00:00Z');
+const reviewMeeting = { ...result, title: '评审', quote: '明天下午评审', date: '2026-06-13' };
+
+function previewOnJune12(text: string, rows: unknown[]) {
+  const preview = new DailyPreview(async () => JSON.stringify(rows), () => [], june12);
+  return preview.split({ ...input, text, fallbackDate: '2026-06-20' }, new AbortController().signal);
+}
+
+test('按消息日期计算事项日期和带钟点的截止日期', async () => {
+  const text = '[2026-06-03 11:02] 小林\n明天下午评审\n今天整理 PRD，下周一 14:00 前发出';
+  const { items } = await previewOnJune12(text, [reviewMeeting, {
+    ...result, quote: '今天整理 PRD，下周一 14:00 前发出', dateText: '今天', deadlineDateText: '下周一',
+    deadline: { date: '2026-06-15', time: '14:00' },
+  }]);
+  assert.equal(items[0]?.draft.date, '2026-06-04');
+  assert.equal(items[1]?.draft.date, '2026-06-03');
+  assert.deepEqual(items[1]?.draft.deadline, { date: '2026-06-08', time: '14:00' });
+  assert.deepEqual(items.map(item => item.review), [[], []]);
+  const divided = await previewOnJune12('2026年6月3日\n小林 11:02\n明天下午评审', [reviewMeeting]);
+  assert.equal(divided.items[0]?.draft.date, '2026-06-04');
+});
+
+test('普通录入以当地当天为相对日期基准，未指定日期沿用回退日期', async () => {
+  const { items } = await previewOnJune12('明天下午评审\n整理文档\n明天 14:00 前发材料', [
+    reviewMeeting, { ...result, quote: '整理文档' },
+    { ...result, quote: '明天 14:00 前发材料', dateText: null, deadlineDateText: '明天', deadline: { date: null, time: '14:00' } },
+  ]);
+  assert.deepEqual(items.map(item => item.draft.date), ['2026-06-13', '2026-06-20', '2026-06-20']);
+  assert.deepEqual(items[2]?.draft.deadline, { date: '2026-06-13', time: '14:00' });
+  assert.deepEqual(items.map(item => item.review), [[], [], []]);
+});
+
+test('消息日期缺失、日期基准不唯一或模型日期无效时保留待核对条目', async () => {
+  for (const [text, historicalChat] of [
+    ['小林 11:02\n明天下午评审', false],
+    ['2026-06-03 08:00 老王\n你好\n小林 11:02\n明天下午评审', false],
+    ['2026-06-03 08:00 老王\n明天下午评审\n2026-06-05 09:00 小林\n明天下午评审', false],
+    ['明天下午评审', true],
+    ['6月3日 11:02\n明天下午评审', false],
+  ] as const) {
+    const { items: [item] } = await previewOnJune12(text, [{ ...reviewMeeting, historicalChat }]);
+    assert.equal(item?.draft.date, null, text);
+    assert.deepEqual(item?.review, ['date'], text);
+  }
+  const { items: [normal, ambiguous, invalid] } = await previewOnJune12('小林 11:02\n整理旧文档\n明天 14:00 前发材料\n归档邮件', [
+    { ...result, quote: '整理旧文档' },
+    { ...result, quote: '明天 14:00 前发送材料', dateText: '明天', deadlineDateText: '明天', deadline: { date: null, time: '14:00' } },
+    { ...result, quote: '归档邮件', date: '2026-06-31', deadline: { date: '2026-06-31', time: '14:00' } },
+  ]);
+  assert.deepEqual(normal?.review, []);
+  assert.deepEqual(ambiguous?.review, ['quote', 'date', 'deadline']);
+  assert.deepEqual(invalid?.review, ['date', 'deadline']);
+  for (const item of [ambiguous, invalid]) {
+    assert.equal(item?.draft.date, null);
+    assert.equal(item?.draft.deadline, null);
+    assert.equal(item?.deadlineTime, '14:00');
+  }
+});

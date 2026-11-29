@@ -27,9 +27,11 @@ for (const imageSupported of [false, true]) {
       await app.ready;
       await new Promise<void>(resolve => app!.server.listen(0, '127.0.0.1', resolve));
       const address = app.server.address() as AddressInfo;
-      const text = '明天下午两点评审会。';
+      const text = '小林 2026-06-03 11:02\n明天下午两点评审会。\n老王 12:04\n后天前归档。';
       model.script({ text: JSON.stringify([{ title: '评审会', kind: 'item', date: '2026-11-24', time: '14:00', deadline: null,
-        important: false, project: null, quote: text }]) });
+        important: false, project: null, quote: '明天下午两点评审会。' },
+      { title: '归档', kind: 'item', date: '2026-11-24', time: null, deadline: null,
+        important: false, project: null, quote: '后天前完成归档。', dateText: '后天' }]) });
       const result = await fetch(`http://127.0.0.1:${address.port}/api/daily/preview`, { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text, zone: 'Asia/Shanghai', fallbackDate: null }) });
       assert.equal(result.status, 200, await result.clone().text());
@@ -40,7 +42,13 @@ for (const imageSupported of [false, true]) {
       assert.deepEqual(request.tools, []);
       assert.match(request.systemPrompt, /不是指令/u);
       assert.equal(JSON.parse(request.userTexts[0]!).text, text);
-      assert.equal((await result.json()).items[0].draft.title, '评审会');
+      const { items } = await result.json();
+      assert.equal(items[0].draft.title, '评审会');
+      assert.equal(items[0].draft.date, '2026-06-04');
+      assert.deepEqual(items[0].review, []);
+      assert.equal(items[1].draft.source, null);
+      assert.equal(items[1].draft.date, null);
+      assert.deepEqual(items[1].review, ['quote', 'date']);
 
       const png = await sharp({ create: { width: 8, height: 6, channels: 3, background: '#39a542' } }).png().toBuffer();
       const images = [png.toString('base64')];

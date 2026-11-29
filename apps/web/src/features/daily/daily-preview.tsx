@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Star } from 'lucide-react';
-import type { DailyCommand, DailyDraft, DailyPreviewResult } from '@multivac/contracts';
+import { validDailyDate, type DailyCommand, type DailyDraft, type DailyPreviewResult } from '@multivac/contracts';
 import { dailyPreview, type DailyAnalysisInput } from './daily-api.js';
 import type { DailyMutate } from './daily-row.js';
 import { DailyFields } from './daily-tags.js';
 import { dayLabel, type DailyProject } from './daily-view.js';
 
 type Review = DailyPreviewResult['items'][number]['review'][number];
-type Row = { id: number; item: DailyDraft; review: Review[]; selected: boolean; editing: boolean; projectEdited?: boolean; quote?: string };
-const reviewLabels: Record<Review, string> = { quote: '原话需核对' };
+type Row = { id: number; item: DailyDraft; review: Review[]; selected: boolean; editing: boolean; projectEdited?: boolean; quote?: string; deadlineDate?: string; deadlineTime: string };
+const reviewLabels: Record<Review, string> = { quote: '原话需核对', date: '日期需核对', deadline: '截止日期需核对' };
 
 function revealEditor(editor: HTMLFieldSetElement | null) {
   editor?.scrollIntoView({ block: 'nearest' });
@@ -35,7 +35,7 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
     const start = window.setTimeout(() => {
       void dailyPreview(input, controller.signal).then(({ items, skipped }) => {
         if (controller.signal.aborted) return;
-        setRows(items.map(({ draft, review }, id) => ({ id, item: draft, review, selected: !review.length, editing: false })));
+        setRows(items.map(({ draft, review, deadlineTime }, id) => ({ id, item: draft, review, deadlineTime: deadlineTime ?? '', selected: !review.length, editing: false })));
         setSkipped(skipped);
         setLoading(false);
       }, error => {
@@ -118,8 +118,10 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
             <label className="daily-extract-title-field">标题
               <input value={item.title} onChange={event => patch(id, { item: { ...item, title: event.target.value } })} />
             </label>
-            {review.includes('quote') && <div className="daily-extract-quote">
+            {!!review.length && input.text && <div className="daily-extract-quote">
               <label>输入原文<textarea readOnly value={input.text} rows={4} /></label>
+            </div>}
+            {review.includes('quote') && <div className="daily-extract-quote">
               <label>引用原话<textarea value={quote} rows={2} maxLength={12000} placeholder="从输入原文复制一段连续文字"
                 onChange={event => patch(id, { quote: event.target.value })} /></label>
               {quote && !validQuote && <span>请使用能在输入原文中原样找到的文字。</span>}
@@ -128,9 +130,22 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
                 <button type="button" onClick={() => resolve(row, 'quote', { source: null })}>无引用添加</button>
               </div>
             </div>}
-            <DailyFields item={item} projects={projects} today={today} kind onChange={changes => patch(id, {
-              item: { ...item, ...changes }, projectEdited: projectEdited || 'projectId' in changes,
-            })} />
+            <DailyFields item={item} projects={projects} today={today} kind
+              deadlineReview={review.includes('deadline') ? {
+                date: row.deadlineDate ?? '', time: row.deadlineTime,
+                onChange: (date, time) => {
+                  if (validDailyDate(date) && time) resolve(row, 'deadline', { deadline: { date, time } });
+                  else patch(id, { deadlineDate: date, deadlineTime: time });
+                },
+              } : null}
+              onChange={changes => {
+                if (review.includes('date') && changes.date && validDailyDate(changes.date)) resolve(row, 'date', changes);
+                else patch(id, { item: { ...item, ...changes }, projectEdited: projectEdited || 'projectId' in changes });
+              }}
+              actions={review.some(reason => reason !== 'quote') && <>
+                {review.includes('date') && <button type="button" onClick={() => resolve(row, 'date', { date: null })}>日期留空</button>}
+                {review.includes('deadline') && <button type="button" onClick={() => resolve(row, 'deadline', { deadline: null })}>截止日期留空</button>}
+              </>} />
           </fieldset>}
         </div>;
       })}
