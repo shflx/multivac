@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { escapeFromManagement, fakeApiRoot, openModelSettings, resetE2eState } from './test-state.js';
+import { escapeFromManagement, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
 import { chooseOption, selectTrigger, openOptions } from './select-helpers.js';
 
 const root = `${fakeApiRoot}/api/assistant/model-selection`;
@@ -16,7 +16,15 @@ async function menu(page: Page) {
   await expect(trigger).toContainText('GPT Fixture'); await trigger.click();
   return page.locator('#assistant-model-menu');
 }
-test.beforeEach(async ({ request }) => { await resetE2eState(request); await select(request, 'fixture-openai'); });
+test.beforeEach(async ({ request }) => {
+  await resetE2eState(request);
+  // 重置会触发原会话自动换用。等夹具恢复后再读取显式选模用的 revision。
+  await expect.poll(async () => {
+    const { selection } = await (await request.get(root)).json();
+    return selection.profileId !== 'fixture-openai' || selection.availableThinkingLevels.length === 1;
+  }).toBe(true);
+  await select(request, 'fixture-openai');
+});
 
 test('参考原型的四模型弹层保持完整分隔行、尺寸及选中状态，选择后保持打开', async ({ page }) => {
   await page.setViewportSize({ width: 382, height: 600 });
@@ -311,7 +319,7 @@ test('模型配置手动开启推理能力后，已打开会话无需重新选�
   await page.getByRole('button', { name: '保存' }).click();
   await expect(metadata).toContainText('推理能力支持（手动设置）');
 
-  await escapeFromManagement(page);
+  await openPanel(page, 'home');
   popup = await menu(page);
   await expect(await openOptions(popup, '推理等级')).toHaveCount(5);
   await page.keyboard.press('Escape');

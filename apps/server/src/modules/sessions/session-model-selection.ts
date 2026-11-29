@@ -16,11 +16,10 @@ export function sameSessionModelConfig(left: CoordinatorModelConfig, right: Coor
     left.reasoning === right.reasoning && left.contextWindow === right.contextWindow;
 }
 
-/** 两份配置只差手动能力：可在会话空闲时自动换用新配置，不需要用户重新选模。 */
-export function onlyModelOverridesDiffer(left: CoordinatorModelConfig, right: CoordinatorModelConfig): boolean {
-  const { reasoning: leftReasoning, contextWindow: leftWindow, ...leftRest } = left;
-  const { reasoning: rightReasoning, contextWindow: rightWindow, ...rightRest } = right;
-  return (leftReasoning !== rightReasoning || leftWindow !== rightWindow) && sameSessionModelConfig(leftRest, rightRest);
+/** 未保存新的接入配置时，认证解析出的地址仍须匹配原地址。 */
+export function hasUnexpectedEndpointChange(current: CoordinatorModelConfig, target: CoordinatorModelConfig): boolean {
+  return current.provider === target.provider && current.modelId === target.modelId && current.protocol === target.protocol &&
+    sameEndpoint(current.endpoint, target.endpoint) && !sameEndpoint(current.resolvedEndpoint, target.resolvedEndpoint);
 }
 
 export interface StoredSessionSelection {
@@ -29,7 +28,9 @@ export interface StoredSessionSelection {
   runtimeSessionRef: string;
   revision: number;
   model: CoordinatorModelConfig;
-  pending: null | { commandId: string; previous: CoordinatorModelConfig; target: CoordinatorModelConfig };
+  /** false 跟随配置默认等级。手动设置、继承及缺少来源标记的旧记录保留当前等级。 */
+  thinkingOverride?: boolean;
+  pending: null | { commandId: string; previous: CoordinatorModelConfig; target: CoordinatorModelConfig; thinkingOverride?: boolean };
   recoveryError: string | null;
 }
 export interface StoredSelectionCommand {

@@ -157,9 +157,9 @@ test('失效 profile 保留引用且禁 send，不可用目标不调用 setter�
     await h.settings.save({ commandId: 'change-profile', revision: current.revision,
       profile: { ...initial.profiles[0]!, modelId: 'changed-fixture' } });
     const changed = await h.selection.getOptions();
-    assert.equal(changed.selection.modelId, 'claude-fixture'); assert.equal(changed.selection.availability.reason, 'PROFILE_CONFIGURATION_CHANGED');
-    await assert.rejects(h.commands.send(send('changed-send')));
-    assert.equal((await h.selection.setModel(model('explicit', 1))).selection.modelId, 'changed-fixture');
+    assert.equal(changed.selection.modelId, 'claude-fixture'); assert.equal(changed.selection.availability.available, true);
+    await h.commands.send(send('changed-send'));
+    assert.equal((await h.selection.getOptions()).selection.modelId, 'changed-fixture');
   } finally { h.close(); }
 });
 
@@ -313,13 +313,73 @@ test('模型配置改了手动推理能力：已打开会话仍可用，下次�
 });
 
 
-test('默认推理等级用于新会话和主动选模，保存配置不覆盖已有会话等级', async () => {
+for (const change of ['contextWindow', 'reasoning'] as const) test(`旧 Pi 能力快照已失效时，同一模型的 ${change} 仍能在发送前自动换用`, async () => {
+  class ChangedCatalogAdapter extends FakeCoordinatorAdapter {
+    catalogChanged = false;
+    override async validateModelSelection(sessionId: string) {
+      const model = this.readModelSelection(sessionId);
+      if (this.catalogChanged && model.ok && model.value.model[change] === undefined) return { ok: true as const, value: false };
+      return super.validateModelSelection(sessionId);
+    }
+  }
+  const adapter = new ChangedCatalogAdapter();
+  const h = await harness(adapter, 'claude', 'high');
+  try {
+    const capabilities = change === 'contextWindow' ? { contextWindow: 500_000 } : { reasoning: 'enabled' as const };
+    adapter.catalogChanged = true;
+    assert.equal((await h.selection.getOptions()).selection.availability.reason, 'PI_MODEL_UNAVAILABLE');
+    await h.settings.save({ commandId: 'update-catalog-override', revision: 0, profile: { ...initial.profiles[0]!, ...capabilities } });
+
+    const pending = (await h.selection.getOptions()).selection;
+    assert.equal(pending.availability.available, true);
+    assert.equal(h.adapter.calls.filter(call => call.method === 'setModel').length, 0);
+    await h.commands.send(send('send-after-catalog-change'));
+    const current = h.store.selections.getSelection(id)?.model;
+    assert.equal(current?.profileId, 'claude');
+    assert.equal(current?.[change], change === 'contextWindow' ? 500_000 : true);
+    assert.equal(current?.thinkingLevel, 'high');
+    assert.equal(h.adapter.calls.filter(call => call.method === 'prompt').length, 1);
+  } finally { h.close(); }
+});
+
+test('换用期间再次保存端点时，拒绝过期结果，下一次发送自动换用', async () => {
+  const h = await harness(new FakeCoordinatorAdapter(), 'claude', 'high');
+  try {
+    const profile = { ...initial.profiles[0]!, contextWindow: 500_000 };
+    await h.settings.save({ commandId: 'window-before-endpoint', revision: 0, profile });
+    const getRuntimeConfig = h.settings.getModelProfileRuntimeConfig.bind(h.settings);
+    let reads = 0;
+    h.settings.getModelProfileRuntimeConfig = async (profileId, options) => {
+      if (++reads === 2) {
+        // 自动刷新已识别窗口变化，尚未为 setter 解析目标。
+        await h.settings.save({ commandId: 'endpoint-during-refresh', revision: 1,
+          profile: { ...profile, endpoint: 'https://other.example' } });
+      }
+      return getRuntimeConfig(profileId, options);
+    };
+
+    await assert.rejects(h.selection.validateForSend());
+    assert.equal(h.adapter.calls.filter(call => call.method === 'setModel').length, 0);
+    assert.equal(h.store.selections.getSelection(id)?.model.contextWindow, undefined);
+    await h.commands.send(send('latest-endpoint'));
+    assert.equal(h.store.selections.getSelection(id)?.model.endpoint, 'https://other.example');
+    assert.equal(h.store.selections.getSelection(id)?.model.contextWindow, 500_000);
+  } finally { h.close(); }
+});
+
+test('同一配置的默认推理等级自动生效，会话手动设置优先', async () => {
   const h = await harness(new FakeCoordinatorAdapter(), 'claude', 'high');
   try {
     assert.equal((await h.selection.getOptions()).selection.thinkingLevel, 'high');
     const snapshot = await h.settings.getSnapshot();
     const { capabilities: _capabilities, ...profile } = snapshot.profiles.find(p => p.profileId === 'claude')!;
     await h.settings.save({ commandId: 'change-default-thinking', revision: snapshot.revision, profile: { ...profile, defaultThinkingLevel: 'low' } });
+    await h.selection.validateForSend();
+    const synced = (await h.selection.getOptions()).selection;
+    assert.equal(synced.thinkingLevel, 'low');
+    await h.selection.setThinkingLevel({ commandId: 'override-default-thinking', sessionId: id, revision: synced.revision, thinkingLevel: 'high' });
+    await h.settings.save({ commandId: 'change-default-again', revision: snapshot.revision + 1, profile: { ...profile, defaultThinkingLevel: 'medium' } });
+    await h.selection.validateForSend();
     assert.equal((await h.selection.getOptions()).selection.thinkingLevel, 'high');
     let selection = (await h.selection.getOptions()).selection;
     const switched = await h.selection.setModel(model('switch-away', selection.revision, 'gpt'));
@@ -327,10 +387,24 @@ test('默认推理等级用于新会话和主动选模，保存配置不覆盖�
     selection = (await h.selection.getOptions()).selection;
     const back = await h.selection.setModel(model('switch-back', selection.revision, 'claude'));
     assert.equal(back.status, 'succeeded');
-    assert.equal(back.selection.thinkingLevel, 'low');
+    assert.equal(back.selection.thinkingLevel, 'medium');
   } finally { h.close(); }
 });
 
+
+test('缺少推理等级来源的旧会话在同步配置时保留当前等级', async () => {
+  const h = await harness(new FakeCoordinatorAdapter(), 'claude', 'high');
+  try {
+    const { thinkingOverride: _origin, ...legacy } = h.store.selections.getSelection(id)!;
+    h.store.selections.saveSelection(legacy);
+    await h.settings.save({ commandId: 'legacy-profile-update', revision: 0,
+      profile: { ...initial.profiles[0]!, contextWindow: 500_000, defaultThinkingLevel: 'low' } });
+    await h.commands.send(send('legacy-after-update'));
+    const model = h.store.selections.getSelection(id)?.model;
+    assert.equal(model?.contextWindow, 500_000);
+    assert.equal(model?.thinkingLevel, 'high');
+  } finally { h.close(); }
+});
 
 test('默认推理等级失效不封锁既有 Pi 会话，但新建和主动选模仍拒绝失效默认', async () => {
   const h = await harness(new FakeCoordinatorAdapter(), 'claude', 'high');
@@ -399,7 +473,7 @@ test('窗口覆盖在运行中保持旧快照，空闲发送前更新并可清�
   try {
     run = h.commands.send(send('window-running'));
     while (!h.adapter.calls.some(call => call.method === 'prompt')) await new Promise(resolve => setTimeout(resolve, 1));
-    const profile = { ...initial.profiles[0]!, contextWindow: 1_000_000, defaultThinkingLevel: 'low' as const };
+    const profile = { ...initial.profiles[0]!, contextWindow: 1_000_000, defaultThinkingLevel: 'high' as const };
     await h.settings.save({ commandId: 'window-change', revision: 0, profile });
     assert.equal((await h.selection.getOptions()).selection.availability.available, true);
     assert.equal(h.store.selections.getSelection(id)?.model.contextWindow, undefined);
@@ -412,13 +486,43 @@ test('窗口覆盖在运行中保持旧快照，空闲发送前更新并可清�
     await h.selection.validateForSend();
     assert.equal(h.store.selections.getSelection(id)?.model.contextWindow, undefined);
     assert.equal(h.adapter.calls.filter(call => call.method === 'setModel').length, 2);
-    // 端点变化不能借窗口覆盖绕过明确重新选模。
     await h.settings.save({ commandId: 'window-endpoint', revision: 2, profile: { ...profile, endpoint: 'https://other.example' } });
-    await assert.rejects(h.selection.validateForSend());
-    assert.equal(h.adapter.calls.filter(call => call.method === 'setModel').length, 2);
+    await h.selection.validateForSend();
+    const updated = h.store.selections.getSelection(id)?.model;
+    assert.equal(updated?.endpoint, 'https://other.example');
+    assert.equal(updated?.contextWindow, 1_000_000);
+    assert.equal(h.adapter.calls.filter((call) => call.method === 'setModel').length, 3);
   } finally { entered.resolve(); finished.resolve(); await run; h.close(); }
 });
 
+
+test('配置改名时同步名称，保留模型快照和当前推理等级', async () => {
+  const h = await harness(new FakeCoordinatorAdapter(), 'claude', 'high');
+  try {
+    const before = (await h.selection.getOptions()).selection;
+    await h.settings.save({ commandId: 'rename', revision: 0, profile: { ...initial.profiles[0]!, displayName: 'Claude 改名', defaultThinkingLevel: 'high' } });
+    await h.commands.send(send('after-rename'));
+    const after = await h.selection.getOptions();
+    assert.deepEqual(after.selection, before);
+    assert.equal(after.options.find(option => option.profileId === before.profileId)?.displayName, 'Claude 改名');
+    assert.equal(h.adapter.calls.filter(call => call.method === 'setModel').length, 0);
+  } finally { h.close(); }
+});
+
+test('认证解析改变端点但没有保存新的接入配置时拒绝发送', async () => {
+  const h = await harness(new FakeCoordinatorAdapter(), 'claude');
+  try {
+    const getRuntimeConfig = h.settings.getModelProfileRuntimeConfig.bind(h.settings);
+    h.settings.getModelProfileRuntimeConfig = async (profileId, options) => ({
+      ...await getRuntimeConfig(profileId, options), resolvedEndpoint: 'https://other.example',
+    });
+    await h.settings.save({ commandId: 'window-with-endpoint-drift', revision: 0,
+      profile: { ...initial.profiles[0]!, contextWindow: 500_000 } });
+    assert.equal((await h.selection.getOptions()).selection.availability.reason, 'PROFILE_CONFIGURATION_CHANGED');
+    await assert.rejects(h.selection.validateForSend());
+    assert.equal(h.adapter.calls.filter(call => call.method === 'setModel').length, 0);
+  } finally { h.close(); }
+});
 
 test('仅修改窗口不预告额外推理等级', async () => {
   const h = await harness();

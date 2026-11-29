@@ -341,7 +341,23 @@ export function ModelSettingsPage({
       submittedDraft: structuredClone(draft!),
       editVersion: editVersionRef.current,
     };
-    if (!retry) setDirty(false);
+    if (!retry) {
+      const { profile } = pending.command;
+      const current = modelsRef.current?.profiles.find(item => item.profileId === profile.profileId.trim());
+      const provider = profile.provider.trim();
+      const endpoint = profile.endpoint?.trim() || null;
+      if (current && (current.provider !== provider || current.endpoint !== endpoint)) {
+        const confirmed = await confirm({
+          title: '更改模型请求地址？',
+          description: '使用此配置的会话将从下一轮起把请求和相关对话历史发送到新的服务商或端点。',
+          details: [endpoint ? `新的接入配置为 ${provider}（${endpoint}）。` : `新的接入配置将使用 ${provider} 的默认地址。`],
+          confirmLabel: '确认并保存',
+          cancelLabel: '继续编辑',
+        });
+        if (!confirmed || pending.editVersion !== editVersionRef.current) return;
+      }
+      setDirty(false);
+    }
     setPendingCommand(pending);
     setSaving(true);
     setOperationIssue(null);

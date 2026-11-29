@@ -105,10 +105,9 @@ for (const scenario of ['success', 'model-intent', 'thinking-intent', 'bindingle
       } });
       const before = await first.selection.getOptions();
       assert.equal(before.selection.modelId, reasoning.id);
-      assert.equal(before.selection.availability.available, false);
+      assert.equal(before.selection.availability.available, true);
       store.selections.finishSelection = () => { throw new Error('injected same-id endpoint storage crash'); };
-      const changed = await first.selection.setModel({ commandId: 'same-id-endpoint', sessionId: 'global-coordinator', profileId: 'reasoning', revision: before.selection.revision });
-      assert.equal(changed.status, 'unknown');
+      await assert.rejects(first.selection.refreshForIdle(), /尚未成功换用/u);
       const entries = SessionManager.open(binding.runtimeSessionRef, sessionDir, cwd).getBranch().length;
       first.adapter.dispose(); store.close(); store = new SqliteAssistantStore(join(root, 'database.sqlite'));
       const ambiguous = make();

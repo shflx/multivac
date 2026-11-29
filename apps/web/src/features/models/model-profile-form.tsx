@@ -93,7 +93,7 @@ export function ModelProfileForm({
       {issue}
       <div className="model-form-rows">
         {creating && (
-          <FormRow label="配置 ID" info="保存后保持稳定，用于默认模型引用。">
+          <FormRow label="配置 ID" info="保存后保持稳定，用于默认模型和会话引用。">
             <input autoFocus aria-label="配置 ID" value={draft.profileId} disabled={locked}
               onChange={(event) => onChange('profileId', event.target.value)} placeholder="例如 openai-main" />
           </FormRow>
@@ -116,7 +116,7 @@ export function ModelProfileForm({
           <input className="model-mono" aria-label="模型 ID" value={draft.modelId} disabled={locked}
             onChange={(event) => onChange('modelId', event.target.value)} placeholder="例如 gpt-5" />
         </FormRow>
-        <FormRow label="API 端点" info={<>兼容提供方必须填写 HTTP(S) 地址，且不得包含用户名或密码。{creating ? '保存后再配置 API Key 并检查连接。' : '改了提供方、协议、模型 ID 或端点，保存后需要重新检查连接。'}</>}>
+        <FormRow label="API 端点" info={<>兼容提供方必须填写 HTTP(S) 地址，且不得包含用户名或密码。{creating ? '保存后再配置 API Key 并检查连接。' : '保存后，使用此配置的会话会在下一轮前更新。改了提供方、协议、模型 ID 或端点，可重新检查连接。'}</>}>
           <input className="model-mono" aria-label="API 端点" value={draft.endpoint ?? ''} disabled={locked}
             onChange={(event) => onChange('endpoint', event.target.value || null)} placeholder="官方提供方可留空" />
         </FormRow>
@@ -177,7 +177,7 @@ function DefaultThinkingLevel({ id, value, levels, disabled, onChange }: {
     ...available.map((level) => ({ value: level, label: THINKING_LEVEL_LABELS[level] })),
   ];
   return (
-    <FormRow className="model-field" label={<span id={id}>默认推理等级</span>} info="新会话使用默认模型或主动切换到此模型时应用，不修改已有会话的当前等级。">
+    <FormRow className="model-field" label={<span id={id}>默认推理等级</span>} info="应用到使用此模型配置的会话。会话手动设置的推理等级优先。">
       <SegmentedRadio labelledBy={id} options={options} value={value ?? ''} disabled={disabled}
         onChange={(level) => onChange(level || undefined)} />
       {levels.kind === 'pending' && <small>可选等级保存后自动给出。</small>}

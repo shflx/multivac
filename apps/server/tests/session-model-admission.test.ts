@@ -240,7 +240,7 @@ test('GET 在 selection inspect 中配置更新后重新只读检查，不混合
     await h.settings.save({ commandId: 'get-new-profile', revision: 0,
       profile: { ...profile, displayName: 'New GPT', modelId: 'new-model', endpoint: 'https://new.example/v1' } });
     pending.release.resolve(); const result = await read;
-    assert.equal(result.selection.modelId, 'gpt-fixture'); assert.equal(result.selection.availability.available, false);
+    assert.equal(result.selection.modelId, 'gpt-fixture'); assert.equal(result.selection.availability.available, true);
     assert.equal(result.options.find((item) => item.profileId === 'gpt')?.modelId, 'new-model');
     assert.equal(result.options.find((item) => item.profileId === 'gpt')?.displayName, 'New GPT');
     assert.equal(h.adapter.calls.filter((call) => call.method === 'setModel').length, 1);

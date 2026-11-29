@@ -449,7 +449,7 @@ export class AssistantSessionService {
       result.binding.runtimeSessionId === candidateBinding.runtimeSessionId &&
       result.binding.runtimeSessionRef === candidateBinding.runtimeSessionRef
     )) {
-      this.seedSelection(result.binding, selectedModel);
+      this.seedSelection(result.binding, selectedModel, !initialized.value.resumedExistingSession);
       return result.binding;
     }
 
@@ -581,13 +581,14 @@ export class AssistantSessionService {
     return { ...fallback, model: { ...model, thinkingLevel: actual.value?.thinkingLevel ?? model.thinkingLevel } };
   }
 
-  private seedSelection(binding: CoordinatorSessionBinding, model: CoordinatorRuntimeConfig['model']): void {
+  private seedSelection(binding: CoordinatorSessionBinding, model: CoordinatorRuntimeConfig['model'], created = false): void {
     const repository = this.options.selectionRepository;
     if (!repository || repository.getSelection(this.assistantSessionId)) return;
     const actual = this.options.adapter.readModelSelection(this.assistantSessionId);
     const selection: StoredSessionSelection = {
       sessionId: this.assistantSessionId, runtimeSessionId: binding.runtimeSessionId, runtimeSessionRef: binding.runtimeSessionRef,
       revision: 0, model: actual.ok ? actual.value.model : model, pending: null,
+      ...(this.options.initialModel ? { thinkingOverride: true } : created ? { thinkingOverride: false } : {}),
       recoveryError: actual.ok && actual.value.durable ? null : 'Pi 模型选择尚未可靠持久化。',
     };
     repository.saveSelection(selection);

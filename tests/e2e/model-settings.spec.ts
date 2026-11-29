@@ -467,7 +467,7 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   await expect(actions.getByRole('button')).toHaveText(['取消', '保存']);
   const save = actions.getByRole('button', { name: '保存' });
   await expect(save).toBeDisabled();
-  await expect(config).toContainText('改了提供方、协议、模型 ID 或端点，保存后需要重新检查连接。');
+  await expect(config).toContainText('保存后，使用此配置的会话会在下一轮前更新。');
 
   // 推理能力：分段单选，按目录判断时如实写来源；方向键切换并选中，只有选中项在 Tab 序列里。
   const reasoning = page.getByRole('radiogroup', { name: '推理能力' });
@@ -542,10 +542,12 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   await page.getByRole('button', { name: '取消', exact: true }).click();
 });
 
-test('模型默认推理等级可编辑并持久恢复，新会话采用默认而已有会话保持原等级', async ({ page, request }) => {
+test('模型改名和默认推理等级会同步到使用该配置的会话', async ({ page, request }) => {
   await openModels(page);
   const before = await (await request.get(`${fakeApiRoot}/api/assistant/model-selection`)).json();
+  expect(before.selection.thinkingLevel).toBe('off');
   await page.getByRole('button', { name: '编辑', exact: true }).click();
+  await page.getByLabel('显示名称', { exact: true }).fill('GPT Fixture 改名');
   await page.getByRole('radiogroup', { name: '推理能力' }).getByRole('radio', { name: '支持', exact: true }).click();
   await page.getByRole('radiogroup', { name: '默认推理等级' }).getByRole('radio', { name: '高', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
@@ -556,12 +558,38 @@ test('模型默认推理等级可编辑并持久恢复，新会话采用默认�
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(page.getByRole('radiogroup', { name: '默认推理等级' }).getByRole('radio', { name: '高', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: '取消', exact: true }).click();
-  const existing = await (await request.get(`${fakeApiRoot}/api/assistant/model-selection`)).json();
-  expect(existing.selection.thinkingLevel).toBe(before.selection.thinkingLevel);
+  await openPanel(page, 'home');
+  const currentModel = page.getByRole('button', { name: '当前会话模型', exact: true });
+  await expect(currentModel).toContainText('GPT Fixture 改名');
+  await expect(currentModel).toContainText('高');
   const sessionId = 'default-thinking-new-session';
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '默认推理等级验证' } })).ok()).toBe(true);
   const created = await (await request.get(`${fakeApiRoot}/api/sessions/${sessionId}/model-selection`)).json();
   expect(created.selection.thinkingLevel).toBe('high');
+});
+
+test('更改端点须确认会话请求和对话历史的发送地址', async ({ page, request }) => {
+  await openModels(page);
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  const endpoint = page.getByLabel('API 端点', { exact: true });
+  const save = page.getByRole('button', { name: '保存', exact: true });
+  const dialog = page.getByRole('dialog', { name: '更改模型请求地址？' });
+  const nextEndpoint = 'https://updated.fixture.example/v1';
+  const settings = async () => (await request.get(`${fakeApiRoot}/api/model-settings`)).json();
+  const before = await settings();
+
+  await endpoint.fill(nextEndpoint);
+  await save.click();
+  await expect(dialog).toContainText('从下一轮起把请求和相关对话历史发送到新的服务商或端点');
+  await expect(dialog).toContainText(nextEndpoint);
+  await dialog.getByRole('button', { name: '继续编辑' }).click();
+  await expect(endpoint).toHaveValue(nextEndpoint);
+  expect((await settings()).revision).toBe(before.revision);
+
+  await save.click();
+  await dialog.getByRole('button', { name: '确认并保存' }).click();
+  await expect(page.locator('.model-metadata')).toContainText(nextEndpoint);
+  expect((await settings()).revision).toBe(before.revision + 1);
 });
 
 test('上下文窗口可编辑、刷新恢复、清除和校验，gpt-6.1-sol 新会话使用配置', async ({ page, request }, info) => {

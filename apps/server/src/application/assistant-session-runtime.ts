@@ -132,13 +132,13 @@ export class AssistantSessionRuntime implements SessionRuntime {
         this.session.seedFileSources();
         this.commands.reconcileStartupReceipts();
         this.projector.start();
-        this.refreshIdleModelOverrides();
+        this.refreshIdleModelProfile();
       },
     });
     this.context = dependencies.contextCompactions ? new SessionContextManagementService({
       sessionId: options.sessionId, adapter: dependencies.adapter, repository: dependencies.contextCompactions,
       bindings: dependencies.bindingRepository, lock, supported: options.supportsContextManagement ?? (() => options.kind === 'coordinator'),
-      isRunning: () => this.commands.isRunning(), onChanged: () => { dependencies.onModelSelectionChanged?.(options.sessionId); this.refreshIdleModelOverrides(); },
+      isRunning: () => this.commands.isRunning(), onChanged: () => { dependencies.onModelSelectionChanged?.(options.sessionId); this.refreshIdleModelProfile(); },
     }) : undefined;
     this.commands = new AssistantTurnCommandService({
       ...(options.resolveBookQuote ? { resolveBookQuote: options.resolveBookQuote } : {}),
@@ -159,7 +159,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
       eventStream: dependencies.eventStream,
       assistantSessionId: options.sessionId,
       operationLock: lock,
-      onRunningChanged: () => { dependencies.onModelSelectionChanged?.(options.sessionId); this.refreshIdleModelOverrides(); },
+      onRunningChanged: () => { dependencies.onModelSelectionChanged?.(options.sessionId); this.refreshIdleModelProfile(); },
       ...(options.resolveAgentExecution ? {
         resolveAgentExecution: options.resolveAgentExecution,
         withAgentSelectionForSend: async <T,>(execution: AssistantAgentExecution, dispatch: (prepared?: CoordinatorTurnPreparation) => T) => {
@@ -220,7 +220,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
       isRunning: () => this.commands.isRunning() || Boolean(this.context?.blocksExecution()),
       ...(dependencies.onModelSelectionChanged ? { onChanged: dependencies.onModelSelectionChanged } : {}),
     });
-    this.unsubscribeModelSettings = dependencies.modelSettingsService.onConfigurationChanged(() => this.refreshIdleModelOverrides());
+    this.unsubscribeModelSettings = dependencies.modelSettingsService.onConfigurationChanged(() => this.refreshIdleModelProfile());
     this.projector = new AssistantEventProjector({
       adapter: dependencies.adapter,
       eventRepository: dependencies.eventRepository,
@@ -231,7 +231,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
     });
   }
 
-  private refreshIdleModelOverrides(): void {
+  private refreshIdleModelProfile(): void {
     if (this.disposed) return;
     // 后台刷新失败不伪造生效；下一次发送仍须完整准入，未知选模结果只走原账本核对。
     void this.selection.refreshForIdle().catch(() => {});

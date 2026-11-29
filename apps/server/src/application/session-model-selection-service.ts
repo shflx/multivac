@@ -6,7 +6,7 @@ import {
 } from '@multivac/contracts';
 import type { CoordinatorAdapter, CoordinatorSelectionSnapshot } from '../modules/sessions/coordinator-adapter.js';
 import type { SessionSelectionRepository, StoredSessionSelection, StoredSelectionCommand } from '../modules/sessions/session-model-selection.js';
-import { onlyModelOverridesDiffer, sameSessionModelConfig as sameConfig } from '../modules/sessions/session-model-selection.js';
+import { hasUnexpectedEndpointChange, sameSessionModelConfig as sameConfig } from '../modules/sessions/session-model-selection.js';
 import { AssistantSessionServiceError, type AssistantSessionService } from './assistant-session-service.js';
 import type { ModelSettingsService, ModelSettingsReadVersion } from './model-settings-service.js';
 import type { ModelAccessService, ModelAccessReadVersion } from './model-access-service.js';
@@ -27,6 +27,7 @@ interface Options {
   sessionId?: string;
 }
 interface SelectionReadVersion { settings: ModelSettingsReadVersion; access?: ModelAccessReadVersion }
+interface ProfileRefresh { model: CoordinatorModelConfig; version: SelectionReadVersion }
 
 /**
  * 待换用新推理能力时预告的推理等级：关闭推理只剩 off；开启推理时 Pi 模型尚未换用，
@@ -117,17 +118,20 @@ export class SessionModelSelectionService {
   async refreshForIdle(): Promise<void> {
     await this.options.lock.run(async () => {
       if (!this.options.repository.getSelection(this.sessionId) || !this.options.adapter.readModelSelection(this.sessionId).ok) return;
-      await this.refreshModelOverrides();
+      await this.refreshModelProfile();
     });
   }
 
   async validateForSend(): Promise<void> {
     // 调用方已持共享 handoff 锁；这里不重复获取锁。
     await this.reconcilePending();
-    await this.refreshModelOverrides();
-    const selection = await this.selection();
+    await this.refreshModelProfile();
+    const { selection, profileRefresh } = await this.inspect(this.requireRecord());
     if (!selection.availability.available) throw new AssistantSessionServiceError(
       'ASSISTANT_SESSION_UNAVAILABLE', selection.availability.message ?? '会话选择当前不可用。',
+    );
+    if (profileRefresh && !this.options.isRunning()) throw new AssistantSessionServiceError(
+      'ASSISTANT_SESSION_UNAVAILABLE', '模型配置正在更新，请重试发送。',
     );
   }
 
@@ -158,16 +162,16 @@ export class SessionModelSelectionService {
     });
   }
 
-  /** 在父会话互斥区内冻结实际选择；空闲时先同步手动能力，不消费模型默认等级。 */
+  /** 在父会话互斥区内冻结实际选择；空闲时先同步配置，再读取实际等级。 */
   async snapshotForChild(): Promise<CoordinatorModelConfig> {
     await this.initializeForRead();
     return this.options.lock.run(async () => {
       await this.reconcilePending();
-      await this.refreshModelOverrides();
+      await this.refreshModelProfile();
       const version = await this.readVersion();
-      const { selection, overridesRefresh } = await this.inspect(this.requireRecord());
-      if (overridesRefresh) throw new AssistantSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE',
-        '父会话正在运行，模型手动能力尚待换用；请在本轮结束后重试，未创建子会话。');
+      const { selection, profileRefresh } = await this.inspect(this.requireRecord());
+      if (profileRefresh) throw new AssistantSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE',
+        '父会话正在运行，模型配置尚待换用；请在本轮结束后重试，未创建子会话。');
       if (!selection.availability.available) throw new AssistantSessionServiceError(
         'ASSISTANT_SESSION_UNAVAILABLE',
         `无法继承父会话模型：${selection.availability.message ?? '当前选择不可用。'}`,
@@ -210,7 +214,7 @@ export class SessionModelSelectionService {
   }
 
   /** 选模命令的受理与执行；调用方须已持有会话操作锁。 */
-  private async apply(kind: 'model' | 'thinking', command: SetSessionModel | SetSessionThinkingLevel, refreshOverrides = false): Promise<SessionModelCommandResult> {
+  private async apply(kind: 'model' | 'thinking', command: SetSessionModel | SetSessionThinkingLevel, automatic?: ProfileRefresh): Promise<SessionModelCommandResult> {
     this.options.beforeMutation?.();
     const fingerprint = createHash('sha256').update(JSON.stringify({
       kind, commandId: command.commandId, sessionId: command.sessionId, revision: command.revision,
@@ -226,9 +230,9 @@ export class SessionModelSelectionService {
         : this.result(command.commandId, 'unknown', 'RESULT_UNKNOWN', true);
     }
     await this.reconcilePending();
-    // 调整推理等级前先换用模型配置中新的手动能力；客户端的 revision 仍以换用前为准。
+    // 调整推理等级前先换用已保存配置。客户端 revision 仍以换用前为准。
     const revisionBefore = this.requireRecord().revision;
-    const refreshed = kind === 'thinking' && await this.refreshModelOverrides();
+    const refreshed = kind === 'thinking' && await this.refreshModelProfile();
     const current = this.requireRecord();
     const selection = await this.selection();
     const expectedRevision = refreshed ? revisionBefore : current.revision;
@@ -239,9 +243,11 @@ export class SessionModelSelectionService {
     let targetVersion: SelectionReadVersion | undefined;
     if (!rejection) {
       try {
-        targetVersion = await this.readVersion();
-        if ('profileId' in command) {
-          const configured = await this.options.settings.getModelProfileRuntimeConfig(command.profileId, { assertAdmission: () => this.assertVersionNow(targetVersion!), applyDefaultThinking: !refreshOverrides });
+        targetVersion = automatic?.version ?? await this.readVersion();
+        if (automatic) {
+          target = automatic.model;
+        } else if ('profileId' in command) {
+          const configured = await this.options.settings.getModelProfileRuntimeConfig(command.profileId, { assertAdmission: () => this.assertVersionNow(targetVersion!), applyDefaultThinking: true });
           target = { ...configured, thinkingLevel: configured.thinkingLevel ?? selection.thinkingLevel };
         } else {
           if (!selection.availability.available) rejection = 'MODEL_UNAVAILABLE';
@@ -258,8 +264,10 @@ export class SessionModelSelectionService {
       if (storageFailure) return storageFailure;
       return result;
     }
+    const thinkingOverride = automatic ? undefined : kind === 'thinking';
     const begun: StoredSessionSelection = { ...current, revision: current.revision + 1,
-      pending: { commandId: command.commandId, previous: current.model, target }, recoveryError: null };
+      pending: { commandId: command.commandId, previous: current.model, target,
+        ...(thinkingOverride === undefined ? {} : { thinkingOverride }) }, recoveryError: null };
     // 提交失败时绝不调用 Pi；提交后的未知窗口只核对同一意图，不再派发 setter。
     const storageFailure = await this.begin(begun, ledger, current);
     if (storageFailure) return storageFailure;
@@ -283,6 +291,7 @@ export class SessionModelSelectionService {
     };
     if (!matched || !actual.ok || !sameConfig(actual.value.model, target) ||
       (!('profileId' in command) && actual.value.model.thinkingLevel !== command.thinkingLevel)) failure ??= 'SELECTION_RECOVERY_UNAVAILABLE';
+    if (!failure && thinkingOverride !== undefined) finished.thinkingOverride = thinkingOverride;
     const result = await this.result(command.commandId, failure ? 'failed' : 'succeeded', failure, false, finished);
     if (result.status === 'succeeded' && !result.selection.availability.available) {
       result.status = 'failed'; result.error = 'MODEL_UNAVAILABLE';
@@ -301,27 +310,27 @@ export class SessionModelSelectionService {
     return { ...result, selection: await this.selection() };
   }
 
-  /**
-   * 模型配置只改了手动推理能力或上下文窗口时，在会话空闲时自动换用新配置：沿用选模命令的账本与对账流程，
-   * 不需要用户重新选模。运行中不换用，等下一次发送。调用方须已持有会话操作锁。
-   */
-  private async refreshModelOverrides(): Promise<boolean> {
+  /** 已绑定配置的修改沿用选模账本，在会话空闲时换用。调用方须持会话操作锁。 */
+  private async refreshModelProfile(): Promise<boolean> {
     if (this.options.isRunning()) return false;
     const record = this.requireRecord();
     if (record.model.source !== 'controlled' || !record.model.profileId || record.pending || record.recoveryError) return false;
-    // 先只比较配置里的手动能力，未变化时不做额外的 Pi 检查。
-    const configured = await this.options.settings.getProfileOverrides(record.model.profileId);
-    if (!configured || (configured.reasoning === record.model.reasoning && configured.contextWindow === record.model.contextWindow)) return false;
-    const { overridesRefresh } = await this.inspect(record);
-    if (!overridesRefresh || !record.model.profileId) return false;
+    const configured = await this.options.settings.getProfileSelectionConfig(record.model.profileId);
+    if (!configured) return false;
+    const { reasoning: _reasoning, contextWindow: _window, ...current } = record.model;
+    const { defaultThinkingLevel, ...saved } = configured;
+    const level = record.thinkingOverride === false ? defaultThinkingLevel ?? current.thinkingLevel : current.thinkingLevel;
+    if (sameConfig({ ...current, ...saved }, record.model) && level === current.thinkingLevel) return false;
+    const { profileRefresh } = await this.inspect(record);
+    if (!profileRefresh) return false;
     const result = await this.apply('model', {
-      commandId: `model-overrides-refresh:${randomUUID()}`,
+      commandId: `model-profile-refresh:${randomUUID()}`,
       sessionId: this.sessionId,
       profileId: record.model.profileId,
       revision: record.revision,
-    }, true);
+    }, profileRefresh);
     if (result.status !== 'succeeded') throw new AssistantSessionServiceError(
-      'ASSISTANT_SESSION_UNAVAILABLE', '模型手动能力尚未成功换用，消息未发送；请核对模型配置或原选模操作后重试。',
+      'ASSISTANT_SESSION_UNAVAILABLE', '模型配置尚未成功换用，消息未发送；请核对模型配置或原选模操作后重试。',
     );
     return true;
   }
@@ -334,7 +343,11 @@ export class SessionModelSelectionService {
       (!sameConfig(actual.value.model, record.pending.previous) && !sameConfig(actual.value.model, record.pending.target))) return;
     const command = this.options.repository.getSelectionCommand(record.pending.commandId);
     if (!command) return;
-    const reconciled = { ...record, model: actual.value.model, pending: null, recoveryError: null };
+    const appliedOverride = sameConfig(actual.value.model, record.pending.target) &&
+      (record.pending.thinkingOverride === false || actual.value.model.thinkingLevel === record.pending.target.thinkingLevel)
+      ? record.pending.thinkingOverride : undefined;
+    const reconciled = { ...record, model: actual.value.model, pending: null, recoveryError: null,
+      ...(appliedOverride === undefined ? {} : { thinkingOverride: appliedOverride }) };
     const result = await this.result(command.commandId, 'failed', 'SELECTION_INTERRUPTED', false, reconciled);
     // 仅账本对账：重启、重复 GET 和事件恢复不调用任何 Pi setter。
     this.options.repository.finishSelection(reconciled, { ...command, result });
@@ -381,15 +394,15 @@ export class SessionModelSelectionService {
     return (await this.inspect(record)).selection;
   }
 
-  /** 读取公开选择；模型配置只改了手动能力时一并给出待换用的目标配置。 */
+  /** 读取公开选择，并给出当前配置版本下同一 profileId 的换用目标。 */
   private async inspect(record: StoredSessionSelection, display?: {
     version: SelectionReadVersion;
     runtime: ReturnType<CoordinatorAdapter['readModelSelection']>;
   }): Promise<{
     selection: SessionModelSelection;
-    overridesRefresh: CoordinatorModelConfig | null;
+    profileRefresh: ProfileRefresh | null;
   }> {
-    let overridesRefresh: CoordinatorModelConfig | null = null;
+    let profileRefresh: ProfileRefresh | null = null;
     let version = display?.version;
     try { version ??= await this.readVersion(); } catch { /* 不能读取版本时只公布不可用引用。 */ }
     const snapshot = display?.runtime ?? this.options.adapter.readModelSelection(record.sessionId);
@@ -397,20 +410,23 @@ export class SessionModelSelectionService {
     let reason: string | null = record.pending || record.recoveryError || !snapshot.ok || !sameSession(snapshot.value, record) || !snapshot.value.durable ||
       !sameConfig(actual, record.model) ? 'SELECTION_RECOVERY_UNAVAILABLE' : null;
     let message: string | null = reason ? record.recoveryError ?? 'Pi 实际选择与系统引用未安全对账，禁止发送。' : null;
-    if (!reason) {
-      const valid = await this.options.adapter.validateModelSelection(record.sessionId);
-      if (!valid.ok || !valid.value) { reason = 'PI_MODEL_UNAVAILABLE'; message = '当前 Pi 模型的认证、能力或端点已变化，禁止发送；请明确重新选择或修复。'; }
-    }
-    if (!reason && record.model.profileId) {
+    if (!reason && record.model.source === 'controlled' && record.model.profileId && version) {
       try {
         const configured = await this.options.settings.getModelProfileRuntimeConfig(record.model.profileId,
-          { ...(version ? { assertAdmission: () => this.assertVersionNow(version) } : {}), applyDefaultThinking: false });
-        const target = { ...configured, thinkingLevel: actual.thinkingLevel };
-        if (onlyModelOverridesDiffer(target, actual)) overridesRefresh = target;
-        else if (!sameConfig(target, actual)) {
-          reason = 'PROFILE_CONFIGURATION_CHANGED'; message = '选中配置已改变，与当前 Pi 模型快照不同；请明确重新选择模型。';
+          { assertAdmission: () => this.assertVersionNow(version!), applyDefaultThinking: record.thinkingOverride === false ? 'if-supported' : false });
+        const target = { ...configured, thinkingLevel: configured.thinkingLevel ?? actual.thinkingLevel };
+        if (hasUnexpectedEndpointChange(actual, target)) {
+          reason = 'PROFILE_CONFIGURATION_CHANGED'; message = '认证解析出的端点与已保存配置不一致，请核对模型端点和认证。';
+        } else if (!sameConfig(target, actual) || target.thinkingLevel !== actual.thinkingLevel) {
+          profileRefresh = { model: target, version };
         }
       } catch { reason = 'MODEL_UNAVAILABLE'; message = '选中模型配置或认证已失效；引用已保留，请修复或明确选择其他模型。'; }
+    }
+    // 由 Pi setter 验证换用目标。发送前还会核对新快照。
+    // 运行中的会话仍使用原模型，继续验证原快照。
+    if (!reason && (!profileRefresh || this.options.isRunning())) {
+      const valid = await this.options.adapter.validateModelSelection(record.sessionId);
+      if (!valid.ok || !valid.value) { reason = 'PI_MODEL_UNAVAILABLE'; message = '当前 Pi 模型的认证、能力或端点已变化，禁止发送；请明确重新选择或修复。'; }
     }
     try {
       if (!version) throw new Error('version unavailable');
@@ -419,15 +435,15 @@ export class SessionModelSelectionService {
       reason = 'MODEL_STATE_CHANGED'; message = '模型配置或认证在检查期间变化，当前结果不可用于发送，请重新读取。';
     }
     const currentLevels = snapshot.ok && sameSession(snapshot.value, record) ? snapshot.value.availableThinkingLevels : [];
-    if (reason) overridesRefresh = null;
+    if (reason) profileRefresh = null;
     return {
-      overridesRefresh,
+      profileRefresh,
       selection: {
         sessionId: this.sessionId, profileId: record.model.profileId ?? null,
         source: record.model.source ?? 'base', provider: actual.provider, modelId: actual.modelId,
         thinkingLevel: actual.thinkingLevel, revision: record.revision,
-        availableThinkingLevels: !overridesRefresh || overridesRefresh.reasoning === actual.reasoning ? currentLevels
-          : overridesRefresh.reasoning === false ? ['off'] : currentLevels.length > 1 ? currentLevels : REASONING_PREVIEW_LEVELS,
+        availableThinkingLevels: !profileRefresh || profileRefresh.model.reasoning === actual.reasoning ? currentLevels
+          : profileRefresh.model.reasoning === false ? ['off'] : currentLevels.length > 1 ? currentLevels : REASONING_PREVIEW_LEVELS,
         availability: { available: reason === null, reason, message },
       },
     };

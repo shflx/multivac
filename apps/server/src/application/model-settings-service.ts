@@ -229,7 +229,7 @@ export class ModelSettingsService {
     return () => this.configurationListeners.delete(listener);
   }
   /** 会话选模复用目录、认证与实际端点解析，不把连接检查当作认证。 */
-  async getModelProfileRuntimeConfig(profileId: string, options: { assertAdmission?: () => void; applyDefaultThinking?: boolean } = {}) {
+  async getModelProfileRuntimeConfig(profileId: string, options: { assertAdmission?: () => void; applyDefaultThinking?: boolean | 'if-supported' } = {}) {
     await this.ensureInitialized();
     const captured = this.capture();
     const version = this.readVersion();
@@ -245,21 +245,32 @@ export class ModelSettingsService {
     }
     // 对账既有会话时保留 Pi 的实际等级；默认等级只约束新建和主动选模。
     const applyDefaultThinking = options.applyDefaultThinking !== false;
-    if (applyDefaultThinking) validateDefaultThinking(profile, inspection.capabilities.get(profileId));
+    let thinkingLevel = applyDefaultThinking ? profile.defaultThinkingLevel : undefined;
+    if (thinkingLevel !== undefined) {
+      try { validateDefaultThinking(profile, inspection.capabilities.get(profileId)); }
+      catch (error) {
+        if (options.applyDefaultThinking !== 'if-supported') throw error;
+        thinkingLevel = undefined;
+      }
+    }
     return {
-      ...(applyDefaultThinking && profile.defaultThinkingLevel !== undefined ? { thinkingLevel: profile.defaultThinkingLevel } : {}),
+      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       source: 'controlled' as const, profileId, provider: profile.provider, modelId: profile.modelId,
       protocol: profile.protocol, endpoint: profile.endpoint, resolvedEndpoint: normalizeEndpoint(resolved.endpoint),
       ...modelOverrides(profile),
     };
   }
-  /** 选中配置当前的手动能力（未设置时不带字段）；配置不存在或无效时返回 null。 */
-  async getProfileOverrides(profileId: string): Promise<{ reasoning?: boolean; contextWindow?: number } | null> {
+  /** 本地配置快照用于判断是否需要重新解析 Pi 模型。 */
+  async getProfileSelectionConfig(profileId: string) {
     await this.ensureInitialized();
     const captured = this.capture();
     const profile = captured.state.profiles.find((candidate) => candidate.profileId === profileId);
     if (!profile || captured.invalidProfileIds.has(profileId)) return null;
-    return modelOverrides(profile);
+    return {
+      source: 'controlled' as const, profileId, provider: profile.provider, modelId: profile.modelId,
+      protocol: profile.protocol, endpoint: profile.endpoint, ...modelOverrides(profile),
+      defaultThinkingLevel: profile.defaultThinkingLevel,
+    };
   }
 
   private notifyConfigurationChanged(): void {
