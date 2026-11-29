@@ -1,3 +1,5 @@
+import { truncate, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type Locator } from '@playwright/test';
 import { dailyDate, shiftDailyDate } from '@multivac/contracts';
 import { currentWorkspaceGroup, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
@@ -475,13 +477,24 @@ test('开发事项兼容已有记录，录入 dev 后可转成待启动的项目
   expect(tasks).toEqual([expect.objectContaining({ title: '输入框支持粘贴截图', status: 'idle', currentRunId: null })]);
 });
 
-for (const result of ['started', 'rejected', 'missing-image'] as const) {
-  test(`转成任务后立即启动（${{ started: '带附件启动', rejected: '拒绝后查看任务', 'missing-image': '附件缺失时保留任务' }[result]}）`, async ({ page, request }) => {
+const startCases = {
+  started: '带附件启动',
+  rejected: '拒绝后查看任务',
+  'missing-image': '附件缺失时保留任务',
+  'snapshot-failed': '受理后目录准备失败',
+} as const;
+for (const result of ['started', 'rejected', 'missing-image', 'snapshot-failed'] as const) {
+  test(`转成任务后立即启动（${startCases[result]}）`, async ({ page, request }) => {
     await resetE2eState(request);
     const project = await request.post(`${api}/projects`, { data: { name: '启动测试项目' } });
     expect(project.ok()).toBeTruthy();
-    const { projectId } = (await project.json()).workspace.project;
+    const { projectId, directories } = (await project.json()).workspace.project;
     const title = '修复启动入口';
+    if (result === 'snapshot-failed') {
+      const largeFile = join(directories[0].path, 'large-fixture.bin');
+      await writeFile(largeFile, '');
+      await truncate(largeFile, 64 * 1024 * 1024 + 1);
+    }
     const uploaded = await request.post(`${api}/daily/images`, { data: {
       name: '现场.png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
     } });
@@ -508,14 +521,17 @@ for (const result of ['started', 'rejected', 'missing-image'] as const) {
     await sidebar.getByRole('button', { name: '转成任务' }).click();
     const convert = page.getByRole('dialog', { name: '转成任务' });
     await convert.getByRole('button', { name: '创建并启动', exact: true }).click();
-    if (result === 'started') {
-      await expect(convert).toBeHidden();
-    } else {
+    if (result === 'rejected' || result === 'missing-image') {
       await expect(convert.getByRole('alert')).toContainText('任务已创建，启动未确认。');
       await expect(convert.getByRole('alert')).toContainText(result === 'rejected' ? '当前无法启动任务。' : '图片附件未全部转入。');
       await expect(convert.getByRole('button', { name: '创建并启动', exact: true })).toHaveCount(0);
       await convert.getByRole('button', { name: '查看任务', exact: true }).click();
-      await expect(page.getByRole('main', { name: '任务', exact: true }).getByRole('heading', { name: title, exact: true })).toBeVisible();
+    }
+    const taskPage = page.getByRole('main', { name: '任务', exact: true });
+    await expect(taskPage.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    const snapshotError = '非 Git 项目快照超过文件预算。';
+    if (result === 'snapshot-failed') {
+      await expect(taskPage.getByRole('region', { name: '当前情况说明' })).toContainText(snapshotError);
     }
     const { tasks } = await (await request.get(`${api}/tasks?projectId=${projectId}`)).json();
     expect(tasks).toHaveLength(1);
@@ -525,6 +541,10 @@ for (const result of ['started', 'rejected', 'missing-image'] as const) {
       const { runs } = await (await request.get(`${api}/tasks/${tasks[0].taskId}`)).json();
       expect(runs).toHaveLength(1);
       expect(runs[0].inputSnapshot.attachments).toEqual([expect.objectContaining({ sha256: image.id })]);
+    } else if (result === 'snapshot-failed') {
+      expect(tasks[0]).toMatchObject({ status: 'failed', reason: snapshotError });
+      const { runs } = await (await request.get(`${api}/tasks/${tasks[0].taskId}`)).json();
+      expect(runs).toEqual([expect.objectContaining({ status: 'failed', directory: null, runtimeSessionId: null })]);
     } else {
       expect(tasks[0]).toMatchObject({ status: 'idle', currentRunId: null });
     }

@@ -45,6 +45,7 @@ function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask }: {
         await store.control(task, 'start');
       }
       onConverted();
+      if (start) onOpenTask(taskId);
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : '结果待核对。';
       if (taskId) {
