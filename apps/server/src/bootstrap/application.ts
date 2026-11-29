@@ -149,6 +149,8 @@ import {
   type ProjectProposalDependencies,
 } from '../application/proposals/project-proposals.js';
 import { PreferencesService } from '../application/preferences-service.js';
+import { setImmediate as nextTick } from 'node:timers/promises';
+import { SessionProgress, sessionProgressLine } from '../application/session-progress.js';
 import { SessionTranscriptReader, SessionTranscriptUnavailableError } from '../application/session-transcripts.js';
 import { TerminalTranscriptReader } from '../application/terminal-transcripts.js';
 import { TempDirectoryRemovalPolicy } from '../application/temp-directory-removal.js';
@@ -688,6 +690,20 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     onModelSelectionChanged: publishModelSelection,
   };
   const sessionRegistry = store.sessions;
+  const publishSessionProgress = (id: string) => {
+    const record = sessionRegistry.get(id);
+    if (record?.workingDirectory && !record.archivedAt && !record.host) workspaceSessionService.publishActivity(record);
+  };
+  const sessionProgress = new SessionProgress({
+    cache: sessionRegistry,
+    commands: commandRepository,
+    readHistory: id => {
+      const snapshot = adapter.readActiveBranch(id);
+      return snapshot.ok ? snapshot.value : undefined;
+    },
+    changed: publishSessionProgress,
+    ...(!options.coordinatorAdapter && harness.summarizeSessionProgress ? { summarize: harness.summarizeSessionProgress } : {}),
+  });
   // Multivac 读取其他会话的最近内容：只读，打开中的读内存，未打开或已归档的读 Pi session 文件，不建立运行时。
   const sessionTranscripts = new SessionTranscriptReader({
     registry: sessionRegistry, bindings: runtimeDependencies.bindingRepository, adapter,
@@ -905,6 +921,17 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         assertMcpQuoteForDispatch: (quote, commandId) => { mcpResources.quote(record.sessionId, quote, commandId); },
         resolveFileQuote: (quote) => sessionFiles.validateQuote(quote),
         resolveInitialContext: async () => parentContext(sessionRegistry, record.sessionId),
+        ...(!record.host && !store.taskRuns.bySession(record.sessionId) ? {
+          onPromptStarted: (commandId, text, model) => {
+            if (!model && harness.summarizeSessionProgress && !options.coordinatorAdapter) {
+              try {
+                const selection = adapter.readModelSelection(record.sessionId);
+                if (selection.ok && selection.value.durable) model = selection.value.model;
+              } catch { /* 模型读取失败时仍保存本轮目标。 */ }
+            }
+            sessionProgress.start(record.sessionId, commandId, text, model);
+          },
+        } : {}),
       });
     } catch (error) { releaseWriter(); throw error; }
     const dispose = runtime.dispose.bind(runtime);
@@ -1001,6 +1028,29 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     workbenchEvents.publish({ type: 'preferences.changed', preferences });
   });
   const unsubscribeModelLifecycle = subscribeModelSelectionLifecycle(eventStream, workbenchEvents);
+  const unsubscribeProgress = eventStream.subscribe(event => sessionProgress.observe(event));
+  const progressBackfill = new AbortController();
+  // 升级时从旧会话的可见历史补齐提示。逐会话让出事件循环，不启动运行时或模型请求。
+  void (async () => {
+    await nextTick(undefined, { ref: false });
+    if (progressBackfill.signal.aborted) return;
+    const sessions = sessionRegistry.list(null, 'work').filter(record =>
+      !record.progressHint && record.lastActivityAt !== record.createdAt && !store.taskRuns.bySession(record.sessionId));
+    for (const record of sessions) {
+      await nextTick(undefined, { ref: false });
+      if (progressBackfill.signal.aborted) return;
+      try {
+        const current = sessionRegistry.get(record.sessionId);
+        if (!current || current.archivedAt || current.progressHint) continue;
+        const messages = sessionTranscripts.readMessages(record.sessionId);
+        const user = messages.findLastIndex(message => message.role === 'user');
+        if (user < 0) continue;
+        const result = messages.slice(user + 1).findLast(message => message.role === 'assistant' && message.text.trim());
+        const hint = sessionProgressLine(result?.text || messages[user]!.text);
+        if (hint && sessionRegistry.seedProgress(record.sessionId, hint)) publishSessionProgress(record.sessionId);
+      } catch { /* 历史暂不可读时保留空提示。 */ }
+    }
+  })().catch(() => {});
   const unsubscribeActivity = eventStream.subscribe((event) => {
     if (!['assistant.command.handed_to_pi', 'assistant.turn.started', 'assistant.turn.ended', 'assistant.tool.ended'].includes(event.type)) return;
     const record = sessionRegistry.get(event.assistantSessionId);
@@ -1626,6 +1676,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       unsubscribeModelLifecycle();
       unsubscribePreferenceChanges();
       unsubscribeActivity();
+      unsubscribeProgress();
+      progressBackfill.abort();
+      sessionProgress.close();
       tempDirectoryCleaner.stop();
       toolAuthorization.dispose();
       void modelAccessService.close();

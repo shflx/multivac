@@ -7,6 +7,7 @@ export const DEFAULT_WORKSPACE_ID = 'default';
 /** 默认工作区的名称。 */
 export const DEFAULT_WORKSPACE_NAME = '默认工作区';
 export const WORKSPACE_SESSION_TITLE_MAX_LENGTH = 80;
+export const WORKSPACE_SESSION_PROGRESS_MAX_LENGTH = 1200;
 export const WORKSPACE_SESSION_BODY_LIMIT_BYTES = 4 * 1024;
 
 /** 会话 id 由客户端生成并作为新建命令的幂等键，与 commandId 使用相同字符集。 */
@@ -69,6 +70,8 @@ export const WorkspaceSessionSchema = Type.Object(
     createdAt: Timestamp,
     /** 取自已持久化工作事件；旧记录缺省时按创建时间。 */
     lastActivityAt: Type.Optional(Timestamp),
+    /** 当前或最近一轮的提示。运行与查看状态由会话记录另行提供。 */
+    progressHint: Type.Optional(Type.String({ minLength: 1, maxLength: WORKSPACE_SESSION_PROGRESS_MAX_LENGTH })),
     archivedAt: Type.Union([Timestamp, Type.Null()]),
     /** 栈式深入的父会话；顶层会话为 null。 */
     parentSessionId: Type.Union([WorkspaceSessionIdSchema, Type.Null()]),

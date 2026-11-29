@@ -25,6 +25,7 @@ interface SessionRow {
   working_directory_path: string | null;
   runtime_session_ref: string | null;
   last_activity_at?: string;
+  progress_hint?: string | null;
 }
 
 const ACTIVITY_TYPES = `('assistant.command.handed_to_pi', 'assistant.message.delta', 'assistant.turn.started', 'assistant.turn.ended', 'assistant.tool.ended')`;
@@ -32,10 +33,17 @@ const ACTIVITY_TYPES = `('assistant.command.handed_to_pi', 'assistant.message.de
 export const SESSION_ACTIVITY_MIGRATION = `CREATE INDEX IF NOT EXISTS assistant_event_projection_latest_activity
   ON assistant_event_projection(assistant_id, occurred_at DESC) WHERE event_type IN ${ACTIVITY_TYPES};`;
 
+export const SESSION_PROGRESS_MIGRATION = `CREATE TABLE IF NOT EXISTS assistant_session_progress (
+  session_id TEXT PRIMARY KEY REFERENCES assistant_session_registry(session_id) ON DELETE CASCADE,
+  command_id TEXT NOT NULL,
+  hint TEXT NOT NULL
+);`;
+
 const SESSION_SELECT = `
   SELECT r.session_id, r.title, r.kind, r.workspace_id, r.created_at, r.archived_at,
          r.parent_session_id, r.origin_json, r.initial_model_json, r.working_directory_kind, r.working_directory_path,
          b.runtime_session_ref AS runtime_session_ref,
+         CASE WHEN nd.note_id IS NULL AND d.book_id IS NULL THEN p.hint END AS progress_hint,
          nd.note_id AS host_note_id, json_extract(n.record_json, '$.title') AS host_note_title,
          d.book_id AS host_book_id, json_extract(book.record_json, '$.title') AS host_book_title,
          COALESCE((SELECT e.occurred_at FROM assistant_event_projection e
@@ -43,6 +51,7 @@ const SESSION_SELECT = `
            ORDER BY e.occurred_at DESC LIMIT 1), r.created_at) AS last_activity_at
   FROM assistant_session_registry r
   LEFT JOIN assistant_session_binding b ON b.assistant_id = r.session_id
+  LEFT JOIN assistant_session_progress p ON p.session_id = r.session_id
   LEFT JOIN reading_discussion d ON d.session_id = r.session_id
   LEFT JOIN reading_book book ON book.book_id = d.book_id
   LEFT JOIN app_note_discussion nd ON nd.session_id = r.session_id
@@ -110,6 +119,7 @@ function sessionFromRow(row: SessionRow): SessionRecord {
     workspaceId: row.workspace_id,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at ?? row.created_at,
+    ...(row.progress_hint ? { progressHint: row.progress_hint } : {}),
     archivedAt: row.archived_at,
     parentSessionId: row.parent_session_id,
     originText: origin?.text ?? null,
@@ -131,6 +141,24 @@ export class SqliteSessionRegistryRepository implements SessionRegistryRepositor
     const row = this.database.prepare(`${SESSION_SELECT} WHERE r.session_id = ?`)
       .get(sessionId) as unknown as SessionRow | undefined;
     return row ? this.decodeSession(row) : undefined;
+  }
+
+  beginProgress(sessionId: string, commandId: string, hint: string): void {
+    this.database.prepare(`INSERT INTO assistant_session_progress (session_id, command_id, hint) VALUES (?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET command_id = excluded.command_id, hint = excluded.hint
+    `).run(sessionId, commandId, hint);
+  }
+
+  updateProgress(sessionId: string, commandId: string, hint: string): boolean {
+    return this.database.prepare(`UPDATE assistant_session_progress SET hint = ?
+      WHERE session_id = ? AND command_id = ? AND hint != ?
+    `).run(hint, sessionId, commandId, hint).changes === 1;
+  }
+
+  seedProgress(sessionId: string, hint: string): boolean {
+    return this.database.prepare(`INSERT INTO assistant_session_progress (session_id, command_id, hint)
+      VALUES (?, '', ?) ON CONFLICT(session_id) DO NOTHING
+    `).run(sessionId, hint).changes === 1;
   }
 
   workLabels(sessionIds: string[]): Map<string, Pick<SessionRecord, 'title' | 'archivedAt'>> {

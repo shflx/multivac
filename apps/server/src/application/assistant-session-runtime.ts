@@ -21,7 +21,7 @@ import { AssistantEventProjector } from './assistant-event-projector.js';
 import type { AssistantEventStream } from './assistant-event-stream.js';
 import { AssistantOperationLock } from './assistant-operation-lock.js';
 import { AssistantSessionService, AssistantSessionServiceError } from './assistant-session-service.js';
-import { AssistantTurnCommandService, type QuoteSourceSession } from './assistant-turn-command-service.js';
+import { AssistantTurnCommandService, type AssistantTurnCommandServiceOptions, type QuoteSourceSession } from './assistant-turn-command-service.js';
 import type { ModelAccessService } from './model-access-service.js';
 import type { ModelSettingsService } from './model-settings-service.js';
 import { SessionModelSelectionService } from './session-model-selection-service.js';
@@ -57,6 +57,7 @@ export interface AssistantSessionRuntimeOptions {
   resolveBookQuote?: (quote: import('@multivac/contracts').AssistantBookQuote) => Promise<import('@multivac/contracts').CoordinatorBookQuote>;
   authorizeSend?: (command: import('@multivac/contracts').SendAssistantMessageCommand) => void;
   beforeSend?: () => void;
+  onPromptStarted?: AssistantTurnCommandServiceOptions['onPromptStarted'];
   resolveAgentExecution?: (agentId: string) => Promise<AssistantAgentExecution>;
   sessionId: string;
   kind: 'coordinator' | 'work';
@@ -159,6 +160,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
       eventStream: dependencies.eventStream,
       assistantSessionId: options.sessionId,
       operationLock: lock,
+      ...(options.onPromptStarted ? { onPromptStarted: options.onPromptStarted } : {}),
       onRunningChanged: () => { dependencies.onModelSelectionChanged?.(options.sessionId); this.refreshIdleModelProfile(); },
       ...(options.resolveAgentExecution ? {
         resolveAgentExecution: options.resolveAgentExecution,

@@ -50,7 +50,7 @@ import { SqliteProposalRepository } from './sqlite-proposal-repository.js';
 import { SqliteInternalToolCallRepository } from './sqlite-internal-tool-call-repository.js';
 import { SqliteTempDirectoryCleanupRepository } from './sqlite-temp-directory-cleanup-repository.js';
 import { SqlitePreferenceRepository } from './sqlite-preference-repository.js';
-import { SqliteSessionRegistryRepository, SESSION_ACTIVITY_MIGRATION } from './sqlite-session-registry-repository.js';
+import { SqliteSessionRegistryRepository, SESSION_ACTIVITY_MIGRATION, SESSION_PROGRESS_MIGRATION } from './sqlite-session-registry-repository.js';
 import { SqliteTerminalRepository, TERMINAL_MIGRATION, TERMINAL_WORKSPACE_MIGRATION } from './sqlite-terminal-repository.js';
 import { SqliteWorkspaceRepository } from './sqlite-workspace-repository.js';
 import { SqliteWorkspaceSceneRepository } from './sqlite-workspace-scene-repository.js';
@@ -361,6 +361,7 @@ const MIGRATIONS = [
   DAILY_MIGRATION,
   DAILY_IMAGE_MIGRATION,
   DAILY_SESSION_MIGRATION,
+  SESSION_PROGRESS_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */

@@ -64,6 +64,7 @@ export interface AssistantTurnCommandServiceOptions {
   assistantSessionId?: string;
   operationLock?: AssistantOperationLock;
   onRunningChanged?: () => void;
+  onPromptStarted?: (commandId: string, text: string, model?: import('@multivac/contracts').CoordinatorModelConfig) => void;
   /** 返回首次模型准入的版本断言，跨异步准备保留到最终 handoff。 */
   validateSelectionForSend?: () => Promise<void | (() => void)>;
   withSelectionForSend?: <T>(dispatch: () => T) => Promise<{ value: T }>;
@@ -477,6 +478,9 @@ export class AssistantTurnCommandService {
           });
           if (subscription.ok) stopAnchorTracking = subscription.value;
         }
+        // 提示是附属数据，写入失败不能中断已交接的 prompt。
+        try { this.options.onPromptStarted?.(command.commandId, command.text, turnPreparation?.model); }
+        catch { /* 本轮继续执行。 */ }
         // 调用发生在 SQLite 事务外；Promise 在释放 dispatch lock 后等待 settled。
         const prompt = this.options.adapter.prompt(command.assistantSessionId, outgoing.text, quote, context, notice, images, outgoing.skill)
           .finally(() => turnPreparation?.restore());

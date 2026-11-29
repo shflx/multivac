@@ -12,6 +12,7 @@ import { testApplicationEnvironment, testDataDir } from './fixtures/test-environ
 
 const exec = promisify(execFile);
 const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'";
+const PROGRESS_SUMMARY = '已修复 value 并完成本地验证。';
 
 /** 模型输出为确定性脚本；Pi、工具装配、Task/Run、OS、npm、浏览器、HTTP、Git 与成果存储均真实。 */
 test('真实 Pi 两类会话对照：安装、失败测试、修复、构建、浏览器与 HTTP、本地提交及人工审核', { timeout: 120_000 }, async () => {
@@ -66,6 +67,8 @@ const {chromium}=require(${JSON.stringify(playwrightModule)});
         { toolCalls: [{ name: 'submit_task_result', arguments: { path: 'result.md', title: '受控开发闭环结果' } }] },
       ] : []),
       { text: '受控开发闭环已结束，等待服务端核对。' },
+      // 工作会话本轮结束后由同一模型生成进展摘要；任务会话不生成。
+      ...(task ? [] : [{ text: PROGRESS_SUMMARY }]),
     );
   };
   try {
@@ -80,6 +83,11 @@ const {chromium}=require(${JSON.stringify(playwrightModule)});
     await post('/api/sessions', { sessionId: 'parity-work', title: '工作会话对照', workspaceId: project.projectId });
     script(false);
     await post('/api/sessions/parity-work/turns', { commandId: 'work-development', assistantSessionId: 'parity-work', text: '执行受控开发闭环。', contextRefs: [] });
+    // 等进展摘要消费完自己的脚本回复，再排入任务脚本，避免两者争用同一队列。
+    const progressHint = async () => ((await (await fetch(`${api}/api/sessions?workspace=${project.projectId}`)).json()).sessions as { sessionId: string; progressHint?: string }[])
+      .find(session => session.sessionId === 'parity-work')?.progressHint;
+    for (let i = 0; i < 100 && await progressHint() !== PROGRESS_SUMMARY; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(await progressHint(), PROGRESS_SUMMARY);
     const workResults = model.takeToolResults().join('\n');
     assert.match(workResults, /ERR_ASSERTION|Expected values/); assert.match(workResults, /browser-http-proof/);
     assert.equal(await readFile(join(source, 'value.cjs'), 'utf8'), 'exports.value = 42;\n');

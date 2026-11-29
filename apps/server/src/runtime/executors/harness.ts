@@ -26,6 +26,7 @@ export interface HarnessRuntime {
   readonly modelSettingsCatalog: ModelSettingsCatalogFactory;
   readonly modelAccess: ModelAccessBackend;
   readonly completeText?: (model: import('@multivac/contracts').CoordinatorModelConfig, instructions: string, text: string, signal: AbortSignal, images?: readonly CoordinatorImage[]) => Promise<string>;
+  readonly summarizeSessionProgress?: (sessionId: string, runtimeSessionId: string, model: import('@multivac/contracts').CoordinatorModelConfig, text: string, signal: AbortSignal) => Promise<string>;
   /** 网页私有配置沿用执行器的凭据存储，装配层只依赖工厂端口。 */
   readonly createWebSettingsStore: () => Promise<WebSettingsStore>;
   /** MCP 的私有凭据与受控传输由执行器工厂提供，应用装配不引用具体实现。 */
