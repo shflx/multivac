@@ -1,5 +1,5 @@
 import { Check } from 'typebox/value';
-import { DailyModelItemsSchema, IMAGE_LIMITS, dailyDate, validDailyDate, type DailyDraft, type DailyPreviewInput } from '@multivac/contracts';
+import { DailyModelItemSchema, IMAGE_LIMITS, dailyDate, validDailyDate, type DailyPreviewResult, type DailyPreviewInput } from '@multivac/contracts';
 import { ImageError, validateImage } from '../../application/validate-image.js';
 import type { CoordinatorImage } from '../sessions/coordinator-adapter.js';
 import { DailyError } from './repository.js';
@@ -14,11 +14,24 @@ kind 用 bug 表示开发事项，涵盖问题修复、功能需求、体验改�
 项目归属不自动沿用到其他事项。出现多个可能项目，或只有通用词、缺少依据时，project 填 null。
 quote 必须是 text 中可原样找到的连续原话，不能改写。依据只在图片里时，将 quote 填 null。只提取有依据的事项，跳过发送者和时间戳等聊天元数据。`;
 
+function locateQuote(text: string, quote: unknown): string | null {
+  if (typeof quote !== 'string' || !quote.trim() || quote.length > 12000) return null;
+  if (text.includes(quote)) return quote;
+
+  // 记录每个非空白字符的位置，以便从原文取回连续片段。
+  const chars = [...text.matchAll(/\S/g)];
+  const normalized = chars.map(match => match[0]).join('');
+  const needle = quote.replace(/\s/g, '');
+  const start = normalized.indexOf(needle);
+  if (start < 0 || normalized.indexOf(needle, start + 1) >= 0) return null;
+  return text.slice(chars[start]!.index, chars[start + needle.length - 1]!.index + 1);
+}
+
 export class DailyPreview {
   constructor(private readonly complete: Complete, private readonly projects: () => readonly { projectId: string; name: string }[],
     private readonly now = () => new Date()) {}
 
-  async split(input: DailyPreviewInput, signal: AbortSignal): Promise<{ items: DailyDraft[] }> {
+  async split(input: DailyPreviewInput, signal: AbortSignal): Promise<DailyPreviewResult> {
     let today: string;
     try { today = dailyDate(this.now(), input.zone); }
     catch { throw new DailyError('时区无效。'); }
@@ -52,13 +65,20 @@ export class DailyPreview {
     let output: unknown;
     try { output = JSON.parse(raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/u, '$1')); }
     catch { throw new DailyError('模型未返回有效的 JSON。', 502); }
-    if (!Check(DailyModelItemsSchema, output) || output.some(item => !item.title.trim() || (item.quote === null ? !images?.length : !item.quote.trim() || !context.text.includes(item.quote)) ||
-      (item.date && !validDailyDate(item.date)) || (item.deadline && !validDailyDate(item.deadline.date)))) {
-      throw new DailyError('拆分结果的字段、日期或原话无效。', 502);
-    }
-    return { items: output.map(({ quote, project, ...item }) => {
+    if (!Array.isArray(output) || output.length > 50) throw new DailyError('模型未返回有效的事项数组。', 502);
+    const items: DailyPreviewResult['items'] = [];
+    for (const value of output) {
+      if (!Check(DailyModelItemSchema, value) || !value.title.trim() ||
+        (value.date && !validDailyDate(value.date)) || (value.deadline && !validDailyDate(value.deadline.date))) continue;
+      const { quote, project, ...item } = value;
+      const original = locateQuote(context.text, quote);
       const matches = projects.filter(p => p.name === project);
-      return { ...item, projectId: matches.length === 1 ? matches[0]!.projectId : null, source: quote === null ? null : { label: '手动粘贴', quote } };
-    }) };
+      items.push({
+        draft: { ...item, projectId: matches.length === 1 ? matches[0]!.projectId : null,
+          source: original === null ? null : { label: '手动粘贴', quote: original } },
+        review: original === null && !(quote === null && images?.length) ? ['quote'] : [],
+      });
+    }
+    return { items, skipped: output.length - items.length };
   }
 }

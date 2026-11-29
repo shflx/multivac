@@ -78,7 +78,7 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 .daily-edit-tags { margin: 6px 0 10px; padding: 14px 14px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-subtle); }
 .daily-fields { --daily-field-height: 34px; display: grid; gap: 12px; }
 .daily-fields-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 10px 12px; }
-.daily-fields label, .daily-select-field, .daily-extract-title-field { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: var(--t-xs); font-weight: 550; }
+.daily-fields label, .daily-select-field, .daily-extract-title-field, .daily-extract-quote label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: var(--t-xs); font-weight: 550; }
 .daily-fields :is(input, select), .daily-select-field .compact-select .task-filter-trigger { height: var(--daily-field-height); }
 .daily-select-field .compact-select { width: 100%; }
 .daily-select-field .compact-select .task-filter-trigger { border-radius: var(--r-md); }
@@ -192,9 +192,11 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 .daily-extract-edit { min-height: 24px; padding: 0 7px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
 .daily-extract-edit:hover:not(:disabled), .daily-extract-edit[aria-expanded="true"] { color: var(--ink); background: var(--surface-strong); }
 .daily-extract-editor { grid-column: 2 / -1; display: grid; gap: 10px; min-width: 0; margin: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-subtle); }
-.daily-fields :is(input, select), .daily-extract-title-field input { width: 100%; min-width: 0; min-height: 30px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background-color: var(--surface); color: var(--ink); font-size: var(--t-sm); font-weight: 400; }
+.daily-extract-quote { display: grid; gap: 6px; }
+.daily-extract-quote textarea { resize: vertical; }
+.daily-fields :is(input, select), .daily-extract-title-field input, .daily-extract-quote textarea { width: 100%; min-width: 0; min-height: 30px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background-color: var(--surface); color: var(--ink); font-size: var(--t-sm); font-weight: 400; }
 .daily-fields select { padding-inline-end: 26px; }
-.daily-fields :is(input, select):focus-visible, .daily-extract-title-field input:focus-visible { outline: none; border-color: var(--accent-focus); box-shadow: var(--focus-halo); }
+.daily-fields :is(input, select):focus-visible, .daily-extract-title-field input:focus-visible, .daily-extract-quote textarea:focus-visible { outline: none; border-color: var(--accent-focus); box-shadow: var(--focus-halo); }
 .daily-fields input:disabled { background-color: var(--surface-strong); color: var(--faint); }
 .daily-developments { display: flex; flex-direction: column; }
 .daily-developments > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 61px; padding: 16px 18px 10px; }

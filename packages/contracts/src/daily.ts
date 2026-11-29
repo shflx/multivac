@@ -77,12 +77,17 @@ export const DailyPreviewInputSchema = Type.Object({
   images: Type.Optional(Type.Array(Type.String({ minLength: 4, maxLength: 4 * Math.ceil(IMAGE_LIMITS.bytes / 3) }),
     { minItems: 1, maxItems: IMAGE_LIMITS.count })),
 }, { additionalProperties: false });
-export const DailyPreviewSchema = Type.Object({ items: Type.Array(DailyDraftSchema, { maxItems: 50 }) });
+const DailyPreviewItemSchema = Type.Object({
+  draft: DailyDraftSchema,
+  review: Type.Array(Type.Literal('quote'), { maxItems: 1 }),
+});
+export const DailyPreviewSchema = Type.Object({ items: Type.Array(DailyPreviewItemSchema, { maxItems: 50 }), skipped: Type.Integer({ minimum: 0 }) });
+export type DailyPreviewResult = Static<typeof DailyPreviewSchema>;
 export type DailyPreviewInput = Static<typeof DailyPreviewInputSchema>;
-export const DailyModelItemsSchema = Type.Array(Type.Object({
+export const DailyModelItemSchema = Type.Object({
   title: fields.title, kind: fields.kind, date: fields.date, time: fields.time, deadline: fields.deadline,
-  important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: nullable(Type.String({ minLength: 1, maxLength: 12000 })),
-}, { additionalProperties: false }), { maxItems: 50 });
+  important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: Type.Optional(Type.Unknown()),
+}, { additionalProperties: false });
 
 export const DailyOpenSessionSchema = Type.Object({ id, revision: version.revision }, { additionalProperties: false });
 /** images 只在首次写入草稿时返回：事项图片已复制为该会话的草稿图片，由界面放进输入框。 */

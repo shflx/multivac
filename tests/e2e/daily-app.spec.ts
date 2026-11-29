@@ -187,7 +187,7 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
       { ...draft, kind: 'bug', title: '群图片未转发', projectId: wechat, source: source(1) },
       { ...draft, title: '评审会', date: tomorrow, time: '14:00', source: source(2) },
       { ...draft, title: '把 PRD 发给老王', date: tomorrow, deadline: { date: tomorrow, time: '14:00' }, important: true, source: source(3) },
-    ] } });
+    ].map(draft => ({ draft, review: [] })), skipped: 0 } });
   });
   const preview = page.getByRole('region', { name: '事项分析' });
   const analysisHeading = preview.getByRole('heading', { name: '事项分析' });
@@ -352,13 +352,55 @@ test('日常首屏加载失败后可重试，窄窗保留输入和开发事项�
   expect(await app.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+test('事项分析可先添加正常事项，再核对原话', async ({ page, request }) => {
+  await resetE2eState(request);
+  const chat = '小林 11:02\n发送会议纪要\n整理旧文档\n确认参会名单';
+  const create: unknown[] = [];
+  await page.route('**/api/daily/preview', route => route.fulfill({ json: { items: [
+    { draft: { ...draft, title: '发送会议纪要', source: { label: '手动粘贴', quote: '发送会议纪要' } }, review: [] },
+    { draft: { ...draft, title: '整理旧文档' }, review: ['quote'] },
+    { draft: { ...draft, title: '确认参会名单' }, review: ['quote'] },
+  ], skipped: 0 } }));
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/daily')) create.push(request.postDataJSON().items);
+  });
+  await page.goto('/');
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '日常', exact: true }).click();
+  await paste(page.getByRole('textbox', { name: '写下事项' }), chat);
+  const preview = page.getByRole('region', { name: '事项分析' });
+  await expect(preview.getByText('原话需核对', { exact: true })).toHaveCount(2);
+  await expect(preview.getByRole('checkbox', { name: '添加 发送会议纪要' })).toBeChecked();
+  const reviewQuote = preview.getByRole('checkbox', { name: '添加 整理旧文档' });
+  await expect(reviewQuote).not.toBeChecked();
+  await expect(reviewQuote).toBeDisabled();
+  await preview.getByRole('button', { name: '添加 1 条' }).click();
+  await expect(preview.getByRole('status')).toHaveText('识别出 2 条');
+  await preview.getByRole('button', { name: '编辑 整理旧文档', exact: true }).click();
+  await expect(preview.getByLabel('输入原文')).toHaveValue(chat);
+  await preview.getByLabel('引用原话').fill('改写的原话');
+  await expect(preview.getByRole('button', { name: '确认引用' })).toBeDisabled();
+  await preview.getByLabel('引用原话').fill('整理旧文档');
+  await preview.getByRole('button', { name: '确认引用' }).click();
+  await reviewQuote.check();
+  await preview.getByRole('button', { name: '编辑 确认参会名单', exact: true }).click();
+  await preview.getByRole('button', { name: '无引用添加' }).click();
+  await preview.getByRole('checkbox', { name: '添加 确认参会名单' }).check();
+  await preview.getByRole('button', { name: '添加 2 条' }).click();
+  await expect(preview).toBeHidden();
+  expect(create).toEqual([
+    [{ ...draft, title: '发送会议纪要', source: { label: '手动粘贴', quote: '发送会议纪要' } }],
+    [{ ...draft, title: '整理旧文档', source: { label: '手动粘贴', quote: '整理旧文档' } }, { ...draft, title: '确认参会名单' }],
+  ]);
+});
+
 test('日常可粘贴或选择图片并分析，取消保留草稿，确认后清空', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
   const analysisInputs: { text: string; images: string[] }[] = [];
   await page.route('**/api/daily/preview', async route => {
     analysisInputs.push(route.request().postDataJSON());
-    await route.fulfill({ json: { items: [{ ...draft, title: '核对截图', date: dailyDate(new Date(), 'UTC') }] } });
+    await route.fulfill({ json: { items: [{ draft: { ...draft, title: '核对截图', date: dailyDate(new Date(), 'UTC') }, review: [] }], skipped: 0 } });
   });
   await page.goto('/');
   await openPanel(page, 'management');

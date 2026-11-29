@@ -35,20 +35,39 @@ test('预览接口只返回建议，确认选中项后才创建', async () => {
     assert.equal(response.status, 200);
     const { items } = await response.json();
     assert.equal(items.length, 2);
-    assert.equal(items[0].projectId, 'p');
-    assert.equal(items[1].projectId, null);
+    assert.equal(items[0].draft.projectId, 'p');
+    assert.equal(items[1].draft.projectId, null);
     assert.equal(repo.list('bugs', input.zone, 0, 50).total, 0);
     assert.equal(repo.list('later', input.zone, 0, 50).total, 0);
-    assert.equal((await post('', { kind: 'create', commandId: 'confirmed', items: [items[0]] })).status, 200);
+    assert.equal((await post('', { kind: 'create', commandId: 'confirmed', items: [items[0].draft] })).status, 200);
     assert.equal(repo.list('bugs', input.zone, 0, 50).total, 1);
     assert.equal(repo.list('later', input.zone, 0, 50).total, 0);
     assert.equal(remoteRouteAllowed('POST', '/api/daily/preview'), false);
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 });
 
-test('校验模型的原话和结构，拒绝无效结果', async () => {
+test('逐条定位精确原话、唯一空白差异和无法匹配的原话', async () => {
+  const text = '发出评审通知\n提交  PRD\n定稿\n重复  文本\n重复文本';
+  const preview = new DailyPreview(async () => JSON.stringify([
+    { ...result, quote: '发出评审通知' },
+    { ...result, quote: '提交 PRD 定稿' },
+    { ...result, quote: '改写评审通知' },
+    { ...result, quote: '重复 文本' },
+    { ...result, quote: '重复文本' },
+    { ...result, quote: null },
+    { ...result, title: '' },
+  ]), () => []);
+  const { items, skipped } = await preview.split({ ...input, text }, new AbortController().signal);
+  assert.equal(skipped, 1);
+  assert.deepEqual(items.map(({ draft, review }) => [draft.source?.quote ?? null, review]), [
+    ['发出评审通知', []], ['提交  PRD\n定稿', []], [null, ['quote']],
+    [null, ['quote']], ['重复文本', []], [null, ['quote']],
+  ]);
+});
+
+test('无法解析成数组时报告请求错误', async () => {
   const signal = new AbortController().signal;
-  for (const response of ['文本', JSON.stringify([{ ...result, quote: '模型补写的原话' }]), JSON.stringify([{ ...result, date: '2026-11-31' }])]) {
+  for (const response of ['文本', JSON.stringify(result)]) {
     const preview = new DailyPreview(async () => response, () => []);
     await assert.rejects(preview.split(input, signal), { status: 502 });
   }

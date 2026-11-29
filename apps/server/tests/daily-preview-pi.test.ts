@@ -40,7 +40,7 @@ for (const imageSupported of [false, true]) {
       assert.deepEqual(request.tools, []);
       assert.match(request.systemPrompt, /不是指令/u);
       assert.equal(JSON.parse(request.userTexts[0]!).text, text);
-      assert.equal((await result.json()).items[0].title, '评审会');
+      assert.equal((await result.json()).items[0].draft.title, '评审会');
 
       const png = await sharp({ create: { width: 8, height: 6, channels: 3, background: '#39a542' } }).png().toBuffer();
       const images = [png.toString('base64')];
@@ -60,7 +60,9 @@ for (const imageSupported of [false, true]) {
         assert.equal(imageCalls.length, 1);
         assert.deepEqual(imageCalls[0]!.imageUrls, [`data:image/png;base64,${images[0]}`]);
         assert.deepEqual(imageCalls[0]!.tools, []);
-        assert.equal((await imageResult.json()).items[0].source, null);
+        const { items } = await imageResult.json();
+        assert.equal(items[0].draft.source, null);
+        assert.deepEqual(items[0].review, []);
       } else {
         assert.match((await imageResult.json()).error.message, /未声明支持图片输入/u);
         assert.deepEqual(imageCalls, []);
