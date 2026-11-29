@@ -9,7 +9,7 @@ test('帮助四项操作与键盘一致，面板共用样式且 Esc 只处理顶
   const trigger = page.getByRole('button', { name: '快捷键', exact: true });
   await trigger.click();
   await expect(help.getByRole('button')).toHaveCount(4);
-  await expect(help.getByRole('button', { name: /快速跳转/ })).toBeDisabled();
+  await expect(help.getByRole('button', { name: /快速跳转/ })).toBeEnabled();
   await expect(help.getByRole('button', { name: /工作区侧栏/ })).toBeDisabled();
   await help.getByRole('button', { name: /面板跳转/ }).click();
   const panel = page.getByRole('dialog', { name: '面板跳转' });
@@ -19,7 +19,7 @@ test('帮助四项操作与键盘一致，面板共用样式且 Esc 只处理顶
   await trigger.click();
   await page.screenshot({ path: 'test-results/shortcut-help.png' });
   await help.getByRole('button', { name: /快速跳转/ }).click();
-  await expect(page.getByRole('dialog', { name: '跳到会话' })).toHaveClass(/palette/);
+  await expect(page.getByRole('dialog', { name: '快速跳转' })).toHaveClass(/palette/);
   await page.keyboard.press('ControlOrMeta+G');
   await expect(panel).toHaveCount(0);
   await page.keyboard.press('Escape');

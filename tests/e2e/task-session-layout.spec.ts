@@ -3,7 +3,7 @@ import { fakeApiRoot, openPanel, resetE2eState, expandTaskDetail } from './test-
 
 async function jump(page: Page, title: string) {
   await page.keyboard.press('ControlOrMeta+K');
-  const palette = page.getByRole('dialog', { name: '跳到会话' });
+  const palette = page.getByRole('dialog', { name: '快速跳转' });
   await palette.getByRole('combobox').fill(title);
   await expect(palette.getByRole('option').first().locator('strong')).toHaveText(title);
   await page.keyboard.press('Enter');
@@ -11,7 +11,7 @@ async function jump(page: Page, title: string) {
 /** 任务会话不在快速跳转中单独列出：跳到任务详情，再从详情打开任务会话。 */
 async function openTaskSession(page: Page, title: string) {
   await page.keyboard.press('ControlOrMeta+K');
-  const palette = page.getByRole('dialog', { name: '跳到会话' });
+  const palette = page.getByRole('dialog', { name: '快速跳转' });
   await palette.getByRole('combobox').fill(title);
   await expect(palette.getByRole('option')).toHaveCount(1);
   await expect(palette.getByRole('option').locator('small')).toHaveText('任务');
@@ -119,8 +119,9 @@ test('跨项目查看任务不切换原工作区，侧栏上下文反映任务�
   expect(payload.view.workspace.scene.focusedSessionId).toBe(task.sessionId);
   expect(payload.view.workspace.taskSession).toEqual({ sessionId: task.sessionId, taskId: task.taskId });
   expect(payload.contextRefs).toEqual([{ kind: 'workspace-session', sessionId: task.sessionId }]);
-  await expect(sidebar.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
-  await expect(sidebar).toContainText('任务会话「跨项目任务」');
+  const reply = sidebar.locator('article.chat-row.assistant').last();
+  await expect(reply).toContainText('当前视图：独立查看任务会话');
+  await expect(reply.getByRole('button', { name: '跨项目任务', exact: true }).first()).toBeVisible();
   await page.keyboard.press('ControlOrMeta+J');
   await taskView(page).getByRole('button', { name: '返回工作区', exact: true }).click();
   await expect(workTitles(page)).toHaveText(['并排工作甲', '并排工作乙']);

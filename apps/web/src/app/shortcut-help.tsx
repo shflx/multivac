@@ -94,11 +94,11 @@ export function ShortcutHelp({ sidebarOpen, canToggleSidebar, onToggleSidebar, o
             <Keys keys={[MOD_KEY, 'G']} />
             <span>
               <strong>面板跳转</strong>
-              <small>在 Multivac、工作区、管理之间切换</small>
+              <small>在 Multivac、工作区与管理页面之间切换</small>
             </span>
           </button>
           <button type="button" aria-keyshortcuts={MOD_KEY === '⌘' ? 'Meta+K' : 'Control+K'} disabled={!canQuickJump} onClick={run(onQuickJump)}>
-            <Keys keys={[MOD_KEY, 'K']} /><span><strong>快速跳转</strong><small>{canQuickJump ? '工作区里跳会话，管理里跳页面，可以输入文字搜索' : '在工作区与管理里可用'}</small></span>
+            <Keys keys={[MOD_KEY, 'K']} /><span><strong>快速跳转</strong><small>全局搜索会话、终端与任务</small></span>
           </button>
           <button
             type="button"

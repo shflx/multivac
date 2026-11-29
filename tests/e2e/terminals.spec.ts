@@ -75,7 +75,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   await expect(daily.locator('[data-terminal-id]')).toHaveCount(1);
   const [projectRecord] = await list(project.projectId);
   expect(projectRecord!.directory).toBe(project.directories[0].path);
-  const palette = page.getByRole('dialog', { name: '跳到会话' });
+  const palette = page.getByRole('dialog', { name: '快速跳转' });
   await page.keyboard.press('Meta+k');
   await palette.getByRole('combobox').fill('默认工作区 终端');
   await expect(palette.getByRole('option')).toHaveCount(1);

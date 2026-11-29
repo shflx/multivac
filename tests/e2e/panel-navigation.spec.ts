@@ -43,11 +43,16 @@ test('⌘G 打开面板跳转：默认选中下一个面板，标出当前面板
   // 输入框聚焦时同样响应。
   await page.keyboard.press('ControlOrMeta+G');
   await expect(switcher(page)).toBeVisible();
-  await expect(switcher(page)).toContainText('跳转到');
-  await expect(switcher(page)).toContainText('直接跳');
-  const list = switcher(page).getByRole('listbox', { name: '面板' });
-  await expect(list).toBeFocused();
-  await expect(switcher(page).getByRole('option')).toHaveCount(3);
+  await expect(switcher(page).getByRole('combobox', { name: '跳转到主视图或管理页面' })).toBeFocused();
+  await expect(switcher(page)).toContainText('主视图');
+  await expect(switcher(page).getByRole('option')).toHaveCount(8);
+  await expect(switcher(page).getByRole('option', { name: '日常', exact: true })).toBeVisible();
+  const allPages = switcher(page).getByRole('option', { name: '展开全部页面' });
+  await expect(allPages).toHaveAttribute('aria-expanded', 'false');
+  await allPages.click();
+  await expect(switcher(page).getByRole('option', { name: '归档', exact: true })).toBeVisible();
+  await switcher(page).getByRole('option', { name: '收起全部页面' }).click();
+  await expect(switcher(page).getByRole('option', { name: '归档', exact: true })).toHaveCount(0);
   await expect(option(page, 'Multivac')).toContainText('当前');
   await expect(option(page, 'Multivac')).toContainText('和 Multivac 对话，交代与安排工作');
   await expect(option(page, '工作区')).toHaveAttribute('aria-selected', 'true');
@@ -134,7 +139,7 @@ test('“?”菜单列出两组快捷键与 Esc 的用法，条目可以直接�
   await expect(menu.getByRole('button')).toHaveCount(4);
   const panelItem = menu.getByRole('button', { name: /面板跳转/ });
   const sidebarItem = menu.getByRole('button', { name: /Multivac 侧栏/ });
-  await expect(panelItem).toContainText('在 Multivac、工作区、管理之间切换');
+  await expect(panelItem).toContainText('在 Multivac、工作区与管理页面之间切换');
   await expect(panelItem.locator('kbd')).toHaveText([/^(⌘|Ctrl)$/, 'G']);
   // 首页本身就是 Multivac 对话：侧栏条目不可用。
   await expect(sidebarItem).toContainText('显示 Multivac 侧栏');
@@ -199,7 +204,7 @@ test('管理中 Esc：输入框与面板跳转里的 Esc 只作用于自身，�
   await search.fill('导航');
 
   // 离开输入框后，Esc 回到工作区；再进入管理，搜索条件仍在（页面保持挂载）。
-  await page.locator('main.management-page:visible h1').click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '归档', exact: true }).focus();
   await page.keyboard.press('Escape');
   await expectPanel(page, 'workspace');
   await openPanel(page, 'management');

@@ -21,7 +21,7 @@ test('侧栏与快速跳转只用图标呈现三态，查看后消除未读并�
   try {
     await expect(row.getByRole('img', { name: '会话状态：处理中' })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+K');
-    const palette = page.getByRole('dialog', { name: '跳到会话' });
+    const palette = page.getByRole('dialog', { name: '快速跳转' });
     const option = palette.getByRole('option').filter({ hasText: '等待回复的会话' });
     await expect(option.getByRole('img', { name: '会话状态：处理中' })).toBeVisible();
     expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBeTruthy();
@@ -70,9 +70,9 @@ test('失败也按是否查看区分，后台窗口不自动读掉结果，阅�
   });
   const other = await context.newPage();
   await other.goto('/');
-  await openPanel(other, 'workspace');
+  // 第二个窗口从首页打开全局跳转，避免工作区自动打开被观察的会话。
   await other.keyboard.press('ControlOrMeta+K');
-  const palette = other.getByRole('dialog', { name: '跳到会话' });
+  const palette = other.getByRole('dialog', { name: '快速跳转' });
   expect((await request.post(`${fakeApiRoot}/api/sessions/${sessionId}/turns`, { data: { commandId: 'failed-status-turn', assistantSessionId: sessionId, text: '失败场景：状态展示', contextRefs: [] } })).ok()).toBeTruthy();
   await expect(row.getByRole('img', { name: '会话状态：未查看' })).toBeVisible();
   // 第二个窗口停在跳转列表，不会自行清除未查看标记。

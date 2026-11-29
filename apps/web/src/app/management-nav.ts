@@ -85,6 +85,72 @@ export type ManagementPageId = (typeof MANAGEMENT_PAGES)[number]['id'];
 export const DEFAULT_MANAGEMENT_PAGE: ManagementPageId = 'tasks';
 export type ManagementPageEntry = ManagementPageDefinition & { id: ManagementPageId };
 
+/** 面板跳转「常用」冷启动默认页（刚好平铺一行）。 */
+export const DEFAULT_FREQUENT_PAGES: readonly ManagementPageId[] = ['daily', 'tasks', 'notes', 'reading', 'inbox'];
+
+const VISIT_STORAGE_KEY = 'multivac.management-visits';
+const VISIT_WINDOW = 40;
+
+function readVisitHistory(): ManagementPageId[] {
+  try {
+    const raw = window.localStorage.getItem(VISIT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid = new Set<string>(MANAGEMENT_PAGES.map((page) => page.id));
+    return parsed.filter((id): id is ManagementPageId => typeof id === 'string' && valid.has(id)).slice(-VISIT_WINDOW);
+  } catch {
+    return [];
+  }
+}
+
+/** 记录一次管理子页访问，用于面板跳转按近期频次计算常用页面。 */
+export function recordManagementPageVisit(pageId: ManagementPageId): void {
+  try {
+    const history = [...readVisitHistory(), pageId].slice(-VISIT_WINDOW);
+    window.localStorage.setItem(VISIT_STORAGE_KEY, JSON.stringify(history));
+  } catch {
+    // 隐私模式或存储不可用时静默降级为默认常用页。
+  }
+}
+
+/** 按近期访问频次取前 N 个常用管理子页，不足时以默认常用页补齐。 */
+export function frequentManagementPages(limit = 5, history: readonly ManagementPageId[] = readVisitHistory()): ManagementPageId[] {
+  const counts = new Map<ManagementPageId, { count: number; last: number }>();
+  history.forEach((id, index) => {
+    const prev = counts.get(id);
+    counts.set(id, { count: (prev?.count ?? 0) + 1, last: index });
+  });
+  const ranked = [...counts.entries()]
+    .sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last)
+    .map(([id]) => id);
+  const result: ManagementPageId[] = [];
+  for (const id of [...ranked, ...DEFAULT_FREQUENT_PAGES]) {
+    if (result.length >= limit) break;
+    if (!result.includes(id)) result.push(id);
+  }
+  return result;
+}
+
+/** 管理子页的搜索关键词（供 ⌘G 面板跳转筛选使用）。 */
+export const MANAGEMENT_PAGE_KEYWORDS: Record<ManagementPageId, readonly string[]> = {
+  daily: ['日常', '待办', '日程', 'daily'],
+  tasks: ['任务', '待办', '看板', '列表', 'task', 'todo'],
+  schedules: ['定时', '安排', '提醒', 'schedule'],
+  runs: ['运行', '执行', '进程', 'runs'],
+  inbox: ['请求', '授权', '澄清', '验收', '恢复', 'inbox'],
+  reading: ['书架', '书伴', '读书', 'reading'],
+  notes: ['笔记', 'Markdown', '梳理助手', 'notes'],
+  skills: ['Skill', '技能', '能力', 'skills'],
+  archive: ['归档', '恢复', '会话', 'archive'],
+  projects: ['目录', '项目', 'projects'],
+  agents: ['智能体', '执行配置', '指令', 'agent'],
+  models: ['API Key', '模型', '协议', '推理', 'models'],
+  preferences: ['最近', '偏好', '临时目录', '笔记密码', 'preferences'],
+  notifications: ['通知渠道', '微信', '提醒', '投递', 'notifications'],
+  usage: ['统计', '用量', 'token', '缓存', 'usage'],
+};
+
 export interface ManagementNavGroup<P extends ManagementPageDefinition> {
   id: ManagementGroupId;
   label: string;

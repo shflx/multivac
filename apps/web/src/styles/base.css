@@ -838,105 +838,6 @@ svg {
   text-align: center;
 }
 
-/* ⌘G 面板跳转：屏幕上方居中的一张小卡。 */
-.panel-switcher-scrim {
-  position: fixed;
-  z-index: 100;
-  inset: 0;
-  display: flex;
-  justify-content: center;
-  padding-top: 14vh;
-  background: var(--scrim);
-}
-
-.panel-switcher {
-  width: min(440px, calc(100vw - 32px));
-  align-self: flex-start;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-menu);
-  color: var(--ink);
-}
-
-.panel-switcher header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
-}
-
-.panel-switcher header strong {
-  font-size: var(--t-sm);
-}
-
-.panel-switcher header > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: var(--t-xs);
-}
-
-.panel-switcher ul {
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-}
-
-.panel-switcher ul:focus {
-  outline: none;
-}
-
-.panel-switcher li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--r-sm);
-  cursor: pointer;
-}
-
-.panel-switcher li.selected {
-  background: var(--accent-soft);
-}
-
-/* 列表获得键盘焦点时，选中项加一圈聚焦光晕。 */
-.panel-switcher ul:focus-visible li.selected {
-  box-shadow: inset 0 0 0 1px var(--accent-focus);
-}
-
-.panel-switcher li > svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  color: var(--muted);
-}
-
-.panel-switcher li > span {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-}
-
-.panel-switcher li strong {
-  font-size: var(--t-md);
-}
-
-.panel-switcher li small {
-  color: var(--muted);
-  font-size: var(--t-xs);
-}
-
-.panel-switcher li em {
-  color: var(--faint);
-  font-size: var(--t-xs);
-  font-style: normal;
-}
-
 .shell-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -7262,13 +7163,37 @@ svg {
 .palette-foot { display: flex; align-items: center; gap: 18px; flex-shrink: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: var(--t-xs); color: var(--faint); }
 .palette-foot span { display: inline-flex; align-items: center; gap: 4px; }
 .palette.panel-switcher { width: min(460px, calc(100vw - 32px)); padding: 0; }
-.palette-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 14px 16px 8px; font-size: var(--t-xs); color: var(--muted); }
-.palette-head > span { display: inline-flex; align-items: center; gap: 6px; color: var(--faint); }
+.palette.panel-switcher .panel-switcher-search { min-height: 46px; padding: 0 12px 0 14px; }
+.palette.panel-switcher .panel-switcher-search > svg { width: 15px; height: 15px; }
+.palette.panel-switcher .panel-switcher-search input { height: 36px; font-size: var(--t-sm); }
+.panel-switcher-cycle { display: inline-flex; align-items: center; flex: none; color: var(--faint); }
 .palette.panel-switcher .palette-list { padding: 6px; margin: 0; }
-.palette.panel-switcher .palette-item { gap: 12px; min-height: 56px; border: 0; }
-.palette.panel-switcher .palette-item > .palette-icon { width: 36px; height: 36px; flex: 0 0 36px; display: flex; }
-.palette.panel-switcher .palette-item > .palette-meta { flex: 0 0 auto; }
-.palette.panel-switcher .palette-text strong { font-size: var(--t-md); }
+.palette.panel-switcher .palette-group { padding: 4px 8px 6px; font-weight: 500; }
+.panel-switcher-mains { display: grid; gap: 1px; }
+.palette.panel-switcher .panel-switcher-main { gap: 12px; min-height: 46px; padding: 6px 10px; }
+.palette.panel-switcher .panel-switcher-main:hover:not(.selected), .palette.panel-switcher .panel-switcher-sub:hover:not(.selected) { background: var(--surface-subtle); }
+.palette.panel-switcher .panel-switcher-main > .palette-icon { width: 32px; height: 32px; flex: 0 0 32px; }
+.palette.panel-switcher .panel-switcher-main .palette-text strong { font-size: var(--t-sm); font-weight: 600; }
+.panel-switcher-section { margin: 0 6px 4px 47px; padding: 0; }
+.panel-switcher-quickbar { display: flex; align-items: center; gap: 2px; }
+.panel-switcher-chip, .panel-switcher-cell, .panel-switcher-all-trigger { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 7px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 450; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
+.panel-switcher-chip { min-width: 0; }
+.panel-switcher-chip span, .panel-switcher-cell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-switcher-chip svg, .panel-switcher-cell svg, .panel-switcher-inline-icon { flex: none; width: 13px; height: 13px; color: var(--faint); }
+.panel-switcher-all-trigger { flex: none; justify-content: center; width: 28px; padding: 0; color: var(--faint); }
+.panel-switcher-all-trigger svg { flex: none; width: 14px; height: 14px; color: var(--faint); }
+.panel-switcher-chip:hover:not(.selected), .panel-switcher-cell:hover:not(.selected), .panel-switcher-all-trigger:hover:not(.selected) { background: var(--surface-subtle); color: var(--ink); }
+.panel-switcher-chip:hover:not(.selected) svg, .panel-switcher-cell:hover:not(.selected) svg, .panel-switcher-all-trigger:hover:not(.selected) svg { color: var(--muted); }
+.panel-switcher-chip.selected, .panel-switcher-cell.selected, .panel-switcher-all-trigger.selected { background: var(--accent-soft); color: var(--ink); font-weight: 550; }
+.panel-switcher-chip.selected svg, .panel-switcher-cell.selected svg, .panel-switcher-all-trigger.selected svg { color: var(--accent); }
+.panel-switcher-chip.current, .panel-switcher-cell.current { color: var(--accent); font-weight: 500; }
+.panel-switcher-chip.current svg, .panel-switcher-cell.current svg { color: var(--accent); }
+.palette.panel-switcher .panel-switcher-sub { gap: 10px; min-height: 34px; padding: 5px 10px; }
+.palette.panel-switcher .panel-switcher-sub .palette-text strong { font-weight: 450; }
+.palette.panel-switcher .panel-switcher-sub.selected .palette-text strong { font-weight: 550; }
+.palette.panel-switcher .panel-switcher-sub .palette-text { flex-direction: row; align-items: baseline; gap: 8px; }
+.panel-switcher-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 4px; margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--n-100); }
+.panel-switcher-cell { width: 100%; justify-content: flex-start; min-width: 0; padding: 0 7px; }
 
 /* 会话授权复用既有弹层、详情和授权行，长路径在容器内换行。 */
 .session-authorizations-dialog { width: min(640px, calc(100vw - 48px)); max-height: 80vh; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-control); overflow: hidden; }

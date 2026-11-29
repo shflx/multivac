@@ -16,7 +16,7 @@ test('设置归档可达，与当前会话导航分开；只含归档并按归�
   await create(request, 'new', '项目归档', project.workspaceId);
   await page.goto('/'); await openPanel(page, 'management');
   const nav = page.getByRole('complementary', { name: '管理导航' });
-  await expect(nav.getByRole('group', { name: '工作' }).getByRole('button', { name: '会话', exact: true })).toBeVisible();
+  await expect(nav.getByRole('group', { name: '工作' }).getByRole('button', { name: '任务', exact: true })).toBeVisible();
   await expect(nav.getByRole('group', { name: '设置' }).getByRole('button', { name: '归档' })).toBeVisible();
   await nav.getByRole('button', { name: '归档', exact: true }).click();
   await expect(titles(page)).toHaveText(['项目归档', '旧归档']);
@@ -40,11 +40,11 @@ test('设置归档可达，与当前会话导航分开；只含归档并按归�
   const sent = (await turn).postDataJSON();
   expect(sent.view.management).toEqual({ page: 'archive', selection: { kind: 'session', sessionId: 'new' } });
   expect(sent.contextRefs ?? []).toEqual([]);
-  await expect(sidebar.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(sidebar.getByText('当前面板：管理中的「设置 · 归档」页', { exact: true })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+J');
-  await page.keyboard.press('ControlOrMeta+K');
-  const palette = page.getByRole('dialog', { name: '跳到页面' });
-  await palette.getByRole('combobox').fill('恢复');
+  await page.keyboard.press('ControlOrMeta+G');
+  const palette = page.getByRole('dialog', { name: '面板跳转' });
+  await palette.getByRole('combobox').fill('归档');
   await expect(palette.getByRole('option')).toHaveCount(1);
   await expect(palette.getByRole('option')).toContainText('归档');
   await page.keyboard.press('Enter'); await expect(archive(page)).toBeVisible();

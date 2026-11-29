@@ -59,7 +59,7 @@ import { WorkspaceShell, type WorkspaceOpenRequest } from '../features/workspace
 import { rememberedWorkspaceId } from '../features/workspace/workspaces.js';
 import { DesktopOnlyNotice } from './desktop-only-notice.js';
 import { ManagementNav, ManagementPageFrame } from './management-layout.js';
-import { DEFAULT_MANAGEMENT_PAGE, MANAGEMENT_PAGES, resolveManagementPage, type ManagementPageId } from './management-nav.js';
+import { DEFAULT_MANAGEMENT_PAGE, MANAGEMENT_PAGES, recordManagementPageVisit, resolveManagementPage, type ManagementPageId } from './management-nav.js';
 import { TaskPanel } from '../features/tasks/task-panel.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useWorkspaceStores } from '../features/workspace/workspace-sessions-provider.js';
@@ -197,13 +197,16 @@ export function App() {
     if (showManagement) managementPageRef.current?.focus({ preventScroll: true });
   }, [showManagement, currentPage]);
 
+  useEffect(() => {
+    if (showManagement) recordManagementPageVisit(currentPage);
+  }, [showManagement, currentPage]);
+
   // 外壳快捷键：⌘G / Ctrl+G 打开面板跳转，⌘J / Ctrl+J 在工作区与管理中叫出或收起 Multivac 侧栏。
   // 模态层（确认卡、对话框、面板跳转本身）打开时按键只属于该层；首页不拦截 ⌘J，留给浏览器。
   const shortcutRef = useRef<(shortcut: ShellShortcut) => boolean>(() => false);
   shortcutRef.current = (shortcut) => {
     if (narrow) return false;
     if (shortcut === 'quick-switcher') {
-      if (!workspaceVisible && !showManagement) return false;
       setPanelSwitcherOpen(false); setQuickSwitcherOpen(true); return true;
     }
     if (shortcut === 'panel-switcher') {
@@ -593,7 +596,7 @@ export function App() {
                   canToggleSidebar={canToggleSidebar}
                   onToggleSidebar={toggleSidebar}
                   onOpenPanelSwitcher={() => shortcutRef.current('panel-switcher')}
-                  canQuickJump={workspaceVisible || showManagement} onQuickJump={() => shortcutRef.current('quick-switcher')}
+                  canQuickJump onQuickJump={() => shortcutRef.current('quick-switcher')}
                   canToggleRail={workspaceVisible && !viewingTask} railVisible={railVisible} onToggleRail={() => railToggleRef.current?.()}
                 />
               )}
@@ -688,17 +691,19 @@ export function App() {
             onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />}
           {narrow && <MobileNavigation current={mobileInbox ? 'inbox' : assistantVisible ? 'conversation' : null} onConversation={() => { if (mobileInbox && assistantVisible) setInboxOpen(false); else void goHome(); }} onInbox={() => { if (!mobileInbox) openInboxDrawer(); }} />}
           {!narrow && <InboxDrawer onExpand={() => { setInboxOpen(false); void openManagementPage('inbox'); }} open={inboxOpen} active={inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={inboxDetail} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => setInboxOpen(false)} onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />}
-          {quickSwitcherOpen && !narrow && (workspaceVisible || showManagement) && (
-            <QuickSwitcher management={showManagement} page={currentPage} view={workspaceView}
+          {quickSwitcherOpen && !narrow && (
+            <QuickSwitcher panel={currentPanel} page={currentPage} view={workspaceView}
               onTask={(id) => void openTask(id)}
               onSession={(workspaceId, sessionId) => void enterWorkspace({ workspaceId, sessionId, layout: 'navigate' })}
               onTerminal={(workspaceId, terminalId) => void enterWorkspace({ workspaceId, sessionId: null, layout: 'keep' }).then(() => terminals.select(workspaceId, { terminalId }))}
-              onPage={(page) => void openManagementPage(page)} onClose={() => setQuickSwitcherOpen(false)} />
+              onClose={() => setQuickSwitcherOpen(false)} />
           )}
           {panelSwitcherOpen && !narrow && (
             <PanelSwitcher
               current={currentPanel}
+              currentPage={currentPage}
               onPick={(panel) => void goToPanel(panel)}
+              onPickPage={(page) => void openManagementPage(page)}
               onClose={() => setPanelSwitcherOpen(false)}
             />
           )}
