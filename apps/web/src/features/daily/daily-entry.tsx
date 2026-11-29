@@ -218,8 +218,8 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
   }}>
     <form className="daily-entry" onSubmit={event => {
       event.preventDefault();
-      if (analysis || busy) return;
-      if (text.trim() || images.length) analyze(text);
+      if (analysis || busy || !text.trim()) return;
+      void create(multiline ? parseDailyLines(text, today, date, projects) : [item]);
     }}>
       {images.length > 0 && <div className="daily-entry-images" role="group" aria-label="已添加的图片">
         {images.map(({ id, file, url }, index) => {
@@ -245,7 +245,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
             {tokens.map(({ start, end, kind }, index) => <span key={start}>{renderPlainText(tokens[index - 1]?.end ?? 0, start)}
               <mark className={kind}>{text.slice(start, end)}</mark></span>)}{renderPlainText(tokens.at(-1)?.end ?? 0, text.length)}
           </div>}
-          <textarea ref={entry} aria-label="写下事项" placeholder={images.length ? '补充一点说明，回车分析，Ctrl+回车直接添加…' : '记一件事，或粘贴文字/图片…'} rows={Math.min(lines, 5)}
+          <textarea ref={entry} aria-label="写下事项" placeholder={images.length ? '填写事项标题，回车添加，Ctrl+回车分析…' : '记一件事，或粘贴文字/图片…'} rows={Math.min(lines, 5)}
             wrap={multiline ? 'soft' : 'off'} className={multiline ? undefined : 'single-line'}
             aria-controls={suggestions?.options.length ? projectListId : undefined}
             aria-activedescendant={activeOption ? `${projectListId}-${activeOption.projectId}` : undefined}
@@ -275,18 +275,15 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
                   event.preventDefault(); chooseProject(activeOption); return;
                 }
               }
-              if (event.key !== 'Enter' || analysis || busy || event.shiftKey) return;
-              if (event.ctrlKey) {
-                if (!text.trim()) return;
-                event.preventDefault();
-                void create(multiline ? parseDailyLines(text, today, date, projects) : [item]);
-                return;
-              }
-              if (event.metaKey || event.altKey) return;
-              if (multiline && !images.length) return;
-              if (!text.trim() && !images.length) return;
+              if (event.key !== 'Enter' || analysis || busy || event.shiftKey || event.metaKey || event.altKey) return;
               event.preventDefault();
-              analyze(text);
+              if (event.ctrlKey) {
+                if (text.trim() || images.length) analyze(text);
+              } else if (!text.trim() && images.length) {
+                setError('请填写事项标题，或按 Ctrl+回车分析图片。');
+              } else {
+                event.currentTarget.form?.requestSubmit();
+              }
             }}
             onPaste={event => {
               const pastedImages = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
@@ -317,8 +314,8 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
               <dt>项目</dt><dd>输入 <mark className="projectId">#</mark> 选择项目</dd>
             </dl>
             <ul className="daily-help-shortcuts">
-              <li><kbd>↵</kbd><span>智能分析并整理</span></li>
-              <li><kbd>Ctrl+↵</kbd><span>直接添加为事项</span></li>
+              <li><kbd>↵</kbd><span>直接添加为事项</span></li>
+              <li><kbd>Ctrl+↵</kbd><span>智能分析并整理</span></li>
               <li><kbd>粘贴 / ＋</kbd><span>导入长文本或图片</span></li>
             </ul>
           </section>}
@@ -332,7 +329,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
         {item.kind === 'bug' && <button type="button" className="daily-tag" onClick={() => setEditTags(!editTags)}>开发事项</button>}
         {project && <button type="button" className="daily-tag project" onClick={() => setEditTags(!editTags)}>{project.name}</button>}
         <span className="daily-recognition-actions">
-          <span className="daily-recognition-help"><kbd>Ctrl+↵</kbd> 直接添加</span>
+          <span className="daily-recognition-help"><kbd>↵</kbd> 直接添加</span>
           <button type="button" className="daily-recognition-edit" aria-label={editTags ? '收起属性编辑' : '修改识别属性'}
             title={editTags ? '收起属性编辑' : '修改识别属性'} aria-expanded={editTags} onClick={() => setEditTags(!editTags)}>
             <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />

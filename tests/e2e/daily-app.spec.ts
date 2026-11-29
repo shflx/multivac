@@ -54,6 +54,8 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
   await help.press('Space');
   await expect(guide.getByText('交水费 !', { exact: true })).toBeVisible();
   await expect(guide.getByText('dev:', { exact: true })).toBeVisible();
+  await expect(guide.getByRole('listitem').filter({ hasText: '直接添加为事项' }).locator('kbd')).toHaveText('↵');
+  await expect(guide.getByRole('listitem').filter({ hasText: '智能分析并整理' }).locator('kbd')).toHaveText('Ctrl+↵');
   await page.screenshot({ path: testInfo.outputPath('daily-entry-guide.png') });
   await help.press('Escape');
   await expect(guide).toBeHidden();
@@ -99,7 +101,7 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
   expect(fixedButton.y + fixedButton.height).toBeLessThanOrEqual(expandedEntry.y + expandedEntry.height);
   expect(fixedButton.height).toBe(analysisButton.height);
   await page.screenshot({ path: testInfo.outputPath('daily-entry-focus.png') });
-  await input.press('Control+Enter');
+  await input.press('Enter');
   await expect(input).toHaveValue('');
   await paste(input, '接电费账单\n准备说明\n交水费');
   await expect(page.getByRole('button', { name: '交水费', exact: true })).toBeVisible();
@@ -138,7 +140,7 @@ test('日常录入、行内事项分析、转换重试与跨日保留', async ({
   await page.locator('.daily-row').filter({ hasText: '交水费' }).getByRole('button', { name: '标为重点', exact: true }).click();
   await expect(page.getByRole('button', { name: '取消重点' })).toBeVisible();
   await input.fill('dev: 输入框支持粘贴截图');
-  await input.press('Control+Enter');
+  await input.press('Enter');
   const sidebar = page.getByRole('complementary', { name: '开发事项' });
   await sidebar.getByRole('region', { name: '未归属' }).getByRole('button', { name: '转成任务' }).click();
   const convert = page.getByRole('dialog', { name: '转成任务' });
@@ -367,7 +369,10 @@ test('日常可粘贴或选择图片并分析，取消保留草稿，确认后�
   await expect.poll(() => pasted.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
   expect(analysisInputs).toHaveLength(0);
   const analyze = page.getByRole('button', { name: '事项分析' });
-  await analyze.click();
+  await input.press('Enter');
+  await expect(page.getByText('请填写事项标题，或按 Ctrl+回车分析图片。', { exact: true })).toBeVisible();
+  expect(analysisInputs).toHaveLength(0);
+  await input.press('Control+Enter');
   const preview = page.getByRole('region', { name: '事项分析' });
   await expect(preview.getByText('核对截图', { exact: true })).toBeVisible();
   expect(analysisInputs[0]).toMatchObject({ text: '', images: [png] });
@@ -381,7 +386,7 @@ test('日常可粘贴或选择图片并分析，取消保留草稿，确认后�
   await expect(images.getByRole('img', { name: '会议截图.png' })).toBeVisible();
   await input.fill('整理会议截图中的待办');
   await page.screenshot({ path: testInfo.outputPath('daily-image-draft.png') });
-  await input.press('Enter');
+  await input.press('Control+Enter');
   await expect(preview.getByText('核对截图', { exact: true })).toBeVisible();
   expect(analysisInputs[1]).toMatchObject({ text: '整理会议截图中的待办', images: [png] });
   await preview.getByRole('button', { name: '添加 1 条' }).click();
@@ -462,7 +467,7 @@ test('开发事项兼容已有记录，录入 dev 后可转成待启动的项目
   await expect(sidebar.getByText('历史记录', { exact: true })).toBeVisible();
   const input = page.getByRole('textbox', { name: '写下事项' });
   await input.fill('dev: 输入框支持粘贴截图');
-  await input.press('Control+Enter');
+  await input.press('Enter');
   const unassigned = sidebar.getByRole('region', { name: '未归属' });
   await expect(unassigned.getByText('输入框支持粘贴截图', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('daily-development.png') });
