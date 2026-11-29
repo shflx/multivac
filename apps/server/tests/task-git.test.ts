@@ -63,7 +63,8 @@ test('真实受控 Git 可查看并提交恢复后的任务 worktree，主分支
     assert.equal(await f.git(f.directory, ['show', 'HEAD:other.txt']), 'other baseline');
     assert.equal(await f.git(f.directory, ['show', 'HEAD:new.txt']), 'new file');
     assert.equal(await f.git(f.directory, ['diff', '--cached', '--name-only']), 'other.txt');
-    assert.equal(await f.git(f.directory, ['show', '-s', '--format=%an <%ae>', 'HEAD']), 'Project Test <project@localhost>');
+    assert.equal(await f.git(f.directory, ['show', '-s', '--format=%an <%ae>%n%cn <%ce>', 'HEAD']),
+      'Project Test <project@localhost>\nProject Test <project@localhost>');
     await rm(join(f.directory, 'new.txt'));
     await f.service.commit('session', { paths: ['new.txt'], message: 'fix: 提交文件删除' }, signal());
     assert.equal(await f.git(f.directory, ['ls-tree', '--name-only', 'HEAD', 'new.txt']), '');

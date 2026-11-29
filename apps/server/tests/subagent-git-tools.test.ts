@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { InternalToolService } from '../src/application/internal-tools/internal-tool-service.js';
@@ -21,28 +21,35 @@ const signal = () => new AbortController().signal;
 const input = { paths: ['code.txt'], message: 'fix: 更新代码' };
 const reason = (outcome: InternalToolOutcome) => outcome.ok ? outcome.content : outcome.reason;
 
-async function fixture() {
+async function fixture(worktree = false) {
   await mkdir('.tmp', { recursive: true });
-  const root = await mkdtemp(resolve('.tmp/subagent-git-tools-')), directory = join(root, 'repo');
-  await mkdir(directory);
-  const git = async (...args: string[]) => (await exec('/usr/bin/git', ['-C', directory, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args],
+  const root = await mkdtemp(resolve('.tmp/subagent-git-tools-')), source = join(root, 'repo');
+  const directory = worktree ? join(root, 'worktree') : source;
+  const globalConfig = join(root, '.gitconfig');
+  await mkdir(source);
+  const runGit = async (cwd: string, args: string[]) => (await exec('/usr/bin/git', ['-C', cwd, ...args],
     { env: { PATH: '/usr/bin:/bin', HOME: root, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })).stdout.trim();
-  await git('init', '-b', 'test-subagent');
-  for (const name of ['code.txt', 'other.txt']) await writeFile(join(directory, name), 'before');
-  await git('add', 'code.txt', 'other.txt'); await git('commit', '-m', 'baseline');
+  await runGit(source, ['init', '-b', 'test-subagent']);
+  await runGit(source, ['config', '--local', 'user.name', 'Project Test']);
+  await runGit(source, ['config', '--local', 'user.email', 'project@localhost']);
+  for (const name of ['code.txt', 'other.txt']) await writeFile(join(source, name), 'before');
+  await runGit(source, ['add', 'code.txt', 'other.txt']);
+  await runGit(source, ['commit', '-m', 'baseline']);
+  if (worktree) await runGit(source, ['worktree', 'add', '-b', 'test-worktree', directory]);
+  const git = (...args: string[]) => runGit(directory, args);
   const baseline = await git('rev-parse', 'HEAD'), path = join(root, 'store.sqlite');
   let store = new SqliteAssistantStore(path);
   const child = subagentRecord('execute', directory, ['code.txt']);
   const guard = new SubagentWriteCoordinator(store.subagents, async () => true);
   await guard.normalize(child); guard.admit(child); store.subagents.save(child);
-  const channel = new ControlledGitChannel();
+  const channel = new ControlledGitChannel([], { HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') });
   const state = { verified: false, exhausted: false, commits: 0, leases: [] as string[], afterCommit: null as (() => void) | null };
   const run = channel.run.bind(channel);
-  channel.run = (id, abort, options, action) => run(id, abort, options, (git, boundary) => action(async (args, allowMissing) => {
-    const text = await git(args, allowMissing);
+  channel.run = (id, abort, options, action) => run(id, abort, options, (git, boundary, readGlobalIdentity) => action(async (args, allowMissing, identity) => {
+    const text = await git(args, allowMissing, identity);
     if (args[0] === 'commit') state.afterCommit?.();
     return text;
-  }, boundary));
+  }, boundary, readGlobalIdentity));
   const create = () => {
     const currentGuard = new SubagentWriteCoordinator(store.subagents, async () => true);
     const service = new SubagentGitService(store.subagents, channel, currentGuard, [], (_id, phase) => {
@@ -63,6 +70,11 @@ async function fixture() {
       } } } });
   };
   return { directory, path, child, baseline, git, state, create,
+    writeGlobalConfig: (config: string) => writeFile(globalConfig, `[user]\n${config}\n`),
+    async assertIdentity(name: string, email: string) {
+      assert.equal(await git('show', '-s', '--format=%an <%ae>%n%cn <%ce>', 'HEAD'),
+        `${name} <${email}>\n${name} <${email}>`);
+    },
     store: () => store,
     invoke: (tools: InternalToolService, toolCallId: string, args: unknown = input, toolName = 'commit_subagent_code', abort = signal()) =>
       tools.invoke({ assistantSessionId: child.run.sessionId, toolCallId, toolName, args }, abort),
@@ -76,9 +88,15 @@ async function fixture() {
 
 const mac = { skip: process.platform !== 'darwin' };
 
-test('Pi 工具入口→SQLite→受控 Git 只提交一次，保留无关暂存；并发参数冲突且重启重放回执', mac, async () => {
-  const f = await fixture();
+test('Pi 工具入口使用 worktree 身份，只提交一次并保留无关暂存；并发参数冲突且重启重放回执', mac, async () => {
+  const f = await fixture(true);
   try {
+    await f.writeGlobalConfig('name = Global Test\nemail = global@localhost');
+    await f.git('config', '--local', 'extensions.worktreeConfig', 'true');
+    await f.git('config', '--worktree', 'user.name', 'Worktree Test');
+    await f.git('config', '--worktree', 'user.email', 'worktree@localhost');
+    await f.git('config', '--local', 'author.name', 'Other Author');
+    await f.git('config', '--local', 'committer.email', 'other@localhost');
     const tools = f.create(); f.state.verified = true;
     await f.change(); await writeFile(join(f.directory, 'other.txt'), 'unrelated'); await f.git('add', 'other.txt');
     assert.equal((await f.inspect(tools)).ok, true);
@@ -92,6 +110,7 @@ test('Pi 工具入口→SQLite→受控 Git 只提交一次，保留无关暂存
     assert.deepEqual(result.content, [{ type: 'text', text: reason(shared) }]);
     const hash = await f.git('rev-parse', 'HEAD');
     assert.notEqual(hash, f.baseline); assert.match(reason(shared), new RegExp(hash));
+    await f.assertIdentity('Worktree Test', 'worktree@localhost');
     assert.equal(f.state.commits, 1);
     assert.equal(await f.git('rev-list', '--count', 'HEAD'), '2');
     assert.equal(await f.git('diff', '--cached', '--name-only'), 'other.txt');
@@ -110,6 +129,45 @@ test('Pi 工具入口→SQLite→受控 Git 只提交一次，保留无关暂存
     assert.deepEqual(f.state.leases, ['starting', 'settled', 'starting', 'settled']);
   } finally { await f.close(); }
 });
+
+test('子 Agent 工具按字段合并仓库和全局 Git 身份', mac, async () => {
+  const f = await fixture();
+  try {
+    const tools = f.create(); f.state.verified = true;
+    await f.writeGlobalConfig('name = Global Test\nemail = global@localhost');
+    await f.git('config', '--local', '--unset', 'user.email');
+    await f.change();
+    assert.equal((await f.inspect(tools)).ok, true);
+    const result = await f.invoke(tools, 'project-name');
+    assert.ok(result.ok, reason(result));
+    await f.assertIdentity('Project Test', 'global@localhost');
+  } finally { await f.close(); }
+});
+
+for (const [field, configured] of [['user.name', 'user.email'], ['user.email', 'user.name']] as const) {
+  test(`子 Agent 工具在暂存前拒绝缺少 ${field} 的提交`, mac, async () => {
+    const f = await fixture();
+    try {
+      const tools = f.create(); f.state.verified = true;
+      const value = await f.git('config', '--local', '--get', configured);
+      await f.writeGlobalConfig(`${configured.slice(5)} = ${value}`);
+      await f.git('config', '--local', '--unset', field);
+      await f.git('config', '--local', '--unset', configured);
+      await writeFile(join(f.directory, 'other.txt'), 'unrelated');
+      await f.git('add', 'other.txt');
+      const indexPath = resolve(f.directory, await f.git('rev-parse', '--git-path', 'index'));
+      const indexBefore = await readFile(indexPath);
+      await f.change();
+      assert.equal((await f.inspect(tools)).ok, true);
+      const result = await f.invoke(tools, 'missing-identity');
+      assert.ok(!result.ok);
+      assert.ok(result.reason.includes(`缺少 ${field}。`), result.reason);
+      assert.match(result.reason, /git config --local.*--global/);
+      assert.equal(await f.git('rev-parse', 'HEAD'), f.baseline);
+      assert.deepEqual(await readFile(indexPath), indexBefore);
+    } finally { await f.close(); }
+  });
+}
 
 test('真实 SQLite 登记失败时不进入提交服务，不执行 Git', mac, async () => {
   const f = await fixture();

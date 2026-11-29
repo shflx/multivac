@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { SubagentRepository } from '../modules/agents/subagent-run.js';
 import type { CoordinatorToolGuard } from '../modules/sessions/coordinator-adapter.js';
-import type { ControlledGit, ControlledGitChannel, GitBoundary } from './controlled-git-channel.js';
+import { resolveGitCommitIdentity, type ControlledGit, type ControlledGitChannel, type GitBoundary } from './controlled-git-channel.js';
 import { workingGitBoundary } from './git-read-service.js';
 import { validateGitPaths } from './task-git-service.js';
 import type { ExecutionLeasePhase } from './execution-budget-lease.js';
@@ -60,16 +60,16 @@ export class SubagentGitService {
     try {
       return await this.channel.run(id, signal, {
         boundary: () => this.boundary(id), lease: (phase, marker, bytes) => this.lease(id, phase, marker, bytes),
-        defaultIdentity: { name: 'Multivac', email: 'multivac@localhost' },
-      }, async (git, boundary) => {
+      }, async (git, boundary, readGlobalIdentity) => {
         const paths = await this.paths(id, boundary, input.paths);
         const snapshot = await this.snapshot(git, paths), inspected = this.inspected.get(id);
         if (!snapshot.status.trim()) return '没有相关改动，未创建空提交。';
         if (!inspected || inspected.paths !== JSON.stringify(paths) || inspected.digest !== digest(snapshot.text)) throw new Error('先核对当前差异；核对后的文件或 HEAD 已变化时须重新核对。');
         if (!this.verified(id)) throw new Error('尚无本次执行成功的运行检查，请先完成验证。');
+        const identity = await resolveGitCommitIdentity(git, readGlobalIdentity);
         await git(['add', '--', ...paths]);
         commitAttempted = true;
-        await git(['commit', '--only', '--no-gpg-sign', '--no-verify', '-m', input.message, '--', ...paths]);
+        await git(['commit', '--only', '--no-gpg-sign', '--no-verify', '-m', input.message, '--', ...paths], false, identity);
         const hash = (await git(['rev-parse', '--verify', 'HEAD'])).trim();
         this.repository.transaction(() => {
           const record = this.source(id);

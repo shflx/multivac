@@ -10,9 +10,9 @@ export interface GitCommitIdentity { name: string; email: string }
 export type ControlledGit = (args: string[], allowMissing?: boolean, identity?: GitCommitIdentity) => Promise<string>;
 type GitIdentityValues = { name?: string | undefined; email?: string | undefined };
 export type ReadGlobalGitIdentity = () => Promise<GitIdentityValues>;
-export const gitIdentityQuery = ['--null', '--get-regexp', '^user\\.(name|email)$'];
+const gitIdentityQuery = ['--null', '--get-regexp', '^user\\.(name|email)$'];
 
-export function parseGitIdentity(output: string): GitIdentityValues {
+function parseGitIdentity(output: string): GitIdentityValues {
   const identity: GitIdentityValues = {};
   for (const entry of output.split('\0')) {
     const [key, ...value] = entry.split('\n');
@@ -28,9 +28,32 @@ interface GitOperationOptions {
   lease: (phase: 'starting' | 'settled', marker: string, bytes: number) => number;
   inputBytes?: number;
   readOnly?: boolean;
-  defaultIdentity?: GitCommitIdentity;
 }
 const fail = (message: string): never => { throw new TaskServiceError('INVALID_REQUEST', message); };
+
+export class GitCommitIdentityMissingError extends TaskServiceError {
+  constructor(fields: string) {
+    super('INVALID_REQUEST', `Git 提交身份缺少 ${fields}。请在项目仓库运行 git config --local user.name "姓名" 或 git config --local user.email "邮箱" 配置缺失项，也可将 --local 换成 --global 配置全局身份。`);
+  }
+}
+
+/** 姓名和邮箱独立回退。提交入口必须在暂存前取得完整身份。 */
+export async function resolveGitCommitIdentity(git: ControlledGit, readGlobalIdentity: ReadGlobalGitIdentity): Promise<GitCommitIdentity> {
+  const worktreeEnabled = (await git(['config', '--local', '--includes', '--bool', '--get', 'extensions.worktreeConfig'], true)).trim() === 'true';
+  const worktree = worktreeEnabled
+    ? parseGitIdentity(await git(['config', '--worktree', '--includes', ...gitIdentityQuery], true)) : {};
+  const project = worktree.name && worktree.email ? {}
+    : parseGitIdentity(await git(['config', '--local', '--includes', ...gitIdentityQuery], true));
+  const name = worktree.name ?? project.name;
+  const email = worktree.email ?? project.email;
+  const global = name && email ? {} : await readGlobalIdentity();
+  const identity = { name: name ?? global.name, email: email ?? global.email };
+  if (!identity.name || !identity.email) {
+    const missing = [!identity.name && 'user.name', !identity.email && 'user.email'].filter(Boolean).join('、');
+    throw new GitCommitIdentityMissingError(missing);
+  }
+  return { name: identity.name, email: identity.email };
+}
 
 /** 受控 Git 共用执行通道；只读操作不授予工作树、索引、对象库或引用的写权限。 */
 export class ControlledGitChannel {
@@ -94,7 +117,6 @@ export class ControlledGitChannel {
       const fixed = ['--no-optional-locks', '--no-replace-objects', '--literal-pathspecs', `--git-dir=${boundary.gitDirectory}`, `--work-tree=${boundary.directory}`,
         '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.attributesFile=/dev/null', '-c', 'core.logAllRefUpdates=false',
         '-c', 'commit.gpgSign=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false'];
-      if (options.defaultIdentity) fixed.push('-c', `user.name=${options.defaultIdentity.name}`, '-c', `user.email=${options.defaultIdentity.email}`);
       const execute = async (args: string[], allowMissing: boolean, sandbox: string, cwd: string, identity?: GitCommitIdentity): Promise<string> => {
         signal.throwIfAborted();
         if (this.disposed) fail('受控 Git 通道已停止。');
