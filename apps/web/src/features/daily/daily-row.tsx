@@ -3,14 +3,14 @@ import type { DailyCommand, DailyItem } from '@multivac/contracts';
 import { Check, MessageCircle, Pencil, Star, Trash2 } from 'lucide-react';
 import { DailyItemImages } from './daily-image-thumbnail.js';
 import { DailyFields } from './daily-tags.js';
-import { carryLabel, dailyDraft, type DailyProject } from './daily-view.js';
+import { dailyDraft, type DailyProject } from './daily-view.js';
 
 export type DailyMutate = (command: DailyCommand) => Promise<boolean>;
 
-export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSession, openingSession, soon, overdue, carry = false, onDrag, onDrop }: {
+export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSession, openingSession, soon, overdue, onDrag, onDrop }: {
   item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onOpenTask: (id: string) => void;
   onOpenSession: (item: DailyItem) => void; openingSession: boolean;
-  soon?: boolean; overdue?: boolean; carry?: boolean;
+  soon?: boolean; overdue?: boolean;
   onDrag?: (event: DragEvent, item: DailyItem) => void;
   onDrop?: (event: DragEvent, item: DailyItem) => void;
 }) {
@@ -25,7 +25,6 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
   const version = () => ({ commandId: crypto.randomUUID(), id: item.id, revision: item.revision });
   const project = projects.find(p => p.projectId === item.projectId);
   const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
-  const left = carry && carryLabel(item.date, today);
   const openTags = () => { setConfirmingDelete(false); setPatch({}); setTags(open => !open); };
   const closeTags = () => { setPatch({}); setTags(false); };
   async function saveEdit() {
@@ -81,12 +80,11 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void saveEdit(); }
             }} />}
         </div>
-        {(project || item.deadline || item.taskId || left) && <div className="daily-row-meta">
+        {(project || item.deadline || item.taskId) && <div className="daily-row-meta">
           {project && <button type="button" className="daily-tag project" onClick={openTags} disabled={!!item.taskId}>{project.name}</button>}
           {item.deadline && <button type="button" className="daily-tag" onClick={openTags} disabled={!!item.taskId}
             title={`${item.deadline.date} ${item.deadline.time}`}>{item.deadline.date !== (item.date ?? today) && `${item.deadline.date.slice(5)} `}{item.deadline.time} 前</button>}
           {item.taskId && <button type="button" className="daily-tag" onClick={() => onOpenTask(item.taskId!)}>已转任务 ↗</button>}
-          {left && <span className="daily-carry">{left}</span>}
         </div>}
       </div>
       {confirmingDelete ? <div key="confirm-delete" ref={deleteArea} className="daily-delete-confirm" role="group" aria-label={`确认删除 ${item.title}`}>

@@ -24,12 +24,6 @@ export function dayLabel(date: string, today: string, weekday = true): string {
   return prefix ? `${prefix} · ${full}` : full;
 }
 
-export function carryLabel(date: string | null, today: string): string {
-  if (!date || date >= today) return '';
-  const days = Math.round((Date.parse(today) - Date.parse(date)) / 86400000);
-  return days === 1 ? '昨天留下' : `${days} 天前留下`;
-}
-
 export function dailyDraft({ title, kind, date, time, deadline, important, projectId, source, images }: DailyItem): DailyDraft {
   return { title, kind, date, time, deadline, important, projectId, source, ...(images?.length ? { images } : {}) };
 }

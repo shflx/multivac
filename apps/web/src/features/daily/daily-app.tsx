@@ -120,7 +120,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
     if (item.id !== beforeId) void mutate({ kind: 'sort', id: item.id, revision: item.revision, commandId: crypto.randomUUID(), ...(date !== undefined ? { date } : {}), beforeId });
   }
 
-  const row = (item: DailyItem, options: { carry?: boolean; draggable?: boolean; soon?: boolean; overdue?: boolean } = {}) => <DailyRow
+  const row = (item: DailyItem, options: { draggable?: boolean; soon?: boolean; overdue?: boolean } = {}) => <DailyRow
     key={item.id} item={item} today={today} projects={projects} mutate={mutate} onOpenTask={onOpenTask}
     onOpenSession={openSession} openingSession={openingSession} {...options}
     {...(options.draggable ? { onDrag: startDrag, onDrop: (event: DragEvent, target: DailyItem) => drop(event, view === 'today' ? undefined : target.date, target.id) } : {})} />;
@@ -157,14 +157,13 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
           {!!timed.length && <section className="daily-section">
             <h3 className="daily-group">有时间 <small>{timed.length}</small></h3>
             {timed.map((item, index) => <div key={item.id}>{row(item, {
-              carry: true,
               overdue: item.time! < time,
               soon: index === coming && minutes(item.time!) - minutes(time) <= 60,
             })}</div>)}
           </section>}
           {!!anytime.length && <section className="daily-section">
             <h3 className="daily-group">随时 <small>{anytime.length}</small></h3>
-            {anytime.map(item => row(item, { carry: true, draggable: true }))}
+            {anytime.map(item => row(item, { draggable: true }))}
           </section>}
           {!!finished.total && <details className="daily-done-today"><summary>已完成 <small>{finished.total}</small><ChevronRight className="daily-done-chevron" size={13} strokeWidth={1.8} aria-hidden="true" /></summary>
             {finished.items.map(item => row(item))}
