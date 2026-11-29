@@ -446,14 +446,17 @@ test('会话按工作区区分：项目中新建的会话以项目主目录为�
     assert.equal((await httpJson(running.port, '/api/projects', 'POST', { name: '' })).status, 400);
     assert.equal((await httpJson(running.port, '/api/projects', 'POST', { name: '多余字段', dirs: [] })).status, 400);
 
-    // 工作区列表带出项目与目录；项目工作区在前，默认工作区在最后。
+    // 项目工作区在前，默认工作区在最后。同一毫秒创建的项目按 ID 排序。
+    const expectedProjects = [research, mounted.project].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt) || a.projectId.localeCompare(b.projectId));
     const workspaces = (await httpJson(running.port, '/api/workspaces')).body.workspaces as Workspace[];
     assert.deepEqual(workspaces.map((workspace) => [workspace.workspaceId, workspace.name, workspace.project?.directories]), [
-      [research.projectId, '技术研究', [{ kind: 'managed', path: join(testWorkRoot(root), 'projects', '技术研究') }]],
-      [mounted.project.projectId, 'Multivac 开发', [{ kind: 'mounted', path: mountedDir }]],
+      ...expectedProjects.map(project => [project.projectId, project.name, project.projectId === research.projectId
+        ? [{ kind: 'managed', path: join(testWorkRoot(root), 'projects', '技术研究') }]
+        : [{ kind: 'mounted', path: mountedDir }]]),
       ['default', '默认工作区', undefined],
     ]);
-    assert.deepEqual((await httpJson(running.port, '/api/projects')).body.projects, [research, mounted.project]);
+    assert.deepEqual((await httpJson(running.port, '/api/projects')).body.projects, expectedProjects);
     assert.deepEqual((await httpJson(running.port, `/api/projects/${research.projectId}`)).body, research);
     assert.equal((await httpJson(running.port, '/api/projects/missing')).status, 404);
 
