@@ -5020,6 +5020,44 @@ svg {
   background: var(--surface);
 }
 
+/* 会话顶部文件定位/引用异常提示条：紧凑柔和底色并支持手动关闭。 */
+.conversation-file-notice {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 5px 8px 5px 16px;
+  border-bottom: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--ink);
+  font-size: var(--t-xs);
+}
+
+.conversation-file-notice > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--warn);
+}
+
+.conversation-file-notice > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.conversation-file-notice > .icon-button {
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+}
+
+.conversation-file-notice > .icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
 .conversation-tools {
   display: flex;
   align-items: center;

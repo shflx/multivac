@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, Columns2, FileText, FolderInput, Layers3, Maximize2, MoreHorizontal, ShieldCheck, Quote, X } from 'lucide-react';
+import { Archive, ArrowLeft, CircleAlert, Columns2, FileText, FolderInput, Layers3, Maximize2, MoreHorizontal, ShieldCheck, Quote, X } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
@@ -104,6 +104,7 @@ export function ConversationPanel({
     return next;
   });
   useEffect(() => () => { fileOpenAbort.current?.abort(); }, [sessionId, workingDirectory?.path, focused, visible]);
+  useEffect(() => { setFileOpenError(''); }, [sessionId, workingDirectory?.path]);
   const panelRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -221,7 +222,15 @@ export function ConversationPanel({
           )}
         </div>
       </header>
-      {fileOpenError && <p className="browser-empty" role="alert">{fileOpenError}</p>}
+      {fileOpenError && (
+        <div className="conversation-file-notice" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <span>{fileOpenError}</span>
+          <button type="button" className="icon-button" aria-label="关闭提示" title="关闭提示" onClick={() => setFileOpenError('')}>
+            <X aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {originText && (
         <div className="stack-source">
           <Layers3 aria-hidden="true" />
