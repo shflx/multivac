@@ -24,8 +24,8 @@ test('MCP readOnlyHint 不授予分类或执行许可；真实 Inbox 决定固�
   try {
     await assert.rejects(f.permits.request(f.identity, {}), /尚未由用户确认/);
     f.permits.confirmClassification('user-classification', f.identity, ['read']);
-    const request = await f.permits.request(f.identity, {});
-    const repeated = await f.permits.request(f.identity, {});
+    const { request } = await f.permits.request(f.identity, {});
+    const { request: repeated } = await f.permits.request(f.identity, {});
     assert.equal(repeated.requestId, request.requestId);
     assert.equal(f.inbox.page().pendingCount, 1);
     assert.deepEqual(f.inbox.get(`mcp:${request.requestId}`).mcp?.arguments, {});
@@ -50,7 +50,7 @@ test('MCP 授权过期、配置/账号/目录及宿主变化不能被旧决定�
     const f = fixture();
     try {
       f.permits.confirmClassification('classify', f.identity, ['read']);
-      const request = await f.permits.request(f.identity, {});
+      const { request } = await f.permits.request(f.identity, {});
       if (change === 'time') f.advance();
       if (change === 'catalog') f.changeCatalog();
       if (change === 'host') f.deny();
@@ -67,13 +67,13 @@ test('MCP 用户拒绝、取消与恢复使待确认终结，全局 Multivac 不
   try {
     f.permits.confirmClassification('classify', f.identity, ['external-write']);
     await assert.rejects(f.permits.request({ ...f.identity, host: 'coordinator' }, {}), /不开放第三方写/);
-    const request = await f.permits.request(f.identity, {});
+    const { request } = await f.permits.request(f.identity, {});
     await f.permits.decide(request.requestId, 1, 'deny', 'deny');
     await assert.rejects(f.permits.authorize(request.requestId, f.identity, {}));
-    const next = await f.permits.request({ ...f.identity, toolCallId: 'next' }, {});
+    const { request: next } = await f.permits.request({ ...f.identity, toolCallId: 'next' }, {});
     f.permits.cancelSession('session');
     assert.equal(f.permits.get(next.requestId).status, 'cancelled');
-    const restart = await f.permits.request({ ...f.identity, toolCallId: 'restart' }, {});
+    const { request: restart } = await f.permits.request({ ...f.identity, toolCallId: 'restart' }, {});
     f.permits.invalidatePending();
     assert.equal(f.permits.get(restart.requestId).status, 'invalidated');
   } finally { f.close(); }

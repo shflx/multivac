@@ -231,17 +231,23 @@ export class McpClient {
     const id = randomUUID(), controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let abort: (() => void) | undefined;
+    let sendStarted = false;
     try {
       return await new Promise<unknown>((resolve, reject) => {
         this.pending.set(id, { resolve, reject });
         const stop = (code: 'timeout' | 'cancelled') => {
           controller.abort();
-          void this.wire.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: code } }).catch(() => {});
-          reject(new McpError(code, 'MCP 调用超时或取消；远端结果须另行核对。'));
+          if (sendStarted) void this.wire.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: code } }).catch(() => {});
+          reject(new McpError(code, sendStarted ? 'MCP 调用超时或取消；远端结果须另行核对。' : 'MCP 请求在发送前超时或取消。'));
         };
         timer = setTimeout(() => stop('timeout'), this.timeoutMs);
         abort = () => stop('cancelled'); signal?.addEventListener('abort', abort, { once: true });
-        void this.wire.send({ jsonrpc: '2.0', id, method, params }, controller.signal, beforeSend).catch(error => reject(error instanceof McpError ? error : new McpError('connection-failed', 'MCP 连接中断。')));
+        void this.wire.send({ jsonrpc: '2.0', id, method, params }, controller.signal, () => {
+          // 传输准备可能在本地等待结束后才恢复。禁止迟到的发送门禁继续执行。
+          if (controller.signal.aborted) throw new McpError('cancelled', 'MCP 请求已经停止等待。');
+          beforeSend?.();
+          sendStarted = true;
+        }).catch(error => reject(error instanceof McpError ? error : new McpError('connection-failed', 'MCP 连接中断。')));
       });
     } finally { controller.abort(); if (timer) clearTimeout(timer); if (abort) signal?.removeEventListener('abort', abort); this.pending.delete(id); }
   }

@@ -6,6 +6,10 @@ import { MCP_EXECUTION_TOOLS } from '../src/application/internal-tools/mcp-tools
 import { createPiInternalToolSet } from '../src/runtime/executors/pi-internal-tools.js';
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
+import { InboxService } from '../src/application/inbox-service.js';
+import type { HumanRequestService } from '../src/application/human-request-service.js';
+import type { ToolAuthorizationService } from '../src/application/tool-authorization-service.js';
+import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { McpRuleService } from '../src/modules/mcp/rules.js';
 import { McpExecutionService } from '../src/application/mcp-execution-service.js';
 import { McpConnections } from '../src/modules/mcp/connections.js';
@@ -158,25 +162,78 @@ test('MCP 受限宿主不能把未分类工具纳入候选或首次许可', asyn
   }
 });
 
-test('MCP 私有读取等待期间规则收紧时，在实际发送前拒绝且保留未开始事实', async () => {
-  const f = await mcpExecutionFixture();
+test('MCP Inbox 只公布已登记的调用，批准后复核失败仍未发送', async () => {
+  const f = await mcpExecutionFixture(), ledger = new SqliteAssistantStore(':memory:');
   let release: () => void = () => {}, reading = false;
   try {
+    ledger.sessions.insertIfAbsent({ sessionId: 'session', title: 'MCP 发送前中断', kind: 'work', workspaceId: ledger.sessions.listAll()[0]!.workspaceId,
+      createdAt: new Date().toISOString(), workingDirectory: { kind: 'session-temp', path: '/workspace' } });
+    const inbox = new InboxService({ list: () => [] } as unknown as HumanRequestService, { all: () => [] } as unknown as ToolAuthorizationService,
+      ledger.inbox, new WorkbenchEvents(), undefined, undefined, f.mcp.authorizations);
     f.classify(); f.mcp.prepare('session', 'command');
+    const capabilityId = f.mcp.list('session', 'command')[0]!.capabilityId;
+    const tools = new InternalToolService({ tools: MCP_EXECUTION_TOOLS, services: testToolServices({ mcp: f.mcp }), calls: ledger.internalToolCalls,
+      currentTurn: () => ({ commandId: 'command', windowId: null }) });
+    const pi = createPiInternalToolSet('session', tools).definitions.find(value => value.name === 'call_mcp_tool')!;
+    const execute = (id: string) => pi.execute(id, { capabilityId, arguments: {} }, signal(), undefined, undefined as never);
+    const count = () => f.sent.filter(message => message.method === 'tools/call').length;
+    const approve = async (id: string) => {
+      const item = () => inbox.page().items.find(value => value.mcp?.identity.toolCallId === id);
+      await until(() => !!item());
+      const request = item()!;
+      const registered = f.repository.get('call', mcpFingerprint(['session', id]));
+      assert.equal(registered?.state, 'prepared');
+      assert.equal(registered?.authorizationId, request.mcp!.requestId);
+      assert.equal(request.sessionId, 'session');
+      await inbox.decide(request.id, { revision: request.revision, decision: 'once', commandId: `allow-${id}` });
+    };
+
+    // 触发器只在同一调用的许可已经写入 SQLite 后拒绝 prepared 写入。
+    f.db.exec(`CREATE TRIGGER reject_prepared BEFORE INSERT ON mcp_fact
+      WHEN NEW.kind = 'call' AND EXISTS (
+        SELECT 1 FROM mcp_fact WHERE kind = 'authorization' AND id = json_extract(NEW.record_json, '$.authorizationId')
+      ) BEGIN SELECT RAISE(ABORT, 'fixture-secret'); END`);
+    await assert.rejects(execute('registration-failed'), (error: Error) => {
+      const receipt = JSON.parse(error.message);
+      assert.equal(receipt.errorCode, 'ledger-unavailable');
+      assert.equal(receipt.stage, 'registration');
+      assert.equal(receipt.requestState, 'not-sent');
+      assert.equal(receipt.callId, undefined);
+      assert.doesNotMatch(error.message, /fixture-secret/u);
+      return true;
+    });
+    assert.equal(inbox.page({ status: 'all' }).total, 0);
+    assert.equal(f.repository.list('authorization').length, 0);
+    assert.equal(f.repository.list('call').length, 0);
+    assert.equal(count(), 0);
+    f.db.exec('DROP TRIGGER reject_prepared');
+
+    const normal = execute('normal');
+    await approve('normal');
+    assert.match(JSON.stringify(await normal), /实际结果/u);
+    assert.equal(count(), 1);
+
     f.host.redactor = async () => { reading = true; await new Promise<void>(resolve => { release = resolve; }); return text => text; };
-    const capability = f.mcp.list('session', 'command')[0]!;
-    const pending = f.mcp.invoke('session', 'command', 'deferred', capability.capabilityId, {}, signal());
-    const rejected = assert.rejects(pending, { stage: 'pre-send', requestState: 'not-sent' });
-    await until(() => f.mcp.authorizations.all().length === 1);
-    const request = f.mcp.authorizations.all()[0]!;
-    await f.mcp.authorizations.decide(request.requestId, request.revision, 'once', 'allow-deferred');
+    const rejected = assert.rejects(execute('deferred'), (error: Error) => {
+      const receipt = JSON.parse(error.message);
+      assert.equal(receipt.errorCode, 'rule-denied');
+      assert.equal(receipt.stage, 'pre-send');
+      assert.equal(receipt.requestState, 'not-sent');
+      assert.equal(receipt.callId, mcpFingerprint(['session', 'deferred']));
+      return true;
+    });
+    await approve('deferred');
     await until(() => reading);
     new McpRuleService(f.repository, { validate() {} }).set('disable-during-read', 'service', 0, { kind: 'session', sessionId: 'session', disabled: true });
     release(); await rejected;
-    assert.equal(f.repository.list('call')[0]!.state, 'cancelled');
-    assert.equal(f.sent.filter(value => value.method === 'tools/call').length, 0);
-    assert.deepEqual(f.leases, []);
-  } finally { release(); await f.dispose(); }
+    const interrupted = f.repository.get('call', mcpFingerprint(['session', 'deferred']))!;
+    assert.equal(interrupted.state, 'cancelled');
+    assert.equal(interrupted.errorCode, 'rule-denied');
+    assert.equal(interrupted.startedAt, null);
+    assert.equal(inbox.page().pendingCount, 0);
+    assert.equal(count(), 1);
+    assert.deepEqual(f.leases, ['starting', 'settled']);
+  } finally { release(); ledger.close(); await f.dispose(); }
 });
 
 test('MCP 并发同身份只执行一次，取消等待不调用工具，取消在途保留未知且不重放', async () => {
@@ -238,12 +295,16 @@ test('MCP 重启将未开始与在途事实分别收敛，已有成功结果和�
     const previous = f.repository.list('call')[0]!;
     f.repository.commit('interrupted', mcpFingerprint('interrupted'), new Date().toISOString(), tx => {
       const prepared = { ...previous, callId: 'interrupted', revision: 1, identity: { ...previous.identity, toolCallId: 'interrupted' }, state: 'prepared' as const, resultText: null, resultRef: null };
-      tx.put('call', prepared, 0); tx.put('call', { ...prepared, revision: 2, state: 'running' }, 1);
+      tx.put('call', prepared, 0);
+      tx.put('call', { ...prepared, revision: 2, state: 'running' }, 1);
+      tx.put('call', { ...prepared, callId: 'not-yet-sent', identity: { ...previous.identity, toolCallId: 'not-yet-sent' }, startedAt: null }, 0);
     });
     await f.mcp.close();
     const recovered = new McpExecutionService(f.repository, new McpConnections(f.repository, { async open() { throw new Error('不得建连'); } }), f.host);
     recovered.recover(); recovered.recover();
     assert.equal(f.repository.get('call', 'interrupted')?.state, 'unknown');
+    assert.equal(f.repository.get('call', 'not-yet-sent')?.state, 'cancelled');
+    assert.equal(f.repository.get('call', 'not-yet-sent')?.errorCode, 'cancelled');
     assert.equal(f.repository.get('call', previous.callId)?.state, 'succeeded');
   } finally { await f.dispose(); }
 });

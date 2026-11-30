@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { McpAuthorization, McpCatalog, McpClassification, McpEffect, McpJson, McpOperationIdentity } from '@multivac/contracts';
+import type { McpAuthorization, McpCall, McpCatalog, McpClassification, McpEffect, McpJson, McpOperationIdentity } from '@multivac/contracts';
 import { McpError, mcpCanonical, mcpFingerprint, type McpRepository } from '../modules/mcp/mcp.js';
+import { McpCallFailure } from '../modules/mcp/call-failure.js';
 import { validateMcpArguments } from '../modules/mcp/arguments.js';
 
 export interface McpOperationPolicy {
@@ -86,7 +87,7 @@ export class McpAuthorizationService {
     if (service.transport.kind === 'streamable-http') effects.add('data-transfer');
     return [...effects].sort();
   }
-  async request(identity: McpOperationIdentity, args: Record<string, McpJson>): Promise<McpAuthorization> {
+  async request(identity: McpOperationIdentity, args: Record<string, McpJson>, signal?: AbortSignal): Promise<{ request: McpAuthorization; call: McpCall }> {
     identity = structuredClone(identity); args = structuredClone(args);
     const classified = this.currentEffects(identity);
     // 未分类工具只在宿主允许全部效果时进入许可，由用户在本次决定中一并确认效果。
@@ -97,15 +98,32 @@ export class McpAuthorizationService {
     await this.policy.verify(identity, args, effects); this.identity(identity);
     if (identity.host === 'coordinator' && effects.some(effect => effect === 'local-write' || effect === 'external-write')) throw new McpError('rule-denied', '全局 Multivac 不开放第三方写工具。');
     const fingerprint = mcpFingerprint({ identity, args, effects, classificationRequired: !classified });
-    const commandId = `mcp-permit:${mcpFingerprint([identity.sessionId, identity.toolCallId])}`;
+    const callId = mcpFingerprint([identity.sessionId, identity.toolCallId]);
+    const commandId = `mcp-permit:${callId}`;
     const old = this.repository.receipt(commandId, fingerprint);
-    if (old) return this.get(old.changes[0]!.id);
+    if (old) {
+      const request = this.get(old.changes[0]!.id), call = this.repository.get('call', callId);
+      if (!call || call.authorizationId !== request.requestId) throw new McpCallFailure('conflict', 'registration', 'not-sent');
+      return { request, call };
+    }
+    if (signal?.aborted) throw new McpError('cancelled', 'MCP 许可发布前已取消。');
     const service = this.repository.get('service', identity.serviceId)!, account = this.repository.get('account', identity.accountId)!;
     const request: McpAuthorization = { requestId: randomUUID(), revision: 1, identity, argumentsFingerprint: mcpFingerprint(args), arguments: args,
       operation: { serviceName: service.name, source: service.source, transport: service.transport, accountLabel: account.label, toolName: this.identity(identity).tool.name },
       effects, ...(classified ? {} : { classificationRequired: true, suggestedEffects: suggestEffects(tool) }), status: 'pending', createdAt: this.at(), expiresAt: new Date(this.now() + 10 * 60_000).toISOString(), decidedAt: null, revokedAt: null };
-    this.repository.commit(commandId, fingerprint, this.at(), tx => tx.put('authorization', request, 0));
-    this.notify(request.requestId); return request;
+    const call: McpCall = { callId, revision: 1, identity, argumentsFingerprint: request.argumentsFingerprint, authorizationId: request.requestId,
+      state: 'prepared', errorCode: null, startedAt: null, finishedAt: null, resultRef: null, resultText: null };
+    try {
+      // 两份记录同时提交，Inbox 只公布已登记且可以继续的许可。
+      this.repository.commit(commandId, fingerprint, this.at(), tx => {
+        tx.put('authorization', request, 0);
+        tx.put('call', call, 0);
+      });
+    } catch (error) {
+      throw new McpCallFailure(error instanceof McpError ? error.code : 'ledger-unavailable', 'registration', 'not-sent');
+    }
+    this.changed(request.requestId);
+    return { request, call };
   }
   async decide(id: string, revision: number, decision: 'once' | 'deny', commandId: string, chosen?: McpEffect[]): Promise<McpAuthorization> {
     const fingerprint = mcpFingerprint({ id, revision, decision, ...(chosen ? { effects: [...chosen].sort() } : {}) });

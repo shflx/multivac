@@ -110,11 +110,7 @@ export class McpExecutionService implements McpOperationPolicy {
       stage = 'connection';
       await this.ensureConnection(capability, signal);
       stage = 'authorization';
-      const request = await this.authorizations.request(identity, args);
-      stage = 'registration';
-      const prepared: McpCall = { callId, revision: 1, identity, argumentsFingerprint: fingerprint, authorizationId: request.requestId,
-        state: 'prepared', errorCode: null, startedAt: null, finishedAt: null, resultRef: null, resultText: null };
-      this.save(prepared, 0);
+      const { request, call: prepared } = await this.authorizations.request(identity, args, signal);
       call = prepared;
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) abort();
@@ -133,6 +129,7 @@ export class McpExecutionService implements McpOperationPolicy {
         if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
         this.host.lease(sessionId, 'starting', callId, Buffer.byteLength(mcpCanonical(args)));
         leased = true;
+        if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
         const running: McpCall = { ...prepared, revision: prepared.revision + 1, state: 'running', startedAt: this.now() };
         this.save(running, prepared.revision);
         call = running;
@@ -245,8 +242,11 @@ export class McpExecutionService implements McpOperationPolicy {
   }
   recover(): void {
     this.authorizations.invalidatePending();
-    for (const call of this.all('call')) if (['prepared', 'running', 'cancel-requested'].includes(call.state))
-      this.save({ ...call, revision: call.revision + 1, state: call.state === 'prepared' ? 'cancelled' : 'unknown', errorCode: 'result-unknown', finishedAt: this.now() }, call.revision);
+    for (const call of this.all('call')) if (['prepared', 'running', 'cancel-requested'].includes(call.state)) {
+      const notSent = call.state === 'prepared';
+      this.save({ ...call, revision: call.revision + 1, state: notSent ? 'cancelled' : 'unknown',
+        errorCode: notSent ? 'cancelled' : 'result-unknown', finishedAt: this.now() }, call.revision);
+    }
     for (const connection of this.all('connection')) if (!['closed', 'failed', 'disconnected'].includes(connection.state)) {
       const failed = { ...connection, revision: connection.revision + 1, state: 'failed' as const, errorCode: 'result-unknown' as const, updatedAt: this.now() };
       this.repository.commit(`connection-recovery:${connection.connectionId}:${failed.revision}`, mcpFingerprint(failed), this.now(), tx => tx.put('connection', failed, connection.revision));

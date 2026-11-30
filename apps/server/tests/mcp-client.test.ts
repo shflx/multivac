@@ -71,6 +71,36 @@ test('MCP 超时与取消不自动重发，迟到结果不恢复旧执行', asyn
   } finally { await client.close(); }
 });
 
+test('MCP 传输准备超时后，迟到的准备不能发送请求或取消通知', async (t) => {
+  const transport = stdioFixture();
+  let finishPreparation: () => void = () => {};
+  let preparationDone: Promise<void> | undefined;
+  const client = new McpClient(new McpStdioWire(async () => ({
+    ...transport.channel,
+    write(line, beforeSend) {
+      const message: McpMessage = JSON.parse(line);
+      if (message.method !== 'tools/call') return transport.channel.write(line, beforeSend);
+      const preparing = new Promise<void>(resolve => { finishPreparation = resolve; });
+      const write = preparing.then(() => transport.channel.write(line, beforeSend));
+      preparationDone = write.catch(() => {});
+      return write;
+    },
+  })), () => {}, 20);
+  try {
+    await client.connect();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let registered = false;
+    const failure = assert.rejects(client.rpc('tools/call', {}, undefined, () => { registered = true; }), { code: 'timeout' });
+    assert.ok(preparationDone);
+    t.mock.timers.tick(20);
+    await failure;
+    finishPreparation();
+    await preparationDone;
+    assert.equal(registered, false);
+    assert.equal(transport.sent.some(message => message.method === 'tools/call' || message.method === 'notifications/cancelled'), false);
+  } finally { finishPreparation(); await client.close(); }
+});
+
 test('MCP Streamable HTTP 逐请求策略、账号头、会话和 SSE 响应', async () => {
   let checks = 0;
   const requests: { method: string; headers: Headers; body: McpMessage | null }[] = [];
