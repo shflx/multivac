@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight, Info, Workflow } from 'lucide-react';
+import { ChevronRight, Info } from 'lucide-react';
 import type { HumanRequest } from '@multivac/contracts';
 import type { AssistantGroupedTimelineItem } from '../assistant/tool-executions.js';
 import type { VisibleAssistantMessage } from '../assistant/streaming-messages.js';
@@ -24,14 +24,26 @@ const DECISION_LABELS: Partial<Record<NonNullable<HumanRequest['decision']>, str
   stop: '保持停止',
 };
 
-/** 任务系统命令：折叠成一行，按需展开原文。 */
-export function TaskSystemCommand({ message, first }: { message: VisibleAssistantMessage; first: boolean }) {
+export function formatTimelineTime(iso: string | undefined): string {
+  if (!iso) return '';
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return '';
+  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(time));
+}
+
+/** 任务系统命令：收成极轻的轮次分隔线，按需点击展开查看系统指令原文。 */
+export function TaskSystemCommand({ message, first, round, time }: { message: VisibleAssistantMessage; first: boolean; round?: number; time?: string }) {
   const [open, setOpen] = useState(false);
+  const label = round !== undefined ? `第 ${round} 轮` : (first ? '开始执行' : '继续执行');
+  const displayTime = time !== undefined ? time : formatTimelineTime(message.createdAt);
   return (
-    <div className="task-system-command" data-entry-id={message.streamCursor === undefined ? message.runtimeEntryId : undefined}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Workflow aria-hidden="true" />
-        <span>任务系统 · {first ? '开始执行' : '继续执行'}</span>
+    <div
+      className={`task-system-command${first ? ' first' : ''}`}
+      data-entry-id={message.streamCursor === undefined ? message.runtimeEntryId : undefined}
+      data-timeline-time={displayTime || undefined}
+    >
+      <button type="button" aria-expanded={open} title="查看任务系统指令" onClick={() => setOpen(!open)}>
+        <span>{label}</span>
         <ChevronRight className="task-system-chevron" aria-hidden="true" />
       </button>
       {open && <p>{message.text}</p>}
@@ -39,24 +51,40 @@ export function TaskSystemCommand({ message, first }: { message: VisibleAssistan
   );
 }
 
-/** 已处理的请求：回应显示为带标签的用户气泡，失效请求只留一行原因。 */
-export function TaskRequestReply({ request }: { request: HumanRequest }) {
+/** 已处理的请求：先展示 Agent 提出的无边框问题段落，再接用户的回应节点，形成自然的时间线问答顺序。 */
+export function TaskRequestReply({ request, time }: { request: HumanRequest; time?: string }) {
+  const [questionOpen, setQuestionOpen] = useState(false);
+  const displayTime = time !== undefined ? time : formatTimelineTime(request.updatedAt);
   if (request.status === 'invalidated') {
-    return <p className="task-request-void" data-request-id={request.requestId}>请求已失效{request.reason ? ` · ${request.reason}` : ''}</p>;
+    return (
+      <p className="task-request-void" data-request-id={request.requestId} data-timeline-time={displayTime || undefined}>
+        请求已失效{request.reason ? ` · ${request.reason}` : ''}
+      </p>
+    );
   }
   const decision = request.decision ? DECISION_LABELS[request.decision] : undefined;
   const text = request.answer.trim() || decision || '已回应';
+  const question = request.question.trim();
+  const longQuestion = question.length > 160 || question.split('\n').length > 4;
   return (
-    <article className="chat-row user task-request-reply" data-request-id={request.requestId}>
-      <span className="avatar" aria-hidden="true">你</span>
-      <div className="chat-content">
-        {/* Agent 经请求提问，问题不一定出现在正文里；标签带上问题，回应才有上下文。 */}
-        <span className="task-request-reply-label" title={request.question}>
-          回应「{request.question}」{decision && text !== decision ? ` · ${decision}` : ''}
-        </span>
-        <p>{text}</p>
-      </div>
-    </article>
+    <div className="task-request-exchange" data-request-id={request.requestId}>
+      {question && (
+        <div className="task-request-prompt">
+          <p className={longQuestion && !questionOpen ? 'clamped' : undefined}>{question}</p>
+          {longQuestion && (
+            <button type="button" className="task-request-prompt-toggle" aria-expanded={questionOpen} onClick={() => setQuestionOpen((open) => !open)}>
+              {questionOpen ? '收起' : '展开全文'}
+            </button>
+          )}
+        </div>
+      )}
+      <article className="task-request-reply" aria-label="你的回应" data-timeline-time={displayTime || undefined}>
+        <div className="task-request-reply-body">
+          {decision && text !== decision && <span className="task-request-reply-decision">{decision}</span>}
+          <p>{text}</p>
+        </div>
+      </article>
+    </div>
   );
 }
 

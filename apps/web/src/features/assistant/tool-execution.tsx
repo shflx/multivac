@@ -32,6 +32,8 @@ interface ToolExecutionGroupProps {
   unanchored?: boolean;
   /** 尚无服务端轨迹时，由当前命令的运行反馈提供状态。 */
   feedbackStatus?: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+  /** 任务会话中合并到本轮轨迹里的系统指令（如“第 1 轮”）。 */
+  taskCommand?: { text: string; label: string; first: boolean; time?: string };
   /** 可打开的工具行（如委派子智能体）：按调用 ID 给出进度说明与打开方式。 */
   toolLinks?: ReadonlyMap<string, ToolLink>;
 }
@@ -52,7 +54,7 @@ function toolRowState(record: ToolExecution): { className: string; Icon: typeof 
 }
 
 /** 时钟只更新摘要，避免每秒重新渲染整段思考与工具内容；恢复时沿用服务端开始时间。 */
-function RunTraceSummary({ timing }: { timing: RunTraceTiming }) {
+function RunTraceSummary({ timing, prefix }: { timing: RunTraceTiming; prefix?: string }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!timing.running || timing.awaitingAuthorization || !timing.startedAt || !Number.isFinite(Date.parse(timing.startedAt))) return;
@@ -60,11 +62,12 @@ function RunTraceSummary({ timing }: { timing: RunTraceTiming }) {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [timing.running, timing.awaitingAuthorization, timing.startedAt]);
-  return <span>{runTraceSummary(timing, now)}</span>;
+  const summary = runTraceSummary(timing, now);
+  return <span>{prefix ? `${prefix} · ${summary}` : summary}</span>;
 }
 
 /** 原型中的运行 Trace：摘要展示思考中或用时，展开后展示阶段说明和工具步骤。 */
-export function ToolExecutionGroup({ records, trace, notes = [], images = [], feedbackStatus, replyVisible, unanchored = false, toolLinks }: ToolExecutionGroupProps) {
+export function ToolExecutionGroup({ records, trace, notes = [], images = [], feedbackStatus, replyVisible, unanchored = false, taskCommand, toolLinks }: ToolExecutionGroupProps) {
   const running = records.some((record) =>
     record.status === 'running' || record.status === 'awaiting_authorization');
   const traceStatus = trace?.status ?? feedbackStatus ?? (running ? 'running' : 'unknown');
@@ -101,8 +104,8 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
   const entries = interleaveRunTraceNotes(renderableRunTraceEntries(trace, records), notes, records);
   // 历史失败必须在所属轨迹内保留原因入口；进行中的提示仍由当前状态条负责。
   const waitingForContent = entries.length === 0 && images.length === 0 && isRunning;
-  // 失败说明也是可展开内容，没有工具或思考时仍可查看原因。
-  const expandable = failed || runTraceExpandable({ running: isRunning, entryCount: entries.length + images.length });
+  // 失败说明与任务系统指令也是可展开内容，没有工具或思考时仍可查看。
+  const expandable = failed || Boolean(taskCommand) || runTraceExpandable({ running: isRunning, entryCount: entries.length + images.length });
 
   function toolEntry(record: ToolExecution) {
     const { className, Icon } = toolRowState(record);
@@ -150,26 +153,38 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
   // 停止时还没有任何思考或工具步骤：轨迹没有可看的内容，取消结果已由输入区状态条说明，不再单独占一行。
   if (cancelled && !expandable) return null;
 
-  const cancelledDuration = cancelled && trace?.startedAt && trace?.endedAt
+  const cancelledDuration = cancelled && (entries.length + images.length > 0) && trace?.startedAt && trace?.endedAt
     ? formatRunDuration(trace.startedAt, trace.endedAt)
     : null;
+  const roundTime = taskCommand?.time ?? '';
+  const roundPrefix = taskCommand?.label;
 
   return (
     <details
-      className={`run-trace ${waitingForAuthorization ? 'awaiting-authorization' : traceStatus}${expandable ? '' : ' empty'}`}
+      className={`run-trace ${waitingForAuthorization ? 'awaiting-authorization' : traceStatus}${expandable ? '' : ' empty'}${taskCommand && !taskCommand.first ? ' task-round-next' : ''}`}
       data-run-command-id={trace?.commandId}
+      data-timeline-time={roundTime || undefined}
       aria-label={unanchored ? '未关联消息的历史运行记录' : undefined}
       open={open && expandable}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary onClick={expandable ? undefined : (event) => event.preventDefault()}>
-        {failed ? <span>{unanchored ? '历史处理失败 · 查看原因' : '处理失败 · 查看原因'}</span>
-          : cancelled ? <span>{cancelledDuration ? `已停止 · 用时 ${cancelledDuration}` : '已停止'}</span>
-          : <RunTraceSummary timing={{ running: isRunning, awaitingAuthorization: waitingForAuthorization,
+        {failed ? <span>{roundPrefix ? `${roundPrefix} · ` : ''}{unanchored ? '历史处理失败 · 查看原因' : '处理失败 · 查看原因'}</span>
+          : cancelled && !taskCommand ? <span>{cancelledDuration ? `已停止 · 用时 ${cancelledDuration}` : '已停止'}</span>
+          : <RunTraceSummary {...(roundPrefix ? { prefix: roundPrefix } : {})} timing={{ running: isRunning, awaitingAuthorization: waitingForAuthorization,
             startedAt: trace?.startedAt, endedAt: trace?.endedAt }} />}
         {expandable && <ChevronRight className="disclosure-chevron" aria-hidden="true" />}
       </summary>
       {expandable && <div className="run-trace-content">
+        {taskCommand && (
+          <details className="run-trace-command">
+            <summary>
+              <span>系统指令</span>
+              <ChevronRight className="disclosure-chevron" aria-hidden="true" />
+            </summary>
+            <p className="run-trace-thought">{taskCommand.text}</p>
+          </details>
+        )}
         {failed && <div className="run-failure-reason" role="note" aria-label="本次运行失败原因">
           <p className="run-trace-thought">{trace?.error?.message ?? ASSISTANT_FAILURE_REASON_UNAVAILABLE}</p>
         </div>}

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import type { AssistantQuote, CurrentFileReading, SessionFileReference, WorkingDirectory } from '@multivac/contracts';
 import { AssistantView } from '../assistant/assistant-view.js';
+import { ObjectLink } from '../assistant/object-links.js';
 import { useMarkSessionViewed } from '../assistant/session-read.js';
 import { SessionAuthorizationsDialog } from '../authorizations/session-authorizations-dialog.js';
 import { SessionDirectory } from './session-directory.js';
@@ -182,7 +183,7 @@ export function ConversationPanel({
               </div>
             )}
             <div className="conversation-name">
-              {taskView && <span className="slot-tag">任务会话</span>}
+              {taskView && <span className="slot-tag">{taskId ? <ObjectLink target={{ kind: 'task', id: taskId }}>任务会话</ObjectLink> : '任务会话'}</span>}
               {slotLabel && <span className="slot-tag">{slotLabel}</span>}
               <h2 title={title}>{title}</h2>
             </div>

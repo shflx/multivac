@@ -71,9 +71,8 @@ import { rememberedApproval } from './tool-authorizations.js';
 import { ProposalCard } from '../proposals/proposal-card.js';
 import { SessionTaskRequests } from '../tasks/task-request-card.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
-import { SESSION_REQUEST_KINDS, TaskRequestReply, TaskSessionNotice, TaskSystemCommand, placeRequestReplies } from '../tasks/task-session-timeline.js';
+import { SESSION_REQUEST_KINDS, TaskRequestReply, TaskSessionNotice, TaskSystemCommand, formatTimelineTime, placeRequestReplies } from '../tasks/task-session-timeline.js';
 import { ConversationConfirmations } from './conversation-confirmations.js';
-import { SessionTaskLink } from '../tasks/session-task-link.js';
 import { useProposals } from '../proposals/proposals-provider.js';
 import { BookReferenceLink, useQuoteLocation, type MessageQuote } from './object-links.js';
 
@@ -228,8 +227,58 @@ function AssistantSessionView({
   const taskReplies = taskId
     ? placeRequestReplies(timeline, taskRequests.filter((request) => request.sessionId === session.sessionId && SESSION_REQUEST_KINDS.includes(request.kind)), hasMore)
     : null;
-  // 首条任务系统命令只在已读到会话开头时才能确定。
+  // 首条任务系统命令与各轮次序号只在已读到会话开头时才能确定。
   const firstTaskCommand = taskId && !hasMore ? timeline.find((item) => item.kind === 'message' && item.message.role === 'user') : undefined;
+  const taskCommandRounds = taskId && !hasMore ? (() => {
+    const rounds = new Map<string, number>();
+    let count = 0;
+    for (const item of timeline) {
+      if (item.kind === 'message' && !isToolImageMessage(item.message) && item.message.role === 'user') {
+        count += 1;
+        rounds.set(item.message.id, count);
+      }
+    }
+    return rounds;
+  })() : null;
+  // 任务系统指令紧邻本轮运行轨迹时合并为同一条“第 N 轮 · 用时/状态”入口，并按分钟对相邻重复时间去重。
+  const mergedTaskCommands = new Set<number>();
+  const pairedTaskCommands = new Map<number, { text: string; label: string; first: boolean; time: string }>();
+  const taskStandaloneTimes = new Map<number, string>();
+  const taskReplyTimes = new Map<string, string>();
+  if (taskId) {
+    let lastTime = '';
+    const claimTime = (iso: string | undefined): string => {
+      const formatted = formatTimelineTime(iso);
+      if (!formatted || formatted === lastTime) return '';
+      lastTime = formatted;
+      return formatted;
+    };
+    for (let i = 0; i < timeline.length; i += 1) {
+      for (const request of taskReplies?.before.get(i) ?? []) {
+        taskReplyTimes.set(request.requestId, claimTime(request.updatedAt));
+      }
+      const current = timeline[i]!;
+      const next = timeline[i + 1];
+      if (current.kind === 'message' && !isToolImageMessage(current.message) && current.message.role === 'user') {
+        if (next?.kind === 'trace' && !taskReplies?.before.has(i + 1)) {
+          const round = taskCommandRounds?.get(current.message.id);
+          const first = current === firstTaskCommand;
+          mergedTaskCommands.add(i);
+          pairedTaskCommands.set(i + 1, {
+            text: current.message.text,
+            label: round !== undefined ? `第 ${round} 轮` : (first ? '开始执行' : '继续执行'),
+            first,
+            time: claimTime(current.message.createdAt ?? next.trace?.startedAt ?? undefined),
+          });
+        } else {
+          taskStandaloneTimes.set(i, claimTime(current.message.createdAt));
+        }
+      }
+    }
+    for (const request of taskReplies?.tail ?? []) {
+      taskReplyTimes.set(request.requestId, claimTime(request.updatedAt));
+    }
+  }
   const writesAnchor = variant !== 'sidebar';
   // 对话内的确认卡只属于全局 Multivac（首页与侧栏共用同一份提议）。
   const isCoordinator = session.sessionId === GLOBAL_ASSISTANT_SESSION_ID;
@@ -890,7 +939,7 @@ function AssistantSessionView({
               if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) pauseLatestFollow();
             }}
           >
-            <div className="message-stream" ref={streamRef}>
+            <div className={taskId ? 'message-stream task-timeline' : 'message-stream'} ref={streamRef}>
               {hasMore && (
                 <div className="history-controls">
                   {historyError ? (
@@ -924,7 +973,6 @@ function AssistantSessionView({
                 </div>
               )}
 
-              {taskId && <SessionTaskLink sessionId={session.sessionId} />}
               {displayMessages.length === 0 && session.toolExecutions.length === 0 && session.runTraces.length === 0 &&
                 session.authorizations.length === 0 && !proposals.some((proposal) => proposal.status === 'pending') ? (
                 <div className="empty-state">
@@ -936,7 +984,7 @@ function AssistantSessionView({
                 </div>
               ) : (
                 <>
-                  {timeline.flatMap((item, index) => [...(taskReplies?.before.get(index) ?? []).map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} />), item.kind === 'trace' ? (
+                  {timeline.flatMap((item, index) => [...(taskReplies?.before.get(index) ?? []).map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} time={taskReplyTimes.get(request.requestId) ?? ''} />), mergedTaskCommands.has(index) ? null : item.kind === 'trace' ? (
                     <Fragment key={item.key}>
                       <ExecutorLabel executor={traceTitles[index] ?? null} />
                       <ToolExecutionGroup
@@ -944,6 +992,7 @@ function AssistantSessionView({
                         {...(item.images ? { images: toolImageSources(item.images) } : {})}
                         {...(item.unanchored ? { unanchored: true } : {})}
                         {...(item.notes ? { notes: item.notes } : {})}
+                        {...(pairedTaskCommands.has(index) ? { taskCommand: pairedTaskCommands.get(index)! } : {})}
                         replyVisible={Boolean(item.superseded) || (item.replyFollows ??
                           (item.commandId !== null && visibleReplyCommands.has(item.commandId)))}
                         {...(item.trace ? { trace: item.trace } : {})}
@@ -958,7 +1007,7 @@ function AssistantSessionView({
                       {isCoordinator && !remote && <ToolReceipts records={item.tools} />}
                     </Fragment>
                   ) : isToolImageMessage(item.message) ? renderToolImages(index) : taskId && item.message.role === 'user' ? (
-                    <TaskSystemCommand key={item.message.id} message={item.message} first={item === firstTaskCommand} />
+                    <TaskSystemCommand key={item.message.id} message={item.message} first={item === firstTaskCommand} time={taskStandaloneTimes.get(index) ?? ''} {...(taskCommandRounds?.has(item.message.id) ? { round: taskCommandRounds.get(item.message.id)! } : {})} />
                   ) : (
                     <article
                       className={[
@@ -1027,7 +1076,7 @@ function AssistantSessionView({
                   )])}
                   {quoteLocationError && <p role="alert">{quoteLocationError}</p>}
                   {openedSubagentItem && <SubagentSessionView item={openedSubagentItem} onClose={() => setOpenedSubagent(null)} />}
-                  {taskReplies?.tail.map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} />)}
+                  {taskReplies?.tail.map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} time={taskReplyTimes.get(request.requestId) ?? ''} />)}
                   {session.authorizations
                     .filter((request) => request.status === 'pending' &&
                       !(request.commandId && placedAuthorizationCommands.has(request.commandId)))

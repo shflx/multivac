@@ -1334,6 +1334,13 @@ svg {
 .run-trace.running > summary { color: var(--accent); }
 .run-trace.failed > summary { color: var(--danger); }
 .run-trace.cancelled > summary { color: var(--n-400); }
+.run-trace.task-round-next { margin-top: 18px; }
+.run-trace-command > summary { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; color: var(--faint); font-size: var(--t-xs); list-style: none; cursor: pointer; }
+.run-trace-command > summary::-webkit-details-marker { display: none; }
+.run-trace-command > summary:hover { color: var(--muted); }
+.run-trace-command > summary > .disclosure-chevron { width: 12px; height: 12px; transition: transform 120ms ease; }
+.run-trace-command[open] > summary > .disclosure-chevron { transform: rotate(90deg); }
+.run-trace-command > .run-trace-thought { margin: 4px 0 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-subtle); font-size: var(--t-xs); }
 
 .run-trace-content {
   display: grid;
@@ -7261,8 +7268,15 @@ svg {
 .session-authorizations-scrim { position: fixed; z-index: 90; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--scrim); }
 
 .shell-navigation-error { color: var(--danger); max-width: 300px; font-size: var(--t-xs); overflow-wrap: anywhere; }
-.session-task-link { border-bottom: 1px solid var(--line); padding: 10px 0; font-size: var(--t-xs); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); }
-.session-task-link > span { flex-basis: 100%; }
+.session-task-link { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 41px 14px; padding: 5px 10px; border-radius: var(--r-md); background: var(--surface-subtle); color: var(--muted); font-size: var(--t-xs); }
+.session-task-icon { flex: none; width: 14px; height: 14px; color: var(--faint); }
+.session-task-sep { color: var(--n-300); }
+.session-task-agent { color: var(--muted); }
+.session-task-status { padding: 1px 6px; border-radius: 10px; background: var(--surface-strong); color: var(--muted); font-weight: 500; }
+.session-task-status.running, .session-task-status.review { background: var(--info-soft); color: var(--info); }
+.session-task-status.waiting, .session-task-status.recovery { background: var(--warn-soft); color: var(--warn); }
+.session-task-status.done { background: var(--success-soft); color: var(--success); }
+.session-task-status.failed { background: var(--danger-soft); color: var(--danger); }
 
 .management-page:has(> .management-page-body > .task-panel):not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
 /* 待办采用通栏顶栏工具条，下方看板左右留白与工具条对齐。 */
