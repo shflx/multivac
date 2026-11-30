@@ -55,8 +55,13 @@ export function grantMetaText(grant: ToolAuthorizationGrant): string {
   return `目录 · ${GRANT_SCOPE_LABELS[grant.scope]} · 记住于 ${recordTime(grant.createdAt)} · ${usage}`;
 }
 
-/** 授权请求的主题：操作与目标路径（长路径中间截断）。 */
+/** 授权请求的主题：操作与目标路径（长路径中间截断）；bash 为命令首行与启动目录。 */
 export function requestSubject(request: ToolAuthorizationRequest): RowSubject {
+  if (request.bash) {
+    const command = request.bash.command.split('\n')[0]!;
+    const full = `在 ${request.targetPath} 执行 ${request.bash.command}`;
+    return { text: `执行 ${truncateMiddle(command, AUTHORIZATION_PATH_MAX_LENGTH)}`, full, title: full };
+  }
   const action = AUTHORIZATION_TOOL_ACTIONS[request.toolName];
   const full = `${action} ${request.targetPath}`;
   return { text: `${action} ${truncateMiddle(request.targetPath, AUTHORIZATION_PATH_MAX_LENGTH)}`, full, title: full };

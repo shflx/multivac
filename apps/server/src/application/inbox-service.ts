@@ -35,7 +35,9 @@ export class InboxService {
       const status = authorization.status === 'pending' ? 'pending' : authorization.status === 'expired' ? 'expired'
         : ['approved', 'denied'].includes(authorization.status) ? 'answered' : 'invalidated';
       items.push({ id, kind: 'authorization', revision: status === 'pending' ? 1 : 2, status,
-        title: `是否允许 ${authorization.toolName} 访问 ${authorization.targetPath}？`,
+        title: authorization.bash
+          ? `是否允许在 ${authorization.targetPath} 执行涉及范围外目录的命令？`
+          : `是否允许 ${authorization.toolName} 访问 ${authorization.targetPath}？`,
         createdAt: authorization.createdAt, updatedAt: authorization.decidedAt ?? authorization.createdAt,
         blocksWork: status === 'pending', taskId: human?.taskId ?? null, sessionId: authorization.sessionId,
         artifactVersionId: null, human, authorization, state: this.states.get(id) });

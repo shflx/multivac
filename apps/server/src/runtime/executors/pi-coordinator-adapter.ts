@@ -9,7 +9,7 @@ import type { SkillSource } from '../../modules/skills/skill-source.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync, realpathSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { COORDINATOR_THINKING_LEVELS, assistantErrorMessage } from '@multivac/contracts';
+import { COORDINATOR_THINKING_LEVELS, GLOBAL_ASSISTANT_SESSION_ID, assistantErrorMessage } from '@multivac/contracts';
 import { ModelSettingsServiceError } from '../../modules/model-settings/model-settings.js';
 import type {
   ContextCompactionOperation,
@@ -806,6 +806,9 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
       ...(!config.readingOnly && taskMode !== 'native-isolated' && this.optionsProjectFileScope ? {
         projectDirectories: () => this.optionsProjectFileScope!(assistantSessionId, workingDirectory),
       } : {}),
+      // 与 bash 启动入口的普通工作会话判定一致；启动入口仍按服务端记录复核，这里只决定是否发起授权。
+      ...(authorize && assistantSessionId !== GLOBAL_ASSISTANT_SESSION_ID && !config.readingOnly && !config.subagent &&
+        (taskMode === 'workspace' || (!taskMode && !['task-isolated', 'worktree'].includes(workingDirectory.kind))) ? { bashAuthorization: true } : {}),
       assistantSessionId,
       ...(this.protectedTranscripts ? { protectedTranscripts: this.protectedTranscripts } : {}),
       ...(this.executionDiagnostics ? { executionDiagnostics: this.executionDiagnostics } : {}),

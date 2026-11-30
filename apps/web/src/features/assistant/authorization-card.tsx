@@ -106,32 +106,47 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
     : request.status === 'approved' ? approvedDetail(request) : AUTHORIZATION_OUTCOMES[request.status].detail;
   const OutcomeIcon = pending ? null : OUTCOME_ICONS[request.status as keyof typeof OUTCOME_ICONS];
   const remember = request.remember;
+  const bash = request.bash;
 
   return (
     <section
       className={`authorization-card ${request.status}`}
       role="region"
-      aria-label={`工具授权：${action} ${request.targetPath}`}
+      aria-label={bash ? `工具授权：在 ${request.targetPath} 执行命令` : `工具授权：${action} ${request.targetPath}`}
       data-request-id={request.requestId}
       data-tool-call-id={request.toolCallId}
     >
       {!remote && <ObjectLink target={{ kind: 'inbox', id: `authorization:${request.requestId}` }}>在 Inbox 中查看原请求</ObjectLink>}
       <div className="authorization-card-head">
         <span className="request-type">工具授权</span>
-        <strong>允许{action}工作目录外的文件？</strong>
+        <strong>{bash ? '允许执行涉及范围外目录的命令？' : `允许${action}工作目录外的文件？`}</strong>
         {deadline && <span>{deadline}</span>}
       </div>
-      <p className="authorization-operation" title={request.requestedPath === request.targetPath
-        ? undefined : `Agent 给出的路径：${request.requestedPath}`}>
-        {action} <code>{request.targetPath}</code>
-      </p>
+      {bash ? <>
+        <pre className="authorization-command"><code>{bash.command}</code></pre>
+        <p className="authorization-operation">启动目录 <code>{request.targetPath}</code></p>
+        {bash.targets.length > 0 && (
+          <p className="authorization-operation">
+            声明的范围外路径 {bash.targets.map((target, index) => <span key={target}>{index > 0 && '、'}<code>{target}</code></span>)}
+          </p>
+        )}
+      </> : (
+        <p className="authorization-operation" title={request.requestedPath === request.targetPath
+          ? undefined : `Agent 给出的路径：${request.requestedPath}`}>
+          {action} <code>{request.targetPath}</code>
+        </p>
+      )}
       {pending && (
         <p className="dir-rule">
           本会话的工作目录是{directory.label} <code>{request.workingDirectory.path}</code>：
-          {directory.rule}这次{action}的路径在目录之外，需要你确认。
+          {directory.rule}{bash
+            ? '这条命令的启动目录或声明路径超出会话目录与当前项目目录，需要你确认。命令不在沙箱中运行，请核对全文。'
+            : `这次${action}的路径在目录之外，需要你确认。`}
         </p>
       )}
-      {pending && (remember ? (
+      {pending && (bash ? (
+        <p className="authorization-remember">批准只对这一条命令的这一次执行有效，不会记住，也不授予后续文件或命令访问。</p>
+      ) : remember ? (
         <p className="authorization-remember">
           选择记住时，之后{rememberedScopeText(request.toolName, remember.directory)}（含子目录）不再确认：
           “本会话内允许”只作用于这个会话

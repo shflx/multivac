@@ -73,6 +73,7 @@ import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, GLOBAL_ASSISTANT_SESSION_
 // 独立标识这次迁移，后续追加迁移不会改变快照列所属的版本。
 const SESSION_INITIAL_MODEL_MIGRATION = 'SELECT 1; -- session initial model snapshot';
 const SESSION_AGENT_EXECUTION_MIGRATION = 'SELECT 1; -- session agent execution snapshot';
+const BASH_AUTHORIZATION_MIGRATION = 'SELECT 1; -- bash authorization command';
 // 旧笔记锁曾占用密码表的迁移版本；追加补齐，兼容原版和失败启动后已推进版本的库。
 const NOTE_ENCRYPTION_REPAIR_MIGRATION = NOTE_SECURITY_MIGRATION + NOTE_PROTECTION_MIGRATION;
 
@@ -362,6 +363,7 @@ const MIGRATIONS = [
   DAILY_IMAGE_MIGRATION,
   DAILY_SESSION_MIGRATION,
   SESSION_PROGRESS_MIGRATION,
+  BASH_AUTHORIZATION_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -412,6 +414,8 @@ const COLUMN_MIGRATIONS: Readonly<Record<number, readonly { table: string; colum
   [MIGRATIONS.indexOf(RUNTIME_IDENTITY_MIGRATION)]: [
     { table: 'assistant_session_binding', columns: ['harness'], definition: "TEXT NOT NULL DEFAULT 'pi'" },
   ],
+  // bash 授权请求保存批准的命令与声明路径；文件请求为空。
+  [MIGRATIONS.indexOf(BASH_AUTHORIZATION_MIGRATION)]: [{ table: 'tool_authorization_request', columns: ['bash_json'] }],
 };
 
 export interface SqliteAssistantStoreOptions {

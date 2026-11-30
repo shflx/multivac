@@ -68,11 +68,12 @@ export function rememberedApproval(request: Pick<ToolAuthorizationRequest, 'appr
   return request.approval?.source === 'grant';
 }
 
-/** 工具动作与工具行的写法一致：读取 / 修改 / 写入。 */
+/** 工具动作与工具行的写法一致：读取 / 修改 / 写入 / 执行。 */
 export const AUTHORIZATION_TOOL_ACTIONS: Record<ToolAuthorizationToolName, string> = {
   read: '读取',
   edit: '修改',
   write: '写入',
+  bash: '执行',
 };
 
 /** 记住的授权按工具类别区分：读取，或修改与写入。 */
@@ -98,9 +99,9 @@ export function grantScopeText(access: ToolAuthorizationAccess, directory: strin
   return `${AUTHORIZATION_ACCESS_ACTIONS[access]} ${grantDirectoryLabel(directory)} 中的文件`;
 }
 
-/** 这次请求选择记住时的范围：类别取自工具。 */
+/** 这次请求选择记住时的范围：类别取自工具。bash 请求不记住，服务端不会给出可记住的范围。 */
 export function rememberedScopeText(toolName: ToolAuthorizationToolName, directory: string): string {
-  return grantScopeText(toolAuthorizationAccess(toolName), directory);
+  return toolName === 'bash' ? grantDirectoryLabel(directory) : grantScopeText(toolAuthorizationAccess(toolName), directory);
 }
 
 /** 工具行上的批准依据：区分用户在卡上批准的范围与按已记住的授权放行。 */

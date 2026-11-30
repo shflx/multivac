@@ -174,6 +174,8 @@ export interface PiCoordinatorSessionFactoryInput {
   /** 文件工具访问工作目录之外的路径时的授权决定；缺省时一律拒绝。 */
   authorizeOutsideAccess?: OutsideWorkingDirectoryAuthorizer;
   projectDirectories?: () => readonly string[];
+  /** 可选择 bash 启动目录的工作会话：范围外的 cwd 或声明路径经授权卡单次批准。 */
+  bashAuthorization?: boolean;
   /**
    * 本会话的内部工具：以 customTools 注入，在目录边界中按效果类别声明规则，并在提示词中生成说明。
    * 未传入的工具不会出现在 Pi 中。
@@ -647,6 +649,7 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
         ...(guardedFiles ? { fileExecutionGuarded: true } : {}),
         ...(guardedFiles && input.projectDirectories ? { projectDirectories: input.projectDirectories } : {}),
         ...(input.authorizeOutsideAccess ? { authorizeOutsideAccess: input.authorizeOutsideAccess } : {}),
+        ...(guardedFiles && input.bashAuthorization && !input.config.subagent ? { bashAuthorization: true } : {}),
         internalTools: { ...internalToolBoundary(input.internalTools?.specs ?? []), ...(input.skills ? { skill_load: 'query' as const, skill_resource: 'manage' as const } : {}) },
       };
       const resourceLoader = await createControlledResourceLoader({

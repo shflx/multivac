@@ -363,6 +363,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     toolGuard: writeCoordinator,
     sessions: store.sessions, workspaces: store.workspaces, projects: store.projects,
     runs: store.taskRuns,
+    approvedDirectory: (id, toolCallId, command) => toolAuthorization.approvedBashDirectory(id, toolCallId, command),
     currentExecution: id => sessionRuntimes.get(id)?.commands.currentPromptCommandId(),
     // 命令准入只读当前记录，不用运行时恢复入口补建准备期间已消失的目录。
     currentDirectory: id => {
@@ -406,6 +407,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       const child = store.subagents.bySession(request.assistantSessionId);
       if (!child) return toolAuthorization.authorize(request, signal);
       const parent = store.sessions.get(child.run.parentSessionId);
+      if (request.toolName === 'bash') return Promise.resolve({ allowed: false, reason: '子智能体不发起人工授权，范围外命令请由父级处理。' });
       return Promise.resolve({ allowed: !!parent && !parent.archivedAt && rememberedAccess(child.run.parentSessionId, request.targetPath, request.toolName === 'read' ? 'read' : 'write'),
         reason: '子智能体不发起人工授权，当前范围不足，请由父级处理。' });
     },

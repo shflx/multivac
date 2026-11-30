@@ -110,18 +110,21 @@ export interface ContinueCoordinatorSessionInput {
 export type CoordinatorPathToolName = 'read' | 'edit' | 'write';
 
 /**
- * 文件工具超出 cwd 和当前项目文件范围时发出的授权请求，有效独立授权仍由授权服务判定；
- * bash 默认使用会话 cwd，单次可选目录由启动入口按当前范围校验；不做命令分级，也不产生范围外执行授权请求。
+ * 文件工具超出 cwd 和当前项目文件范围时发出的授权请求，有效独立授权仍由授权服务判定。
+ * bash 的启动目录或 Agent 声明的路径超出范围时同样发出请求，批准只放行这一条命令的这一次执行；
+ * 不做命令分级，未声明的路径不在核对之列。
  */
 export interface CoordinatorToolAuthorizationRequest {
   assistantSessionId: string;
-  toolName: CoordinatorPathToolName;
+  toolName: CoordinatorPathToolName | 'bash';
   /** Pi 工具调用 id，与运行轨迹中的工具记录对应。 */
   toolCallId: string;
   /** Agent 在工具参数中给出的原始路径。 */
   requestedPath: string;
   /** 解析后的真实绝对路径：已展开 `~`、消去 `..`、跟随符号链接（目标不存在时沿最近的已存在祖先解析）。 */
   targetPath: string;
+  /** 仅 bash：命令全文与声明的范围外路径；requestedPath / targetPath 为给出的与实际的启动目录。 */
+  bash?: { command: string; targets: string[] };
   /** 构建该会话运行时所用的工作目录记录（类型 + 路径）。 */
   workingDirectory: WorkingDirectory;
 }

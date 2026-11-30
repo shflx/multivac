@@ -69,7 +69,8 @@ test('受控 ResourceLoader 只提供内置的目录边界扩展，访问范围�
     assert.match(defaultPrompt, /目录内的文件可以直接读取、创建和修改，不需要确认/);
     assert.match(defaultPrompt, /read、edit、write 在实际执行前核对真实路径/);
     assert.match(defaultPrompt, /超出这些范围的目标.*仍需用户授权，未获授权不会执行/);
-    assert.match(defaultPrompt, /文件独立授权不自动授予 bash 执行目录许可/);
+    assert.match(defaultPrompt, /由用户在授权卡上确认这一次执行/);
+    assert.match(defaultPrompt, /文件独立授权同样不转为 bash 目录许可/);
     assert.match(defaultPrompt, /工作会话与共用后端的新任务可用 bash 的可选 cwd/);
     assert.match(defaultPrompt, /不改会话工作目录，不提供文件系统隔离/);
     assert.match(defaultPrompt, /全局 Multivac 仍只在原目录执行/);

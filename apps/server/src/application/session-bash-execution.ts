@@ -41,7 +41,7 @@ export function sessionBashExecution(dependencies: Parameters<typeof projectBash
       validateExecution();
       const control = run?.executionMode === 'workspace' ? dependencies.taskControl?.(run, toolCallId) : dependencies.scheduleControl?.(sessionId, toolCallId);
       if (run?.executionMode === 'workspace' && !control) throw new Error('任务执行租约尚未接入。');
-      const plan = scope(sessionId, runtimeDirectory, input.cwd);
+      const plan = scope(sessionId, runtimeDirectory, input.cwd, { toolCallId, command: input.command });
       return dependencies.bash.execute({ sessionId, executionId, directory: plan.directory,
         ...(run ? { taskId: run.taskId, runId: run.runId } : {}) }, toolCallId, !run && control ? { ...input, requiredWhileRunning: true } : input, signal, onData, isolated, () => {
         validateExecution();

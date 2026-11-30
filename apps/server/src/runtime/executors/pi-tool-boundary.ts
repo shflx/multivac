@@ -3,6 +3,7 @@ export { resolveRealTargetPath, resolveToolInputPath } from '../../modules/sessi
 import { READING_PAGE_TOOL_NAMES, type CoordinatorRuntimeConfig } from '@multivac/contracts';
 import { access, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   createSyntheticSourceInfo,
   type Extension,
@@ -28,7 +29,8 @@ import type { CoordinatorToolName } from './pi-session-factory.js';
 /**
  * 每个开放工具的目录边界规则：
  * - target-path：按目标路径判定，工作目录内直接执行，目录外转为授权请求；
- * - working-directory：这里只核对工具可用性，bash 启动入口另按当前会话/项目校验 cwd；不做 shell 命令分级或文件系统隔离。
+ * - working-directory：这里只核对工具可用性，bash 启动入口另按当前会话/项目校验 cwd；开启 bash 授权的会话在钩子中
+ *   对范围外的 cwd 与 Agent 声明的路径发起单次授权（见 judgeBashCall）。不做 shell 命令分级或文件系统隔离。
  * Record 覆盖 COORDINATOR_TOOL_ALLOWLIST 的全部工具：新开放的工具必须先在这里声明规则，
  * 运行时遇到未声明的工具一律拦截。
  */
@@ -56,12 +58,14 @@ export type InternalToolBoundary = Readonly<Record<string, InternalToolEffect>>;
 
 /** 目录外访问请求中由边界判定得出的部分；会话 id 与工作目录记录由适配器补齐。 */
 export interface OutsideWorkingDirectoryAccess {
-  toolName: CoordinatorPathToolName;
+  toolName: CoordinatorPathToolName | 'bash';
   toolCallId: string;
-  /** Agent 在工具参数中给出的原始路径。 */
+  /** Agent 在工具参数中给出的原始路径；bash 为给出的 cwd（省略时为 `.`）。 */
   requestedPath: string;
-  /** 解析后的真实绝对路径：已展开 `~`、消去 `..`、跟随符号链接。 */
+  /** 解析后的真实绝对路径：已展开 `~`、消去 `..`、跟随符号链接；bash 为本次启动目录。 */
   targetPath: string;
+  /** 仅 bash：命令全文与声明的范围外路径。 */
+  bash?: { command: string; targets: string[] };
 }
 
 export type OutsideWorkingDirectoryAuthorizer = (
@@ -169,6 +173,52 @@ export async function judgeToolCall(
   return { type: 'outside', toolName: toolName as CoordinatorPathToolName, requestedPath, targetPath };
 }
 
+/** 当前范围：会话工作目录（真实路径）或服务端提供的项目目录。 */
+async function inCurrentScope(workingDirectory: string, targetPath: string, projectDirectories: () => readonly string[]): Promise<boolean> {
+  return isPathWithin(workingDirectory, targetPath) || await isTargetInProjectDirectories(targetPath, projectDirectories);
+}
+
+/**
+ * bash 调用中超出当前范围的部分：启动目录按启动入口相同的写法相对会话目录解析，声明路径按文件工具写法解析，
+ * 都跟随符号链接后与会话目录、项目目录比较。全部在范围内时放行；启动目录无法解析时交给启动入口报错。
+ * 未声明的路径不在核对之列，这里只为 Agent 提供合规的申请途径，不是 shell 沙箱。
+ */
+export async function judgeBashCall(
+  input: Record<string, unknown>,
+  cwd: string,
+  projectDirectories: () => readonly string[] = () => [],
+): Promise<ToolBoundaryVerdict> {
+  const command = input.command;
+  if (typeof command !== 'string' || !command.trim()) return { type: 'allow' };
+  const requestedPath = typeof input.cwd === 'string' && input.cwd.trim() ? input.cwd : '.';
+  const declared = input.targets === undefined ? [] : input.targets;
+  if (!Array.isArray(declared) || declared.some(target => typeof target !== 'string' || !target.trim())) {
+    return { type: 'block', reason: 'bash 的 targets 必须是非空路径列表，命令未执行。' };
+  }
+
+  let workingDirectory: string;
+  let targetPath: string;
+  try {
+    workingDirectory = await realpath(cwd);
+    targetPath = await realpath(resolve(cwd, requestedPath));
+  } catch {
+    return { type: 'allow' };
+  }
+
+  const targets: string[] = [];
+  for (const target of declared as string[]) {
+    let real: string;
+    try {
+      real = await resolveRealTargetPath(resolveToolInputPath(target, cwd));
+    } catch {
+      return { type: 'block', reason: `无法确认声明路径 ${target} 的实际位置，命令未执行。` };
+    }
+    if (!await inCurrentScope(workingDirectory, real, projectDirectories) && !targets.includes(real)) targets.push(real);
+  }
+  if (targets.length === 0 && await inCurrentScope(workingDirectory, targetPath, projectDirectories)) return { type: 'allow' };
+  return { type: 'outside', toolName: 'bash', requestedPath, targetPath, bash: { command, targets } };
+}
+
 /**
  * 放行时把工具参数中的路径改写为已核对的真实绝对路径（钉住目标）。Pi 允许在 tool_call 钩子中原地修改
  * `event.input`，执行时直接使用改写后的参数，不再重新解析原始写法中的符号链接，从而缩小“核对之后、
@@ -206,6 +256,8 @@ export interface ToolBoundaryExtensionOptions {
   fileExecutionGuarded?: boolean;
   /** 目录外访问的授权决定；缺省时一律拒绝。 */
   authorizeOutsideAccess?: OutsideWorkingDirectoryAuthorizer;
+  /** 可选择 bash 启动目录的工作会话：范围外的 cwd 或声明路径在钩子中发起单次授权。 */
+  bashAuthorization?: boolean;
   /** 本会话注入的内部工具；缺省时没有内部工具，调用一律拦截。 */
   internalTools?: InternalToolBoundary;
 }
@@ -224,7 +276,9 @@ export function createToolBoundaryExtension(options: ToolBoundaryExtensionOption
     if (options.readingOnly && !(READING_PAGE_TOOL_NAMES.includes(event.toolName) && options.internalTools?.[event.toolName] === 'query')) return { block: true, reason: '书伴仅可调用已注入的相邻页只读工具，不具备文件、命令或工作工具权限。' };
     if (options.fileExecutionGuarded && TOOL_BOUNDARY_RULES[event.toolName as CoordinatorToolName] === 'target-path') return undefined;
     if (context.signal?.aborted) return { block: true, reason: CANCELLED_REASON };
-    const verdict = await judgeToolCall(event.toolName, event.input, options.cwd, options.internalTools, options.projectDirectories, options.subagent);
+    const verdict = event.toolName === 'bash' && options.bashAuthorization && !options.subagent
+      ? await judgeBashCall(event.input, options.cwd, options.projectDirectories)
+      : await judgeToolCall(event.toolName, event.input, options.cwd, options.internalTools, options.projectDirectories, options.subagent);
     if (verdict.type === 'allow') {
       if (!options.fileExecutionGuarded && options.guard) { const release = options.guard.tools.acquire(options.guard.sessionId, event.toolName, verdict.targetPath); release(); }
       // 工作目录内的访问同样钉住：判定之后工具不一定立即执行（同批调用要等全部放行才一起执行，
@@ -244,12 +298,25 @@ export function createToolBoundaryExtension(options: ToolBoundaryExtensionOption
         toolCallId: event.toolCallId,
         requestedPath: verdict.requestedPath,
         targetPath: verdict.targetPath,
+        ...(verdict.bash ? { bash: verdict.bash } : {}),
       }, signal);
     } catch {
       decision = { allowed: false, reason: `授权请求没有完成，${verdict.toolName} 未执行。` };
     }
     if (signal.aborted) return { block: true, reason: CANCELLED_REASON };
     if (!decision.allowed) return { block: true, reason: decision.reason };
+
+    // bash 的批准记录由启动入口按工具调用与命令全文核对；这里复核等待期间启动目录与声明路径没有改指。
+    if (verdict.toolName === 'bash') {
+      const current = await judgeBashCall(event.input, options.cwd, options.projectDirectories);
+      if (signal.aborted) return { block: true, reason: CANCELLED_REASON };
+      const unchanged = current.type === 'allow' || (current.type === 'outside' && current.targetPath === verdict.targetPath &&
+        current.bash?.targets.every(target => verdict.bash?.targets.includes(target)));
+      return unchanged ? undefined : {
+        block: true,
+        reason: 'bash 的启动目录或声明路径在等待授权期间发生了变化，命令未执行。如仍需执行，请重新发起这次调用，由用户按新的目标确认。',
+      };
+    }
 
     // 批准（包括仅这一次与按记住的授权自动放行）之后重新核对：等待期间路径中的符号链接可能已被改指，
     // Pi 执行时按原始参数重新解析，会访问到用户没有批准的位置。目标与授权时不一致就不执行。

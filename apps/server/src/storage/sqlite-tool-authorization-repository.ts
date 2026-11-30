@@ -4,6 +4,7 @@ import { runInTransaction } from './sqlite-transaction.js';
 import type {
   ToolAuthorizationAccess,
   ToolAuthorizationApproval,
+  ToolAuthorizationBash,
   ToolAuthorizationGrant,
   ToolAuthorizationRequest,
   ToolAuthorizationStatus,
@@ -39,6 +40,7 @@ export interface ToolAuthorizationRow {
   grant_id: string | null;
   remember_directory: string | null;
   remember_project_id: string | null;
+  bash_json: string | null;
 }
 
 interface ToolAuthorizationGrantRow {
@@ -64,6 +66,7 @@ function toolAuthorizationFromRow(row: ToolAuthorizationRow): ToolAuthorizationR
     toolCallId: row.tool_call_id,
     requestedPath: row.requested_path,
     targetPath: row.target_path,
+    ...(row.bash_json ? { bash: JSON.parse(row.bash_json) as ToolAuthorizationBash } : {}),
     workingDirectory: { kind: row.working_directory_kind, path: row.working_directory_path },
     status: row.status,
     createdAt: row.created_at,
@@ -117,6 +120,14 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
 
   all(): ToolAuthorizationRequest[] {
     return (this.database.prepare('SELECT * FROM tool_authorization_request ORDER BY created_at,request_id').all() as unknown as ToolAuthorizationRow[]).map(toolAuthorizationFromRow);
+  }
+
+  findByToolCall(sessionId: string, toolCallId: string): ToolAuthorizationRequest | undefined {
+    const row = this.database.prepare(`
+      SELECT * FROM tool_authorization_request WHERE assistant_id = ? AND tool_call_id = ?
+      ORDER BY created_at DESC, rowid DESC LIMIT 1
+    `).get(sessionId, toolCallId) as unknown as ToolAuthorizationRow | undefined;
+    return row ? toolAuthorizationFromRow(row) : undefined;
   }
 
   listBySession(sessionId: string): ToolAuthorizationRequest[] {
@@ -244,14 +255,15 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
       INSERT INTO tool_authorization_request (
         request_id, assistant_id, command_id, tool_name, tool_call_id, requested_path, target_path,
         working_directory_kind, working_directory_path, status, created_at, expires_at, decided_at,
-        approval_scope, approval_source, grant_id, remember_directory, remember_project_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        approval_scope, approval_source, grant_id, remember_directory, remember_project_id, bash_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       request.requestId, request.sessionId, request.commandId, request.toolName, request.toolCallId,
       request.requestedPath, request.targetPath, request.workingDirectory.kind, request.workingDirectory.path,
       approved ? 'approved' : 'pending', request.createdAt, request.expiresAt, approved?.decidedAt ?? null,
       approved?.approval.scope ?? null, approved?.approval.source ?? null, approved?.approval.grantId ?? null,
       request.remember?.directory ?? null, request.remember?.projectId ?? null,
+      request.bash ? JSON.stringify(request.bash) : null,
     );
   }
 

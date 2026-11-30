@@ -165,14 +165,24 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
           {!next && <div className="inbox-completion inline"><h3>全部处理完毕</h3><p>新的决策请求会显示在这里。</p></div>}
         </div> : <>
           {item.scheduleInput ? null : notification ? null : mcp ? <McpRequestEvidence request={mcp} {...(!resolved && mcp.classificationRequired && !mcp.effects.length ? { effects: mcpEffects, onEffects: setMcpEffects, disabled: busy } : {})} /> : authorization ? <section className="inbox-evidence">
-            <Facts entries={[
+            <Facts entries={authorization.bash ? [
+              ['操作', '执行命令'],
+              ['启动目录', <code>{authorization.targetPath}</code>],
+              ...(authorization.bash.targets.length ? [['范围外路径', <>{authorization.bash.targets.map((target, index) => <span key={target}>{index > 0 && '、'}<code>{target}</code></span>)}</>] as [string, ReactNode]] : []),
+              ['工作目录', <code>{authorization.workingDirectory.path}</code>],
+              ['有效期', authorizationDeadline(authorization)],
+            ] : [
               ['操作', AUTHORIZATION_TOOL_ACTIONS[authorization.toolName]],
               ['目标路径', <code>{authorization.targetPath}</code>],
               ['工作目录', <code>{authorization.workingDirectory.path}</code>],
               ['有效期', authorizationDeadline(authorization)],
             ]} />
+            {authorization.bash && <div className="inbox-block">
+              <div className="inbox-section-label">命令全文（不在沙箱中运行）</div>
+              <pre className="inbox-output-preview">{authorization.bash.command}</pre>
+            </div>}
             <DecisionOptions legend="允许范围" value={safeChoice} onChange={choose} disabled={busy} choices={[
-              { value: 'once', label: '仅这一次', description: '再次执行相同操作时仍需确认' },
+              { value: 'once', label: '仅这一次', description: authorization.bash ? '只放行这条命令的这次执行' : '再次执行相同操作时仍需确认' },
               ...(remember ? [{ value: 'session', label: '当前会话', description: `允许本会话中${AUTHORIZATION_TOOL_ACTIONS[authorization.toolName]}「${remember.directory}」及其子目录` }] : []),
               ...(remember?.projectId ? [{ value: 'project', label: '当前项目', description: `允许当前项目中的会话${AUTHORIZATION_TOOL_ACTIONS[authorization.toolName]}「${remember.directory}」及其子目录` }] : []),
             ]} />

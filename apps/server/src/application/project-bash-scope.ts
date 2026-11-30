@@ -11,12 +11,23 @@ export interface BashDirectoryPlan {
   revalidate: () => void;
 }
 
-/** bash 目录来源只有会话 cwd 和当前项目目录，不接收文件独立授权。 */
+/** 用户在授权卡上批准的这次调用；只放行批准记录中的那个启动目录。 */
+export interface BashCallApproval {
+  toolCallId: string;
+  command: string;
+}
+
+/**
+ * bash 目录来源是会话 cwd、当前项目目录，以及用户对这次调用单独批准的范围外目录；
+ * 不接收文件独立授权，批准不扩展到子目录或后续调用。
+ */
 export function projectBashScope(dependencies: Parameters<typeof projectFileScope>[0] & {
   taskExecutionMode?: (sessionId: string) => 'workspace' | 'native-isolated' | null;
+  /** 服务端授权记录中已批准的这次调用的启动目录（真实路径），按工具调用与命令全文匹配。 */
+  approvedDirectory?: (sessionId: string, toolCallId: string, command: string) => string | undefined;
 }) {
   const projectDirectories = projectFileScope(dependencies);
-  return (sessionId: string, runtimeDirectory: WorkingDirectory, requestedCwd?: string): BashDirectoryPlan => {
+  return (sessionId: string, runtimeDirectory: WorkingDirectory, requestedCwd?: string, call?: BashCallApproval): BashDirectoryPlan => {
     if (!isAbsolute(runtimeDirectory.path)) throw new Error('会话工作目录不是有效的绝对路径。');
     if (requestedCwd !== undefined && (typeof requestedCwd !== 'string' || !requestedCwd.trim() || requestedCwd.includes('\0'))) {
       throw new Error('bash cwd 必须是有效的目录路径。');
@@ -41,7 +52,8 @@ export function projectBashScope(dependencies: Parameters<typeof projectFileScop
         try { return isPathWithin(existingDirectory(root), target); }
         catch { return false; } // 失效挂载不授予范围，其他有效来源仍可独立生效。
       });
-      if (!allowed) throw new Error('bash cwd 不在会话工作目录或当前已确认的项目目录内。');
+      const approved = ordinary && call ? dependencies.approvedDirectory?.(sessionId, call.toolCallId, call.command) : undefined;
+      if (!allowed && approved !== target) throw new Error('bash cwd 不在会话工作目录或当前已确认的项目目录内，且这次调用没有获得用户授权。');
       return target;
     };
     const directory = check();

@@ -63,7 +63,13 @@ const TOOL_VERBS: Record<ToolAuthorizationRequest['toolName'], string> = {
   read: '读取',
   edit: '编辑',
   write: '写入',
+  bash: '执行',
 };
+
+/** 面向 Agent 的操作描述：文件工具为“动作 + 目标路径”，bash 为启动目录中的命令。 */
+function operationText(request: Pick<ToolAuthorizationRequest, 'toolName' | 'targetPath'>): string {
+  return request.toolName === 'bash' ? `在 ${request.targetPath} 执行这条命令` : `${TOOL_VERBS[request.toolName]} ${request.targetPath}`;
+}
 
 /** 决定接口遇到已离开待授权、且不能再改的请求时的说明。 */
 /** 批准范围在冲突说明中的写法。 */
@@ -83,7 +89,8 @@ const NOT_PENDING_MESSAGES: Record<'cancelled' | 'expired' | 'invalidated', stri
 /**
  * 目录外访问的授权：请求持久化、等待用户决定、取消、超时与重启失效。
  *
- * 每次越界的 read / edit / write 调用都生成一条请求并等待，等待期间本轮保持运行。
+ * 每次越界的 read / edit / write 调用，以及启动目录或声明路径越界的 bash 调用，都生成一条请求并等待，
+ * 等待期间本轮保持运行。bash 的批准绑定工具调用与命令全文，只放行这一次，不记住。
  * 请求只有“待授权”一个非终态，离开待授权的途径互斥且只发生一次：
  * 用户批准或拒绝、用户停止本轮（取消）、等待超时（过期），以及服务重启（启动对账时失效）。
  * 进程内的等待无法跨重启恢复，所以旧请求一律失效，对它的批准不会执行任何操作。
@@ -129,7 +136,7 @@ export class ToolAuthorizationService {
     signal: AbortSignal,
   ): Promise<CoordinatorToolAuthorizationDecision> => {
     if (signal.aborted) {
-      return Promise.resolve({ allowed: false, reason: `本轮已停止，没有${TOOL_VERBS[request.toolName]} ${request.targetPath}。` });
+      return Promise.resolve({ allowed: false, reason: `本轮已停止，没有${operationText(request)}。` });
     }
 
     const createdAt = this.now();
@@ -143,18 +150,20 @@ export class ToolAuthorizationService {
       toolCallId: request.toolCallId,
       requestedPath: request.requestedPath,
       targetPath: request.targetPath,
+      ...(request.bash ? { bash: { command: request.bash.command, targets: [...request.bash.targets] } } : {}),
       workingDirectory: { ...request.workingDirectory },
       createdAt: createdAt.toISOString(),
     };
 
     // 全局 Multivac 不记住授权：它不是工作会话，记住的授权在会话授权窗口、标题栏与项目设置里查看和撤销，
     // 这些地方都不包括它；它又一直不会结束，记住的决定会成为看不到、撤不掉的长期授权。
-    // 过去为它记住的会话范围授权也不再匹配。
-    const rememberable = sessionId !== GLOBAL_ASSISTANT_SESSION_ID;
+    // 过去为它记住的会话范围授权也不再匹配。bash 不是沙箱，目录许可没有可执行的边界，同样不记住。
+    const toolName = request.toolName;
+    const rememberable = sessionId !== GLOBAL_ASSISTANT_SESSION_ID && toolName !== 'bash';
 
     // 记住的授权：匹配与放行之间没有 await，撤销（同步写入）之后到达的调用一定会重新确认。
     const grant = rememberable ? this.options.repository.findGrant({
-      sessionId, projectId, access: toolAuthorizationAccess(request.toolName), targetPath: request.targetPath,
+      sessionId, projectId, access: toolAuthorizationAccess(toolName), targetPath: request.targetPath,
     }) : undefined;
     if (grant) {
       const remembered = this.options.repository.createRemembered(
@@ -188,6 +197,16 @@ export class ToolAuthorizationService {
       });
     });
   };
+
+  /**
+   * 用户已批准的 bash 范围外启动目录：只认这次工具调用、命令全文一致且由用户在授权卡上作出的批准。
+   * 供 bash 启动入口与异步准备后的复核使用；请求不存在或不匹配时返回 undefined。
+   */
+  approvedBashDirectory(sessionId: string, toolCallId: string, command: string): string | undefined {
+    const request = this.options.repository.findByToolCall(sessionId, toolCallId);
+    return request?.toolName === 'bash' && request.status === 'approved' && request.approval?.source === 'user' &&
+      request.bash?.command === command ? request.targetPath : undefined;
+  }
 
   /** 会话的全部授权请求（含历史），按创建顺序。 */
   all(): ToolAuthorizationRequest[] {
@@ -301,6 +320,10 @@ export class ToolAuthorizationService {
   ): ToolAuthorizationUserApproval {
     if (scope === 'once') return { scope };
     const remember = request.remember;
+    const toolName = request.toolName;
+    if (toolName === 'bash') {
+      throw new ToolAuthorizationServiceError('INVALID_DECISION', '命令执行授权只对这一次有效，只能选择“仅这一次”或拒绝。');
+    }
     if (request.sessionId === GLOBAL_ASSISTANT_SESSION_ID) {
       throw new ToolAuthorizationServiceError('INVALID_DECISION', 'Multivac 的对话不记住授权，只能选择“仅这一次”或拒绝。');
     }
@@ -320,7 +343,7 @@ export class ToolAuthorizationService {
         scope,
         sessionId: scope === 'session' ? request.sessionId : null,
         projectId: scope === 'project' ? remember.projectId : null,
-        access: toolAuthorizationAccess(request.toolName),
+        access: toolAuthorizationAccess(toolName),
         directory: remember.directory,
         sourceRequestId: request.requestId,
         createdAt: this.now().toISOString(),
@@ -347,14 +370,14 @@ export class ToolAuthorizationService {
 
   /** 请求终态对应的工具调用结果；拒绝原因面向 Agent，说明操作没有执行以及接下来该怎么做。 */
   private decisionFor(request: ToolAuthorizationRequest): CoordinatorToolAuthorizationDecision {
-    const target = `${TOOL_VERBS[request.toolName]} ${request.targetPath}`;
+    const target = operationText(request);
     switch (request.status) {
       case 'approved':
         return { allowed: true };
       case 'denied':
         return {
           allowed: false,
-          reason: `用户拒绝了这次授权：没有${target}（位于会话工作目录 ${request.workingDirectory.path} 之外）。` +
+          reason: `用户拒绝了这次授权：没有${target}（超出会话工作目录 ${request.workingDirectory.path} 与当前项目范围）。` +
             '请不要重复尝试同一操作；改用工作目录内的方式继续，或向用户说明为什么需要访问这个路径。',
         };
       case 'expired':

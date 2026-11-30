@@ -21,11 +21,15 @@ export {
 /** 授权等待的默认时限：30 分钟内没有决定，请求过期，本轮结束。 */
 export const TOOL_AUTHORIZATION_DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
 
-/** 请求授权的工具：按目标路径判定目录边界的文件工具。 */
+/**
+ * 请求授权的工具：按目标路径判定目录边界的文件工具，以及启动目录或声明路径超出范围的 bash。
+ * bash 的授权只批准这一条命令的这一次执行，不记住、不转为目录许可。
+ */
 export const ToolAuthorizationToolNameSchema = Type.Union([
   Type.Literal('read'),
   Type.Literal('edit'),
   Type.Literal('write'),
+  Type.Literal('bash'),
 ]);
 export type ToolAuthorizationToolName = Type.Static<typeof ToolAuthorizationToolNameSchema>;
 
@@ -39,8 +43,8 @@ export const ToolAuthorizationAccessSchema = Type.Union([
 ]);
 export type ToolAuthorizationAccess = Type.Static<typeof ToolAuthorizationAccessSchema>;
 
-/** 工具所属的类别。 */
-export function toolAuthorizationAccess(toolName: ToolAuthorizationToolName): ToolAuthorizationAccess {
+/** 文件工具所属的类别；bash 不产生记住的授权，没有类别。 */
+export function toolAuthorizationAccess(toolName: Exclude<ToolAuthorizationToolName, 'bash'>): ToolAuthorizationAccess {
   return toolName === 'read' ? 'read' : 'write';
 }
 
@@ -64,6 +68,19 @@ export const ToolAuthorizationRememberSchema = Type.Object(
 );
 export type ToolAuthorizationRemember = Type.Static<typeof ToolAuthorizationRememberSchema>;
 
+/**
+ * bash 授权请求批准的具体命令：服务端按请求身份与命令全文核对，命令变化后批准不再适用。
+ * targets 为 Agent 声明、解析后位于当前范围之外的真实路径；未声明的路径不在核对之列，bash 也不是沙箱。
+ */
+export const ToolAuthorizationBashSchema = Type.Object(
+  {
+    command: Type.String({ minLength: 1 }),
+    targets: Type.Array(AbsolutePath),
+  },
+  { additionalProperties: false },
+);
+export type ToolAuthorizationBash = Type.Static<typeof ToolAuthorizationBashSchema>;
+
 /** 一次目录外访问的授权请求。字段只描述请求本身，不含文件内容或工具输出。 */
 export const ToolAuthorizationRequestSchema = Type.Object(
   {
@@ -75,10 +92,12 @@ export const ToolAuthorizationRequestSchema = Type.Object(
     toolName: ToolAuthorizationToolNameSchema,
     /** Pi 工具调用 id，与 assistant.tool.* 事件和工具执行记录中的 toolCallId 一致。 */
     toolCallId: Identifier,
-    /** Agent 在工具参数中给出的原始路径。 */
+    /** Agent 在工具参数中给出的原始路径；bash 为给出的 cwd（省略时为 `.`）。 */
     requestedPath: Type.String({ minLength: 1 }),
-    /** 解析后的真实绝对路径，即工具实际访问的位置。 */
+    /** 解析后的真实绝对路径，即工具实际访问的位置；bash 为本次启动目录。 */
     targetPath: Type.String({ minLength: 1 }),
+    /** 仅 bash 请求：批准的命令与声明的范围外路径。 */
+    bash: Type.Optional(ToolAuthorizationBashSchema),
     /** 请求发出时会话的工作目录（类型 + 路径）。 */
     workingDirectory: WorkingDirectorySchema,
     status: ToolAuthorizationStatusSchema,

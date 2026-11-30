@@ -29,13 +29,15 @@ const request = {
   remember: { directory: '/Users/me/Multivac/sessions', projectId: null },
 };
 
-test('授权请求只接受文件工具、六种状态与显式字段', () => {
+test('授权请求只接受文件工具与 bash、六种状态与显式字段', () => {
   assert.equal(Check(ToolAuthorizationRequestSchema, request), true);
   for (const status of ['approved', 'denied', 'cancelled', 'expired', 'invalidated']) {
     assert.equal(Check(ToolAuthorizationRequestSchema, { ...request, status, decidedAt: '2026-09-28T08:01:00.000Z' }), true);
   }
   assert.equal(Check(ToolAuthorizationRequestSchema, { ...request, status: 'remembered' }), false);
-  assert.equal(Check(ToolAuthorizationRequestSchema, { ...request, toolName: 'bash' }), false);
+  assert.equal(Check(ToolAuthorizationRequestSchema, { ...request, toolName: 'bash', bash: { command: 'ls', targets: ['/tmp/out'] } }), true);
+  assert.equal(Check(ToolAuthorizationRequestSchema, { ...request, toolName: 'bash', bash: { command: '', targets: [] } }), false);
+  assert.equal(Check(ToolAuthorizationRequestSchema, { ...request, toolName: 'grep' }), false);
   assert.equal(Check(ToolAuthorizationRequestSchema, { ...request, content: '文件内容' }), false);
   assert.equal(Check(ToolAuthorizationListResponseSchema, { sessionId: 'work-1', requests: [request] }), true);
 });
