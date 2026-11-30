@@ -706,11 +706,25 @@ export class AssistantSessionController {
 
   /** 这一轮以终态结束：运行中的一轮与取消状态一并结束。 */
   private endPrompt(owner: CommandIdentity, feedback: RunFeedback | null): void {
+    const userCancelled = feedback?.phase === 'cancelled' && sameCommand(this.cancellingPrompt, owner);
     // 本轮没有正常完成（停止、失败、超时）时，排队的消息不再自动跟上，等用户决定。
     if (feedback && feedback.phase !== 'succeeded' && this.state.queuedSubmissions.length) this.update({ queueHeld: true });
     this.clearActivePrompt(owner);
     this.clearCancellation(owner);
     if (feedback) this.setPromptFeedback(owner, feedback);
+    if (userCancelled) this.restoreCancelledEmptyPromptDraft(owner);
+  }
+
+  /** 用户在尚未产出回复或工具调用前主动停止时，把原输入回填到空输入框，方便直接修改重发。 */
+  private restoreCancelledEmptyPromptDraft(owner: CommandIdentity): void {
+    if (this.saver.page.draft.trim()) return;
+    if (this.state.history.toolExecutions.some((record) => record.commandId === owner.commandId)) return;
+    if (this.state.history.messages.some((message) =>
+      message.commandId === owner.commandId && message.role === 'assistant' && Boolean(message.text.trim()))) return;
+    const text = this.state.history.messages.find((message) => message.commandId === owner.commandId && message.role === 'user')?.text
+      ?? (sameCommand(this.state.localEcho, owner) ? this.state.localEcho?.text : undefined)
+      ?? (sameCommand(this.state.pendingCommand, owner) ? this.state.pendingCommand?.text : undefined);
+    if (text?.trim()) this.updateDraft(text);
   }
 
   private authorizationExpired(owner: CommandIdentity): boolean {

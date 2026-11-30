@@ -1332,8 +1332,8 @@ svg {
 .run-trace.empty > summary { min-height: 18px; margin-left: 0; padding: 0; color: var(--n-400); cursor: default; }
 .run-trace.empty > summary:hover { background: transparent; color: var(--n-400); }
 .run-trace.running > summary { color: var(--accent); }
-.run-trace.failed > summary,
-.run-trace.cancelled > summary { color: var(--danger); }
+.run-trace.failed > summary { color: var(--danger); }
+.run-trace.cancelled > summary { color: var(--n-400); }
 
 .run-trace-content {
   display: grid;

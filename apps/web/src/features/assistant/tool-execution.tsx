@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ASSISTANT_FAILURE_REASON_UNAVAILABLE } from '@multivac/contracts';
-import { runTraceExpandable, runTraceSummary, type RunTraceTiming } from './run-trace-summary.js';
+import { formatRunDuration, runTraceExpandable, runTraceSummary, type RunTraceTiming } from './run-trace-summary.js';
 import {
   awaitingAuthorization,
   interleaveRunTraceNotes,
@@ -70,6 +70,7 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
   const traceStatus = trace?.status ?? feedbackStatus ?? (running ? 'running' : 'unknown');
   const isRunning = traceStatus === 'running';
   const failed = traceStatus === 'failed';
+  const cancelled = traceStatus === 'cancelled';
   // 等待授权时本轮既不在思考也不在执行，摘要如实说明，不显示运行中的强调色。
   const waitingForAuthorization = isRunning && awaitingAuthorization(records);
   // 失败原因默认展开；其他轨迹在挂载时已有回复则直接收起。
@@ -146,6 +147,13 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
     );
   }
 
+  // 停止时还没有任何思考或工具步骤：轨迹没有可看的内容，取消结果已由输入区状态条说明，不再单独占一行。
+  if (cancelled && !expandable) return null;
+
+  const cancelledDuration = cancelled && trace?.startedAt && trace?.endedAt
+    ? formatRunDuration(trace.startedAt, trace.endedAt)
+    : null;
+
   return (
     <details
       className={`run-trace ${waitingForAuthorization ? 'awaiting-authorization' : traceStatus}${expandable ? '' : ' empty'}`}
@@ -155,8 +163,10 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary onClick={expandable ? undefined : (event) => event.preventDefault()}>
-        {failed ? <span>{unanchored ? '历史处理失败 · 查看原因' : '处理失败 · 查看原因'}</span> : <RunTraceSummary timing={{ running: isRunning, awaitingAuthorization: waitingForAuthorization,
-          startedAt: trace?.startedAt, endedAt: trace?.endedAt }} />}
+        {failed ? <span>{unanchored ? '历史处理失败 · 查看原因' : '处理失败 · 查看原因'}</span>
+          : cancelled ? <span>{cancelledDuration ? `已停止 · 用时 ${cancelledDuration}` : '已停止'}</span>
+          : <RunTraceSummary timing={{ running: isRunning, awaitingAuthorization: waitingForAuthorization,
+            startedAt: trace?.startedAt, endedAt: trace?.endedAt }} />}
         {expandable && <ChevronRight className="disclosure-chevron" aria-hidden="true" />}
       </summary>
       {expandable && <div className="run-trace-content">
