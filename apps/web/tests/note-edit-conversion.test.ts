@@ -166,3 +166,18 @@ test('中文与英文标点紧邻粗体、斜体和删除线可无损往返且�
     assert.equal(parsed.doc.firstChild?.firstChild?.marks.length, 0);
   }
 });
+
+test('含脚注引用的段落可正常输入和删除，保存重开后脚注引用与定义均保留', () => {
+  const original = parse('正文参考[^1]说明。\n\n[^1]: 脚注定义');
+  // 在脚注引用前输入文字。
+  const inserted = EditorState.create({ doc: original.doc }).tr.insertText('新增', 3).doc;
+  const afterInsert = updateNoteMarkdown(original, inserted, serialize);
+  assert.ok(afterInsert.source.includes('正文新增参考[^1]说明。'));
+  assert.ok(afterInsert.source.includes('[^1]: 脚注定义'));
+  assert.ok(parse(afterInsert.source).doc.eq(inserted));
+  // 在同一段落内删除文字。
+  const deleted = EditorState.create({ doc: afterInsert.doc }).tr.delete(3, 5).doc;
+  const afterDelete = updateNoteMarkdown(afterInsert, deleted, serialize);
+  assert.equal(afterDelete.source, original.source);
+  assert.ok(parse(afterDelete.source).doc.eq(original.doc));
+});

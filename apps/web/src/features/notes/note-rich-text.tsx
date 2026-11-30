@@ -15,7 +15,7 @@ import { TaskFilter } from '../tasks/task-filter.js';
 import type { NoteSelection } from '@multivac/contracts';
 import { prepareNoteEdit, type NoteEditError } from './note-edit-protection.js';
 import { parseNoteMarkdown, updateNoteMarkdown, noteMarkdownSelection, type NoteMarkdown } from './note-markdown.js';
-import { normalizeNoteMarkDoc, normalizeNoteMarkTransaction } from './note-text-formatting.js';
+import { insertPastedCodeBlockTransaction, normalizeNoteMarkDoc, normalizeNoteMarkTransaction } from './note-text-formatting.js';
 
 export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled, blockModeAvailable = true, active = true, elementRef, imageInputRef, onUploadsChange, onReady, onChange, onSelection, onError, onPreferenceError, previewRoot }: {
   noteId: string; body: string; disabled: boolean; blocksDisabled?: boolean; blockModeAvailable?: boolean; active?: boolean; elementRef: RefObject<HTMLDivElement | null>;
@@ -96,6 +96,10 @@ export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled
         }
         // 只解析纯文本 Markdown；粘贴不执行 HTML，也不自动加载外部图片。
         const parsed = parseNoteMarkdown(value, view.state.schema);
+        if (parsed.doc.childCount === 1 && parsed.doc.firstChild?.type.name === 'codeBlock') {
+          const codeTr = insertPastedCodeBlockTransaction(view.state, parsed.doc.firstChild);
+          if (codeTr) { view.dispatch(codeTr); return true; }
+        }
         view.dispatch(view.state.tr.replaceSelection(Slice.maxOpen(parsed.doc.content)).setMeta('note-markdown-paste', parsed).scrollIntoView());
         return true;
       },

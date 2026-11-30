@@ -90,6 +90,30 @@ export const noteRichTextExtensions = [
     return encodeBoundarySpaces(text);
   } }),
   NoteCodeBlock,
-  ListItem.extend({ content: 'block+' }),
+  ListItem.extend({
+    content: 'block+',
+    renderMarkdown: (node, helpers, context) => {
+      const start = Number((context?.meta?.parentAttrs as { start?: number } | undefined)?.start ?? 1);
+      const prefix = context?.parentType === 'orderedList' ? `${start + (context.index ?? 0)}. ` : '- ';
+      const indent = ' '.repeat(prefix.length);
+      const children = node.content ?? [];
+      if (!children.length) return prefix;
+      const parts: string[] = [];
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i]!;
+        const rendered = helpers.renderChild ? helpers.renderChild(child, i) : helpers.renderChildren([child]);
+        const lines = rendered.split('\n');
+        if (i === 0) {
+          // 首块多行内容（如围栏代码块）的后续非空行同样需要按列表标记宽度缩进。
+          parts.push(lines.map((line, lineIndex) => lineIndex === 0 ? `${prefix}${line}` : (line ? `${indent}${line}` : '')).join('\n'));
+        } else {
+          const isNestedList = child.type === 'bulletList' || child.type === 'orderedList' || child.type === 'taskList';
+          const indented = lines.map(line => (line ? `${indent}${line}` : '')).join('\n');
+          parts.push((isNestedList ? '\n' : '\n\n') + indented);
+        }
+      }
+      return parts.join('');
+    },
+  }),
   Markdown, TableKit.configure({ table: { resizable: false } }), TaskList, TaskItem.extend({ content: 'block+' }).configure({ nested: true }), NoteImage, NoteImageUpload, rawMarkdown(false), rawMarkdown(true),
 ];

@@ -263,7 +263,14 @@ export function updateNoteMarkdown(previous: NoteMarkdown, doc: DocumentNode, se
   function patch(replacement: string): NoteMarkdown | null {
     const inserted = (replacement && prefix > 0 && !before.endsWith('\n\n') ? '\n\n' : '') + replacement + (replacement && suffix > 0 && !after.startsWith('\n\n') ? '\n\n' : '');
     const parsed = nodes.length ? parseNoteMarkdown(inserted, doc.type.schema) : null;
-    if (parsed && !parsed.doc.content.eq(Fragment.fromArray(nodes))) return null;
+    if (parsed && !parsed.doc.content.eq(Fragment.fromArray(nodes))) {
+      // 含跨段落依赖（如脚注引用 [^1] 依赖段外 [^1]: 定义、引用式链接等）时，局部片段缺少定义；
+      // 拼回完整正文再核对一次，避免误拒合法编辑。
+      const fullSource = before + inserted + after;
+      const fullParsed = parseNoteMarkdown(fullSource, doc.type.schema);
+      if (fullParsed.doc.eq(doc)) return { source: fullSource, doc, blocks: fullParsed.blocks };
+      return null;
+    }
     const delta = inserted.length - (right - left);
     const blocks = [
       ...previous.blocks.slice(0, prefix),

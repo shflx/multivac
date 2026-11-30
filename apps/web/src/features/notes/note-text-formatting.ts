@@ -111,3 +111,31 @@ export function normalizeNoteMarkTransaction(state: EditorState): Transaction | 
   }
   return tr;
 }
+
+/** 将粘贴的完整围栏代码块作为独立块节点插入当前容器（如列表项、引用或文档），保留原有文字且可一次撤销。 */
+export function insertPastedCodeBlockTransaction(state: EditorState, codeBlock: DocumentNode): Transaction | null {
+  if (codeBlock.type.name !== 'codeBlock') return null;
+  const tr = state.tr;
+  if (!tr.selection.empty) tr.deleteSelection();
+  const { $from } = tr.selection;
+  if ($from.depth < 1 || !$from.parent.isTextblock || $from.parent.type.name === 'codeBlock') return null;
+  const parentContainer = $from.node($from.depth - 1);
+  const childIndex = $from.index($from.depth - 1);
+  if (!parentContainer.canReplaceWith(childIndex, childIndex, codeBlock.type)) return null;
+  // 任务项在 GFM 中要求首块为段落以承载 [ ] 标记，避免把代码块插在任务项首块之前破坏语法。
+  if (parentContainer.type.name === 'taskItem' && childIndex === 0 && $from.parentOffset === 0) return null;
+  if ($from.parent.content.size === 0) {
+    tr.replaceWith($from.before(), $from.after(), codeBlock);
+  } else if ($from.parentOffset === 0) {
+    tr.insert($from.before(), codeBlock);
+  } else if ($from.parentOffset === $from.parent.content.size) {
+    tr.insert($from.after(), codeBlock);
+  } else {
+    const beforeBlock = $from.before();
+    tr.split($from.pos);
+    const firstNode = tr.doc.nodeAt(beforeBlock);
+    if (!firstNode) return null;
+    tr.insert(beforeBlock + firstNode.nodeSize, codeBlock);
+  }
+  return tr.scrollIntoView();
+}

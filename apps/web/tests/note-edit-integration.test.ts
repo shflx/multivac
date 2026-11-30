@@ -6,7 +6,7 @@ import { Plugin } from '@tiptap/pm/state';
 import { noteRichTextExtensions } from '../src/features/notes/note-rich-text-schema.js';
 import { parseNoteMarkdown } from '../src/features/notes/note-markdown.js';
 import { prepareNoteEdit, noteEditorErrors, type NoteEditorErrors } from '../src/features/notes/note-edit-protection.js';
-import { normalizeNoteMarkDoc, normalizeNoteMarkTransaction } from '../src/features/notes/note-text-formatting.js';
+import { insertPastedCodeBlockTransaction, normalizeNoteMarkDoc, normalizeNoteMarkTransaction } from '../src/features/notes/note-text-formatting.js';
 
 const schema = getSchema(noteRichTextExtensions);
 
@@ -100,6 +100,60 @@ test('行内格式末尾打空格和删除残留空白自动规范化，不报�
       // 撤销能回退上一步且不触发报错。
       assert.ok(editor.commands.undo());
       assert.equal(refused, 0);
+    } finally { editor.destroy(); }
+  }
+});
+
+test('列表项开头粘贴围栏代码块作为独立代码块插入，缩进正确且一次撤销恢复原文', () => {
+  const fenced = '```ts\nconst a = 1;\n\nconst b = 2;\n```';
+  for (const initial of ['- 一项', '1. 一项']) {
+    let markdown = parseNoteMarkdown(initial, schema);
+    let refused = 0;
+    const editor = new Editor({
+      element: null,
+      extensions: noteRichTextExtensions,
+      content: markdown.doc.toJSON(),
+      onUpdate({ editor }) {
+        const result = prepareNoteEdit(markdown, editor.state.doc, content => editor.markdown!.serialize(content));
+        assert.equal(result.ok, true);
+        if (result.ok) markdown = result.markdown;
+        assert.ok(parseNoteMarkdown(markdown.source, editor.schema).doc.eq(editor.state.doc));
+      },
+    });
+    markdown = parseNoteMarkdown(markdown.source, editor.schema);
+    editor.registerPlugin(history());
+    editor.registerPlugin(new Plugin({
+      filterTransaction(transaction) {
+        if (!transaction.docChanged) return true;
+        const result = prepareNoteEdit(markdown, normalizeNoteMarkDoc(transaction.doc), content => editor.markdown!.serialize(content));
+        if (!result.ok) { refused++; return false; }
+        return true;
+      },
+    }));
+    try {
+      let itemStart = 0;
+      editor.state.doc.descendants((node, pos) => { if (node.isText && node.text === '一项') itemStart = pos; });
+      editor.commands.setTextSelection(itemStart);
+      const pasted = parseNoteMarkdown(fenced, editor.schema);
+      const tr = insertPastedCodeBlockTransaction(editor.state, pasted.doc.firstChild!);
+      assert.ok(tr);
+      editor.view.dispatch(tr);
+      assert.equal(refused, 0);
+      // 同一列表项内代码块排在「一项」之前，保存重开后语言、多行内容和原列表文字均保留。
+      const reopened = parseNoteMarkdown(markdown.source, editor.schema);
+      assert.ok(reopened.doc.eq(editor.state.doc));
+      const listItem = reopened.doc.firstChild?.firstChild;
+      assert.equal(listItem?.type.name, 'listItem');
+      assert.equal(listItem?.childCount, 2);
+      assert.equal(listItem?.child(0).type.name, 'codeBlock');
+      assert.equal(listItem?.child(0).attrs.language, 'ts');
+      assert.equal(listItem?.child(0).textContent, 'const a = 1;\n\nconst b = 2;');
+      assert.equal(listItem?.child(1).type.name, 'paragraph');
+      assert.equal(listItem?.child(1).textContent, '一项');
+      // 一次撤销撤回整次粘贴，恢复原列表。
+      assert.ok(editor.commands.undo());
+      assert.equal(refused, 0);
+      assert.equal(markdown.source, initial);
     } finally { editor.destroy(); }
   }
 });
