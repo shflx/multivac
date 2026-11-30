@@ -16,4 +16,6 @@ export interface TerminalProcess {
   dispose(): void;
 }
 
-export type TerminalProcessFactory = (directory: string, preset: TerminalPreset, size: TerminalSize) => TerminalProcess;
+export type TerminalProcessFactory = (directory: string, preset: TerminalPreset, size: TerminalSize, codexRelayKey?: string) => TerminalProcess;
+
+export const CODEX_RELAY_KEY_ENV = 'MULTIVAC_CODEX_RELAY_KEY';

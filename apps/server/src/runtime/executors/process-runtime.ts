@@ -28,7 +28,7 @@ export const nodeProcessSupervisors: ProcessSupervisors = {
 };
 
 /** 项目终端与任务监护共用装配入口，运行语义仍由各自实现负责。 */
-export const nativeTerminalProcess: TerminalProcessFactory = (directory, preset, size) => new TerminalProcess(directory, preset, size);
+export const nativeTerminalProcess: TerminalProcessFactory = (directory, preset, size, codexRelayKey) => new TerminalProcess(directory, preset, size, codexRelayKey);
 
 /** Codex 会话控制与终端进程经同一运行时入口装配；Claude Code 活动跟踪同样由此导出。 */
 export const nativeCodexThreads = (): CodexThreads => new CodexAppServer();

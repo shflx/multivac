@@ -164,6 +164,6 @@ const CODEX_SUBCOMMANDS = new Set(['resume', 'fork', 'exec', 'e', 'review', 'app
 /** 是否由 Multivac 跟踪这个终端里 coding agent 的会话 ID，以便重开时接回同一会话。 */
 export function agentSessionTrackable(preset: TerminalPreset): boolean {
   if (preset.kind === 'claude') return !preset.argv.some(arg => CLAUDE_SESSION_FLAGS.has(arg.split('=')[0]!));
-  if (preset.kind === 'codex') return !preset.argv.some(arg => CODEX_SUBCOMMANDS.has(arg));
+  if (preset.kind === 'codex') return !preset.argv.some(arg => arg === '--' || ['--remote', '--remote-auth-token-env'].includes(arg.split('=')[0]!) || CODEX_SUBCOMMANDS.has(arg));
   return false;
 }

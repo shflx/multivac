@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as pty from 'node-pty';
 import type { TerminalPreset, TerminalSize } from '@multivac/contracts';
+import { CODEX_RELAY_KEY_ENV } from '../../modules/terminals/terminal-process.js';
 const execute = promisify(execFile);
 /** COLORFGBG 声明浅色背景（前景 0、背景 15），供不查询终端颜色的程序选择配色。 */
 export function terminalEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
@@ -39,10 +40,10 @@ export class TerminalProcess {
   onOutput: (data: Buffer) => void = () => {};
   onExit: (exit: { exitCode: number; signal?: number }) => void = () => {};
   private listeners: pty.IDisposable[];
-  constructor(directory: string, preset: TerminalPreset, size: TerminalSize) {
+  constructor(directory: string, preset: TerminalPreset, size: TerminalSize, codexRelayKey?: string) {
     const command = terminalCommand(preset);
     this.pty = pty.spawn(process.env.SHELL || '/bin/sh', ['-l', '-i', ...(command ? ['-c', command] : [])], {
-      cwd: directory, ...size, name: 'xterm-256color', env: terminalEnvironment(process.env), encoding: null,
+      cwd: directory, ...size, name: 'xterm-256color', env: { ...terminalEnvironment(process.env), ...(codexRelayKey ? { [CODEX_RELAY_KEY_ENV]: codexRelayKey } : {}) }, encoding: null,
     });
     this.sessionId = this.pty.pid;
     // 根进程退出后 PTY 写入会以 EIO 失败（例如退出前后到达的输入或终端查询应答），直接丢弃。

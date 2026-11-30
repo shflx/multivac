@@ -4,9 +4,9 @@ import { canonicalRuntimePath } from '../runtime-config.js';
 import { DEFAULT_WORKSPACE_ID, agentSessionTrackable, terminalIsActive, terminalWorkspaceId, type CreateTerminal, type Project, type ProjectTerminal, type TerminalAgentActivity, type TerminalPreset, type TerminalExit, type TerminalSize } from '@multivac/contracts';
 import { assertTerminalOperation, selectTerminalDirectory, type TerminalRepository } from '../modules/terminals/terminal-record.js';
 import { TerminalScreen } from '../modules/terminals/terminal-screen.js';
-import type { ClaudeActivity, ClaudeActivityFactory } from '../modules/terminals/claude-activity.js';
-import type { CodexThreads } from '../modules/terminals/codex-threads.js';
-import type { TerminalProcess, TerminalProcessFactory } from '../modules/terminals/terminal-process.js';
+import type { ClaudeActivity, ClaudeActivityFactory, ReportAgentActivity } from '../modules/terminals/claude-activity.js';
+import type { CodexTerminalActivity, CodexThreads } from '../modules/terminals/codex-threads.js';
+import { CODEX_RELAY_KEY_ENV, type TerminalProcess, type TerminalProcessFactory } from '../modules/terminals/terminal-process.js';
 import { TerminalScreenPages, TerminalScreenReadError } from './terminal-screen-pages.js';
 import type { WorkbenchEvents } from './workbench-events.js';
 export class TerminalError extends Error {
@@ -19,6 +19,7 @@ export interface TerminalRuntime {
   terminalId: string;
   agentActivity?: TerminalAgentActivity;
   claudeActivity?: ClaudeActivity;
+  codexActivity?: CodexTerminalActivity;
   process: TerminalProcess; screen: TerminalScreen; owner: string | null;
   listeners: Set<(event: TerminalRuntimeEvent) => void>;
   endReason?: TerminalExit['reason'];
@@ -31,14 +32,19 @@ export interface TerminalRuntime {
 /** 有窗口在查看的判定窗口，与活动时间的最小更新间隔。 */
 const VIEWING_MILLIS = 2000;
 const ACTIVITY_MILLIS = 5000;
+interface CodexLaunch {
+  sessionId: string;
+  endpoint: string;
+  activity?: CodexTerminalActivity;
+  bind?: (report: ReportAgentActivity) => void;
+}
+
 export class TerminalService {
   private runtimes = new Map<string, TerminalRuntime>();
   private closing = false;
   private readonly screenPages = new TerminalScreenPages();
   get hasActivity(): boolean { return this.runtimes.size > 0; }
   private unsubscribe: () => void;
-  /** 当前 Codex app-server 的终端连接地址；不可用时为 null，Codex 以普通方式启动。 */
-  private codexEndpoint: string | null = null;
   /** codexThreads 缺省时不跟踪 Codex 会话（Claude Code 的会话 ID 由 Multivac 生成，不依赖它）。 */
   constructor(readonly repository: TerminalRepository, private readonly project: (id: string) => Project, private readonly events: WorkbenchEvents, private readonly createProcess: TerminalProcessFactory, private readonly codexThreads?: CodexThreads, private readonly dailyDirectory?: string, private readonly claudeActivity?: ClaudeActivityFactory) {
     repository.endInterrupted(new Date().toISOString());
@@ -138,33 +144,39 @@ export class TerminalService {
   async open(input: CreateTerminal): Promise<ProjectTerminal> {
     if (input.preset.kind === 'codex' && agentSessionTrackable(input.preset) && this.codexThreads) {
       const directory = this.createDirectory('workspaceId' in input ? input.workspaceId : input.projectId, input.directory);
-      const sessionId = await this.codexSession(directory, terminalTitle(input));
-      return this.create(input, sessionId ?? undefined);
+      const launch = await this.codexSession(directory, terminalTitle(input));
+      try { return this.create(input, launch); }
+      catch (error) { launch?.activity?.close(); throw error; }
     }
     return this.create(input);
   }
-  /** 新建终端；codexSessionId 为已在 app-server 中创建的 Codex 会话。 */
-  create(input: CreateTerminal, codexSessionId?: string): ProjectTerminal {
+  /** 新建终端。Codex 由入口传入已创建的会话和本次连接。 */
+  create(input: CreateTerminal, codexLaunch?: CodexLaunch): ProjectTerminal {
     if (this.closing) throw new TerminalError(409, '终端服务正在退出。');
     const workspaceId = 'workspaceId' in input ? input.workspaceId : input.projectId;
     const directory = this.createDirectory(workspaceId, input.directory);
     const now = new Date().toISOString();
-    const agentSessionId = !agentSessionTrackable(input.preset) ? null : input.preset.kind === 'claude' ? randomUUID() : codexSessionId ?? null;
+    const agentSessionId = !agentSessionTrackable(input.preset) ? null : input.preset.kind === 'claude' ? randomUUID() : codexLaunch?.sessionId ?? null;
     const record: ProjectTerminal = { terminalId: randomUUID(), instanceId: randomUUID(), projectId: workspaceId === DEFAULT_WORKSPACE_ID ? null : workspaceId, directory, preset: input.preset,
       title: terminalTitle(input), status: 'starting', lastExit: null, createdAt: now, instanceStartedAt: now, lastActivityAt: now, closedAt: null,
       unread: false, notificationCount: 0, agentSessionId };
-    this.repository.insert(record); return this.start(record, input.size, 'new');
+    this.repository.insert(record); return this.start(record, input.size, 'new', codexLaunch);
   }
   /** 确保 app-server 可用并按需创建会话；失败时返回 null（退回普通启动，不跟踪会话）。 */
-  private async codexSession(directory: string, title: string, existing?: string | null): Promise<string | null> {
-    if (!this.codexThreads) return null;
+  private async codexSession(directory: string, title: string, existing?: string | null): Promise<CodexLaunch | undefined> {
+    if (!this.codexThreads) return undefined;
+    let launch: CodexLaunch;
     try {
-      this.codexEndpoint = await this.codexThreads.endpoint();
-      return existing ?? await this.codexThreads.createThread(directory, title);
-    } catch {
-      this.codexEndpoint = null;
-      return null;
-    }
+      const endpoint = await this.codexThreads.endpoint();
+      const sessionId = existing ?? await this.codexThreads.createThread(directory, title);
+      launch = { sessionId, endpoint };
+    } catch { return undefined; }
+    if (!this.codexThreads.observeTerminal) return launch;
+    let report: ReportAgentActivity | undefined;
+    try {
+      const activity = await this.codexThreads.observeTerminal(launch.endpoint, launch.sessionId, (id, state) => report?.(id, state));
+      return { ...launch, endpoint: activity.endpoint, activity, bind: callback => { report = callback; } };
+    } catch { return launch; }
   }
   /**
    * 实际启动用的命令与追加环境：保存的预设不变。
@@ -174,7 +186,7 @@ export class TerminalService {
    *   不加 -c、--profile、--no-daemon 等参数：它们会让 Codex 在终端进程内运行服务，部分用户配置下收到输入即空转。
    * 会话内容由 CLI 自己保存，Multivac 只记 ID。
    */
-  private launch(record: ProjectTerminal, session: 'new' | 'resume'): TerminalPreset {
+  private launch(record: ProjectTerminal, session: 'new' | 'resume', codexLaunch?: CodexLaunch): TerminalPreset {
     const { preset } = record;
     if (!agentSessionTrackable(preset)) return preset;
     if (preset.kind === 'claude') {
@@ -182,23 +194,26 @@ export class TerminalService {
       return { ...preset, argv: [...sessionArgs, ...preset.argv] };
     }
     if (preset.kind !== 'codex' || !record.agentSessionId) return preset;
-    const remote = this.codexEndpoint ? ['--remote', this.codexEndpoint] : [];
+    const remote = codexLaunch ? ['--remote', codexLaunch.endpoint] : [];
+    if (codexLaunch?.activity) remote.push('--remote-auth-token-env', CODEX_RELAY_KEY_ENV);
     return { ...preset, argv: ['resume', record.agentSessionId, ...remote, ...preset.argv] };
   }
-  private start(record: ProjectTerminal, size: TerminalSize, session: 'new' | 'resume'): ProjectTerminal {
+  private start(record: ProjectTerminal, size: TerminalSize, session: 'new' | 'resume', codexLaunch?: CodexLaunch): ProjectTerminal {
     let activity: ClaudeActivity | undefined;
     try {
-      let preset = this.launch(record, session);
+      const report: ReportAgentActivity = (id, state) => this.updateAgentActivity(record.terminalId, record.instanceId, id, state);
+      codexLaunch?.bind?.(report);
+      let preset = this.launch(record, session, codexLaunch);
       // 已指定 settings 或参数分隔符时，保留用户的启动语义。
       if (preset.kind === 'claude' && record.agentSessionId && !preset.argv.some(arg => arg === '--' || arg === '--settings' || arg.startsWith('--settings='))) {
-        activity = this.claudeActivity?.(record.agentSessionId, (id, state) => this.updateAgentActivity(record.terminalId, record.instanceId, id, state));
+        activity = this.claudeActivity?.(record.agentSessionId, report);
         if (activity) preset = { ...preset, argv: ['--settings', activity.settings, ...preset.argv] };
       }
       let process: TerminalProcess | undefined;
       const screen = new TerminalScreen(size, { pause: () => process?.pty.pause(), resume: () => process?.pty.resume() });
-      try { process = this.createProcess(record.directory, preset, size); }
+      try { process = this.createProcess(record.directory, preset, size, codexLaunch?.activity?.key); }
       catch (error) { screen.dispose(); throw error; }
-      const runtime: TerminalRuntime = { terminalId: record.terminalId, process, screen, owner: null, listeners: new Set(), ...(activity ? { claudeActivity: activity } : {}) };
+      const runtime: TerminalRuntime = { terminalId: record.terminalId, process, screen, owner: null, listeners: new Set(), ...(activity ? { claudeActivity: activity } : {}), ...(codexLaunch?.activity ? { codexActivity: codexLaunch.activity } : {}) };
       this.runtimes.set(record.instanceId, runtime);
       process.onOutput = data => {
         try { screen.output(data); } catch { void this.end(record.terminalId, record.instanceId, 'user-ended'); }
@@ -255,6 +270,7 @@ export class TerminalService {
     runtime.claudeActivity?.close();
     runtime.screen.resumeForStop();
     this.save({ ...record, status: 'stopping' });
+    runtime.codexActivity?.close();
     runtime.stopping = (async () => {
       const stopped = await runtime.process.stop();
       await runtime.screen.drain();
@@ -282,13 +298,14 @@ export class TerminalService {
     const record = this.get(id);
     if (record.preset.kind === 'codex' && agentSessionTrackable(record.preset) && this.codexThreads) {
       this.assert(record, instance, 'reopen');
-      const sessionId = await this.codexSession(this.originalDirectory(record), record.title, mode === 'resume' ? record.agentSessionId ?? null : null);
-      return this.reopen(id, instance, size, mode, sessionId ?? undefined);
+      const launch = await this.codexSession(this.originalDirectory(record), record.title, mode === 'resume' ? record.agentSessionId ?? null : null);
+      try { return this.reopen(id, instance, size, mode, launch); }
+      catch (error) { launch?.activity?.close(); throw error; }
     }
     return this.reopen(id, instance, size, mode);
   }
   /** 重开：用原目录与原命令创建新实例；coding agent 默认接回记录的会话，new 时开始新会话。 */
-  reopen(id: string, instance: string, size: TerminalSize, mode: 'resume' | 'new' = 'resume', codexSessionId?: string) {
+  reopen(id: string, instance: string, size: TerminalSize, mode: 'resume' | 'new' = 'resume', codexLaunch?: CodexLaunch) {
     if (this.closing) throw new TerminalError(409, '终端服务正在退出。');
     const record = this.get(id); this.assert(record, instance, 'reopen'); this.originalDirectory(record);
     this.release(instance);
@@ -298,10 +315,10 @@ export class TerminalService {
     // 新会话：Claude Code 换新 ID；Codex 使用刚在 app-server 中创建的会话（不可用时为空，开始未跟踪的新会话）。
     const agentSessionId = !trackable ? null
       : record.preset.kind === 'claude' ? (resume ? record.agentSessionId ?? null : randomUUID())
-        : codexSessionId ?? (resume ? record.agentSessionId ?? null : null);
+        : codexLaunch?.sessionId ?? (resume ? record.agentSessionId ?? null : null);
     const next = { ...record, instanceId: randomUUID(), status: 'starting' as const, closedAt: null, instanceStartedAt: now, lastActivityAt: now, unread: false, notificationCount: 0, agentSessionId };
     if (!this.repository.replace(next, instance)) throw new TerminalError(409, '终端实例已变更。');
-    return this.start(next, size, resume ? 'resume' : 'new');
+    return this.start(next, size, resume ? 'resume' : 'new', codexLaunch);
   }
   private release(instance: string) {
     this.screenPages.invalidate(instance);

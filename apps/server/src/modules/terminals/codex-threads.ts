@@ -1,3 +1,7 @@
+import type { ReportAgentActivity } from './claude-activity.js';
+
+export interface CodexTerminalActivity { endpoint: string; key: string; close(): void }
+
 /**
  * Codex 会话端口：由 Multivac 管理的 Codex app-server 创建会话，并提供终端连接地址。
  *
@@ -9,6 +13,8 @@ export interface CodexThreads {
   endpoint(): Promise<string>;
   /** 在 app-server 中创建持久会话并命名；命名会让会话立即写入磁盘，未发消息也能按 ID 打开。 */
   createThread(cwd: string, name: string): Promise<string>;
+  /** 通过当前终端连接核对线程身份，并在控制连接上只读查询状态。 */
+  observeTerminal?(endpoint: string, threadId: string, report: ReportAgentActivity): Promise<CodexTerminalActivity>;
   /** 停止 Multivac 启动的 app-server。 */
   close(): Promise<void>;
 }
