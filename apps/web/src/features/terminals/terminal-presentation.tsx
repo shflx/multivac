@@ -1,5 +1,5 @@
 import { Command, SquareTerminal } from 'lucide-react';
-import { terminalIsActive, type ProjectTerminal, type TerminalExit, type TerminalPreset } from '@multivac/contracts';
+import { terminalIsActive, type ProjectTerminal, type TerminalAgentActivity, type TerminalExit, type TerminalPreset } from '@multivac/contracts';
 import { joinCommandLine } from './command-line.js';
 
 export const PRESET_LABELS: Record<TerminalPreset['kind'], string> = {
@@ -18,6 +18,15 @@ export function TerminalBadge({ preset }: { preset: TerminalPreset }) {
       {preset.kind === 'claude' ? 'CC' : preset.kind === 'codex' ? 'Cx' : preset.kind === 'custom' ? <Command /> : <SquareTerminal />}
     </span>
   );
+}
+
+const ACTIVITY_LABELS: Record<TerminalAgentActivity, string> = {
+  processing: '处理中', waiting: '等待你操作', idle: '空闲', unknown: '状态未知',
+};
+
+export function TerminalActivityBadge({ activity }: { activity: TerminalAgentActivity | undefined }) {
+  if (!activity) return null;
+  return <span className="terminal-activity" data-activity={activity}>{ACTIVITY_LABELS[activity]}</span>;
 }
 
 /** coding agent 终端（Claude Code、Codex）名称后的小标识；其他终端不显示。 */

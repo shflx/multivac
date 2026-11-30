@@ -1,5 +1,5 @@
 import { useTerminals } from '../terminals/terminals-provider.js';
-import { railStatus, PRESET_LABELS, TerminalBadge } from '../terminals/terminal-presentation.js';
+import { railStatus, PRESET_LABELS, TerminalActivityBadge, TerminalBadge } from '../terminals/terminal-presentation.js';
 import { terminalAction } from '../../data/terminal-api.js';
 import { Archive, Bell, Check, Clock3, Columns2, Command, Folder, FolderInput, FolderOpen, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject, type ReactNode, type MouseEvent } from 'react';
@@ -225,6 +225,7 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                     <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={terminal.title} title={`${terminal.title} · ${PRESET_LABELS[terminal.preset.kind]}${logical ? ` · ${ownerName}` : ''}`} onClick={() => props.onOpenTerminal(id, terminal.terminalId)}>
                       {/* 左侧不放图标：终端以等宽标题和右侧预设徽标与会话区分。 */}
                       <span className="nav-label rail-terminal-title">{terminal.title}</span>
+                      <TerminalActivityBadge activity={terminal.agentActivity} />
                       {logical && <small className="nav-label rail-owner" title={ownerName}>{ownerName}</small>}
                       <TerminalBadge preset={terminal.preset} />
                       {terminal.notificationCount > 0 && <span className="rail-terminal-bell" title={`终端发出了 ${terminal.notificationCount} 次通知`} aria-label="终端发出了通知"><Bell /></span>}

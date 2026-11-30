@@ -95,3 +95,7 @@
 .workspace-rail .rail-item .terminal-badge { width: 18px; height: 16px; flex: 0 0 18px; font-size: 9px; }
 .workspace-rail .rail-item .terminal-badge svg { width: 11px !important; height: 11px !important; }
 .workspace-rail .rail-item.ended .terminal-badge { opacity: .6; }
+
+.terminal-activity { flex-shrink: 0; white-space: nowrap; font-size: 11px; color: var(--n-600); }
+.terminal-activity[data-activity="waiting"] { color: var(--warn); font-weight: 650; }
+.terminal-activity[data-activity="processing"] { color: var(--accent); }

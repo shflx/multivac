@@ -1,7 +1,7 @@
-import { terminalWorkspaceId, type TerminalPreset } from '@multivac/contracts';
+import { terminalWorkspaceId, type ProjectTerminal } from '@multivac/contracts';
 import { Search, X, ListTodo, type LucideIcon } from 'lucide-react';
 import { useTerminals } from '../features/terminals/terminals-provider.js';
-import { PRESET_LABELS, TerminalBadge } from '../features/terminals/terminal-presentation.js';
+import { PRESET_LABELS, railStatus, TerminalActivityBadge, TerminalBadge } from '../features/terminals/terminal-presentation.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useWorkspaceSessions, useWorkspaces } from '../features/workspace/workspace-sessions-provider.js';
@@ -21,7 +21,7 @@ import { recentJumpItems, searchJumpItems } from './jump-search.js';
  */
 interface JumpItem {
   id: string; label: string; hint: string; detail: string; group: string; groupId: string; current: boolean; activity?: number;
-  progressHint?: string; icon?: LucideIcon; keywords?: readonly string[]; sessionId?: string; preset?: TerminalPreset; run: () => void;
+  progressHint?: string; icon?: LucideIcon; keywords?: readonly string[]; sessionId?: string; terminal?: ProjectTerminal; run: () => void;
 }
 
 export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClose, onTask }: {
@@ -57,7 +57,7 @@ export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClos
   const terminalItems: JumpItem[] = !onTerminal ? [] : groups.flatMap((group) => terminals
     .filter((terminal) => terminalWorkspaceId(terminal) === group.workspaceId && !terminal.closedAt)
     .map((terminal) => ({
-      id: `terminal:${terminal.terminalId}`, label: terminal.title, hint: group.name, detail: '', preset: terminal.preset,
+      id: `terminal:${terminal.terminalId}`, label: terminal.title, hint: group.name, detail: '', terminal,
       group: group.name, groupId: group.workspaceId, activity: Date.parse(terminal.lastActivityAt),
       current: panel === 'workspace' && view?.workspaceId === group.workspaceId && view.terminalId === terminal.terminalId,
       keywords: ['终端', PRESET_LABELS[terminal.preset.kind], terminal.preset.kind, group.name],
@@ -145,12 +145,17 @@ function QuickPalette({ items, recent, title, scope, error, onClose }: { items: 
             {Icon && <span className="palette-icon"><Icon /></span>}
             <span className="palette-text">
               <span className="palette-item-label">
-                <span className="palette-title"><strong className={item.preset ? 'palette-terminal-title' : undefined}><Highlight text={item.label} query={query} /></strong>{item.current && <em className="palette-current">当前</em>}</span>
+                <span className="palette-title"><strong className={item.terminal ? 'palette-terminal-title' : undefined}><Highlight text={item.label} query={query} /></strong>{item.current && <em className="palette-current">当前</em>}</span>
                 {context && <small><Highlight text={context} query={query} /></small>}
               </span>
               {item.progressHint && <small className="palette-progress" ref={position === index ? selectedHintRef : undefined}>{item.progressHint}</small>}
             </span>
-            <span className="palette-meta">{item.sessionId && <SessionStatusBadge sessionId={item.sessionId} />}{item.preset && <TerminalBadge preset={item.preset} />}</span>
+            <span className="palette-meta">{item.sessionId && <SessionStatusBadge sessionId={item.sessionId} />}{item.terminal && <>
+              <TerminalActivityBadge activity={item.terminal.agentActivity} />
+              {item.terminal.unread && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
+              {railStatus(item.terminal) && <span className="rail-terminal-alert" title={railStatus(item.terminal)} aria-label={railStatus(item.terminal)} role="img" />}
+              <TerminalBadge preset={item.terminal.preset} />
+            </>}</span>
           </button>
         </li>;
       })}

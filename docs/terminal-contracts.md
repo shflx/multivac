@@ -10,6 +10,8 @@ PTY、HTTP/WebSocket 与独立界面已接入。使用方式、固定依赖和�
 
 状态为 `starting`、`running`、`stopping`、`stop-unconfirmed`、`exited`、`failed`。关闭是独立的 `closedAt` 标记，不替代进程停止核对。只有 `exited` 或 `failed` 才能标记关闭；`stop-unconfirmed` 仍占用运行实例，禁止重开。
 
+运行中的 Claude Code 或 Codex 终端提供 `agentActivity`，取值为 `processing`、`waiting`、`idle` 或 `unknown`。活动只保存在当前实例内存，通过列表、详情与 `terminal.changed` 同步。来源必须匹配当前 `terminalId`、`instanceId` 和已核对的 CLI 会话 ID。身份冲突或信号不可用时返回 `unknown`。退出和重开会清除上一实例的活动。
+
 退出记录分别保存 code、signal、reason、occurredAt 和对应 instanceId。只有 reason 为 `process-exit`、code 为 0 且 signal 为 null 才表示正常成功。用户结束、项目移除、目录移除、服务退出、Multivac 重启和启动失败分别保留原因。
 
 仓储更新按 expectedInstanceId 比较，旧实例回调无法改写重开后的记录。重开保持 terminalId、项目、原目录、原命令，创建新的 instanceId；创建时间保留，instanceStartedAt 更新，可保留上一实例的 lastExit 供查看。终态必须携带属于当前实例的退出记录。`endInterrupted()` 只把遗留活动元数据改为 exited / multivac-restarted，清除未读与通知，无 PID 操作；服务启动由 TerminalService 调用。

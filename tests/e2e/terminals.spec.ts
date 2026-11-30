@@ -197,3 +197,63 @@ test('终端创建卡：长目录不撑出卡片，命令解析错误保留输�
   await page.screenshot({ path: info.outputPath('terminal-create-invalid-command.png') });
   await page.keyboard.press('Escape'); await expect(dialog).toBeHidden();
 });
+
+test('侧栏和快速跳转同步显示 CLI 活动，并可用方向键进入等待操作的终端', async ({ page, request }) => {
+  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  await resetE2eState(request);
+  const practice = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '活动验证' } });
+  const { project } = await practice.json();
+  const post = (path: string, data: unknown) => request.post(`${fakeApiRoot}/api/terminals${path}`, { headers: { origin: fakeApiRoot }, data });
+  const create = async (title: string): Promise<ProjectTerminal> => {
+    const response = await post('', { workspaceId: project.projectId, title, preset: { kind: 'blank' }, size: { cols: 80, rows: 24 } });
+    expect(response.ok()).toBe(true);
+    return (await response.json()).terminal;
+  };
+  const claude = await create('活动终端 Claude');
+  const codex = await create('活动终端 Codex');
+  let current: ProjectTerminal['agentActivity'] = 'processing';
+  const readStatuses = async (browserPage: Page) => browserPage.route('**/api/terminals/list', async route => {
+    const { workspaceId } = route.request().postDataJSON() as { workspaceId: string };
+    const terminals = workspaceId === project.projectId ? [
+      { ...claude, preset: { kind: 'claude', argv: [] }, agentActivity: current },
+      { ...codex, preset: { kind: 'codex', argv: [] }, agentActivity: 'idle' },
+    ] : [];
+    await route.fulfill({ json: { terminals } });
+  });
+  const row = (browserPage: Page, t: ProjectTerminal) => browserPage.locator(`.rail-item[data-terminal-id="${t.terminalId}"]`).first();
+  const palette = page.getByRole('dialog', { name: '快速跳转' });
+  const target = palette.getByRole('option', { name: /活动终端 Claude/ });
+  const openRail = async (browserPage: Page) => {
+    await browserPage.goto('/'); await expect(browserPage.getByRole('button', { name: '快捷键' })).toBeVisible(); await openPanel(browserPage, 'workspace'); await ensureWorkspaceRail(browserPage);
+    const group = browserPage.locator(`.workspace-rail [data-workspace-id="${project.projectId}"]`);
+    await expect(group).toBeVisible();
+    if (!(await row(browserPage, claude).isVisible())) await group.locator('.rail-folder-toggle').click();
+  };
+  try {
+    await readStatuses(page);
+    await openRail(page);
+    await expect(row(page, claude).locator('.terminal-activity')).toHaveText('处理中');
+    await expect(row(page, codex).locator('.terminal-activity')).toHaveText('空闲');
+    await page.keyboard.press('ControlOrMeta+K');
+    await palette.getByRole('combobox').fill('活动终端');
+    await expect(target).toContainText('处理中');
+    current = 'waiting';
+    const renamed = await request.patch(`${fakeApiRoot}/api/terminals/${claude.terminalId}`, { headers: { origin: fakeApiRoot }, data: { title: claude.title } });
+    expect(renamed.ok()).toBe(true);
+    await expect(target).toContainText('等待你操作');
+    await expect(row(page, claude).locator('.terminal-activity')).toHaveText('等待你操作');
+    const second = await page.context().newPage();
+    await readStatuses(second); await openRail(second);
+    await expect(row(second, claude).locator('.terminal-activity')).toHaveText('等待你操作');
+    await second.reload(); await expect(second.getByRole('button', { name: '快捷键' })).toBeVisible(); await openPanel(second, 'workspace'); await ensureWorkspaceRail(second);
+    await expect(row(second, claude).locator('.terminal-activity')).toHaveText('等待你操作');
+    await second.close();
+    if (await target.getAttribute('aria-selected') === 'true') await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(target).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
+    await expect(page.locator(`.terminal-view[data-terminal-id="${claude.terminalId}"]`)).toHaveAttribute('data-connection', 'connected');
+  } finally {
+    for (const t of [claude, codex]) await post(`/${t.terminalId}/end`, { instanceId: t.instanceId });
+  }
+});
