@@ -71,7 +71,12 @@ export const TerminalStatusSchema = Type.Union([
 ]);
 export type TerminalStatus = Type.Static<typeof TerminalStatusSchema>;
 
-/** SQLite 仅保存这份元数据。无 PID、连接、正文、画面、输入或 ACK 水位。 */
+export const TerminalAgentActivitySchema = Type.Union([
+  Type.Literal('processing'), Type.Literal('waiting'), Type.Literal('idle'), Type.Literal('unknown'),
+]);
+export type TerminalAgentActivity = Type.Static<typeof TerminalAgentActivitySchema>;
+
+/** 终端元数据及当前进程的可选活动状态。 */
 export const ProjectTerminalSchema = Type.Object({
   terminalId: Id, projectId: Type.Union([ProjectIdSchema, Type.Null()]), instanceId: Id, title: Title,
   directory: Type.String({ minLength: 1, maxLength: 4096, pattern: '^/[^\u0000]*$' }),
@@ -86,6 +91,8 @@ export const ProjectTerminalSchema = Type.Object({
    * 其他预设与自带会话参数的命令为 null（旧记录可缺省）。
    */
   agentSessionId: Type.Optional(Type.Union([Uuid, Type.Null()])),
+  /** 由服务器实时提供，不随终端记录持久化。 */
+  agentActivity: Type.Optional(TerminalAgentActivitySchema),
 }, { additionalProperties: false });
 export type ProjectTerminal = Type.Static<typeof ProjectTerminalSchema>;
 export const TerminalResponseSchema = Type.Object({ terminal: ProjectTerminalSchema }, { additionalProperties: false });

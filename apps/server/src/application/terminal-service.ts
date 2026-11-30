@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { canonicalRuntimePath } from '../runtime-config.js';
-import { DEFAULT_WORKSPACE_ID, agentSessionTrackable, terminalIsActive, terminalWorkspaceId, type CreateTerminal, type Project, type ProjectTerminal, type TerminalPreset, type TerminalExit, type TerminalSize } from '@multivac/contracts';
+import { DEFAULT_WORKSPACE_ID, agentSessionTrackable, terminalIsActive, terminalWorkspaceId, type CreateTerminal, type Project, type ProjectTerminal, type TerminalAgentActivity, type TerminalPreset, type TerminalExit, type TerminalSize } from '@multivac/contracts';
 import { assertTerminalOperation, selectTerminalDirectory, type TerminalRepository } from '../modules/terminals/terminal-record.js';
 import { TerminalScreen } from '../modules/terminals/terminal-screen.js';
 import type { CodexThreads } from '../modules/terminals/codex-threads.js';
@@ -16,6 +16,7 @@ export type TerminalRuntimeEvent = { type: 'output'; data: Buffer; from: number;
   | { type: 'exit'; exit: TerminalExit };
 export interface TerminalRuntime {
   terminalId: string;
+  agentActivity?: TerminalAgentActivity;
   process: TerminalProcess; screen: TerminalScreen; owner: string | null;
   listeners: Set<(event: TerminalRuntimeEvent) => void>;
   endReason?: TerminalExit['reason'];
@@ -47,12 +48,28 @@ export class TerminalService {
       }
     });
   }
-  get(id: string): ProjectTerminal { const record = this.repository.get(id); if (!record) throw new TerminalError(404, '终端不存在。'); return record; }
+  get(id: string): ProjectTerminal { const record = this.repository.get(id); if (!record) throw new TerminalError(404, '终端不存在。'); return this.withActivity(record); }
   list(workspaceId: string, includeClosed = false) {
     if (workspaceId !== DEFAULT_WORKSPACE_ID) this.requireProject(workspaceId);
-    return this.repository.list(workspaceId, includeClosed);
+    return this.repository.list(workspaceId, includeClosed).map(record => this.withActivity(record));
   }
   runtime(id: string): TerminalRuntime | undefined { return this.runtimes.get(this.get(id).instanceId); }
+  private withActivity(record: ProjectTerminal): ProjectTerminal {
+    if (record.status !== 'running' || (record.preset.kind !== 'claude' && record.preset.kind !== 'codex')) return record;
+    return { ...record, agentActivity: this.runtimes.get(record.instanceId)?.agentActivity ?? 'unknown' };
+  }
+  /** 仅接收本机适配器的事件，迟到的旧实例事件不影响当前活动。 */
+  updateAgentActivity(id: string, instanceId: string, sessionId: string | null, activity: TerminalAgentActivity): void {
+    const record = this.repository.get(id);
+    const runtime = this.runtimes.get(instanceId);
+    if (!record || record.instanceId !== instanceId || record.status !== 'running' || !runtime || runtime.terminalId !== id) return;
+    if (record.preset.kind !== 'claude' && record.preset.kind !== 'codex') return;
+    const next = sessionId && sessionId === record.agentSessionId ? activity : 'unknown';
+    if ((runtime.agentActivity ?? 'unknown') === next) return;
+    runtime.agentActivity = next;
+    this.events.publish({ type: 'terminal.changed', workspaceId: terminalWorkspaceId(record) });
+  }
+
   /** 模型读取不标记已读，不附着窗口，也不改变拥有者、尺寸或 PTY 流控。 */
   async readScreen(id: string, cursor?: string) {
     const record = this.get(id);
@@ -75,8 +92,9 @@ export class TerminalService {
     return page;
   }
   private save(record: ProjectTerminal): ProjectTerminal {
-    if (!this.repository.replace(record, record.instanceId)) throw new TerminalError(409, '终端实例已变更。');
-    this.events.publish({ type: 'terminal.changed', workspaceId: terminalWorkspaceId(record) }); return record;
+    const { agentActivity: _, ...metadata } = record;
+    if (!this.repository.replace(metadata, record.instanceId)) throw new TerminalError(409, '终端实例已变更。');
+    this.events.publish({ type: 'terminal.changed', workspaceId: terminalWorkspaceId(record) }); return this.withActivity(metadata);
   }
   private requireProject(id: string): Project {
     try { const project = this.project(id); if (project) return project; } catch { /* 统一映射不存在的项目。 */ }

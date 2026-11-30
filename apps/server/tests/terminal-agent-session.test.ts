@@ -150,3 +150,23 @@ test('Codex：参数带子命令时不创建会话也不改写命令', async () 
     assert.deepEqual(f.launched.at(-1), { kind: 'codex', argv: ['resume', '--last'] });
   } finally { await f.close(); }
 });
+
+test('活动状态通过列表和详情共享，且仅适用于匹配的当前终端实例与会话', async () => {
+  const f = fixture();
+  try {
+    const t = f.service.create({ projectId: f.project.projectId, preset: { kind: 'claude', argv: [] }, size });
+    assert.equal(t.agentActivity, 'unknown');
+    f.service.updateAgentActivity(t.terminalId, t.instanceId, t.agentSessionId!, 'waiting');
+    assert.equal(f.service.get(t.terminalId).agentActivity, 'waiting');
+    assert.equal(f.service.list(f.project.projectId)[0]!.agentActivity, 'waiting');
+    f.service.rename(t.terminalId, '更新名称');
+    assert.equal(f.store.terminals.get(t.terminalId)!.agentActivity, undefined);
+    f.service.updateAgentActivity(t.terminalId, t.instanceId, 'other-session', 'idle');
+    assert.equal(f.service.get(t.terminalId).agentActivity, 'unknown');
+    assert.equal((await f.service.end(t.terminalId, t.instanceId)).agentActivity, undefined);
+    const reopened = f.service.reopen(t.terminalId, t.instanceId, size);
+    f.service.updateAgentActivity(t.terminalId, reopened.instanceId, t.agentSessionId!, 'idle');
+    f.service.updateAgentActivity(t.terminalId, t.instanceId, t.agentSessionId!, 'waiting');
+    assert.equal(f.service.get(t.terminalId).agentActivity, 'idle');
+  } finally { await f.close(); }
+});
