@@ -1,7 +1,7 @@
 import { useTerminals } from '../terminals/terminals-provider.js';
 import { railStatus, PRESET_LABELS, TerminalBadge } from '../terminals/terminal-presentation.js';
 import { terminalAction } from '../../data/terminal-api.js';
-import { Archive, Bell, Check, Clock3, ChevronDown, ChevronRight, Columns2, Command, Folder, FolderInput, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
+import { Archive, Bell, Check, Clock3, Columns2, Command, Folder, FolderInput, FolderOpen, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { normalizeWorkspaceSessionTitle, terminalIsActive, terminalWorkspaceId, TERMINAL_TITLE_MAX_LENGTH, WORKSPACE_SESSION_TITLE_MAX_LENGTH, RECENT_WORKSPACE_ID, recentSessions, type ProjectTerminal, type TerminalPreset, type Workspace, type WorkspaceSession } from '@multivac/contracts';
@@ -37,6 +37,27 @@ export interface WorkspaceRailProps {
   children: ReactNode;
 }
 
+const RAIL_COLLAPSED_STORAGE_KEY = 'multivac.rail-collapsed';
+
+function readCollapsedWorkspaces(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCollapsedWorkspaces(ids: readonly string[]): void {
+  try {
+    window.localStorage.setItem(RAIL_COLLAPSED_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // 隐私模式或存储不可用时静默忽略。
+  }
+}
+
 /** 更新只重渲染这个宿主，避免反过来触发现场组件发布导航的循环。 */
 export function WorkspaceRailHost({ controllerRef }: { controllerRef: RefObject<WorkspaceRailController | null> }) {
   const [props, setProps] = useState<WorkspaceRailProps | null>(null);
@@ -60,7 +81,22 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
   const terminalMenuRef = useRef<HTMLDivElement>(null);
   const { sessions, rename, archive } = useWorkspaceSessions();
   const confirm = useConfirm();
-  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [collapsed, setCollapsed] = useState<string[]>(readCollapsedWorkspaces);
+  const toggleCollapsed = (id: string) => {
+    setCollapsed((current) => {
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+      writeCollapsedWorkspaces(next);
+      return next;
+    });
+  };
+  const expandWorkspace = (id: string) => {
+    setCollapsed((current) => {
+      if (!current.includes(id)) return current;
+      const next = current.filter((item) => item !== id);
+      writeCollapsedWorkspaces(next);
+      return next;
+    });
+  };
   const [creatingProject, setCreatingProject] = useState(false);
   const [menu, setMenu] = useState<{ key: string; session: WorkspaceSession; top: number; left: number; trigger: HTMLElement } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -155,15 +191,12 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
         const open = !collapsed.includes(id);
         return <section className="rail-group" key={id} data-workspace-id={id}>
           <div className={`rail-folder${current ? ' active' : ''}`}>
-            <button type="button" className="rail-folder-toggle" onMouseDown={focusWithoutScrolling} aria-current={current ? 'true' : undefined} aria-expanded={open} onClick={() => {
-              if (!current) props.onSwitch(id);
-              else setCollapsed((value) => open ? [...value, id] : value.filter((item) => item !== id));
-            }}>
-              <span className="rail-folder-icon">{logical ? <Clock3 /> : <Folder />}<span>{open ? <ChevronDown /> : <ChevronRight />}</span></span>
+            <button type="button" className="rail-folder-toggle" onMouseDown={(event) => { if (event.button === 0) event.preventDefault(); }} aria-current={current ? 'true' : undefined} aria-expanded={open} onClick={() => toggleCollapsed(id)}>
+              <span className="rail-folder-icon">{logical ? <Clock3 aria-hidden="true" /> : open ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />}</span>
               <span className="nav-label">{workspace.name}</span>{logical && <small>{props.recentDays} 天</small>}
             </button>
             {!logical && <button type="button" className="icon-button" aria-label={terminals.available ? `在「${workspace.name}」新建会话或终端` : `在「${workspace.name}」新建会话`} title={terminals.available ? '新建会话或终端' : '新建会话'} aria-haspopup={terminals.available ? 'menu' : undefined} aria-expanded={terminals.available ? createMenu?.workspaceId === id : undefined} onClick={(event) => {
-              if (!terminals.available) { props.onCreate(id); return; }
+              if (!terminals.available) { expandWorkspace(id); props.onCreate(id); return; }
               const trigger = event.currentTarget;
               setCreateMenu(createMenu?.workspaceId === id ? null : { workspaceId: id, trigger, ...anchored(trigger, 300) });
             }}><Plus /></button>}
@@ -267,9 +300,9 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
       {(() => {
         const workspace = props.workspaces.find((item) => item.workspaceId === createMenu.workspaceId);
         if (!workspace) return null;
-        const pick = (kind: TerminalPreset['kind']) => { setCreateMenu(null); props.onSwitch(workspace.workspaceId); terminals.create(workspace, kind); };
+        const pick = (kind: TerminalPreset['kind']) => { setCreateMenu(null); expandWorkspace(workspace.workspaceId); props.onSwitch(workspace.workspaceId); terminals.create(workspace, kind); };
         return <>
-          <button type="button" role="menuitem" autoFocus onClick={() => { setCreateMenu(null); props.onCreate(workspace.workspaceId); }}>
+          <button type="button" role="menuitem" autoFocus onClick={() => { setCreateMenu(null); expandWorkspace(workspace.workspaceId); props.onCreate(workspace.workspaceId); }}>
             <span className="rail-create-icon"><MessageSquare /></span><span><strong>会话</strong><small>由 Multivac 管控的对话与执行</small></span>
           </button>
           <hr />

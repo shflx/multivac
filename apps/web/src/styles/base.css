@@ -7085,14 +7085,13 @@ svg {
 .workspace-rail { display: flex; flex-direction: column; width: 240px; flex: 0 0 240px; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
 .rail-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; padding: 12px 8px; }
 .rail-group + .rail-group { margin-top: 10px; }
-.rail-folder { display: flex; align-items: center; min-height: 30px; color: var(--faint); font-size: var(--t-xs); font-weight: 600; }
+.rail-folder { display: flex; align-items: center; min-height: 30px; border-radius: var(--r-md); color: var(--faint); font-size: var(--t-xs); font-weight: 600; transition: background-color 120ms ease, color 120ms ease; }
+.rail-folder:hover { background: var(--n-100); color: var(--ink); }
 .rail-folder.active { color: var(--ink); }
-.rail-folder-toggle { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; border: 0; background: transparent; color: inherit; text-align: left; padding: 5px 8px; font: inherit; cursor: pointer; }
-.rail-folder-icon { position: relative; display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: 0 0 14px; }
-.rail-folder-icon > span { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; }
+.rail-folder-toggle { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; text-align: left; padding: 5px 8px; font: inherit; cursor: pointer; }
+.rail-folder-icon { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: 0 0 14px; color: var(--faint); transition: color 120ms ease; }
 .rail-folder-icon svg { width: 14px; height: 14px; }
-.rail-folder-toggle:hover .rail-folder-icon > svg { visibility: hidden; }
-.rail-folder-toggle:hover .rail-folder-icon > span { display: flex; }
+.rail-folder:hover .rail-folder-icon { color: var(--muted); }
 .workspace-rail svg, .rail-menu svg { width: 16px; height: 16px; flex-shrink: 0; }
 .nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* 网格列须限定为容器宽度，否则长标题会撑宽整列，省略号失效并被侧栏边缘硬裁。 */
