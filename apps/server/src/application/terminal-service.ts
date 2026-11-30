@@ -4,6 +4,7 @@ import { canonicalRuntimePath } from '../runtime-config.js';
 import { DEFAULT_WORKSPACE_ID, agentSessionTrackable, terminalIsActive, terminalWorkspaceId, type CreateTerminal, type Project, type ProjectTerminal, type TerminalAgentActivity, type TerminalPreset, type TerminalExit, type TerminalSize } from '@multivac/contracts';
 import { assertTerminalOperation, selectTerminalDirectory, type TerminalRepository } from '../modules/terminals/terminal-record.js';
 import { TerminalScreen } from '../modules/terminals/terminal-screen.js';
+import type { ClaudeActivity, ClaudeActivityFactory } from '../modules/terminals/claude-activity.js';
 import type { CodexThreads } from '../modules/terminals/codex-threads.js';
 import type { TerminalProcess, TerminalProcessFactory } from '../modules/terminals/terminal-process.js';
 import { TerminalScreenPages, TerminalScreenReadError } from './terminal-screen-pages.js';
@@ -17,6 +18,7 @@ export type TerminalRuntimeEvent = { type: 'output'; data: Buffer; from: number;
 export interface TerminalRuntime {
   terminalId: string;
   agentActivity?: TerminalAgentActivity;
+  claudeActivity?: ClaudeActivity;
   process: TerminalProcess; screen: TerminalScreen; owner: string | null;
   listeners: Set<(event: TerminalRuntimeEvent) => void>;
   endReason?: TerminalExit['reason'];
@@ -38,7 +40,7 @@ export class TerminalService {
   /** 当前 Codex app-server 的终端连接地址；不可用时为 null，Codex 以普通方式启动。 */
   private codexEndpoint: string | null = null;
   /** codexThreads 缺省时不跟踪 Codex 会话（Claude Code 的会话 ID 由 Multivac 生成，不依赖它）。 */
-  constructor(readonly repository: TerminalRepository, private readonly project: (id: string) => Project, private readonly events: WorkbenchEvents, private readonly createProcess: TerminalProcessFactory, private readonly codexThreads?: CodexThreads, private readonly dailyDirectory?: string) {
+  constructor(readonly repository: TerminalRepository, private readonly project: (id: string) => Project, private readonly events: WorkbenchEvents, private readonly createProcess: TerminalProcessFactory, private readonly codexThreads?: CodexThreads, private readonly dailyDirectory?: string, private readonly claudeActivity?: ClaudeActivityFactory) {
     repository.endInterrupted(new Date().toISOString());
     this.unsubscribe = events.subscribe(event => {
       if (event.type !== 'workspace.changed' || !event.workspace.project) return;
@@ -184,12 +186,19 @@ export class TerminalService {
     return { ...preset, argv: ['resume', record.agentSessionId, ...remote, ...preset.argv] };
   }
   private start(record: ProjectTerminal, size: TerminalSize, session: 'new' | 'resume'): ProjectTerminal {
+    let activity: ClaudeActivity | undefined;
     try {
+      let preset = this.launch(record, session);
+      // 已指定 settings 或参数分隔符时，保留用户的启动语义。
+      if (preset.kind === 'claude' && record.agentSessionId && !preset.argv.some(arg => arg === '--' || arg === '--settings' || arg.startsWith('--settings='))) {
+        activity = this.claudeActivity?.(record.agentSessionId, (id, state) => this.updateAgentActivity(record.terminalId, record.instanceId, id, state));
+        if (activity) preset = { ...preset, argv: ['--settings', activity.settings, ...preset.argv] };
+      }
       let process: TerminalProcess | undefined;
       const screen = new TerminalScreen(size, { pause: () => process?.pty.pause(), resume: () => process?.pty.resume() });
-      try { process = this.createProcess(record.directory, this.launch(record, session), size); }
+      try { process = this.createProcess(record.directory, preset, size); }
       catch (error) { screen.dispose(); throw error; }
-      const runtime: TerminalRuntime = { terminalId: record.terminalId, process, screen, owner: null, listeners: new Set() };
+      const runtime: TerminalRuntime = { terminalId: record.terminalId, process, screen, owner: null, listeners: new Set(), ...(activity ? { claudeActivity: activity } : {}) };
       this.runtimes.set(record.instanceId, runtime);
       process.onOutput = data => {
         try { screen.output(data); } catch { void this.end(record.terminalId, record.instanceId, 'user-ended'); }
@@ -221,6 +230,7 @@ export class TerminalService {
       };
       return this.save({ ...record, status: 'running' });
     } catch (error) {
+      activity?.close();
       const failed = this.save({ ...record, status: 'failed', lastExit: { instanceId: record.instanceId, code: null, signal: null, reason: 'spawn-failed', occurredAt: new Date().toISOString() } });
       throw new TerminalError(400, `终端启动失败：${error instanceof Error ? error.message : String(error)}（${failed.title}）`);
     }
@@ -242,6 +252,7 @@ export class TerminalService {
     if (runtime.stopping) return runtime.stopping;
     this.screenPages.invalidate(instance);
     runtime.endReason = reason;
+    runtime.claudeActivity?.close();
     runtime.screen.resumeForStop();
     this.save({ ...record, status: 'stopping' });
     runtime.stopping = (async () => {

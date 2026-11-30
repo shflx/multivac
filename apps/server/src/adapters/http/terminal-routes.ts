@@ -152,6 +152,7 @@ export function attachTerminalWebSockets(server: Server, service: TerminalServic
           else if (message.type === 'read') service.read(id, state.instanceId);
           else if (message.type === 'input') {
             if (service.get(id).status !== 'running') throw new Error('终端进程已结束或正在停止。');
+            runtime.claudeActivity?.input(message.data);
             runtime.process.pty.write(message.data);
           }
           else if (message.type === 'resize' || message.type === 'takeover') {
