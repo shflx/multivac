@@ -25,6 +25,7 @@ import type {
   CoordinatorInternalToolInvocation,
   CoordinatorInternalTools,
 } from '../../modules/sessions/coordinator-adapter.js';
+import { McpCallFailure } from '../../modules/mcp/call-failure.js';
 import type { ProjectService } from '../project-service.js';
 import type { TaskService } from '../task-service.js';
 import type { HumanRequestService } from '../human-request-service.js';
@@ -45,7 +46,7 @@ export interface InternalToolServices {
   scheduleInputs?: Pick<import('../schedule-input-service.js').ScheduleInputService, 'ask'>;
   web?: Pick<import('../web-access-service.js').WebAccessService, 'search' | 'fetch'>;
   mcpManagement?: Pick<import('../mcp-management-service.js').McpManagementService, 'list' | 'detail'> & { receipt(sessionId: string, proposalId: string): unknown };
-  mcp?: Pick<import('../mcp-execution-service.js').McpExecutionService, 'list' | 'invoke'>;
+  mcp?: Pick<import('../mcp-execution-service.js').McpExecutionService, 'list' | 'invoke' | 'replay'>;
   notes?: Pick<import('../notes-service.js').NotesService, 'list' | 'get' | 'create' | 'update' | 'operation'>;
   reminders?: Pick<import('../reminder-service.js').ReminderService, 'context' | 'get' | 'page' | 'create' | 'update' | 'cancel' | 'reconcile'>;
   readingPages?: Pick<import('../reading-service.js').ReadingService, 'readAdjacentPage'>;
@@ -152,6 +153,8 @@ export interface InternalToolCallContext<K extends InternalToolCapability = neve
   services: BoundToolServices<K>;
   /** 本轮的中止信号；停止本轮时中止，长时间的操作应随之结束。 */
   signal: AbortSignal;
+  /** 读取已有 MCP 调用，不允许发起新操作。 */
+  replayMcp?: true;
 }
 
 /**
@@ -333,14 +336,18 @@ export class InternalToolService implements CoordinatorInternalTools {
   validate(toolName: string, args: unknown): { ok: true; value: unknown } | { ok: false; reason: string } {
     const tool = this.tools.get(toolName);
     if (!tool) return { ok: false, reason: `没有名为 ${toolName} 的内部工具，调用没有执行。` };
-    return validateInternalToolArguments(toolName, tool.parameters, args);
+    const checked = validateInternalToolArguments(toolName, tool.parameters, args);
+    if (!checked.ok && toolName === 'call_mcp_tool')
+      return { ok: false, reason: new McpCallFailure('invalid-config', 'validation', 'not-sent').message };
+    return checked;
   }
 
   async invoke(invocation: CoordinatorInternalToolInvocation, signal: AbortSignal): Promise<InternalToolOutcome> {
     const checked = this.validate(invocation.toolName, invocation.args);
     if (!checked.ok) return checked;
     const tool = this.tools.get(invocation.toolName)!;
-    if (signal.aborted) return { ok: false, reason: '本轮已停止，调用没有执行。' };
+    const isMcpCall = tool.name === 'call_mcp_tool';
+    if (signal.aborted && !isMcpCall) return { ok: false, reason: '本轮已停止，调用没有执行。' };
 
     const commandId = internalToolCommandId(invocation.assistantSessionId, invocation.toolCallId);
     const turn = this.options.currentTurn(invocation.assistantSessionId);
@@ -394,6 +401,7 @@ export class InternalToolService implements CoordinatorInternalTools {
       });
     } catch {
       // 账本写不进去就不执行：没有记录的副作用无法在重放时识别。
+      if (isMcpCall) return { ok: false, reason: new McpCallFailure('ledger-unavailable', 'registration', 'not-sent').message };
       return { ok: false, reason: `${assistantToolDisplayName(tool.name)}没有执行：调用记录无法保存，请稍后重试。` };
     }
     if (!begun.inserted) {
@@ -401,7 +409,14 @@ export class InternalToolService implements CoordinatorInternalTools {
       if (begun.record.toolName === tool.name && begun.record.argumentsFingerprint === fingerprint) {
         const running = this.inFlight.get(commandId);
         if (running) return running;
+        if (isMcpCall) {
+          const prior = begun.record.outcome;
+          // 已有结构化失败保留原阶段。旧回执或成功回执只读 MCP 账本，重新核对交付资格。
+          if (prior?.ok === false && prior.reason.startsWith('{"errorCode":')) return prior;
+          return (await this.execute(tool, checked.value, { ...context, replayMcp: true })).outcome;
+        }
       }
+      if (isMcpCall) return { ok: false, reason: new McpCallFailure('conflict', 'replay', 'result-unknown').message };
       return replayedOutcome(begun.record, tool.name, fingerprint);
     }
 

@@ -3,6 +3,7 @@ import { McpAuthorizationService, type McpOperationPolicy } from './mcp-authoriz
 import { McpConnections } from '../modules/mcp/connections.js';
 import { McpRules, type McpRuleContext } from '../modules/mcp/rules.js';
 import { McpError, mcpCanonical, mcpFingerprint, type McpRepository } from '../modules/mcp/mcp.js';
+import { McpCallFailure, mcpCallErrorCode, type McpCallStage } from '../modules/mcp/call-failure.js';
 import { validateMcpArguments } from '../modules/mcp/arguments.js';
 
 export interface McpExecutionHost {
@@ -74,7 +75,7 @@ export class McpExecutionService implements McpOperationPolicy {
     args = structuredClone(args);
     const id = mcpFingerprint([sessionId, toolCallId]), fingerprint = mcpFingerprint({ commandId, capabilityId, args }), old = this.pending.get(id);
     if (old) {
-      if (old.fingerprint !== fingerprint) return Promise.reject(new McpError('conflict', '同一在途 MCP 调用的参数不一致。'));
+      if (old.fingerprint !== fingerprint) return Promise.reject(new McpCallFailure('conflict', 'replay', 'result-unknown'));
       return old.promise;
     }
     const controller = new AbortController();
@@ -83,63 +84,121 @@ export class McpExecutionService implements McpOperationPolicy {
     return promise;
   }
   private async perform(sessionId: string, commandId: string | null, toolCallId: string, capabilityId: string, args: Record<string, McpJson>, signal: AbortSignal): Promise<McpCall> {
-    const capability = commandId ? this.turns.get(this.key(sessionId, commandId))?.find(value => value.capabilityId === capabilityId) : null;
-    if (!capability) throw new McpError('identity-changed', '该 MCP 工具未在本轮发送时开放，请重新发送并查询能力。');
-    const identity = { ...capability.identity, toolCallId }, callId = mcpFingerprint([sessionId, toolCallId]), fingerprint = mcpFingerprint(args);
-    const old = this.repository.get('call', callId);
-    if (old) {
-      if (old.argumentsFingerprint !== fingerprint || mcpCanonical(old.identity) !== mcpCanonical(identity)) throw new McpError('conflict', '同一 MCP 调用的参数或身份不一致。');
-      return old;
-    }
-    if (signal.aborted) throw new McpError('cancelled', '本轮已停止，MCP 调用尚未执行。');
-    // 建连仅使用用户已选择的账号与宿主隔离；不调用第三方工具，不扩大路径、网络或派生进程权限。
-    this.assertSnapshot(identity, this.effectsForCall(identity) ?? []);
-    validateMcpArguments(capability.tool.inputSchema, args);
-    await this.ensureConnection(capability, signal);
-    const request = await this.authorizations.request(identity, args);
-    let call: McpCall = { callId, revision: 1, identity, argumentsFingerprint: fingerprint, authorizationId: request.requestId,
-      state: 'prepared', errorCode: null, startedAt: null, finishedAt: null, resultRef: null, resultText: null };
-    this.save(call, 0);
-    const controller = new AbortController();
-    const abort = () => { controller.abort(); const current = this.repository.get('call', callId)!;
-      if (current.state === 'running') this.save({ ...current, revision: current.revision + 1, state: 'cancel-requested' }, current.revision); };
-    signal.addEventListener('abort', abort, { once: true }); if (signal.aborted) abort();
+    let stage: McpCallStage = 'validation';
+    let call: McpCall | null = null;
     let leased = false, outputBytes = 0;
+    const controller = new AbortController();
+    const abort = () => {
+      controller.abort();
+      if (call?.state !== 'running') return;
+      const cancelled = { ...call, revision: call.revision + 1, state: 'cancel-requested' as const };
+      try { this.save(cancelled, call.revision); call = cancelled; } catch { /* 仍按已进入发送处理。 */ }
+    };
     try {
+      const capability = commandId ? this.turns.get(this.key(sessionId, commandId))?.find(value => value.capabilityId === capabilityId) : null;
+      const callId = mcpFingerprint([sessionId, toolCallId]), fingerprint = mcpFingerprint(args);
+      stage = 'registration';
+      const old = this.repository.get('call', callId);
+      if (old) return await this.readReplay(old, commandId, capability, fingerprint, signal);
+      if (signal.aborted) throw new McpError('cancelled', '本轮已停止。');
+      stage = 'validation';
+      if (!capability) throw new McpError('identity-changed', 'MCP 本轮能力不存在。');
+      const identity = { ...capability.identity, toolCallId };
+      this.assertSnapshot(identity, this.effectsForCall(identity) ?? []);
+      validateMcpArguments(capability.tool.inputSchema, args);
+      // 建连只使用用户已选择的账号与宿主隔离，尚未发送 tools/call。
+      stage = 'connection';
+      await this.ensureConnection(capability, signal);
+      stage = 'authorization';
+      const request = await this.authorizations.request(identity, args);
+      stage = 'registration';
+      const prepared: McpCall = { callId, revision: 1, identity, argumentsFingerprint: fingerprint, authorizationId: request.requestId,
+        state: 'prepared', errorCode: null, startedAt: null, finishedAt: null, resultRef: null, resultText: null };
+      this.save(prepared, 0);
+      call = prepared;
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
+      stage = 'authorization';
       const decision = await this.authorizations.wait(request.requestId, controller.signal);
-      if (decision.status !== 'allowed' || controller.signal.aborted) throw new McpError('authorization-invalid', `MCP 许可已${decision.status}，未执行。`);
+      if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
+      if (decision.status !== 'allowed') throw new McpError('authorization-invalid', '本次许可未生效。');
+      stage = 'pre-send';
       await this.authorizations.authorize(request.requestId, identity, args);
-      if (controller.signal.aborted) throw new McpError('cancelled', 'MCP 调用尚未执行，已取消。');
+      if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
       const redact = await this.host.redactor(identity.accountId, identity.accountRevision);
       const result = await this.connection(capability).client.rpc('tools/call', { name: capability.tool.name, arguments: args }, controller.signal, () => {
-        // 凭据和传输准备可能等待；真正发送前同步复核并登记，拒绝仍属于未开始。
+        // 凭据和传输准备可能等待，真正发送前同步复核并记录发送意图。
         this.authorizations.assertAuthorized(request.requestId, identity, args);
         this.assertSnapshot(identity, this.classified(identity));
-        if (controller.signal.aborted) throw new McpError('cancelled', 'MCP 调用尚未发送，已取消。');
-        this.host.lease(sessionId, 'starting', callId, Buffer.byteLength(mcpCanonical(args))); leased = true;
-        call = { ...call, revision: call.revision + 1, state: 'running', startedAt: this.now() }; this.save(call, call.revision - 1);
+        if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
+        this.host.lease(sessionId, 'starting', callId, Buffer.byteLength(mcpCanonical(args)));
+        leased = true;
+        const running: McpCall = { ...prepared, revision: prepared.revision + 1, state: 'running', startedAt: this.now() };
+        this.save(running, prepared.revision);
+        call = running;
+        stage = 'response';
       });
+      stage = 'result-recording';
       const normalized = this.result(result, capability.tool); outputBytes = Buffer.byteLength(normalized.text);
       const text = redact(normalized.text).slice(0, 16000);
-      const current = this.repository.get('call', callId)!;
-      call = { ...current, revision: current.revision + 1, state: normalized.error ? 'failed' : 'succeeded', errorCode: normalized.error ? 'connection-failed' : null,
-        resultText: text, resultRef: callId, finishedAt: this.now() }; this.save(call, current.revision);
-      // 在途撤销不能声称远端停止；结果已入账，但失效身份不得把内容再交给模型。
-      await this.authorizations.authorize(request.requestId, identity, args);
-      if (controller.signal.aborted) throw new McpError('cancelled', '调用已结束，本轮已停止；结果保留供用户核对。');
-      return call;
-    } catch (error) {
-      const current = this.repository.get('call', callId)!;
-      if (current.state === 'prepared' || current.state === 'running' || current.state === 'cancel-requested') {
-        const state = current.state === 'prepared' ? 'cancelled' : 'unknown';
-        call = { ...current, revision: current.revision + 1, state, errorCode: state === 'unknown' ? 'result-unknown' : error instanceof McpError ? error.code : 'connection-failed', finishedAt: this.now() };
-        this.save(call, current.revision);
+      const completed: McpCall = { ...call, revision: call.revision + 1, state: normalized.error ? 'failed' : 'succeeded',
+        errorCode: normalized.error ? 'connection-failed' : null, resultText: text, resultRef: callId, finishedAt: this.now() };
+      this.save(completed, call.revision);
+      call = completed;
+      stage = 'delivery';
+      if (leased) {
+        leased = false;
+        this.host.lease(sessionId, 'settled', callId, outputBytes);
       }
-      throw error instanceof McpError ? error : new McpError('result-unknown', 'MCP 结果待核对，请勿自动重试。');
+      // 按原身份复核后才交付，撤销许可时只留下账本结果。
+      await this.authorizations.authorize(request.requestId, identity, args);
+      if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
+      return completed;
+    } catch (error) {
+      if (error instanceof McpCallFailure) throw error;
+      const requestState = call?.resultRef ? 'result-recorded' : call?.startedAt ? 'result-unknown' : 'not-sent';
+      const fallback = stage === 'delivery' || stage === 'result-recording' ? 'result-unknown' : 'connection-failed';
+      const errorCode = mcpCallErrorCode(error, fallback);
+      if (call && !call.resultRef) {
+        const state = call.startedAt ? 'unknown' : 'cancelled';
+        try { this.save({ ...call, revision: call.revision + 1, state, errorCode, finishedAt: this.now() }, call.revision); }
+        catch { /* 原始记录仍用于恢复，不覆盖本次失败阶段。 */ }
+      }
+      throw new McpCallFailure(stage === 'registration' && !(error instanceof McpError) ? 'ledger-unavailable' : errorCode, stage, requestState, call?.callId);
     } finally {
       signal.removeEventListener('abort', abort);
-      if (leased) this.host.lease(sessionId, 'settled', callId, outputBytes);
+      if (leased && call) {
+        try { this.host.lease(sessionId, 'settled', call.callId, outputBytes); } catch { /* 保留已经确定的失败回执。 */ }
+      }
     }
+  }
+  /** 外层回执重放只读原调用，并按当轮身份重新核对结果交付。 */
+  async replay(sessionId: string, commandId: string | null, toolCallId: string, capabilityId: string, args: Record<string, McpJson>, signal: AbortSignal): Promise<McpCall> {
+    const callId = mcpFingerprint([sessionId, toolCallId]);
+    let call: McpCall | null;
+    try { call = this.repository.get('call', callId); }
+    catch { throw new McpCallFailure('ledger-unavailable', 'replay', 'result-unknown'); }
+    if (!call) throw new McpCallFailure('result-unknown', 'replay', 'result-unknown');
+    const capability = commandId ? this.turns.get(this.key(sessionId, commandId))?.find(value => value.capabilityId === capabilityId) : null;
+    return this.readReplay(call, commandId, capability, mcpFingerprint(args), signal);
+  }
+  private async readReplay(call: McpCall, commandId: string | null, capability: Capability | null | undefined, fingerprint: string, signal: AbortSignal): Promise<McpCall> {
+    const requestState = call.resultRef ? 'result-recorded' : call.startedAt || ['running', 'cancel-requested', 'unknown'].includes(call.state) ? 'result-unknown' : 'not-sent';
+    if (call.argumentsFingerprint !== fingerprint)
+      throw new McpCallFailure('conflict', 'replay', requestState, call.callId);
+    if (!capability || call.identity.commandId !== commandId || mcpCanonical(call.identity) !== mcpCanonical({ ...capability.identity, toolCallId: call.identity.toolCallId }))
+      throw new McpCallFailure('identity-changed', 'replay', requestState, call.callId);
+    if (!call.resultRef || !call.authorizationId)
+      throw new McpCallFailure(call.errorCode ?? 'result-unknown', 'replay', requestState, call.callId);
+    try {
+      const request = this.authorizations.get(call.authorizationId);
+      this.authorizations.assertAuthorized(call.authorizationId, call.identity, request.arguments);
+      this.assertSnapshot(call.identity, this.classified(call.identity));
+      if (signal.aborted) throw new McpError('cancelled', '本轮已停止。');
+    } catch (error) {
+      throw new McpCallFailure(mcpCallErrorCode(error, 'result-unknown'), 'delivery', 'result-recorded', call.callId);
+    }
+    return call;
   }
   async verify(identity: McpOperationIdentity, _args: Record<string, McpJson>, effects: McpEffect[]): Promise<void> {
     const capability = this.turns.get(this.key(identity.sessionId, identity.commandId))?.find(value => value.identity.toolId === identity.toolId && value.identity.accountId === identity.accountId);
@@ -245,7 +304,10 @@ export class McpExecutionService implements McpOperationPolicy {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new McpError('unsupported-protocol', 'MCP 已返回，但结果格式无效；不要自动重试。');
     const result = value as Record<string, unknown>;
     if (!Array.isArray(result.content)) throw new McpError('unsupported-protocol', 'MCP 已返回，但缺少 content；不要自动重试。');
-    if (tool.outputSchema && !result.isError) validateMcpArguments(tool.outputSchema, result.structuredContent);
+    if (tool.outputSchema && !result.isError) {
+      try { validateMcpArguments(tool.outputSchema, result.structuredContent); }
+      catch { throw new McpError('unsupported-protocol', 'MCP 响应不符合当前输出 Schema。'); }
+    }
     let unsupported = false;
     const parts = result.content.map(item => {
       if (!item || typeof item !== 'object' || item.type !== 'text' || typeof item.text !== 'string') { unsupported = true; return ''; }

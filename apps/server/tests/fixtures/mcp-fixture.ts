@@ -23,7 +23,7 @@ export function mcpFixture() {
     configVersion: mcpFingerprint(transport), enabled: true, removed: false, createdAt: mcpAt, updatedAt: mcpAt };
   const account: McpAccount = { accountId: 'account', serviceId: service.serviceId, revision: 1, label: '测试账号', credentialRef: null,
     auth: 'none', state: 'ready', createdAt: mcpAt, updatedAt: mcpAt };
-  const definition = { name: 'lookup', description: '服务声明为只读的测试工具', inputSchema: { type: 'object' }, outputSchema: null, annotations: { readOnlyHint: true } };
+  const definition = { name: 'lookup', description: '服务声明为只读的测试工具', inputSchema: { type: 'object', properties: { query: { type: 'string' } } }, outputSchema: null, annotations: { readOnlyHint: true } };
   const tool = { ...definition, toolId: mcpToolId(service.serviceId, definition.name), definitionVersion: mcpFingerprint(definition) };
   const directory = { tools: [tool], resources: [], resourceTemplates: [] };
   const catalog: McpCatalog = { ...directory, catalogId: 'catalog', serviceId: service.serviceId, accountId: account.accountId,

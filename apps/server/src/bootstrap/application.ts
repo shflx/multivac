@@ -473,7 +473,11 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       const preview = proposal.preview as { commandId: string };
       return { proposal, connection: mcpManagement.connectResult(preview.commandId) };
     } },
-    mcp: { list: (id, command) => mcp.list(id, command), invoke: (id, command, toolCall, capability, args, signal) => mcp.invoke(id, command, toolCall, capability, args, signal) },
+    mcp: {
+      list: (id, command) => mcp.list(id, command),
+      invoke: (id, command, toolCall, capability, args, signal) => mcp.invoke(id, command, toolCall, capability, args, signal),
+      replay: (id, command, toolCall, capability, args, signal) => mcp.replay(id, command, toolCall, capability, args, signal),
+    },
     gitRead: { read: (id, input, signal) => gitRead.read(id, input, signal) },
     skills: { catalog: context=>skills.catalog(context),context: id=>skills.context(id) },
     reading: readingService,

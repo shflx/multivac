@@ -62,7 +62,84 @@ test('MCP 公共工具经 Pi 工具桥与 Fake harness 注入，原调用等待�
     assert.equal((await fakePending).ok, true);
     assert.equal(f.sent.filter(value => value.method === 'tools/call').length, 2);
     assert.deepEqual(f.leases, ['starting', 'settled', 'starting', 'settled']);
+    f.mcp.authorizations.revoke('user-revoke-pi', allowed.requestId, allowed.revision);
+    await assert.rejects(call.execute('pi-call', args, signal(), undefined, undefined as never), /result-recorded/u);
+    assert.equal(f.sent.filter(value => value.method === 'tools/call').length, 2);
   } finally { fake.dispose(); ledger.close(); await f.dispose(); }
+});
+
+test('Pi 收到脱敏的 MCP 失败阶段和发送事实，重放只核对原调用', async (t) => {
+  const f = await mcpExecutionFixture(), ledger = new SqliteAssistantStore(':memory:');
+  t.after(async () => { ledger.close(); await f.dispose(); });
+  ledger.sessions.insertIfAbsent({ sessionId: 'session', title: 'MCP 失败回传', kind: 'work', workspaceId: ledger.sessions.listAll()[0]!.workspaceId,
+    createdAt: new Date().toISOString(), workingDirectory: { kind: 'session-temp', path: '/workspace' } });
+  f.classify(); f.mcp.prepare('session', 'command');
+  const capabilityId = f.mcp.list('session', 'command')[0]!.capabilityId;
+  const tools = new InternalToolService({ tools: MCP_EXECUTION_TOOLS, services: testToolServices({ mcp: f.mcp }), calls: ledger.internalToolCalls,
+    currentTurn: () => ({ commandId: 'command', windowId: null }) });
+  const pi = createPiInternalToolSet('session', tools).definitions.find(value => value.name === 'call_mcp_tool')!;
+  const execute = (id: string, args: Record<string, unknown> = {}) => pi.execute(id, { capabilityId, arguments: args }, signal(), undefined, undefined as never);
+  const failures = (expected: { errorCode: string; stage: string; requestState: string }, id?: string) => (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.doesNotMatch(error.message, /fixture-secret|实际结果|稍后重试/u);
+    const { errorCode, stage, requestState, callId, nextStep } = JSON.parse(error.message);
+    assert.deepEqual({ errorCode, stage, requestState }, expected);
+    assert.equal(callId, id ? mcpFingerprint(['session', id]) : undefined);
+    if (requestState !== 'not-sent') assert.match(nextStep, /核对原调用/u);
+    return true;
+  };
+  const count = () => f.sent.filter(message => message.method === 'tools/call').length;
+  const decide = async (id: string, decision: 'once' | 'deny') => {
+    const find = () => f.mcp.authorizations.all().find(value => value.identity.toolCallId === id);
+    await until(() => !!find());
+    const request = find()!;
+    return f.mcp.authorizations.decide(request.requestId, request.revision, decision, `decision-${id}`);
+  };
+
+  const invalid = failures({ errorCode: 'invalid-config', stage: 'validation', requestState: 'not-sent' });
+  assert.throws(() => pi.prepareArguments!({ capabilityId: 'invalid' }), invalid);
+  await assert.rejects(execute('invalid-schema', { query: 3 }), invalid);
+  assert.equal(f.mcp.authorizations.all().length, 0);
+
+  const denied = assert.rejects(execute('denied'), failures({ errorCode: 'authorization-invalid', stage: 'authorization', requestState: 'not-sent' }, 'denied'));
+  await decide('denied', 'deny'); await denied;
+
+  const redactor = f.host.redactor;
+  f.host.redactor = async () => { throw new McpError('credential-unavailable', 'fixture-secret'); };
+  const credential = assert.rejects(execute('credential'), failures({ errorCode: 'credential-unavailable', stage: 'pre-send', requestState: 'not-sent' }, 'credential'));
+  await decide('credential', 'once'); await credential;
+  f.host.redactor = redactor;
+  assert.equal(count(), 0);
+
+  // 许可在工具响应已经持久化后撤销，Pi 只得到交付失败信息。
+  const originalLease = f.host.lease;
+  f.host.lease = (...args) => {
+    if (args[1] === 'settled') {
+      const request = f.mcp.authorizations.all().find(value => value.identity.toolCallId === 'delivery')!;
+      assert.equal(f.repository.get('call', mcpFingerprint(['session', 'delivery']))?.state, 'succeeded');
+      f.mcp.authorizations.revoke('revoke-after-result', request.requestId, request.revision);
+    }
+    return originalLease(...args);
+  };
+  const delivery = failures({ errorCode: 'authorization-invalid', stage: 'delivery', requestState: 'result-recorded' }, 'delivery');
+  const blocked = assert.rejects(execute('delivery'), delivery);
+  await decide('delivery', 'once'); await blocked;
+  f.host.lease = originalLease;
+  await assert.rejects(execute('delivery'), delivery);
+  assert.equal(count(), 1);
+
+  f.state.hang = true;
+  // 快进客户端真实超时计时器，无需等待默认的 15 秒。
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const timeout = failures({ errorCode: 'timeout', stage: 'response', requestState: 'result-unknown' }, 'timeout');
+  const unknown = assert.rejects(execute('timeout'), timeout);
+  await decide('timeout', 'once'); await until(() => count() === 2);
+  t.mock.timers.tick(15_000);
+  await unknown;
+  t.mock.timers.reset();
+  await assert.rejects(execute('timeout'), timeout);
+  assert.equal(f.repository.get('call', mcpFingerprint(['session', 'timeout']))?.state, 'unknown');
+  assert.equal(count(), 2);
 });
 
 test('MCP 受限宿主不能把未分类工具纳入候选或首次许可', async () => {
@@ -89,7 +166,7 @@ test('MCP 私有读取等待期间规则收紧时，在实际发送前拒绝且�
     f.host.redactor = async () => { reading = true; await new Promise<void>(resolve => { release = resolve; }); return text => text; };
     const capability = f.mcp.list('session', 'command')[0]!;
     const pending = f.mcp.invoke('session', 'command', 'deferred', capability.capabilityId, {}, signal());
-    const rejected = assert.rejects(pending, /规则|停用/u);
+    const rejected = assert.rejects(pending, { stage: 'pre-send', requestState: 'not-sent' });
     await until(() => f.mcp.authorizations.all().length === 1);
     const request = f.mcp.authorizations.all()[0]!;
     await f.mcp.authorizations.decide(request.requestId, request.revision, 'once', 'allow-deferred');
@@ -116,7 +193,7 @@ test('MCP 并发同身份只执行一次，取消等待不调用工具，取消�
     f.state.hang = true;
     const running = f.mcp.invoke('session', 'command', 'running', capability, {}, signal());
     assert.equal(f.mcp.invoke('session', 'command', 'running', capability, {}, signal()), running);
-    await assert.rejects(f.mcp.invoke('session', 'command', 'running', capability, { different: true }, signal()), /参数不一致/);
+    await assert.rejects(f.mcp.invoke('session', 'command', 'running', capability, { different: true }, signal()), { errorCode: 'conflict' });
     await until(() => f.mcp.authorizations.all().length === 2);
     const request = f.mcp.authorizations.all().find(value => value.identity.toolCallId === 'running')!;
     await f.mcp.authorizations.decide(request.requestId, request.revision, 'once', 'allow-running');
@@ -205,7 +282,7 @@ test('MCP 候选准入与实际调用分开核对，准备快照不授予任务�
     };
     f.mcp.prepare('session', 'queued-command');
     assert.deepEqual(f.mcp.list('session', 'queued-command'), []);
-    await assert.rejects(f.mcp.invoke('session', 'queued-command', 'queued-call', capabilityId, {}, signal()), /尚未运行/);
+    await assert.rejects(f.mcp.invoke('session', 'queued-command', 'queued-call', capabilityId, {}, signal()), { errorCode: 'rule-denied', requestState: 'not-sent' });
     assert.equal(f.sent.some(message => message.method === 'tools/call'), false);
     assert.equal(f.mcp.authorizations.all().length, 0);
   } finally { await f.dispose(); }
