@@ -7585,6 +7585,7 @@ svg {
   .image-preview-nav.next { right: 8px; }
 }
 .chat-content > .message-images { margin: 6px 0; }
+.chat-row.user .message-images { justify-content: flex-end; }
 
 /* 仅扩展命中区域，保留图标外观和布局；紧邻的控件各使用一半间隙。 */
 :is(.message-actions button, .compact-feedback button, .agent-invoke-search button, .terminal-error .icon-button, .conversation-file-action) {
