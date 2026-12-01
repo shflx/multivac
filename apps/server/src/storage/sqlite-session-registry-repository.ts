@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { runInTransaction } from './sqlite-transaction.js';
 import type { NewSessionRecord, SessionOrigin, SessionRecord, SessionRegistryRepository, SessionWorkspaceMove } from '../modules/sessions/session-registry.js';
 import type { CoordinatorModelConfig, WorkingDirectory, WorkspaceSessionKind } from '@multivac/contracts';
-import { COORDINATOR_THINKING_LEVELS, ModelContextWindowSchema, FileQuoteSourceSchema, WorkingDirectorySchema } from '@multivac/contracts';
+import { COORDINATOR_THINKING_LEVELS, ModelContextWindowSchema, FileQuoteSourceSchema, WorkingDirectorySchema, normalizeSessionProgressHint } from '@multivac/contracts';
 import { Check } from 'typebox/value';
 import { Type } from 'typebox';
 
@@ -110,6 +110,7 @@ function initialModelFromColumn(value: string | null): CoordinatorModelConfig | 
 function sessionFromRow(row: SessionRow): SessionRecord {
   const origin = originFromColumn(row.origin_json);
   const initialModel = initialModelFromColumn(row.initial_model_json);
+  const progressHint = row.progress_hint ? normalizeSessionProgressHint(row.progress_hint) : '';
   return {
     sessionId: row.session_id,
     title: row.title,
@@ -119,7 +120,7 @@ function sessionFromRow(row: SessionRow): SessionRecord {
     workspaceId: row.workspace_id,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at ?? row.created_at,
-    ...(row.progress_hint ? { progressHint: row.progress_hint } : {}),
+    ...(progressHint ? { progressHint } : {}),
     archivedAt: row.archived_at,
     parentSessionId: row.parent_session_id,
     originText: origin?.text ?? null,
@@ -143,9 +144,18 @@ export class SqliteSessionRegistryRepository implements SessionRegistryRepositor
     return row ? this.decodeSession(row) : undefined;
   }
 
+  getProgress(sessionId: string): string | undefined {
+    const row = this.database.prepare('SELECT hint FROM assistant_session_progress WHERE session_id = ?')
+      .get(sessionId) as { hint?: string } | undefined;
+    return row?.hint ? normalizeSessionProgressHint(row.hint) : undefined;
+  }
+
   beginProgress(sessionId: string, commandId: string, hint: string): void {
+    // 已有进展总结时保留旧总结，避免用户发“继续”等短消息时瞬间覆盖掉上下文 recap，等本轮摘要完成后再更新。
     this.database.prepare(`INSERT INTO assistant_session_progress (session_id, command_id, hint) VALUES (?, ?, ?)
-      ON CONFLICT(session_id) DO UPDATE SET command_id = excluded.command_id, hint = excluded.hint
+      ON CONFLICT(session_id) DO UPDATE SET
+        command_id = excluded.command_id,
+        hint = CASE WHEN assistant_session_progress.hint != '' THEN assistant_session_progress.hint ELSE excluded.hint END
     `).run(sessionId, commandId, hint);
   }
 

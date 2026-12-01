@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  WORKSPACE_SESSION_PROGRESS_MAX_LENGTH,
+  normalizeSessionProgressHint,
   type AssistantPublicEvent,
   type CoordinatorModelConfig,
 } from '@multivac/contracts';
@@ -8,6 +8,7 @@ import type { CoordinatorHistorySnapshot } from '../modules/sessions/coordinator
 import type { AssistantCommandRepository } from '../modules/sessions/assistant-turn.js';
 
 interface ProgressCache {
+  getProgress?(sessionId: string): string | undefined;
   beginProgress(sessionId: string, commandId: string, hint: string): void;
   updateProgress(sessionId: string, commandId: string, hint: string): boolean;
 }
@@ -33,11 +34,28 @@ interface ProgressTurn {
 
 const PREVIEW_INTERVAL_MS = 20_000;
 const SUMMARY_DEADLINE_MS = 12_000;
+const SUMMARY_INPUT_MAX_LENGTH = 600;
+const RECENT_CONTEXT_MESSAGES = 6;
+const RECENT_CONTEXT_ITEM_MAX_LENGTH = 200;
 
 export function sessionProgressLine(text: string): string {
+  return normalizeSessionProgressHint(text);
+}
+
+/** 传给摘要模型的输入片段：保留足够上下文，但不传超长原文。 */
+function summaryInputLine(text: string, limit = SUMMARY_INPUT_MAX_LENGTH): string {
   const line = text.replace(/\s+/gu, ' ').trim();
-  const limit = WORKSPACE_SESSION_PROGRESS_MAX_LENGTH;
-  return line.length <= limit ? line : `${line.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/u, '')}…`;
+  return line.length <= limit
+    ? line
+    : `${line.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/u, '')}…`;
+}
+
+/** 提取最近几轮对话摘录，帮助摘要模型理解会话整体背景而不局限于最后一句话。 */
+function recentContextLines(history: CoordinatorHistorySnapshot): Array<{ role: string; text: string }> {
+  return history.messages
+    .filter(message => (message.role === 'user' || message.role === 'assistant') && message.text.trim())
+    .slice(-RECENT_CONTEXT_MESSAGES)
+    .map(message => ({ role: message.role, text: summaryInputLine(message.text, RECENT_CONTEXT_ITEM_MAX_LENGTH) }));
 }
 
 /** 只在发送和已提交的运行事件上写缓存。列表读取不会启动摘要或读取会话正文。 */
@@ -50,8 +68,9 @@ export class SessionProgress {
   }
 
   start(sessionId: string, commandId: string, text: string, model?: CoordinatorModelConfig): void {
-    const goal = sessionProgressLine(text) || '处理本轮消息';
-    this.options.cache.beginProgress(sessionId, commandId, goal);
+    const initialHint = sessionProgressLine(text) || '处理本轮消息';
+    const goal = summaryInputLine(text) || '处理本轮消息';
+    this.options.cache.beginProgress(sessionId, commandId, initialHint);
     this.turns.get(sessionId)?.pending?.abort();
     this.turns.set(sessionId, { commandId, goal, ...(model ? { model } : {}), nextPreviewAt: 0, ended: false });
     this.options.changed(sessionId);
@@ -89,7 +108,9 @@ export class SessionProgress {
     turn.pending?.abort();
     const pending = new AbortController();
     turn.pending = pending;
-    void this.refresh(sessionId, turn, pending, history.runtimeSessionId, sessionProgressLine(visible.text), outcome).catch(() => {});
+    const previousSummary = this.options.cache.getProgress?.(sessionId);
+    const recentContext = recentContextLines(history);
+    void this.refresh(sessionId, turn, pending, history.runtimeSessionId, summaryInputLine(visible.text), outcome, previousSummary, recentContext).catch(() => {});
   }
 
   close(): void {
@@ -97,18 +118,34 @@ export class SessionProgress {
     this.turns.clear();
   }
 
-  private async refresh(sessionId: string, turn: ProgressTurn, pending: AbortController, historyId: string, visible: string, outcome: string | null): Promise<void> {
-    let hint = outcome ? visible : '';
+  private async refresh(
+    sessionId: string,
+    turn: ProgressTurn,
+    pending: AbortController,
+    historyId: string,
+    visible: string,
+    outcome: string | null,
+    previousSummary: string | undefined,
+    recentContext: Array<{ role: string; text: string }>,
+  ): Promise<void> {
+    // 不直接把最新回复原文写入进展说明：仅采用摘要器生成的简短总结，失败或不可用时保留已有目标或上一次总结。
+    let hint = '';
     try {
       if (turn.model && this.options.summarize) {
         // 普通问答的最后一个 turn 紧挨结束事件，留出合并窗口，避免连续发两次请求。
         if (!outcome) await delay(500, undefined, { signal: pending.signal, ref: false });
         const signal = AbortSignal.any([pending.signal, AbortSignal.timeout(SUMMARY_DEADLINE_MS)]);
-        const summary = await this.options.summarize(sessionId, historyId, turn.model,
-          JSON.stringify({ goal: turn.goal, visible, outcome: outcome ?? 'running' }), signal);
-        if (!signal.aborted) hint = sessionProgressLine(summary) || hint;
+        const payload: Record<string, unknown> = {
+          ...(previousSummary ? { previousSummary } : {}),
+          ...(recentContext.length ? { recentContext } : {}),
+          goal: turn.goal,
+          visible,
+          outcome: outcome ?? 'running',
+        };
+        const summary = await this.options.summarize(sessionId, historyId, turn.model, JSON.stringify(payload), signal);
+        if (!signal.aborted) hint = sessionProgressLine(summary);
       }
-    } catch { /* 保留可用目标或已记录的结果。 */ }
+    } catch { /* 保留可用目标或已记录的总结。 */ }
     if (pending.signal.aborted || this.turns.get(sessionId) !== turn || turn.pending !== pending) return;
     if (turn.ended) this.turns.delete(sessionId);
     if (hint && this.options.cache.updateProgress(sessionId, turn.commandId, hint)) this.options.changed(sessionId);

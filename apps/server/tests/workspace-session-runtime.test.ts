@@ -339,7 +339,7 @@ test('HTTP 归档后恢复：历史、工作目录与栈式关系不变，恢复
     assert.ok(Date.parse(restored.body.session.lastActivityAt) >= Date.parse(parent.createdAt));
     parent.lastActivityAt = restored.body.session.lastActivityAt;
     // 归档前已完成一轮，恢复后保留这轮的进展提示。
-    parent.progressHint = 'Fake Multivac 已处理当前消息。';
+    parent.progressHint = '顶栏只保留两个入口吗';
     assert.deepEqual(restored.body, { session: parent, trashedDirectory: null });
     assert.deepEqual((await httpJson(port, '/api/sessions/rs-parent/restore', 'POST')).body.session, parent);
     assert.equal(statSync(parent.workingDirectory.path).isDirectory(), true);

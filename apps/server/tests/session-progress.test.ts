@@ -13,7 +13,8 @@ function fixture() {
   let saved: { commandId: string; hint: string } | undefined;
   const progress = new SessionProgress({
     cache: {
-      beginProgress: (_, commandId, hint) => { saved = { commandId, hint }; },
+      getProgress: () => saved?.hint,
+      beginProgress: (_, commandId, hint) => { saved = { commandId, hint: saved?.hint || hint }; },
       updateProgress: (_, commandId, hint) => {
         if (saved?.commandId !== commandId) return false;
         saved.hint = hint;
@@ -49,7 +50,16 @@ test('交接写入目标，可见进展与真实结束依次更新同一轮', as
   event('assistant.turn.ended', 'one');
   await delay(525);
   assert.equal(calls.length, 1);
-  assert.deepEqual(JSON.parse(calls[0]!.text), { goal: '排查模型配置同步失败', visible: '正在核对同步日志', outcome: 'running' });
+  assert.deepEqual(JSON.parse(calls[0]!.text), {
+    previousSummary: '排查模型配置同步失败',
+    recentContext: [
+      { role: 'user', text: '排查模型配置同步失败' },
+      { role: 'assistant', text: '正在核对同步日志' },
+    ],
+    goal: '排查模型配置同步失败',
+    visible: '正在核对同步日志',
+    outcome: 'running',
+  });
   calls[0]!.resolve('核对同步日志');
   await Promise.resolve();
   assert.equal(read(), '核对同步日志');
@@ -61,7 +71,7 @@ test('交接写入目标，可见进展与真实结束依次更新同一轮', as
   assert.equal(read(), '修复模型配置同步失败');
 });
 
-test('新轮拒绝迟到结果，摘要失败时使用本轮可见结果', async t => {
+test('新轮拒绝迟到结果，摘要失败时保留已有目标而不展示回复原文', async t => {
   const { progress, calls, message, event, read } = fixture();
   t.after(() => progress.close());
   progress.start(sessionId, 'old', '旧目标', model);
@@ -70,20 +80,21 @@ test('新轮拒绝迟到结果，摘要失败时使用本轮可见结果', async
   event('assistant.turn.ended', 'old');
   event('assistant.run.succeeded', 'old');
   assert.equal(calls.length, 1);
-  progress.start(sessionId, 'new', '补充日常事项日期测试', model);
+  progress.start(sessionId, 'new', '继续', model);
   assert.equal(calls[0]!.signal.aborted, true);
   calls[0]!.resolve('迟到的旧结果');
   await Promise.resolve();
-  assert.equal(read(), '补充日常事项日期测试');
-  message('user', 'user-new', '补充日常事项日期测试');
-  message('assistant', 'result-new', '已补充日期测试');
+  // 已有总结时，新轮开始保留原总结不被“继续”覆盖。
+  assert.equal(read(), '旧目标');
+  message('user', 'user-new', '继续');
+  message('assistant', 'result-new', '这是一段很长的最新助手回复，不应直接当作会话进展说明展示');
   event('assistant.run.succeeded', 'new');
   calls[1]!.reject(new Error('摘要失败'));
   await Promise.resolve();
-  assert.equal(read(), '已补充日期测试');
+  assert.equal(read(), '旧目标');
   progress.start(sessionId, 'cancelled', '第三轮目标', model);
   message('user', 'user-cancelled', '第三轮目标');
   event('assistant.run.cancelled', 'cancelled');
   assert.equal(calls.length, 2);
-  assert.equal(read(), '第三轮目标');
+  assert.equal(read(), '旧目标');
 });

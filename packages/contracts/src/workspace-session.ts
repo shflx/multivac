@@ -7,8 +7,16 @@ export const DEFAULT_WORKSPACE_ID = 'default';
 /** 默认工作区的名称。 */
 export const DEFAULT_WORKSPACE_NAME = '默认工作区';
 export const WORKSPACE_SESSION_TITLE_MAX_LENGTH = 80;
-export const WORKSPACE_SESSION_PROGRESS_MAX_LENGTH = 1200;
+/** 会话单行 recap 说明的字符上限，适配快速跳转行内中间空闲区域展示。 */
+export const WORKSPACE_SESSION_PROGRESS_MAX_LENGTH = 120;
 export const WORKSPACE_SESSION_BODY_LIMIT_BYTES = 4 * 1024;
+
+/** 会话进展说明归一化：压成单行并限制在简短上限内。 */
+export function normalizeSessionProgressHint(text: string): string {
+  const line = text.replace(/\s+/gu, ' ').trim();
+  const limit = WORKSPACE_SESSION_PROGRESS_MAX_LENGTH;
+  return line.length <= limit ? line : `${line.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/u, '')}…`;
+}
 
 /** 会话 id 由客户端生成并作为新建命令的幂等键，与 commandId 使用相同字符集。 */
 export const WorkspaceSessionIdSchema = Type.String({

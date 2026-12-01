@@ -497,8 +497,8 @@ test('HTTP 归入项目：运行中返回 422，本轮结束后归入，继续�
     const moved = await httpJson(port, '/api/sessions/mv/move-to-project', 'POST', { projectId: project.projectId, moveFiles: true });
     assert.equal(moved.status, 200, JSON.stringify(moved.body));
     assert.deepEqual(moved.body, {
-      // 本轮结束后会生成进展提示，与活动时间一样随运行变化。
-      session: { ...session, lastActivityAt: moved.body.session.lastActivityAt, progressHint: 'Fake Multivac 已处理当前消息。', workspaceId: project.projectId, workingDirectory: { kind: 'project-managed', path: projectDir } },
+      // 本轮结束后会保留简短进展提示，与活动时间一样随运行变化。
+      session: { ...session, lastActivityAt: moved.body.session.lastActivityAt, progressHint: '第一条消息', workspaceId: project.projectId, workingDirectory: { kind: 'project-managed', path: projectDir } },
       files: { moved: 1, skippedTotal: 0, skipped: [] },
       sourceRemoved: true,
       tempRetentionDays: 30,

@@ -1051,8 +1051,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         const messages = sessionTranscripts.readMessages(record.sessionId);
         const user = messages.findLastIndex(message => message.role === 'user');
         if (user < 0) continue;
-        const result = messages.slice(user + 1).findLast(message => message.role === 'assistant' && message.text.trim());
-        const hint = sessionProgressLine(result?.text || messages[user]!.text);
+        // 旧会话补齐取用户本轮目标而非助手回复原文，避免把长回复直接当作说明。
+        const hint = sessionProgressLine(messages[user]!.text);
         if (hint && sessionRegistry.seedProgress(record.sessionId, hint)) publishSessionProgress(record.sessionId);
       } catch { /* 历史暂不可读时保留空提示。 */ }
     }
