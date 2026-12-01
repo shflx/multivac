@@ -137,9 +137,9 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
   </Context.Provider>;
 }
 
-const KINDS: readonly TerminalPreset['kind'][] = ['blank', 'claude', 'codex', 'custom'];
+const KINDS: readonly TerminalPreset['kind'][] = ['blank', 'claude', 'codex', 'antigravity', 'custom'];
 
-/** 创建卡：选择预设与目录；Claude Code、Codex 可追加参数，自定义命令写成一行。 */
+/** 创建卡：选择预设与目录；coding agent 预设可追加参数，自定义命令写成一行。 */
 function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCreated }: {
   workspace: Workspace; initialKind: TerminalPreset['kind']; initialError: string; onCancel(): void; onCreated(record: ProjectTerminal): void;
 }) {
@@ -202,8 +202,8 @@ function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCr
           </div>}
           <label className="terminal-save"><input type="checkbox" checked={savePreset} onChange={event => setSavePreset(event.target.checked)} />保存为常用命令</label>
         </dd></div>}
-        {(kind === 'claude' || kind === 'codex') && <div><dt>参数</dt><dd>
-          <input aria-label="终端参数" value={command} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={kind === 'codex' ? '可选，例如 resume' : '可选，例如 --model sonnet'} onChange={event => setCommand(event.target.value)} />
+        {(kind === 'claude' || kind === 'codex' || kind === 'antigravity') && <div><dt>参数</dt><dd>
+          <input aria-label="终端参数" value={command} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={kind === 'codex' ? '可选，例如 resume' : kind === 'antigravity' ? '可选，例如 --continue' : '可选，例如 --model sonnet'} onChange={event => setCommand(event.target.value)} />
         </dd></div>}
         {directories.length === 1 && <div><dt>目录</dt><dd><code className="terminal-creation-path" title={directory}>{directory}</code></dd></div>}
       </dl>

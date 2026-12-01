@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Check } from 'typebox/value';
 import {
   CreateTerminalSchema, TerminalClientMessageSchema, TerminalServerMessageSchema, TerminalSizeSchema,
-  TerminalCommandPresetsSchema, ProjectTerminalSchema, terminalExitedSuccessfully, ListTerminalsSchema, GetTerminalSchema,
+  TerminalCommandPresetsSchema, ProjectTerminalSchema, terminalExitedSuccessfully, ListTerminalsSchema, GetTerminalSchema, TerminalPresetSchema, agentSessionTrackable,
 } from '../src/index.js';
 
 test('终端：尺寸、预设及创建参数严格校验', () => {
@@ -47,4 +47,14 @@ test('终端：退出码 0 且存在信号不表示成功；持久化元数据�
   const record = { terminalId: 't', projectId: 'p', instanceId: 'i', title: '终端', directory: '/project', preset: { kind: 'blank' }, status: 'starting', lastExit: null, createdAt: 'now', instanceStartedAt: 'now', lastActivityAt: 'now', closedAt: null, unread: false, notificationCount: 0 };
   assert.ok(Check(ProjectTerminalSchema, record));
   for (const field of ['output', 'pid', 'snapshot', 'watermark', 'connectionId', 'taskId']) assert.equal(Check(ProjectTerminalSchema, { ...record, [field]: 'forbidden' }), false);
+});
+
+test('Antigravity 仅跟踪由 Multivac 启动的交互会话', () => {
+  const preset = (argv: string[]) => ({ kind: 'antigravity' as const, argv });
+  assert.ok(Check(TerminalPresetSchema, preset(['--model', 'model-name'])));
+  assert.equal(Check(TerminalPresetSchema, { kind: 'antigravity' }), false);
+  for (const argv of [[], ['--model', 'model-name'], ['--model=model-name']]) assert.equal(agentSessionTrackable(preset(argv)), true);
+  for (const arg of ['--conversation', '--conversation=id', '-c', '-cid', '--continue', '-p', '-phello', '--print', '--prompt=hello', '--settings={}', 'acp', 'plugin', 'mcp', '--help', '--version', '--']) {
+    assert.equal(agentSessionTrackable(preset([arg])), false, arg);
+  }
 });

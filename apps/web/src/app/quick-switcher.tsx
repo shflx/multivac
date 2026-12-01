@@ -60,7 +60,7 @@ export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClos
       id: `terminal:${terminal.terminalId}`, label: terminal.title, hint: group.name, detail: '', terminal,
       group: group.name, groupId: group.workspaceId, activity: Date.parse(terminal.lastActivityAt),
       current: panel === 'workspace' && view?.workspaceId === group.workspaceId && view.terminalId === terminal.terminalId,
-      keywords: ['终端', PRESET_LABELS[terminal.preset.kind], terminal.preset.kind, group.name],
+      keywords: ['终端', PRESET_LABELS[terminal.preset.kind], terminal.preset.kind, ...(terminal.preset.kind === 'antigravity' ? ['agy'] : []), group.name],
       run: () => onTerminal(group.workspaceId, terminal.terminalId),
     })));
   const taskItems: JumpItem[] = onTask ? tasks.map((task) => ({

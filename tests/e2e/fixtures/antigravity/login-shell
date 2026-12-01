@@ -1,0 +1,6 @@
+#!/bin/sh
+# 固定测试 PATH，避免登录配置切换到机器上安装的 agy。
+[ "$#" -eq 4 ] && [ "$1" = -l ] && [ "$2" = -i ] && [ "$3" = -c ] || exit 2
+PATH="${0%/*}:/usr/bin:/bin"
+export PATH
+exec /bin/sh -c "$4"

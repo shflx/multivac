@@ -13,7 +13,8 @@ export function terminalEnvironment(source: NodeJS.ProcessEnv): Record<string, s
 export function shellQuote(text: string): string { return `'${text.replaceAll("'", "'\\''")}'`; }
 export function terminalCommand(preset: TerminalPreset): string | null {
   if (preset.kind === 'blank') return null;
-  return ['exec', ...[preset.kind === 'custom' ? preset.executable : preset.kind, ...preset.argv].map(shellQuote)].join(' ');
+  const executable = preset.kind === 'custom' ? preset.executable : preset.kind === 'antigravity' ? 'agy' : preset.kind;
+  return ['exec', ...[executable, ...preset.argv].map(shellQuote)].join(' ');
 }
 interface ProcessIdentity { pid: number; ppid: number; pgid: number; sessionReference: string; born: string; state: string }
 async function processTable(): Promise<ProcessIdentity[]> {

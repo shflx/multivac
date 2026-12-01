@@ -33,6 +33,7 @@ export const TerminalPresetSchema = Type.Union([
   Type.Object({ kind: Type.Literal('blank') }, { additionalProperties: false }),
   Type.Object({ kind: Type.Literal('claude'), argv: Argv }, { additionalProperties: false }),
   Type.Object({ kind: Type.Literal('codex'), argv: Argv }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal('antigravity'), argv: Argv }, { additionalProperties: false }),
   Type.Object({
     kind: Type.Literal('custom'),
     executable: Type.String({ minLength: 1, maxLength: 4096, pattern: '^[^\u0000]*\\S[^\u0000]*$' }),
@@ -161,9 +162,16 @@ const CLAUDE_SESSION_FLAGS = new Set(['--resume', '-r', '--continue', '-c', '--s
 /** Codex 参数中出现子命令（恢复、分叉、非交互执行、管理命令等）时不跟踪会话。 */
 const CODEX_SUBCOMMANDS = new Set(['resume', 'fork', 'exec', 'e', 'review', 'apply', 'a', 'login', 'logout', 'mcp', 'mcp-server', 'app-server', 'completion', 'sandbox', 'debug', 'cloud', 'features', 'agents', 'archive', 'unarchive', 'delete', 'queue', 'remote-control', 'migrate-rollouts', 'help']);
 
+/** agy 自带会话、settings 或非交互/管理模式时，保留用户的启动参数，不注入 statusline。 */
+const ANTIGRAVITY_UNTRACKED = new Set([
+  '--conversation', '-c', '--continue', '-p', '--print', '--prompt', '--settings',
+  '--help', '-h', '--version', '-v', '-V', 'acp', 'plugin', 'mcp', 'help',
+]);
+
 /** 是否由 Multivac 跟踪这个终端里 coding agent 的会话 ID，以便重开时接回同一会话。 */
 export function agentSessionTrackable(preset: TerminalPreset): boolean {
   if (preset.kind === 'claude') return !preset.argv.some(arg => CLAUDE_SESSION_FLAGS.has(arg.split('=')[0]!));
   if (preset.kind === 'codex') return !preset.argv.some(arg => arg === '--' || ['--remote', '--remote-auth-token-env'].includes(arg.split('=')[0]!) || CODEX_SUBCOMMANDS.has(arg));
+  if (preset.kind === 'antigravity') return !preset.argv.some(arg => arg === '--' || ANTIGRAVITY_UNTRACKED.has(arg.split('=')[0]!) || /^-[^\s-]*[cp]/u.test(arg));
   return false;
 }

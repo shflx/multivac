@@ -313,6 +313,7 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
           <button type="button" role="menuitem" onClick={() => pick('blank')}><TerminalBadge preset={{ kind: 'blank' }} /><span><strong>空白终端</strong><small>登录 shell</small></span></button>
           <button type="button" role="menuitem" onClick={() => pick('claude')}><TerminalBadge preset={{ kind: 'claude', argv: [] }} /><span><strong>Claude Code</strong><small>运行 claude</small></span></button>
           <button type="button" role="menuitem" onClick={() => pick('codex')}><TerminalBadge preset={{ kind: 'codex', argv: [] }} /><span><strong>Codex</strong><small>运行 codex</small></span></button>
+          <button type="button" role="menuitem" onClick={() => pick('antigravity')}><TerminalBadge preset={{ kind: 'antigravity', argv: [] }} /><span><strong>Antigravity</strong><small>运行 agy</small></span></button>
           <button type="button" role="menuitem" onClick={() => pick('custom')}><span className="rail-create-icon"><Command /></span><span><strong>自定义命令…</strong><small>可保存为常用命令</small></span></button>
         </>;
       })()}

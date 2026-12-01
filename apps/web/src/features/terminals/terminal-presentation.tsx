@@ -3,7 +3,7 @@ import { terminalIsActive, type ProjectTerminal, type TerminalAgentActivity, typ
 import { joinCommandLine } from './command-line.js';
 
 export const PRESET_LABELS: Record<TerminalPreset['kind'], string> = {
-  blank: '空白终端', claude: 'Claude Code', codex: 'Codex', custom: '自定义命令',
+  blank: '空白终端', claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', custom: '自定义命令',
 };
 
 const EXIT_REASONS: Record<TerminalExit['reason'], string> = {
@@ -11,11 +11,13 @@ const EXIT_REASONS: Record<TerminalExit['reason'], string> = {
   'service-shutdown': '服务已退出', 'multivac-restarted': 'Multivac 重启', 'spawn-failed': '启动失败',
 };
 
+const AGENT_MARKS = { claude: 'CC', codex: 'Cx', antigravity: 'Ag' } as const;
+
 /** 终端标识：图标取自启动预设，不随前台程序变化。 */
 export function TerminalBadge({ preset }: { preset: TerminalPreset }) {
   return (
     <span className={`terminal-badge ${preset.kind}`} aria-hidden="true">
-      {preset.kind === 'claude' ? 'CC' : preset.kind === 'codex' ? 'Cx' : preset.kind === 'custom' ? <Command /> : <SquareTerminal />}
+      {preset.kind === 'blank' ? <SquareTerminal /> : preset.kind === 'custom' ? <Command /> : AGENT_MARKS[preset.kind]}
     </span>
   );
 }
@@ -41,17 +43,17 @@ export function TerminalActivityBadge({ activity }: { activity: TerminalAgentAct
   );
 }
 
-/** coding agent 终端（Claude Code、Codex）名称后的小标识；其他终端不显示。 */
+/** coding agent 终端名称后的小标识；其他终端不显示。 */
 export function AgentMark({ preset }: { preset: TerminalPreset }) {
-  if (preset.kind !== 'claude' && preset.kind !== 'codex') return null;
-  return <span className={`agent-mark ${preset.kind}`} title={PRESET_LABELS[preset.kind]} aria-label={PRESET_LABELS[preset.kind]}>{preset.kind === 'claude' ? 'CC' : 'Cx'}</span>;
+  if (preset.kind === 'blank' || preset.kind === 'custom') return null;
+  return <span className={`agent-mark ${preset.kind}`} title={PRESET_LABELS[preset.kind]} aria-label={PRESET_LABELS[preset.kind]}>{AGENT_MARKS[preset.kind]}</span>;
 }
 
 /** 启动命令的可读形式。 */
 export function presetCommand(preset: TerminalPreset): string {
   if (preset.kind === 'blank') return '登录 shell';
   if (preset.kind === 'custom') return joinCommandLine([preset.executable, ...preset.argv]);
-  return joinCommandLine([preset.kind, ...preset.argv]);
+  return joinCommandLine([preset.kind === 'antigravity' ? 'agy' : preset.kind, ...preset.argv]);
 }
 
 /** 结束原因与退出状态：信号结束不显示为成功。 */

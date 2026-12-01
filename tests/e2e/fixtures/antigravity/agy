@@ -1,0 +1,6 @@
+#!/bin/sh
+printf 'AGY-E2E-READY\n'
+# 保持前台进程运行，供浏览器验证结束和重开。
+while IFS= read -r line; do
+  printf 'AGY-E2E: %s\n' "$line"
+done
