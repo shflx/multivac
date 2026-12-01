@@ -37,10 +37,14 @@ test('MCP 公共工具经 Pi 工具桥与 Fake harness 注入，原调用等待�
     const pi = createPiInternalToolSet('session', tools), call = pi.definitions.find(value => value.name === 'call_mcp_tool')!;
     assert.equal(pi.definitions.length, 2);
     const args = { capabilityId, arguments: { query: '中文参数' } };
-    const pending = call.execute('pi-call', args, signal(), undefined, undefined as never);
+    const piCallId = `call_${'a'.repeat(124)}|fc_${'b'.repeat(123)}`;
+    const pending = call.execute(piCallId, args, signal(), undefined, undefined as never);
+    void pending.catch(() => {});
     await until(() => f.mcp.authorizations.all().length === 1);
     assert.equal(f.sent.filter(value => value.method === 'tools/call').length, 0);
     const request = f.mcp.authorizations.all()[0]!;
+    assert.equal(request.identity.toolCallId, piCallId);
+    assert.equal(f.repository.get('call', mcpFingerprint(['session', piCallId]))?.identity.toolCallId, piCallId);
     assert.deepEqual(request.arguments, args.arguments);
     assert.equal(request.classificationRequired, true);
     assert.deepEqual(request.effects, []);
@@ -54,7 +58,7 @@ test('MCP 公共工具经 Pi 工具桥与 Fake harness 注入，原调用等待�
     }, allowed.revision)), /迁移冲突/u);
     const result = await pending;
     assert.match(JSON.stringify(result), /实际结果/); assert.equal(JSON.stringify(result).includes('fixture-secret'), false);
-    await call.execute('pi-call', args, signal(), undefined, undefined as never);
+    await call.execute(piCallId, args, signal(), undefined, undefined as never);
     assert.equal(f.sent.filter(value => value.method === 'tools/call').length, 1);
     const ready = await fake.createSession({ assistantSessionId: 'session', workingDirectory: { kind: 'session-temp', path: '/workspace' }, internalTools: tools,
       config: { systemPrompt: '', authorizedContext: [], model: { source: 'base', provider: 'fixture', modelId: 'fixture', thinkingLevel: 'off' }, retry: { enabled: false, maxRetries: 0, baseDelayMs: 0 }, compaction: { enabled: false, reserveTokens: 0, keepRecentTokens: 0 } } });
@@ -67,7 +71,7 @@ test('MCP 公共工具经 Pi 工具桥与 Fake harness 注入，原调用等待�
     assert.equal(f.sent.filter(value => value.method === 'tools/call').length, 2);
     assert.deepEqual(f.leases, ['starting', 'settled', 'starting', 'settled']);
     f.mcp.authorizations.revoke('user-revoke-pi', allowed.requestId, allowed.revision);
-    await assert.rejects(call.execute('pi-call', args, signal(), undefined, undefined as never), /result-recorded/u);
+    await assert.rejects(call.execute(piCallId, args, signal(), undefined, undefined as never), /result-recorded/u);
     assert.equal(f.sent.filter(value => value.method === 'tools/call').length, 2);
   } finally { fake.dispose(); ledger.close(); await f.dispose(); }
 });
@@ -103,7 +107,9 @@ test('Pi 收到脱敏的 MCP 失败阶段和发送事实，重放只核对原调
   const invalid = failures({ errorCode: 'invalid-config', stage: 'validation', requestState: 'not-sent' });
   assert.throws(() => pi.prepareArguments!({ capabilityId: 'invalid' }), invalid);
   await assert.rejects(execute('invalid-schema', { query: 3 }), invalid);
+  await assert.rejects(execute('x'.repeat(257)), failures({ errorCode: 'invalid-config', stage: 'registration', requestState: 'not-sent' }));
   assert.equal(f.mcp.authorizations.all().length, 0);
+  assert.equal(count(), 0);
 
   const denied = assert.rejects(execute('denied'), failures({ errorCode: 'authorization-invalid', stage: 'authorization', requestState: 'not-sent' }, 'denied'));
   await decide('denied', 'deny'); await denied;

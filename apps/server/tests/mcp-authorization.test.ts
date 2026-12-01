@@ -79,6 +79,24 @@ test('MCP 用户拒绝、取消与恢复使待确认终结，全局 Multivac 不
   } finally { f.close(); }
 });
 
+test('MCP 参数支持项目编号、常见格式和严格数值边界', () => {
+  const schema = { type: 'object', properties: {
+    projectKey: { type: 'string', pattern: '^[A-Za-z]{2,6}$' },
+    date: { type: 'string', format: 'date' },
+    url: { type: 'string', format: 'uri' },
+    count: { type: 'integer', exclusiveMinimum: 0, exclusiveMaximum: 10 },
+    label: { type: 'string', format: 'service-specific' },
+  } };
+  validateMcpArguments(schema, { projectKey: 'TP', date: '2024-02-29', url: 'https://example.test/', count: 1, label: '示例' });
+  validateMcpArguments(schema, { projectKey: 'TP' });
+  for (const args of [{ projectKey: 'T1' }, { projectKey: 'ABCDEFG' }, { date: '2025-02-29' }, { url: '/relative' }, { count: 0 }, { count: 10 }]) {
+    assert.throws(() => validateMcpArguments(schema, args), /不符合/);
+  }
+  assert.throws(() => validateMcpArguments({ exclusiveMinimum: true }, {}), /支持范围/);
+  assert.throws(() => validateMcpArguments({ pattern: '[' }, {}), /支持范围/);
+  assert.throws(() => validateMcpArguments({ pattern: '^a*a*$' }, {}), /支持范围/);
+});
+
 test('MCP 参数 Schema 有界校验，不忽略不支持的引用或正则约束', () => {
   const schema = { type: 'object', properties: { count: { type: 'integer', minimum: 1 }, action: { enum: ['read'] } }, required: ['action'], additionalProperties: false };
   validateMcpArguments(schema, { action: 'read', count: 1 });

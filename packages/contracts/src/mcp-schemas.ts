@@ -2,6 +2,8 @@ import { Type, type TSchema } from 'typebox';
 
 const object = <T extends Record<string, TSchema>>(properties: T) => Type.Object(properties, { additionalProperties: false });
 const id = Type.String({ pattern: '^[A-Za-z0-9._:-]{1,128}$' });
+// 模型供应方生成的调用 ID 是不透明文本，例如 OpenAI Responses 使用 | 分隔两段 ID。
+const toolCallId = Type.String({ minLength: 1, maxLength: 256 });
 const version = Type.String({ pattern: '^[a-f0-9]{64}$' });
 const revision = Type.Integer({ minimum: 1 });
 const text = Type.String({ maxLength: 4096 });
@@ -33,7 +35,7 @@ export const McpRuleTargetSchema = Type.Union([
 ]);
 export const McpOperationIdentitySchema = object({
   ...catalogBinding, serviceRevision: revision, toolId: id, definitionVersion: version,
-  sessionId: id, projectId: nullable(id), workingDirectory: text, commandId: id, toolCallId: id, taskId: nullable(id), runId: nullable(id), agentId: nullable(id),
+  sessionId: id, projectId: nullable(id), workingDirectory: text, commandId: id, toolCallId, taskId: nullable(id), runId: nullable(id), agentId: nullable(id),
   host: enumeration(['work', 'task', 'coordinator']),
   ruleVersions: Type.Array(object({ ruleId: id, revision }), { maxItems: 1024 }),
 });
