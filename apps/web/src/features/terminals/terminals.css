@@ -59,7 +59,7 @@
 .rail-terminal-alert.pending { background: var(--n-400); animation: rail-alert-pulse 1.2s ease-in-out infinite; }
 @keyframes rail-alert-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .rail-terminal-alert.pending { animation: none; } }
-.rail-terminal-dot { width: 7px; height: 7px; flex-shrink: 0; margin: 0 4px; border-radius: 50%; background: var(--accent); }
+.rail-terminal-dot { width: 5px; height: 5px; flex-shrink: 0; margin: 0 3px; border-radius: 50%; background: var(--accent); }
 .rail-terminal-bell { color: var(--warn); }
 .rail-terminal-bell svg { width: 13px !important; height: 13px !important; }
 .rail-item.ended .nav-label { color: var(--muted); }
@@ -92,12 +92,16 @@
 
 /* 侧栏中会话与终端按活动时间混排，左侧都不放图标：终端标题用等宽字体，并在右侧附预设徽标（Claude Code、Codex、空白终端）。 */
 .workspace-rail .rail-terminal-title { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-/* 活动标签与徽标不收缩，有活动时不显示所属项目名；保留标题最小宽度，空间不足时先压缩项目名。 */
+/* 活动图标与徽标不收缩；保留标题最小宽度，空间不足时先压缩项目名。 */
 .workspace-rail .rail-session-open .rail-terminal-title { min-width: 6ch; }
 .workspace-rail .rail-item .terminal-badge { width: 18px; height: 16px; flex: 0 0 18px; font-size: 9px; }
 .workspace-rail .rail-item .terminal-badge svg { width: 11px !important; height: 11px !important; }
 .workspace-rail .rail-item.ended .terminal-badge { opacity: .6; }
 
-.terminal-activity { flex-shrink: 0; white-space: nowrap; font-size: 11px; color: var(--n-600); }
-.terminal-activity[data-activity="waiting"] { color: var(--warn); font-weight: 650; }
+/* coding agent 终端活动图标：仅活动中显示，与普通会话状态图标尺寸、动效对齐，避免被侧栏通用 16px 图标规则放大。 */
+.terminal-activity { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 14px; flex: 0 0 12px; color: var(--n-500); }
+.terminal-activity > svg, .workspace-rail .terminal-activity > svg { width: 9px; height: 9px; flex: 0 0 9px; }
+.terminal-activity[data-activity="waiting"] { color: var(--warn); }
 .terminal-activity[data-activity="processing"] { color: var(--accent); }
+.terminal-activity[data-activity="processing"] > svg { animation: spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .terminal-activity[data-activity="processing"] > svg { animation: none; } }

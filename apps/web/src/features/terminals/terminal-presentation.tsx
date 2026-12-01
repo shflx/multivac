@@ -1,4 +1,4 @@
-import { Command, SquareTerminal } from 'lucide-react';
+import { CircleAlert, Command, LoaderCircle, SquareTerminal, type LucideIcon } from 'lucide-react';
 import { terminalIsActive, type ProjectTerminal, type TerminalAgentActivity, type TerminalExit, type TerminalPreset } from '@multivac/contracts';
 import { joinCommandLine } from './command-line.js';
 
@@ -20,13 +20,25 @@ export function TerminalBadge({ preset }: { preset: TerminalPreset }) {
   );
 }
 
-const ACTIVITY_LABELS: Record<TerminalAgentActivity, string> = {
-  processing: '处理中', waiting: '等待你操作', idle: '空闲', unknown: '状态未知',
+const ACTIVE_ACTIVITY_LABELS: Record<'processing' | 'waiting', string> = {
+  processing: '处理中', waiting: '等待你操作',
 };
 
+const ACTIVE_ACTIVITY_ICONS: Record<'processing' | 'waiting', LucideIcon> = {
+  processing: LoaderCircle,
+  waiting: CircleAlert,
+};
+
+/** coding agent 终端活动状态：仅在活动中（处理中、等待操作）以图标呈现；空闲与未知不占视觉空间，刚完成未查看由未读圆点提示。 */
 export function TerminalActivityBadge({ activity }: { activity: TerminalAgentActivity | undefined }) {
-  if (!activity) return null;
-  return <span className="terminal-activity" data-activity={activity}>{ACTIVITY_LABELS[activity]}</span>;
+  if (activity !== 'processing' && activity !== 'waiting') return null;
+  const Icon = ACTIVE_ACTIVITY_ICONS[activity];
+  const label = ACTIVE_ACTIVITY_LABELS[activity];
+  return (
+    <span className="terminal-activity" data-activity={activity} role="img" aria-label={label} title={label}>
+      <Icon aria-hidden="true" />
+    </span>
+  );
 }
 
 /** coding agent 终端（Claude Code、Codex）名称后的小标识；其他终端不显示。 */

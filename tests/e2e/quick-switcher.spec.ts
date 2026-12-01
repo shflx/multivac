@@ -101,14 +101,14 @@ test('侧栏收起时顶部展示最近五个真实会话，按活动排序并�
   await expect(panel.getByLabel('Multivac 草稿')).toHaveValue('保留当前草稿');
 });
 
-test('较窄窗口从真实进展区分会话，长提示可预览、滚动和键盘跳转', async ({ page, request }) => {
+test('较窄窗口从简短单行进展区分会话，不撑高行高也不直接展示回复原文', async ({ page, request }) => {
   await page.setViewportSize({ width: 780, height: 640 });
   const entries = [
     { title: '任务核对 1', hint: '排查模型配置同步失败' },
     { title: '任务核对 2', hint: '补充日常事项日期测试' },
-    { title: '任务核对 3', hint: '核对配置与工作目录'.repeat(130) },
-    { title: '任务核对 4', hint: 'ConfigurationSyncWithoutSeparators'.repeat(32) },
-    { title: '任务核对 5', hint: `/workspace/${'modules/assistant/very-long-directory-name/'.repeat(25)}result.json` },
+    { title: '任务核对 3', hint: '核对配置与工作目录'.repeat(15) },
+    { title: '任务核对 4', hint: 'ConfigurationSyncWithoutSeparators'.repeat(5) },
+    { title: '任务核对 5', hint: `/workspace/${'modules/assistant/very-long-directory-name/'.repeat(5)}result.json` },
   ].map((entry, index) => ({ ...entry, sessionId: `progress-${index + 1}` }));
   for (const { sessionId, title } of entries) {
     expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title } })).ok()).toBe(true);
@@ -120,7 +120,6 @@ test('较窄窗口从真实进展区分会话，长提示可预览、滚动和�
   const palette = page.getByRole('dialog', { name: '快速跳转' });
   const input = palette.getByRole('combobox');
   const options = palette.getByRole('option');
-  const preview = palette.getByRole('region', { name: '完整进展提示' });
   const row = (title: string) => options.filter({ has: page.locator('.palette-title strong').filter({ hasText: new RegExp(`^${title}$`) }) });
   await expect(options).toHaveCount(entries.length);
   await expect(palette.locator('.palette-progress')).toHaveCount(0);
@@ -136,44 +135,26 @@ test('较窄窗口从真实进展区分会话，长提示可预览、滚动和�
     await input.fill('任务核对');
     await expect(options.locator('.palette-progress')).toHaveCount(entries.length);
     await expect(palette.getByRole('img', { name: '会话状态：处理中' })).toHaveCount(entries.length);
+    await expect(palette.locator('.palette-progress-preview')).toHaveCount(0);
 
     const height = (await row(entries[0]!.title).boundingBox())!.height;
-    // 搜索结果按既有顺序排序。先用鼠标选中短提示，再逐项用方向键选中三种长提示。
-    await row(entries[1]!.title).hover();
-    await expect(row(entries[1]!.title)).toHaveAttribute('aria-selected', 'true');
-    await expect(preview).toHaveCount(0);
-    const longRows = await options.locator('strong').allTextContents();
-    const selected = longRows.indexOf(entries[1]!.title);
-    for (let offset = 1; offset < longRows.length; offset += 1) {
-      await page.keyboard.press('ArrowDown');
-      const entry = entries.find(item => item.title === longRows[(selected + offset) % longRows.length])!;
+    // 所有条目保持紧凑单行：说明位于标题与右侧状态之间的空闲区域，超长时省略且不撑高行高。
+    for (const entry of entries) {
       const active = row(entry.title);
-      await expect(active).toHaveAttribute('aria-selected', 'true');
-      if (entry.hint.length < 100) continue;
       expect((await active.boundingBox())!.height).toBe(height);
-      await expect(active.locator('strong')).toBeVisible();
-      await expect(active.getByRole('img', { name: '会话状态：处理中' })).toBeVisible();
-      expect(await active.locator('.palette-progress').evaluate(node => node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === 'ellipsis')).toBe(true);
-      await expect(preview).toHaveText(entry.hint);
-      expect(await preview.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight > node.clientHeight)).toBe(true);
+      const titleBox = (await active.locator('.palette-title').boundingBox())!;
+      const progressBox = (await active.locator('.palette-progress').boundingBox())!;
+      const metaBox = (await active.locator('.palette-meta').boundingBox())!;
+      expect(progressBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
+      expect(metaBox.x).toBeGreaterThanOrEqual(progressBox.x + progressBox.width);
+      expect(Math.abs(progressBox.y - titleBox.y)).toBeLessThan(8);
     }
-    await page.keyboard.press('ArrowUp');
-    const previous = entries.find(item => item.title === longRows[(selected + longRows.length - 2) % longRows.length])!;
-    await expect(row(previous.title)).toHaveAttribute('aria-selected', 'true');
     expect(await palette.locator('.palette-list').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     expect(await palette.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    await row(entries[4]!.title).hover();
-    await expect(preview).toHaveText(entries[4]!.hint);
-    await expect(input).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await expect(preview).toBeFocused();
-    await page.keyboard.press('PageDown');
-    await expect.poll(() => preview.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
     await page.keyboard.press('Escape');
     await expect(composer).toBeFocused();
     await page.keyboard.press('ControlOrMeta+K');
     await input.fill(entries[4]!.title);
-    await expect(preview).toHaveText(entries[4]!.hint);
     await page.keyboard.press('Enter');
     await expect(page.locator('.conversation-panel.active h2')).toHaveText(entries[4]!.title);
   } finally {
@@ -182,6 +163,7 @@ test('较窄窗口从真实进展区分会话，长提示可预览、滚动和�
   }
   for (const response of await Promise.all(running)) expect(response.ok()).toBe(true);
   await page.keyboard.press('ControlOrMeta+K');
-  await expect(row(entries[0]!.title).locator('.palette-progress')).toHaveText('Fake Multivac 已处理当前消息。');
+  // 结束且无摘要模型时保留简短目标，不直接替换成最新助手回复原文。
+  await expect(row(entries[0]!.title).locator('.palette-progress')).toHaveText(entries[0]!.hint);
   await expect(row(entries[0]!.title).getByRole('img', { name: '会话状态：未查看' })).toBeVisible();
 });

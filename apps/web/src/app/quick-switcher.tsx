@@ -84,8 +84,6 @@ function QuickPalette({ items, recent, title, scope, error, onClose }: { items: 
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const selectedHintRef = useRef<HTMLElement>(null);
-  const [hintClipped, setHintClipped] = useState(false);
   const listId = useId();
   const recentIds = new Set(recent.map((item) => item.id));
   const shown = query.trim() ? searchJumpItems(items, query) : [
@@ -93,22 +91,11 @@ function QuickPalette({ items, recent, title, scope, error, onClose }: { items: 
     ...items.filter((item) => !recentIds.has(item.id)),
   ];
   const index = Math.max(0, shown.findIndex((item) => item.id === selected));
-  const active = shown[index];
-  const preview = hintClipped ? active?.progressHint : undefined;
   function restoreFocus() { restoreFocusReturn(previousFocus); }
   function close() { restoreFocus(); onClose(); }
   function pick(item: JumpItem) { close(); item.run(); }
   useLayoutEffect(() => { inputRef.current?.focus(); }, []);
-  useLayoutEffect(() => {
-    const hint = selectedHintRef.current;
-    if (!hint) { setHintClipped(false); return; }
-    const measure = () => setHintClipped(hint.scrollWidth > hint.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(hint);
-    return () => observer.disconnect();
-  }, [active?.id, active?.progressHint]);
-  useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [index, query, preview]);
+  useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [index, query]);
 
   const keyRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   keyRef.current = (event) => {
@@ -144,23 +131,25 @@ function QuickPalette({ items, recent, title, scope, error, onClose }: { items: 
           <button type="button" role="option" id={`${listId}-${item.id}`} className={`palette-item${position === index ? ' selected' : ''}`} aria-selected={position === index} onMouseEnter={() => setSelected(item.id)} onClick={() => pick(item)}>
             {Icon && <span className="palette-icon"><Icon /></span>}
             <span className="palette-text">
-              <span className="palette-item-label">
-                <span className="palette-title"><strong className={item.terminal ? 'palette-terminal-title' : undefined}><Highlight text={item.label} query={query} /></strong>{item.current && <em className="palette-current">当前</em>}</span>
-                {context && <small><Highlight text={context} query={query} /></small>}
-              </span>
-              {item.progressHint && <small className="palette-progress" ref={position === index ? selectedHintRef : undefined}>{item.progressHint}</small>}
+              <span className="palette-title"><strong className={item.terminal ? 'palette-terminal-title' : undefined}><Highlight text={item.label} query={query} /></strong>{item.current && <em className="palette-current">当前</em>}</span>
+              {context && <small className="palette-context"><Highlight text={context} query={query} /></small>}
+              {item.progressHint && <small className="palette-progress" title={item.progressHint}>{item.progressHint}</small>}
             </span>
-            <span className="palette-meta">{item.sessionId && <SessionStatusBadge sessionId={item.sessionId} />}{item.terminal && <>
-              <TerminalActivityBadge activity={item.terminal.agentActivity} />
-              {item.terminal.unread && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
-              {railStatus(item.terminal) && <span className="rail-terminal-alert" title={railStatus(item.terminal)} aria-label={railStatus(item.terminal)} role="img" />}
-              <TerminalBadge preset={item.terminal.preset} />
-            </>}</span>
+            <span className="palette-meta">
+              {item.sessionId && <span className="palette-status-slot"><SessionStatusBadge sessionId={item.sessionId} /></span>}
+              {item.terminal && <>
+                <TerminalBadge preset={item.terminal.preset} />
+                {railStatus(item.terminal) && <span className="rail-terminal-alert" title={railStatus(item.terminal)} aria-label={railStatus(item.terminal)} role="img" />}
+                <span className="palette-status-slot">
+                  <TerminalActivityBadge activity={item.terminal.agentActivity} />
+                  {item.terminal.unread && item.terminal.agentActivity !== 'processing' && item.terminal.agentActivity !== 'waiting' && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
+                </span>
+              </>}
+            </span>
           </button>
         </li>;
       })}
     </ul> : <div className="palette-empty"><Search /><strong>{error || (query.trim() ? `没有匹配“${query.trim()}”的结果` : '暂无可跳转会话')}</strong></div>}
-    {preview && <div key={active?.id} className="palette-progress-preview" role="region" aria-label="完整进展提示" tabIndex={0}>{preview}</div>}
     <PaletteFooter />
   </CommandPalette>;
 }

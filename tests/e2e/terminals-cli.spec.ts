@@ -80,12 +80,22 @@ test('真实双 CLI 活动在侧栏和快速跳转同步，且不会跨实例保
     await expect.poll(() => output(page)).toContain(text.slice(-12));
     await page.keyboard.press('Enter');
   };
-  const pairState = async (t: ProjectTerminal, label: string) => {
-    await expect(side(t).locator('.terminal-activity')).toHaveText(label, { timeout: 50_000 });
+  const pairState = async (t: ProjectTerminal, label: '处理中' | '等待你操作' | null) => {
+    if (label) {
+      await expect(side(t).locator('.terminal-activity')).toHaveAttribute('aria-label', label, { timeout: 50_000 });
+      await expect(side(t).locator('.terminal-activity')).toHaveText('');
+    } else {
+      await expect(side(t).locator('.terminal-activity')).toHaveCount(0, { timeout: 50_000 });
+    }
     await page.keyboard.press('ControlOrMeta+K');
     const palette = page.getByRole('dialog', { name: '快速跳转' });
     await palette.getByRole('combobox').fill(t.title);
-    await expect(palette.getByRole('option').locator('.terminal-activity')).toHaveText(label);
+    if (label) {
+      await expect(palette.getByRole('option').locator('.terminal-activity')).toHaveAttribute('aria-label', label);
+      await expect(palette.getByRole('option').locator('.terminal-activity')).toHaveText('');
+    } else {
+      await expect(palette.getByRole('option').locator('.terminal-activity')).toHaveCount(0);
+    }
     await page.keyboard.press('Escape');
   };
   const create = async (cli: 'claude' | 'codex', argv: string[]) => {
@@ -107,16 +117,17 @@ test('真实双 CLI 活动在侧栏和快速跳转同步，且不会跨实例保
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('Enter');
       }
-      return side(codex).locator('.terminal-activity').textContent();
-    }, { timeout: 25_000 }).toBe('空闲');
-    await pairState(codex, '空闲');
+      const listed = await (await post('/list', { workspaceId: project.projectId })).json() as { terminals: ProjectTerminal[] };
+      return listed.terminals.find(item => item.terminalId === codex.terminalId)?.agentActivity;
+    }, { timeout: 25_000 }).toBe('idle');
+    await pairState(codex, null);
     await pick(claude);
     await expect.poll(() => output(page), { timeout: 20_000 }).toMatch(/Claude Code|trust this|trust the|Yes, I trust/i);
     if (/trust this|trust the|Yes, I trust/i.test(await output(page))) {
       if (/❯ No, exit/.test(await output(page))) await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
     }
-    await pairState(claude, '空闲');
+    await pairState(claude, null);
     await pick(claude);
     await input('Use Bash to run only `sleep 3` and then reply OK. Do not modify files.');
     await pairState(claude, '处理中');
@@ -126,12 +137,12 @@ test('真实双 CLI 活动在侧栏和快速跳转同步，且不会跨实例保
     await pairState(codex, '处理中');
     await pick(codex); await page.keyboard.press('Control+c');
     await pick(claude); await page.keyboard.press('Enter');
-    await pairState(claude, '空闲');
-    await pairState(codex, '空闲');
+    await pairState(claude, null);
+    await pairState(codex, null);
     await pick(codex); await input('/new');
-    await pairState(codex, '状态未知');
+    await pairState(codex, null);
     await pick(claude); await input('/clear');
-    await pairState(claude, '状态未知');
+    await pairState(claude, null);
     for (const t of [claude, codex]) {
       expect((await post(`/${t.terminalId}/end`, { instanceId: t.instanceId })).ok()).toBe(true);
       await expect(side(t).locator('.terminal-activity')).toHaveCount(0);

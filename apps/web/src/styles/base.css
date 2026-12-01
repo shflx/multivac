@@ -7165,13 +7165,14 @@ svg {
 .rail-item.selected .rail-slot { color: var(--accent); }
 .rail-more { opacity: 0; flex: 0 0 28px; }
 .rail-item:hover .rail-more, .rail-item:focus-within .rail-more, .rail-more[aria-expanded="true"] { opacity: 1; }
-/* 会话导航只呈现处理与阅读状态，不使用任务式的文字徽标。 */
-.session-status-badge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 18px; flex: 0 0 16px; color: var(--faint); }
-.session-status-badge > svg { width: 12px; height: 12px; flex: 0 0 12px; }
+/* 会话导航只呈现处理与阅读状态，不使用任务式的文字徽标；侧栏固定预留槽位，避免状态切换时挤压标题。 */
+.rail-status-slot { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 14px; flex: 0 0 12px; }
+.session-status-badge { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 14px; flex: 0 0 12px; color: var(--faint); }
+.session-status-badge > svg, .workspace-rail .session-status-badge > svg { width: 9px; height: 9px; flex: 0 0 9px; }
 .session-status-badge.processing { color: var(--accent); }
 .session-status-badge.processing > svg { animation: spin 1s linear infinite; }
 .session-status-badge.unread { color: var(--accent); }
-.session-status-badge.unread > svg { width: 7px; height: 7px; flex-basis: 7px; fill: currentColor; }
+.session-status-badge.unread > svg, .workspace-rail .session-status-badge.unread > svg { width: 5px; height: 5px; flex-basis: 5px; fill: currentColor; }
 .rail-empty { margin: 4px 8px 8px; font-size: var(--t-xs); color: var(--faint); }
 .rail-new-project { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 12px; padding: 10px 8px 6px; border: 0; border-top: 1px solid var(--n-100); background: transparent; color: var(--muted); cursor: pointer; font-size: var(--t-sm); transition: color 120ms ease; }
 .rail-new-project:hover { color: var(--ink); }
@@ -7219,33 +7220,24 @@ svg {
 .palette-meta .terminal-badge { width: 18px; height: 16px; font-size: 9px; }
 .palette-meta .terminal-badge svg { width: 11px !important; height: 11px !important; }
 
-/* 快速跳转的标题与工作区共用首行，进展提示使用独立的一行。 */
+/* 快速跳转面板：统一紧凑单行，会话简短说明占据标题与右侧状态图标之间的空闲区域。 */
 .palette.quick-switcher .palette-group { padding: 6px 10px 4px; font-weight: 500; }
 .palette.quick-switcher .palette-list > li:not(:first-child) > .palette-group { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--n-100); }
 .palette.quick-switcher .palette-item { min-height: 36px; gap: 10px; padding: 6px 10px; }
 .palette.quick-switcher .palette-icon { width: 24px; height: 24px; flex-basis: 24px; border-radius: var(--r-sm); }
 .palette.quick-switcher .palette-icon svg { width: 14px; height: 14px; }
-.palette.quick-switcher .palette-text { gap: 2px; }
-.palette-item-label { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.palette.quick-switcher .palette-meta { flex: none; }
-.palette-progress-preview {
-  flex: none;
-  max-height: min(128px, 22vh);
-  overflow: auto;
-  overflow-wrap: anywhere;
-  padding: 8px 16px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: var(--t-sm);
-  line-height: 1.5;
-}
-.palette-progress-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.palette.quick-switcher .palette-text { flex-direction: row; align-items: baseline; gap: 8px; }
+/* 右侧状态与终端徽标列固定预留宽度：最右侧固定 12px 状态槽位，会话与终端状态垂直对齐且不挤压文字。 */
+.palette.quick-switcher .palette-meta { flex: none; min-width: 36px; justify-content: flex-end; gap: 6px; }
+.palette.quick-switcher .palette-status-slot { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 14px; flex: 0 0 12px; }
 .palette.quick-switcher .palette-title { flex: 0 1 auto; }
 .palette.quick-switcher .palette-text strong { font-weight: 450; }
 .palette.quick-switcher .palette-item.selected .palette-text strong { font-weight: 500; }
-.palette.quick-switcher .palette-text small { flex: 1 1 auto; min-width: 0; color: var(--faint); font-size: var(--t-xs); }
+.palette.quick-switcher .palette-text small { color: var(--faint); font-size: var(--t-xs); }
+.palette.quick-switcher .palette-context { flex: 0 0 auto; max-width: 140px; }
+.palette.quick-switcher .palette-progress { flex: 1 1 0; min-width: 0; margin-left: 12px; color: var(--muted); text-align: right; }
 .palette.quick-switcher .session-status-badge.unread { color: var(--accent-focus); }
-.palette.quick-switcher .session-status-badge.unread > svg { width: 6px; height: 6px; flex-basis: 6px; }
+.palette.quick-switcher .session-status-badge.unread > svg { width: 5px; height: 5px; flex-basis: 5px; }
 /* “当前”跟在标题后作为浅色小字，不占右侧位置。 */
 .palette-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .palette-title strong { min-width: 0; }
