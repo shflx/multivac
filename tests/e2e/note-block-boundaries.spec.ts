@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import type { Editor } from '@tiptap/core';
 import { openPanel } from './test-state.js';
 import sharp from 'sharp';
 import { writeFile } from 'node:fs/promises';
@@ -7,6 +8,14 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 const current = (page: Page) => page.locator('.notes-open-document:visible');
 const body = (page: Page) => current(page).getByRole('textbox', { name: '笔记正文', exact: true });
+/** 等编辑器收到浏览器选区：光标位于最后一块段首后再按 Backspace，避免键盘处理读到旧选区。 */
+async function expectCursorAtLastBlockStart(page: Page) {
+  await expect.poll(() => body(page).evaluate(element => {
+    const { state } = (element as HTMLElement & { editor: Editor }).editor;
+    const { $from, empty } = state.selection;
+    return empty && $from.parentOffset === 0 && $from.index(0) === state.doc.childCount - 1;
+  })).toBe(true);
+}
 async function create(page: Page, text: string) {
   await page.goto('/');
   await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
@@ -73,7 +82,9 @@ test('图片上传期间块首 Backspace 不删除边界，完成后仍可合并
     await page.screenshot({ path: info.outputPath('upload-protected.png') });
   } finally { release?.(); }
   await expect(body(page).getByRole('button', { name: '查看图片 pixel.png', exact: true })).toBeVisible();
-  await body(page).press('ControlOrMeta+End'); await body(page).press('ArrowLeft'); await body(page).press('Backspace');
+  await body(page).press('ControlOrMeta+End'); await body(page).press('ArrowLeft');
+  await expectCursorAtLastBlockStart(page);
+  await body(page).press('Backspace');
   await expect(current(page).locator('.note-block-chrome')).toHaveCount(1);
   await current(page).getByRole('button', { name: '撤销正文修改', exact: true }).click();
   await expect(current(page).locator('.note-block-chrome')).toHaveCount(2);

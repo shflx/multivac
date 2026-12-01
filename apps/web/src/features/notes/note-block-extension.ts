@@ -2,7 +2,7 @@ import { Extension, type Editor } from '@tiptap/core';
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { NoteBlockDrag } from './note-block-drag.js';
-import type { NoteBlockAction } from './note-block-commands.js';
+import { keepsNoteBlockBoundaries, type NoteBlockAction } from './note-block-commands.js';
 import { loadNoteBlockFolds, noteBlockFoldsKey, noteBlockPreview, reconcileNoteBlockFolds } from './note-block-folding.js';
 import { loadNoteBlocks, noteBlocks, noteBlocksKey } from './note-blocks.js';
 
@@ -30,6 +30,7 @@ function fitBlockMenu(trigger: HTMLElement, items: HTMLElement) {
   items.style.overflowY = 'auto';
 }
 export const noteBlocksPlugin = new PluginKey<BlockDisplay>('noteBlocks');
+
 export function toggleNoteBlocks(editor: Editor, noteId: string): boolean {
   const enabled = !noteBlocksPlugin.getState(editor.state)?.enabled;
   editor.view.dispatch(editor.state.tr.setMeta(noteBlocksPlugin, enabled).setMeta('addToHistory', false));
@@ -68,6 +69,8 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
       let cached: { state: EditorState; folded: Set<string>; blocked: boolean; decorations: DecorationSet } | undefined;
       return [new Plugin<BlockDisplay>({
         key: noteBlocksPlugin,
+        // 键盘处理可能读到尚未同步的选区而放行默认删除；在事务入口兜底，保存或上传期间不让普通编辑移除块边界。
+        filterTransaction: (tr, state) => !noteBlocksPlugin.getState(state)?.enabled || keepsNoteBlockBoundaries(tr, state, blocked()),
         state: {
           init: (_config, state) => ({ enabled: loadNoteBlocks(noteId), folded: reconcileNoteBlockFolds(loadNoteBlockFolds(noteId), state.doc) }),
           apply: (tr, display) => {

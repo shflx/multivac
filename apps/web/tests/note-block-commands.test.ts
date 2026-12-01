@@ -7,7 +7,7 @@ import { history, undo, redo, closeHistory } from '@tiptap/pm/history';
 import { noteRichTextExtensions } from '../src/features/notes/note-rich-text-schema.js';
 import { parseNoteMarkdown } from '../src/features/notes/note-markdown.js';
 import { prepareNoteEdit } from '../src/features/notes/note-edit-protection.js';
-import { noteBlockTransaction, type NoteBlockAction } from '../src/features/notes/note-block-commands.js';
+import { keepsNoteBlockBoundaries, noteBlockTransaction, type NoteBlockAction } from '../src/features/notes/note-block-commands.js';
 import { noteBlockTransactionSource } from '../src/features/notes/note-block-source-step.js';
 import { noteBlocks } from '../src/features/notes/note-blocks.js';
 
@@ -102,4 +102,20 @@ test('合并相邻列表沿用普通 Markdown 语义，其余块原文不变', (
   assert.equal(ctx.state.doc.firstChild!.childCount, 2);
   assert.ok(ctx.markdown.source.endsWith('末块 _原文_。 \n'));
   assert.ok(undo(ctx.state, ctx.apply)); assert.equal(ctx.markdown.source, original);
+});
+
+test('保存或上传期间拒绝移除块边界的普通编辑，块内输入与解除保护后的删除不受影响', () => {
+  const state = EditorState.create({ doc: parseNoteMarkdown('甲\n\n---\n\n乙', schema).doc });
+  let rule = -1;
+  state.doc.forEach((node, offset) => { if (node.type.name === 'horizontalRule') rule = offset; });
+  // 选区未同步时默认 Backspace 会直接删掉分隔线。
+  const removeRule = state.tr.delete(rule, rule + 1);
+  assert.equal(keepsNoteBlockBoundaries(removeRule, state, true), false);
+  assert.equal(keepsNoteBlockBoundaries(state.tr.insertText('丙', state.doc.content.size - 1), state, true), true);
+  assert.equal(keepsNoteBlockBoundaries(removeRule, state, false), true);
+  // 有未完成上传时同样受保护。
+  const uploading = state.apply(state.tr.insert(1, schema.nodes.noteImageUpload!.create({ id: 'u1', alt: '截图' })));
+  let uploadingRule = -1;
+  uploading.doc.forEach((node, offset) => { if (node.type.name === 'horizontalRule') uploadingRule = offset; });
+  assert.equal(keepsNoteBlockBoundaries(uploading.tr.delete(uploadingRule, uploadingRule + 1), uploading, false), false);
 });

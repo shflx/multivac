@@ -5,7 +5,7 @@ import { canSplit } from '@tiptap/pm/transform';
 import { closeHistory } from '@tiptap/pm/history';
 import { noteBlocks } from './note-blocks.js';
 import { parseNoteMarkdown, updateNoteMarkdown, type NoteMarkdown } from './note-markdown.js';
-import { NoteBlockSourceStep } from './note-block-source-step.js';
+import { NoteBlockSourceStep, noteBlockTransactionSource } from './note-block-source-step.js';
 import { noteUploadCount } from './note-image-editing.js';
 
 export type NoteBlockAction = 'activate' | 'insert' | 'split' | 'merge' | 'up' | 'down' | 'copy' | 'delete';
@@ -17,6 +17,16 @@ function sourceBlocks(markdown: NoteMarkdown) {
     from: index ? rules[index - 1]!.end : 0,
     to: rules[index]?.start ?? markdown.source.length,
   })) };
+}
+
+/**
+ * 保存或上传期间块操作不可用，块边界也不能被普通编辑移除。
+ * 键盘处理可能读到尚未同步的选区而放行默认删除，因此在事务入口兜底；块操作自身的原文事务不受限。
+ */
+export function keepsNoteBlockBoundaries(tr: Transaction, state: EditorState, blocked: boolean): boolean {
+  if (!tr.docChanged || noteBlockTransactionSource(tr)) return true;
+  if (!blocked && !noteUploadCount(state.doc)) return true;
+  return noteBlocks(tr.doc).length >= noteBlocks(state.doc).length;
 }
 
 export function noteBlockTransaction(state: EditorState, markdown: NoteMarkdown, action: NoteBlockAction | 'move', index: number, serialize: Parameters<typeof updateNoteMarkdown>[2], destination?: number): Transaction | null {
