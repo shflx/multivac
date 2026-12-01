@@ -1052,3 +1052,18 @@ test('正文达到字数上限时拒绝新增内容，保留完整已存正文',
   await expectNoteBody(page, source);
   expect(await note(request, id)).toEqual(before);
 });
+test('列表项中点击并按键后立即粘贴围栏代码块，插在当前光标处', async ({ page, context, request }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openNotes(page);
+  const id = await create(page, '列表粘贴代码', '- 项目一\n- 项目二', false);
+  await page.evaluate(() => navigator.clipboard.writeText('```js\nconst a = 1;\n```'));
+  // 不等编辑器同步选区：点击后立即移到行尾并粘贴，与快速操作的用户一致。
+  await markdown(page).getByText('项目一', { exact: true }).click({ position: { x: 4, y: 8 } });
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(markdown(page).locator('li').first().locator('pre code')).toHaveText('const a = 1;');
+  await markdown(page).press('ControlOrMeta+s');
+  await expect(document(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
+  expect((await note(request, id)).body).toBe('- 项目一\n\n  ```js\n  const a = 1;\n  ```\n- 项目二');
+});
+

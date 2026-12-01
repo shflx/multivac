@@ -7,7 +7,8 @@ import { noteBlockExtension, noteBlocksPlugin, toggleNoteBlocks } from './note-b
 import { NoteImageUploads } from './note-image-uploads.js';
 import { noteWithoutUploads, noteUploadCount, notePositionWithoutUploads } from './note-image-editing.js';
 import { ImagePreview, type ImageSource } from '../assistant/image-gallery.js';
-import { Plugin, EditorState, AllSelection, Selection } from '@tiptap/pm/state';
+import { Plugin, EditorState, AllSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import type { Transaction } from '@tiptap/pm/state';
 import { Slice } from '@tiptap/pm/model';
 import { Bold, Heading, Italic, Strikethrough, List, ListOrdered, Quote, Code, SquareCode, Undo2, Redo2, ImagePlus, PanelsTopLeft } from 'lucide-react';
@@ -16,6 +17,28 @@ import type { NoteSelection } from '@multivac/contracts';
 import { prepareNoteEdit, type NoteEditError } from './note-edit-protection.js';
 import { parseNoteMarkdown, updateNoteMarkdown, noteMarkdownSelection, type NoteMarkdown } from './note-markdown.js';
 import { insertPastedCodeBlockTransaction, normalizeNoteMarkDoc, normalizeNoteMarkTransaction } from './note-text-formatting.js';
+
+/**
+ * 点击或按键后立即粘贴时，浏览器光标已移动，但 ProseMirror 要等 selectionchange 才同步选区。
+ * 粘贴前以编辑器内的原生选区为准，避免内容插到上一次的光标位置。
+ */
+function syncNativeSelection(view: EditorView): void {
+  const native = view.dom.ownerDocument.getSelection();
+  if (!native?.anchorNode || !native.focusNode || !view.dom.contains(native.anchorNode) || !view.dom.contains(native.focusNode)) return;
+  let anchor: number;
+  let head: number;
+  try {
+    anchor = view.posAtDOM(native.anchorNode, native.anchorOffset);
+    head = view.posAtDOM(native.focusNode, native.focusOffset);
+  } catch {
+    // 选区落在节点视图的非编辑区域（如代码块语言栏）时无法换算，沿用编辑器选区。
+    return;
+  }
+  const { selection } = view.state;
+  if (selection.anchor === anchor && selection.head === head) return;
+  const synced = TextSelection.between(view.state.doc.resolve(anchor), view.state.doc.resolve(head));
+  if (!synced.eq(selection)) view.dispatch(view.state.tr.setSelection(synced));
+}
 
 export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled, blockModeAvailable = true, active = true, elementRef, imageInputRef, onUploadsChange, onReady, onChange, onSelection, onError, onPreferenceError, previewRoot }: {
   noteId: string; body: string; disabled: boolean; blocksDisabled?: boolean; blockModeAvailable?: boolean; active?: boolean; elementRef: RefObject<HTMLDivElement | null>;
@@ -89,6 +112,7 @@ export function NoteRichText({ noteId, body, disabled, blocksDisabled = disabled
         if (files.length) { images.insert(files); return true; }
         const value = event.clipboardData?.getData('text/plain');
         if (!value) return !!event.clipboardData?.getData('text/html');
+        syncNativeSelection(view);
         // 在代码块内粘贴时按纯文本插入，不走 Markdown 解析，避免代码被切碎。
         if (view.state.selection.$from.parent.type.name === 'codeBlock' && view.state.selection.$from.sameParent(view.state.selection.$to)) {
           view.dispatch(view.state.tr.insertText(value.replace(/\r\n?/g, '\n')).scrollIntoView());
