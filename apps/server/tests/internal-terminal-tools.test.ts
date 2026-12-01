@@ -21,7 +21,7 @@ test('终端读取模式：blank 权威文本、已跟踪 CLI 可见正文，其
     assert.equal(terminalReadableMode({ ...terminal({ kind: 'blank' }), status }), null);
   }
   assert.equal(terminalReadableMode({ ...terminal({ kind: 'blank' }), closedAt: now }), null);
-  for (const kind of ['claude', 'codex'] as const) {
+  for (const kind of ['claude', 'codex', 'antigravity'] as const) {
     assert.equal(terminalReadableMode(terminal({ kind, argv: [] }, 'session')), 'visible-body');
     assert.equal(terminalReadableMode(terminal({ kind, argv: [] })), null);
   }

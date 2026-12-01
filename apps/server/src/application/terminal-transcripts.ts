@@ -10,6 +10,7 @@ const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_LINE_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 20_000;
 const MAX_DEPTH = 8;
+type TranscriptKind = 'codex' | 'claude' | 'antigravity';
 type Json = Record<string, unknown>;
 function object(value: unknown): Json | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Json : null;
@@ -26,6 +27,12 @@ function codexBootstrap(text: string): boolean {
   }
   return /^<permissions instructions>\n[\s\S]+\n<\/permissions instructions>$/u.test(value) ||
     /^<user_instructions>\n[\s\S]+\n<\/user_instructions>$/u.test(value);
+}
+
+/** 仅去掉已知的 agy 用户输入包装与其后附加的元数据，保留原始正文空白。 */
+function antigravityUserText(text: string): string {
+  const wrapped = /^<USER_REQUEST>\r?\n([\s\S]*?)\r?\n<\/USER_REQUEST>(?=\s*<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>)/u.exec(text);
+  return wrapped?.[1] ?? text;
 }
 
 /** 只允许固定用户目录内的普通路径，不跟随文件或目录链接。 */
@@ -45,7 +52,7 @@ export class TerminalTranscriptReader {
     const terminal = this.options.getTerminal(terminalId);
     if (!terminal) return unavailable('没有这个受管理终端。');
     const kind = terminal.preset.kind;
-    if (kind !== 'codex' && kind !== 'claude') return unavailable('此工具只支持已跟踪的 Codex 或 Claude Code 可见正文。');
+    if (kind !== 'codex' && kind !== 'claude' && kind !== 'antigravity') return unavailable('此工具只支持已跟踪的 Codex、Claude Code 或 Antigravity 可见正文。');
     const id = terminal.agentSessionId;
     if (!id) return unavailable('终端没有已跟踪的 CLI 会话 ID，不能推断最近会话。');
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(id)) return unavailable('终端记录中的 CLI 会话 ID 无效。');
@@ -59,8 +66,17 @@ export class TerminalTranscriptReader {
     }
   }
 
-  private locate(kind: 'codex' | 'claude', id: string): string {
+  private locate(kind: TranscriptKind, id: string): string {
     const home = resolve(this.options.home ?? homedir());
+    if (kind === 'antigravity') {
+      // 只用受管理 ID 定位，不信任 statusline 提供的路径。
+      const path = join(home, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'logs', 'transcript.jsonl');
+      try { return checkedPath(path); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') unavailable('没有找到已跟踪 CLI 会话的 JSONL 文件，CLI 可能尚未保存记录。');
+        throw error;
+      }
+    }
     const roots = kind === 'codex' ? [join(home, '.codex', 'sessions'), join(home, '.codex', 'archived_sessions')] : [join(home, '.claude', 'projects')];
     const matches: string[] = [];
     let visited = 0;
@@ -92,7 +108,7 @@ export class TerminalTranscriptReader {
     return matches[0]!;
   }
 
-  private parse(path: string, kind: 'codex' | 'claude', id: string) {
+  private parse(path: string, kind: TranscriptKind, id: string) {
     const fd = openSync(checkedPath(path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const before = fstatSync(fd);
@@ -117,6 +133,7 @@ export class TerminalTranscriptReader {
         const newline = bytes.indexOf(10, start);
         const end = newline < 0 ? bytes.length : newline;
         if (end - start > MAX_LINE_BYTES) unavailable('CLI 会话单条记录超过读取预算。');
+        if (kind === 'antigravity' && newline < 0) break;
         let raw: string;
         let entry: Json | null;
         try {
@@ -155,7 +172,7 @@ export class TerminalTranscriptReader {
             if (role === 'user' && bootstrapPhase && codexBootstrap(text)) bootstrapEntries.add(`line-${lines}`);
             else if (text) bootstrapPhase = false;
           }
-        } else {
+        } else if (kind === 'claude') {
           if (entry.sessionId !== undefined && entry.sessionId !== id) unavailable('Claude Code sessionId 与受管理会话不匹配。');
           const message = object(entry.message);
           if ((entry.type === 'user' || entry.type === 'assistant') && entry.sessionId === id && message?.role === entry.type) {
@@ -169,9 +186,18 @@ export class TerminalTranscriptReader {
               }).join('\n');
             }
           }
+        } else {
+          // agy 的步骤没有会话 ID，身份由固定路径和文件身份确定。
+          identified = true;
+          if (entry.status === 'DONE' && typeof entry.content === 'string') {
+            if (entry.type === 'USER_INPUT' && entry.source === 'USER_EXPLICIT') role = 'user';
+            if (entry.type === 'PLANNER_RESPONSE' && entry.source === 'MODEL') role = 'assistant';
+            text = role === 'user' ? antigravityUserText(entry.content) : entry.content;
+          }
         }
+        const timestamp = kind === 'antigravity' ? entry.created_at : entry.timestamp;
         if (role && text) messages.push({ id: `line-${lines}`, runtimeEntryId: `line-${lines}`, runtimeSessionId, role, text,
-          createdAt: typeof entry.timestamp === 'string' ? entry.timestamp.slice(0, 80) || 'unknown' : 'unknown' });
+          createdAt: typeof timestamp === 'string' ? timestamp.slice(0, 80) || 'unknown' : 'unknown' });
       }
       if (!identified) unavailable('CLI 会话尚无可核对身份的受支持记录，文件为空、写入未完成或格式不可解析。');
       const after = fstatSync(fd);

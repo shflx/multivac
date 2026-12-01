@@ -17,17 +17,20 @@ const codexMeta = { type: 'session_meta', payload: { id } };
 const codex = (text: string, role = 'assistant') => ({ type: 'response_item', timestamp: '2026-10-30', payload: { type: 'message', role,
   content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] } });
 const claude = (text: string, role = 'assistant') => ({ type: role, sessionId: id, message: { role, content: [{ type: 'text', text }] } });
+const agyStep = (type: string, source: string, content: string) => ({ type, source, content, status: 'DONE', created_at: '2026-11-20T00:00:00Z' });
 const agentsBootstrap = '# AGENTS.md instructions for /fixture\n\n<INSTRUCTIONS>\n隐藏约束\n</INSTRUCTIONS>';
 const environmentBootstrap = '<environment_context>\n  <cwd>/fixture</cwd>\n  <shell>zsh</shell>\n</environment_context>';
 const permissionsBootstrap = '<permissions instructions>\n隐藏权限\n</permissions instructions>';
 const userBootstrap = '<user_instructions>\n隐藏启动用户约束\n</user_instructions>';
 const jsonl = (entries: unknown[]) => entries.map(entry => JSON.stringify(entry)).join('\n') + '\n';
 
-function fixture(t: TestContext, kind: 'codex' | 'claude' = 'codex') {
+function fixture(t: TestContext, kind: 'codex' | 'claude' | 'antigravity' = 'codex') {
   // 所有资料均在当前工作树中构造；测试不触碰真实用户的 CLI 目录。
   const home = mkdtempSync(join(process.cwd(), '.terminal-transcripts-fixture-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const file = kind === 'codex' ? join(home, '.codex/sessions/2026/10/30', `rollout-date-${id}.jsonl`) : join(home, '.claude/projects/project', `${id}.jsonl`);
+  const file = kind === 'codex' ? join(home, '.codex/sessions/2026/10/30', `rollout-date-${id}.jsonl`)
+    : kind === 'claude' ? join(home, '.claude/projects/project', `${id}.jsonl`)
+      : join(home, '.gemini/antigravity-cli/brain', id, '.system_generated/logs/transcript.jsonl');
   mkdirSync(dirname(file), { recursive: true });
   const record: ProjectTerminal = { terminalId: 'terminal', projectId: 'project', instanceId: 'instance', title: '终端', directory: '/unused',
     preset: { kind, argv: [] }, status: 'exited', lastExit: null, createdAt: 'now', instanceStartedAt: 'now', lastActivityAt: 'now',
@@ -166,10 +169,11 @@ test('文件大小、行长度和目录深度有界，不静默截断', t => {
   assert.throws(() => f.reader.readMessages('terminal'), /层级超过扫描预算/u);
 });
 
-for (const kind of ['codex', 'claude'] as const) test(`${kind} 长消息续读、追加与半截尾行、替换和篡改游标`, t => {
+for (const kind of ['codex', 'claude', 'antigravity'] as const) test(`${kind} 长消息续读、追加与半截尾行、替换和篡改游标`, t => {
   const f = fixture(t, kind);
   const text = ' 原样\n😀\u0000\\\"'.repeat(5_000);
-  const entries = [kind === 'codex' ? codexMeta : null, ...Array.from({ length: 8 }, (_, i) => kind === 'codex' ? codex(i === 7 ? text : `消息${i}`) : claude(i === 7 ? text : `消息${i}`))].filter(Boolean);
+  const entry = kind === 'codex' ? codex : kind === 'claude' ? claude : (body: string) => agyStep('PLANNER_RESPONSE', 'MODEL', body);
+  const entries = [kind === 'codex' ? codexMeta : null, ...Array.from({ length: 8 }, (_, i) => entry(i === 7 ? text : `消息${i}`))].filter(Boolean);
   f.write(entries);
   const page = transcriptPreview(f.reader, 'terminal', { limit: 2 });
   const ref = page.messages.at(-1)!.messageRef;
@@ -183,7 +187,7 @@ for (const kind of ['codex', 'claude'] as const) test(`${kind} 长消息续读�
     restored += result.text;
   }
   assert.equal(restored, text);
-  const appended = kind === 'codex' ? codex('新增') : claude('新增');
+  const appended = entry('新增');
   const tail = JSON.stringify(appended);
   appendFileSync(f.file, tail.slice(0, 20));
   assert.equal(f.reader.readMessages('terminal').length, 8);
@@ -203,7 +207,7 @@ for (const kind of ['codex', 'claude'] as const) test(`${kind} 长消息续读�
   assert.throws(() => transcriptMessage(f.reader, 'terminal', ref, 'body'), /重新.*定位/u);
   const fresh = transcriptPreview(f.reader, 'terminal', { limit: 2 });
   const changed = [...entries];
-  changed[changed.length - 1] = kind === 'codex' ? codex('修改已有消息') : claude('修改已有消息');
+  changed[changed.length - 1] = entry('修改已有消息');
   f.write(changed);
   assert.throws(() => transcriptMessage(f.reader, 'terminal', fresh.messages[0]!.messageRef, 'body'), /重新.*定位/u);
 });
@@ -346,4 +350,68 @@ test('Fake 工具链：先确认终端，完整分页读取 CLI 长草案，再�
     assert.deepEqual(called.slice(0, 2), ['get_current_view', 'read_terminal_recent']);
     assert.deepEqual(called.slice(-3), ['create_task', 'create_task', 'create_task']);
   } finally { adapter.dispose(); store.close(); }
+});
+
+// 内容全为合成文本，字段取自 agy 步骤格式，包含工具调用与工具结果场景。
+test('Antigravity 三个只读工具仅投影 DONE 的用户输入和助手正文', async t => {
+  const f = fixture(t, 'antigravity');
+  f.write([
+    agyStep('USER_INPUT', 'USER_EXPLICIT', '<USER_REQUEST>\n用户正文\n</USER_REQUEST>\n<ADDITIONAL_METADATA>隐藏附加信息</ADDITIONAL_METADATA>'),
+    { ...agyStep('PLANNER_RESPONSE', 'MODEL', ''), thinking: '隐藏思考', tool_calls: [{ name: 'run_command', arguments: '隐藏参数' }] },
+    agyStep('RUN_COMMAND', 'MODEL', '隐藏命令输出'),
+    agyStep('GENERIC', 'MODEL', '隐藏工具结果'),
+    agyStep('FUTURE_STEP', 'MODEL', '隐藏未知类型'),
+    agyStep('USER_INPUT', 'SYSTEM', '隐藏系统输入'),
+    agyStep('PLANNER_RESPONSE', 'SYSTEM', '隐藏系统消息'),
+    { ...agyStep('PLANNER_RESPONSE', 'MODEL', '隐藏未完成消息'), status: 'RUNNING' },
+    agyStep('PLANNER_RESPONSE', 'MODEL', '助手正文'),
+  ]);
+  assert.deepEqual(f.reader.readMessages('terminal').map(m => [m.role, m.text, m.createdAt]), [
+    ['user', '用户正文', '2026-11-20T00:00:00Z'], ['assistant', '助手正文', '2026-11-20T00:00:00Z'],
+  ]);
+  const service = new InternalToolService({ tools: WORK_SESSION_TERMINAL_TOOLS,
+    services: testToolServices({ terminals: { get: () => f.record }, terminalTranscripts: f.reader } as unknown as InternalToolServices),
+    calls: {} as never, currentTurn: () => ({ commandId: 'agy-read', terminalAccessAllowed: true, windowId: 'window',
+      view: { panel: 'workspace', narrow: false, workspace: null, management: null } }) });
+  const invoke = async (toolName: string, args: unknown) => {
+    const result = await service.invoke({ assistantSessionId: 'work', toolCallId: toolName, toolName, args }, new AbortController().signal);
+    assert.ok(result.ok, result.ok ? undefined : result.reason);
+    assert.doesNotMatch(result.content, /隐藏/u);
+    return JSON.parse(result.content);
+  };
+  const recent = await invoke('read_terminal_recent', { terminalId: 'terminal', limit: 1 });
+  assert.equal(recent.preset, 'antigravity');
+  assert.equal(recent.sourceMode, 'visible-body');
+  assert.equal(recent.messages.length, 1);
+  const history = await invoke('read_terminal_history', recent.next);
+  assert.equal(history.messages.length, 1);
+  for (const [page, text] of [[recent, '助手正文'], [history, '用户正文']] as const) {
+    const message = await invoke('read_terminal_message', { terminalId: 'terminal', messageRef: page.messages[0].messageRef });
+    assert.equal(message.text, text);
+  }
+});
+
+test('Antigravity 缺少 ID、文件和链接来源拒绝读取，未换行的尾行等待写完', t => {
+  const f = fixture(t, 'antigravity');
+  f.record.agentSessionId = null;
+  assert.throws(() => f.reader.readMessages('terminal'), /没有已跟踪.*ID/u);
+  f.record.agentSessionId = id;
+  assert.throws(() => f.reader.readMessages('terminal'), /没有找到/u);
+  f.write([agyStep('USER_INPUT', 'USER_EXPLICIT', '用户正文')]);
+  const tail = JSON.stringify(agyStep('PLANNER_RESPONSE', 'MODEL', '助手正文'));
+  appendFileSync(f.file, tail.slice(0, -1));
+  assert.equal(f.reader.readMessages('terminal').length, 1);
+  appendFileSync(f.file, tail.slice(-1));
+  assert.equal(f.reader.readMessages('terminal').length, 1);
+  appendFileSync(f.file, '\n');
+  assert.equal(f.reader.readMessages('terminal').length, 2);
+  renameSync(f.file, f.file + '.other');
+  symlinkSync(f.file + '.other', f.file);
+  assert.throws(() => f.reader.readMessages('terminal'), /路径包含链接/u);
+  rmSync(f.file);
+  renameSync(f.file + '.other', f.file);
+  const logs = dirname(f.file);
+  renameSync(logs, logs + '.other');
+  symlinkSync(logs + '.other', logs);
+  assert.throws(() => f.reader.readMessages('terminal'), /路径包含链接/u);
 });
