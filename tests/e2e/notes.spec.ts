@@ -29,6 +29,25 @@ async function clickParagraphAfter(paragraph: Locator, offset: number) {
     return editor.state.selection.head === position ? selection.anchorOffset : null;
   })).toBe(offset);
 }
+/**
+ * 光标移到正文开头并逐字扩选，等编辑器选区与预期文字一致后再继续。
+ * 切换专注写作等布局变化后，紧随的按键偶尔落在重排前，选区不符时整体重选。
+ */
+async function selectLeadingText(editor: Locator, text: string) {
+  await expect(async () => {
+    await editor.focus();
+    await editor.press('ControlOrMeta+Home');
+    await expect.poll(() => editor.evaluate(element => {
+      const { state } = (element as HTMLElement & { editor: Editor }).editor;
+      return state.selection.empty ? state.selection.head : null;
+    }), { timeout: 2000 }).toBe(1);
+    for (const _ of text) await editor.press('Shift+ArrowRight');
+    await expect.poll(() => editor.evaluate(element => {
+      const { state } = (element as HTMLElement & { editor: Editor }).editor;
+      return state.doc.textBetween(state.selection.from, state.selection.to);
+    }), { timeout: 2000 }).toBe(text);
+  }).toPass({ timeout: 15000 });
+}
 const deleteButton = (page: Page, retry = false) => page.getByRole('complementary', { name: '笔记库' }).getByRole('button', { name: retry ? '核对并重试删除' : '删除笔记', exact: true });
 async function clickDelete(page: Page, retry = false) {
   await page.locator('.notes-library-item[data-selected="true"]').hover();
@@ -509,10 +528,7 @@ test('选区浮条不挤动正文，支持键盘和关闭，专注模式引用�
   const body = '让想法慢慢成形。\n\n先留下值得思考的问题，再整理其中的联系。';
   const id = await create(page, '选中文字，继续思考', body, false);
   const editor = markdown(page);
-  const select = async () => {
-    await editor.focus(); await editor.press('ControlOrMeta+A'); await editor.press('ArrowLeft');
-    for (let i = 0; i < 6; i++) await editor.press('Shift+ArrowRight');
-  };
+  const select = () => selectLeadingText(editor, body.slice(0, 6));
   const before = await editor.boundingBox();
   await select();
   const bar = document(page).getByRole('toolbar', { name: '笔记选区操作' });
@@ -551,14 +567,17 @@ test('拖选完成后显示浮条，长文滚动与窗口收窄时贴近可见�
   await openNotes(page);
   await create(page, '长文中的选区操作', Array.from({ length: 60 }, (_, index) => `第 ${index + 1} 段：让文字自然流动，选中需要继续讨论的部分。`).join('\n\n'), false);
   const editor = markdown(page);
-  await editor.focus(); await editor.press('ControlOrMeta+A'); await editor.press('ArrowLeft');
-  for (let i = 0; i < 6; i++) await editor.press('Shift+ArrowRight');
+  await selectLeadingText(editor, '第 1 段：');
   const bar = document(page).getByRole('toolbar', { name: '笔记选区操作' });
   await expect(bar).toBeVisible();
+  // 用真实滚轮滚动正文容器，并等滚动到位后再判断浮条显隐。
   const scroll = document(page).locator('.note-document-scroll');
-  await scroll.evaluate(element => { element.scrollTop = 500; });
+  await scroll.hover();
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBeGreaterThanOrEqual(400);
   await expect(bar).toBeHidden();
-  await scroll.evaluate(element => { element.scrollTop = 0; });
+  await page.mouse.wheel(0, -1000);
+  await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBe(0);
   await expect(bar).toBeVisible();
   await page.setViewportSize({ width: 900, height: 900 });
   await expect(bar).toBeVisible();
@@ -1041,17 +1060,6 @@ test('Markdown 输入快捷语法直接变成标题，复制粘贴保留文字�
   expect(saved.body.match(/\*\*值得保留\*\*/g)).toHaveLength(2);
 });
 
-test('正文达到字数上限时拒绝新增内容，保留完整已存正文', async ({ page, request }) => {
-  await openNotes(page);
-  const source = '字'.repeat(100000);
-  const id = await create(page, '字数上限', source, false);
-  const before = await note(request, id);
-  await markdown(page).focus(); await markdown(page).press('ControlOrMeta+End'); await markdown(page).pressSequentially('新增');
-  await expect(document(page).getByRole('alert')).toContainText('正文不能超过 100,000 个字符');
-  expect(await markdown(page).textContent()).toBe(source);
-  await expectNoteBody(page, source);
-  expect(await note(request, id)).toEqual(before);
-});
 test('列表项中点击并按键后立即粘贴围栏代码块，插在当前光标处', async ({ page, context, request }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openNotes(page);
@@ -1067,3 +1075,14 @@ test('列表项中点击并按键后立即粘贴围栏代码块，插在当前�
   expect((await note(request, id)).body).toBe('- 项目一\n\n  ```js\n  const a = 1;\n  ```\n- 项目二');
 });
 
+test('正文达到字数上限时拒绝新增内容，保留完整已存正文', async ({ page, request }) => {
+  await openNotes(page);
+  const source = '字'.repeat(100000);
+  const id = await create(page, '字数上限', source, false);
+  const before = await note(request, id);
+  await markdown(page).focus(); await markdown(page).press('ControlOrMeta+End'); await markdown(page).pressSequentially('新增');
+  await expect(document(page).getByRole('alert')).toContainText('正文不能超过 100,000 个字符');
+  expect(await markdown(page).textContent()).toBe(source);
+  await expectNoteBody(page, source);
+  expect(await note(request, id)).toEqual(before);
+});
