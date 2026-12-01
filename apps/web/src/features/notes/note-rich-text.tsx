@@ -190,11 +190,13 @@ export function NoteRichTextTools({ editor, disabled = false, onImages, noteId, 
     heading: editor.isActive('heading') ? String(editor.getAttributes('heading').level) : '0',
     undo: editor.can().undo(), redo: editor.can().redo(), editable: editor.isEditable, blocks: !!noteBlocksPlugin.getState(editor.state)?.enabled,
   } : null });
-  const buttons = [
+  const inlineButtons = [
     { label: '粗体', icon: Bold, active: state?.bold, run: () => editor?.chain().focus().toggleBold().run() },
     { label: '斜体', icon: Italic, active: state?.italic, run: () => editor?.chain().focus().toggleItalic().run() },
     { label: '删除线', icon: Strikethrough, active: state?.strike, run: () => editor?.chain().focus().toggleStrike().run() },
     { label: '行内代码', icon: Code, active: state?.code, run: () => editor?.chain().focus().toggleCode().run() },
+  ];
+  const blockButtons = [
     { label: '代码块', icon: SquareCode, active: state?.codeBlock, run: () => editor?.chain().focus().command(({ tr, state }) => {
       const { $head } = tr.selection;
       const { paragraph, codeBlock } = state.schema.nodes;
@@ -210,6 +212,9 @@ export function NoteRichTextTools({ editor, disabled = false, onImages, noteId, 
     { label: '有序列表', icon: ListOrdered, active: state?.ordered, run: () => editor?.chain().focus().toggleOrderedList().run() },
     { label: '引用段落', icon: Quote, active: state?.quote, run: () => editor?.chain().focus().toggleBlockquote().run() },
   ];
+  const renderButton = (button: (typeof inlineButtons)[number]) => (
+    <button key={button.label} type="button" aria-label={button.label} title={button.label} aria-pressed={!!button.active} disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={button.run}><button.icon size={14} aria-hidden="true" /></button>
+  );
   return <div className="note-format-tools" role="group" aria-label="正文格式">
     <TaskFilter label="段落样式" name="段落样式" icon={Heading} appearance="field" className="compact-select note-heading-select" portal disabled={disabled || !state?.editable} value={state?.heading ?? '0'}
       options={[{ id: '0', label: '正文' }, ...[1, 2, 3, 4, 5, 6].map(level => ({ id: String(level), label: `标题 ${level}` }))]}
@@ -221,10 +226,15 @@ export function NoteRichTextTools({ editor, disabled = false, onImages, noteId, 
           else editor?.chain().focus().setHeading({ level: level as 1 | 2 | 3 }).run();
         });
       }} />
-    {onImages && <><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="选择笔记图片" onChange={event => { onImages(Array.from(event.target.files ?? [])); event.target.value = ''; }} /><button type="button" aria-label="插入图片" title="插入图片" disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={() => fileInput.current?.click()}><ImagePlus size={15} aria-hidden="true" /></button></>}
-    {buttons.map(button => <button key={button.label} type="button" aria-label={button.label} title={button.label} aria-pressed={!!button.active} disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={button.run}><button.icon size={15} aria-hidden="true" /></button>)}
-    <button type="button" className="note-block-toggle" aria-label="分块模式" title="分块模式（按顶层分割线分块，仅本笔记）" aria-pressed={!!state?.blocks} disabled={!editor} onMouseDown={event => event.preventDefault()} onClick={() => { if (editor && !toggleNoteBlocks(editor, noteId)) onPreferenceError?.('分块显示已切换，但本机设置未能保存。'); }}><PanelsTopLeft size={15} aria-hidden="true" /><span>分块</span></button>
-    <button type="button" aria-label="撤销正文修改" title="撤销（Ctrl/⌘+Z）" disabled={disabled || !state?.editable || !state.undo} onMouseDown={event => event.preventDefault()} onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={15} aria-hidden="true" /></button>
-    <button type="button" aria-label="重做正文修改" title="重做" disabled={disabled || !state?.editable || !state.redo} onMouseDown={event => event.preventDefault()} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={15} aria-hidden="true" /></button>
+    <span className="note-toolbar-divider" aria-hidden="true" />
+    {inlineButtons.map(renderButton)}
+    <span className="note-toolbar-divider" aria-hidden="true" />
+    {blockButtons.map(renderButton)}
+    {onImages && <><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="选择笔记图片" onChange={event => { onImages(Array.from(event.target.files ?? [])); event.target.value = ''; }} /><button type="button" aria-label="插入图片" title="插入图片" disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={() => fileInput.current?.click()}><ImagePlus size={14} aria-hidden="true" /></button></>}
+    <span className="note-toolbar-divider" aria-hidden="true" />
+    <button type="button" className="note-block-toggle" aria-label="分块模式" title="分块模式（按顶层分割线分块，仅本笔记）" aria-pressed={!!state?.blocks} disabled={!editor} onMouseDown={event => event.preventDefault()} onClick={() => { if (editor && !toggleNoteBlocks(editor, noteId)) onPreferenceError?.('分块显示已切换，但本机设置未能保存。'); }}><PanelsTopLeft size={14} aria-hidden="true" /><span>分块</span></button>
+    <span className="note-toolbar-divider" aria-hidden="true" />
+    <button type="button" aria-label="撤销正文修改" title="撤销（Ctrl/⌘+Z）" disabled={disabled || !state?.editable || !state.undo} onMouseDown={event => event.preventDefault()} onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={14} aria-hidden="true" /></button>
+    <button type="button" aria-label="重做正文修改" title="重做" disabled={disabled || !state?.editable || !state.redo} onMouseDown={event => event.preventDefault()} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={14} aria-hidden="true" /></button>
   </div>;
 }

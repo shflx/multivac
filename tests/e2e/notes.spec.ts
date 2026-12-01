@@ -84,7 +84,7 @@ test('代码块工具栏、语言高亮和复制在编辑与历史预览中可�
   const saved = await note(request, id);
   const toggle = document(page).getByRole('button', { name: '代码块', exact: true });
   const block = markdown(page).locator('.note-code-block').first();
-  const language = block.getByRole('combobox', { name: '代码语言' });
+  const language = block.getByRole('button', { name: /^代码语言/ });
   const copy = block.getByRole('button', { name: '复制代码', exact: true });
   const unchangedCode = markdown(page).locator('.note-code-block').last().locator('pre code');
   await openNotes(page, true);
@@ -101,8 +101,11 @@ test('代码块工具栏、语言高亮和复制在编辑与历史预览中可�
   await expect(markdown(page).locator('p').first()).toHaveText(code, { useInnerText: true });
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
-  await expect(language).toHaveValue('');
-  await language.selectOption('typescript');
+  await expect(language).toHaveText('纯文本');
+  await language.click();
+  await block.getByRole('combobox', { name: '搜索代码语言' }).fill('types');
+  await block.getByRole('combobox', { name: '搜索代码语言' }).press('Enter');
+  await expect(language).toHaveText('typescript');
   await expect(block.locator('.hljs-keyword')).toHaveText('const');
   await expect(block.locator('.hljs-string')).toHaveText('"文字"');
   await expect(block.locator('.hljs-comment')).toHaveText('// 注释');
@@ -120,7 +123,7 @@ test('代码块工具栏、语言高亮和复制在编辑与历史预览中可�
   const updated = `\`\`\`typescript\n${code}\n\`\`\`${original.slice(code.length)}`;
   expect((await note(request, id)).body).toBe(updated);
   await openNotes(page, true);
-  await expect(language).toHaveValue('typescript');
+  await expect(language).toHaveText('typescript');
   await expect(block.locator('.hljs-keyword')).toHaveText('const');
   await expect(document(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
   expect((await note(request, id)).revision).toBe(saved.revision + 1);
@@ -140,7 +143,7 @@ test('代码块工具栏、语言高亮和复制在编辑与历史预览中可�
   await document(page).getByRole('button', { name: '版本历史', exact: true }).click();
   const preview = page.getByRole('region', { name: '历史版本内容' }).locator('.note-code-block').first();
   await expect(preview.locator('.hljs-keyword')).toHaveText('const');
-  await expect(preview.getByRole('combobox', { name: '代码语言' })).toBeDisabled();
+  await expect(preview.getByRole('button', { name: /^代码语言/ })).toBeDisabled();
   // 关闭 Clipboard API 的写入口，读取保留用于核对真实选区复制的结果。
   await page.evaluate(async () => {
     await navigator.clipboard.writeText('复制前的内容');
@@ -157,10 +160,13 @@ test('围栏输入保留代码块，正文修改和纯文本切换更新高亮',
   const id = await create(page, '代码围栏输入', '', false);
   await markdown(page).pressSequentially('```typescript ');
   const block = markdown(page).locator('.note-code-block');
-  await expect(block.getByRole('combobox', { name: '代码语言' })).toHaveValue('typescript');
+  const language = block.getByRole('button', { name: /^代码语言/ });
+  await expect(language).toHaveText('typescript');
   await page.keyboard.insertText('const value = 1;');
   await expect(block.locator('.hljs-keyword')).toHaveText('const');
-  await block.getByRole('combobox', { name: '代码语言' }).selectOption({ label: '纯文本' });
+  await language.click();
+  await block.getByRole('option', { name: '纯文本', exact: true }).click();
+  await expect(language).toHaveText('纯文本');
   await expect(block.locator('.hljs-keyword')).toHaveCount(0);
   await expect(block.locator('pre code')).toHaveText('const value = 1;');
   await document(page).getByRole('button', { name: '保存笔记', exact: true }).click();

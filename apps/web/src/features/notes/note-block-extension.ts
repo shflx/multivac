@@ -1,34 +1,16 @@
 import { Extension, type Editor } from '@tiptap/core';
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { NoteBlockDrag } from './note-block-drag.js';
 import { keepsNoteBlockBoundaries, type NoteBlockAction } from './note-block-commands.js';
 import { loadNoteBlockFolds, noteBlockFoldsKey, noteBlockPreview, reconcileNoteBlockFolds } from './note-block-folding.js';
 import { loadNoteBlocks, noteBlocks, noteBlocksKey } from './note-blocks.js';
+import { fitNotePopover } from './note-popover.js';
 
 interface BlockDisplay { enabled: boolean; folded: Set<string> }
 // 控件消费按钮交互；拖放仍交给编辑器处理块排序和图片上传。
 const stopBlockControlEvent = (event: Event) => !['dragover', 'drop', 'dragend'].includes(event.type);
 
-/** 菜单在正文滚动区内选择空间较充足的一侧，长菜单自身滚动。 */
-function fitBlockMenu(trigger: HTMLElement, items: HTMLElement) {
-  const regions = ['.note-document-scroll', '.notes-detail'].map(selector => trigger.closest(selector)?.getBoundingClientRect());
-  const top = Math.max(0, ...regions.map(rect => rect?.top ?? 0)) + 8;
-  const bottom = Math.min(window.innerHeight, ...regions.map(rect => rect?.bottom ?? window.innerHeight)) - 8;
-  const anchor = trigger.getBoundingClientRect();
-  const below = Math.max(0, bottom - anchor.bottom - 4), above = Math.max(0, anchor.top - top - 4);
-  const upward = below < items.scrollHeight && above > below;
-  const height = Math.min(items.scrollHeight + 2, upward ? above : below);
-  // 浮层脱离正文滚动溢出，按实际 fixed 包含块原点换算坐标，不随容器样式猜测偏移。
-  items.style.position = 'fixed';
-  items.style.top = '0'; items.style.left = '0';
-  items.style.right = 'auto'; items.style.bottom = 'auto';
-  const origin = items.getBoundingClientRect();
-  items.style.top = `${(upward ? anchor.top - 4 - height : anchor.bottom + 4) - origin.top}px`;
-  items.style.left = `${Math.max(8, Math.min(anchor.right - origin.width, window.innerWidth - origin.width - 8)) - origin.left}px`;
-  items.style.maxHeight = `${height}px`;
-  items.style.overflowY = 'auto';
-}
 export const noteBlocksPlugin = new PluginKey<BlockDisplay>('noteBlocks');
 
 export function toggleNoteBlocks(editor: Editor, noteId: string): boolean {
@@ -47,6 +29,17 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
         return !!noteBlocksPlugin.getState(this.editor.state)?.enabled && !!block && run(name, block.index);
       };
       return {
+        // 分块模式下 Cmd/Ctrl+A 先全选当前分块内容；已全选该分块时再按一次放行全选整篇笔记。
+        'Mod-a': () => {
+          const { state } = this.editor;
+          if (!noteBlocksPlugin.getState(state)?.enabled) return false;
+          const block = current();
+          if (!block || state.selection.to > block.to) return false;
+          const next = TextSelection.between(state.doc.resolve(block.from), state.doc.resolve(block.to));
+          if (state.selection.from === next.from && state.selection.to === next.to) return false;
+          this.editor.view.dispatch(state.tr.setSelection(next));
+          return true;
+        },
         'Mod-f': () => { if (noteBlocksPlugin.getState(this.editor.state)?.enabled) this.editor.view.dispatch(this.editor.state.tr.setMeta('note-block-unfold', 'all').setMeta('addToHistory', false)); return false; },
         'Mod-Shift-Enter': () => action('split'),
         'Alt-ArrowUp': () => action('up'),
@@ -88,7 +81,7 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
         view: view => {
           const refit = () => {
             for (const menu of view.dom.querySelectorAll<HTMLDetailsElement>('.note-block-menu[open]')) {
-              fitBlockMenu(menu.querySelector('summary')!, menu.querySelector<HTMLElement>('.note-block-menu-items')!);
+              fitNotePopover(menu.querySelector('summary')!, menu.querySelector<HTMLElement>('.note-block-menu-items')!);
             }
           };
           const document = view.dom.ownerDocument;
@@ -150,7 +143,7 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
                   button.addEventListener('click', () => { menu.open = false; run(action, block.index); });
                   items.append(button);
                 }
-                menu.addEventListener('toggle', () => { if (menu.open) fitBlockMenu(trigger, items); });
+                menu.addEventListener('toggle', () => { if (menu.open) fitNotePopover(trigger, items); });
                 menu.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); menu.open = false; trigger.focus(); } });
                 const handle = document.createElement('button'); handle.type = 'button'; handle.className = 'note-block-drag'; handle.textContent = '⠿'; handle.setAttribute('aria-label', `拖动块 ${block.index + 1}`); handle.title = '拖动排序；也可用菜单上移、下移'; handle.draggable = true; handle.disabled = !view.editable || blocked();
                 handle.addEventListener('dragstart', event => drag.start(view, block.index, event));

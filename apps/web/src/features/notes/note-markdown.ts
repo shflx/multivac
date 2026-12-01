@@ -93,6 +93,18 @@ export interface NoteMarkdown {
   blocks: SourceBlock[];
 }
 
+/** 解析代码围栏的语言与可选小标题（如 `ts title="app.ts"` 或 `title="配置"`）。 */
+export function parseCodeFenceInfo(lang: string | null | undefined, meta: string | null | undefined): { language: string | null; title: string | null } {
+  const info = [lang, meta].filter(Boolean).join(' ').trim();
+  if (!info) return { language: null, title: null };
+  const match = /(?:^|\s)title="((?:\\.|[^"\\])*)"(?=$|\s)/u.exec(info);
+  if (!match) return { language: lang ?? null, title: null };
+  const title = match[1]!.replace(/\\(["\\])/gu, '$1').trim() || null;
+  const before = info.slice(0, match.index).trim();
+  const language = before ? before.split(/\s+/u)[0] ?? null : null;
+  return { language, title };
+}
+
 /** 原文是持久化与引用的依据；AST 位置和编辑器位置都按 UTF-16 记录。 */
 export function parseNoteMarkdown(source: string, schema: Schema): NoteMarkdown {
   const tree = fromMarkdown(source, { extensions: [NOTE_GFM_EXTENSION], mdastExtensions: [NOTE_GFM_FROM_MARKDOWN] });
@@ -146,7 +158,10 @@ export function parseNoteMarkdown(source: string, schema: Schema): NoteMarkdown 
       case 'emphasis': return marked(node, 'italic');
       case 'delete': return marked(node, 'strike');
       case 'inlineCode': return text(node.value, node, true).map(child => ({ ...child, marks: [{ type: 'code' }] }));
-      case 'code': return [{ type: 'codeBlock', attrs: { language: node.lang ?? null }, content: text(node.value, node, true) }];
+      case 'code': {
+        const { language, title } = parseCodeFenceInfo(node.lang, node.meta);
+        return [{ type: 'codeBlock', attrs: { language, title }, content: text(node.value, node, true) }];
+      }
       case 'break': return [{ type: 'hardBreak' }];
       case 'html': {
         // 只识别无属性的换行标签；其余 HTML 继续作为原文保留，不执行。
