@@ -352,19 +352,19 @@ test('Fake 工具链：先确认终端，完整分页读取 CLI 长草案，再�
   } finally { adapter.dispose(); store.close(); }
 });
 
-// 内容全为合成文本，字段取自 agy 步骤格式，包含工具调用与工具结果场景。
+// agy 1.5.21 实测工具调用写入无 content 的 PLANNER_RESPONSE，结果写入有 content 的 GENERIC。夹具的正文和参数均为合成内容。
 test('Antigravity 三个只读工具仅投影 DONE 的用户输入和助手正文', async t => {
   const f = fixture(t, 'antigravity');
   f.write([
     agyStep('USER_INPUT', 'USER_EXPLICIT', '<USER_REQUEST>\n用户正文\n</USER_REQUEST>\n<ADDITIONAL_METADATA>隐藏附加信息</ADDITIONAL_METADATA>'),
-    { ...agyStep('PLANNER_RESPONSE', 'MODEL', ''), thinking: '隐藏思考', tool_calls: [{ name: 'run_command', arguments: '隐藏参数' }] },
-    agyStep('RUN_COMMAND', 'MODEL', '隐藏命令输出'),
+    { type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', tool_calls: [{ name: 'run_command', arguments: '隐藏参数' }] },
     agyStep('GENERIC', 'MODEL', '隐藏工具结果'),
+    agyStep('RUN_COMMAND', 'MODEL', '隐藏命令输出'),
     agyStep('FUTURE_STEP', 'MODEL', '隐藏未知类型'),
     agyStep('USER_INPUT', 'SYSTEM', '隐藏系统输入'),
     agyStep('PLANNER_RESPONSE', 'SYSTEM', '隐藏系统消息'),
     { ...agyStep('PLANNER_RESPONSE', 'MODEL', '隐藏未完成消息'), status: 'RUNNING' },
-    agyStep('PLANNER_RESPONSE', 'MODEL', '助手正文'),
+    { ...agyStep('PLANNER_RESPONSE', 'MODEL', '助手正文'), thinking: '隐藏思考' },
   ]);
   assert.deepEqual(f.reader.readMessages('terminal').map(m => [m.role, m.text, m.createdAt]), [
     ['user', '用户正文', '2026-11-20T00:00:00Z'], ['assistant', '助手正文', '2026-11-20T00:00:00Z'],

@@ -152,7 +152,7 @@ MULTIVAC_MODE=development MULTIVAC_E2E_API_PORT=4329 npx playwright test -c play
 
 ### Antigravity CLI 复验
 
-本功能以 Antigravity CLI **1.5.21** 的本机采样为设计基线。以下命令使用替身验证界面、活动和接回。提交的端到端实机复验单独记录。
+本机已用 Antigravity CLI **1.5.21** 复验首条消息绑定、按 ID 接回、工具确认信号和 transcript 正文读取。`settings.json` 的前后哈希相同。真实工具确认时收到 `tool_confirmation_pending=true`，其余采样中该字段可缺省。浏览器用替身验证侧栏和 Command+K 的活动展示、重开和接回。
 
 ```sh
 MULTIVAC_AGY_FIXTURE_E2E=1 MULTIVAC_E2E_API_PORT=4329 npx playwright test -c playwright.terminals.config.ts -g 'Antigravity：'
