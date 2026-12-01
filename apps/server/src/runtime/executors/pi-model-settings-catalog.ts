@@ -245,7 +245,7 @@ export function buildPiModelsConfig(
   const providers = Object.create(null) as Record<string, {
     baseUrl?: string;
     api?: ModelProfileInput['protocol'];
-    modelOverrides?: Record<string, { reasoning?: boolean; contextWindow?: number }>;
+    modelOverrides?: Record<string, { reasoning?: boolean; contextWindow?: number; compat?: { supportsMidConvoEffort: false } }>;
     models?: Array<{ id: string; name: string; reasoning?: boolean; input?: ('text' | 'image')[];
       contextWindow?: number; maxTokens?: number; cost?: PiModelView['cost'];
       thinkingLevelMap?: PiModelView['thinkingLevelMap']; compat?: { forceAdaptiveThinking: boolean } }>;
@@ -259,11 +259,16 @@ export function buildPiModelsConfig(
     // 手动能力经同一份 Pi modelOverrides 应用到目录与自定义模型，
     // 保存校验、会话启动和恢复使用相同的生效值。
     const reasoning = modelReasoningOverride(profile.reasoning);
-    if (reasoning !== undefined || profile.contextWindow !== undefined) {
+    // 兼容网关可能只读取顶层 effort。官方端点保留 SDK 的会话内等级消息。
+    const useTopLevelEffort = knownModel && profile.protocol === 'anthropic-messages' && profile.endpoint !== null &&
+      baseModel.compat && 'supportsMidConvoEffort' in baseModel.compat && baseModel.compat.supportsMidConvoEffort === true &&
+      profile.endpoint.replace(/\/+$/u, '') !== baseModel.baseUrl.replace(/\/+$/u, '');
+    if (reasoning !== undefined || profile.contextWindow !== undefined || useTopLevelEffort) {
       const provider = providers[profile.provider] ??= {};
       (provider.modelOverrides ??= {})[profile.modelId] = {
         ...(reasoning !== undefined ? { reasoning } : {}),
         ...(profile.contextWindow !== undefined ? { contextWindow: profile.contextWindow } : {}),
+        ...(useTopLevelEffort ? { compat: { supportsMidConvoEffort: false } } : {}),
       };
     }
     if (profile.endpoint === null) continue;
@@ -279,10 +284,10 @@ export function buildPiModelsConfig(
             maxTokens: baseModel.maxTokens,
             ...(baseModel.cost ? { cost: { ...baseModel.cost } } : {}),
             ...(baseModel.thinkingLevelMap ? { thinkingLevelMap: { ...baseModel.thinkingLevelMap } } : {}),
-            // DeepSeek 的 Anthropic 接口忽略 budget_tokens，使用 SDK adaptive effort 传参。
-            ...(profile.provider === 'deepseek' && profile.protocol === 'anthropic-messages' && baseModel.reasoning
-              ? { compat: { forceAdaptiveThinking: true } } : {}),
           } : {}),
+          // DeepSeek 忽略 budget_tokens；手动开启推理的目录外模型也要发送 effort。
+          ...(profile.provider === 'deepseek' && profile.protocol === 'anthropic-messages' && (reasoning ?? baseModel?.reasoning)
+            ? { compat: { forceAdaptiveThinking: true } } : {}),
         });
       }
     }

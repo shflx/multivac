@@ -132,22 +132,68 @@ test('真实 Pi 目录刷新缓存与 Anthropic 兼容推理实际传递 effort�
     await refreshPiModelCatalog(base, [target]);
     assert.equal(catalogRequests, 1);
     assert.equal(base.getModel(target.provider, target.modelId)?.reasoning, true);
-    const { config } = buildPiModelsConfig([target], base);
+    const alias = { ...target, profileId: 'deepseek-alias', modelId: 'claude-sonnet-4-6', reasoning: 'enabled' as const };
+    const { config } = buildPiModelsConfig([target, alias], base);
     await writeFile(modelsPath, JSON.stringify(config));
     const runtime = await ModelRuntime.create(options);
-    const model = runtime.getModel(target.provider, target.modelId)!;
-    assert.equal(model.reasoning, true);
-    assert.equal(model.api, 'anthropic-messages');
-    await runtime.completeSimple(model, { messages: [{ role: 'user', content: 'test', timestamp: Date.now() }] },
-      { reasoning: 'low', maxTokens: 64, maxRetries: 0 });
-    assert.equal((payload?.thinking as { type: string }).type, 'adaptive');
-    assert.deepEqual(payload?.output_config, { effort: 'low' });
+    for (const profile of [target, alias]) {
+      const model = runtime.getModel(profile.provider, profile.modelId)!;
+      assert.equal(model.reasoning, true);
+      assert.equal(model.api, 'anthropic-messages');
+      for (const reasoning of ['low', 'high'] as const) {
+        await runtime.completeSimple(model, { messages: [{ role: 'user', content: 'test', timestamp: Date.now() }] },
+          { reasoning, maxTokens: 64, maxRetries: 0 });
+        assert.equal((payload?.thinking as { type: string }).type, 'adaptive', `${model.id}: ${reasoning}`);
+        assert.deepEqual(payload?.output_config, { effort: reasoning }, `${model.id}: ${reasoning}`);
+      }
+    }
     // 网络关闭时，SDK 仍能恢复已经解析的目录元数据。
     const reopened = await ModelRuntime.create(options);
     assert.equal(reopened.getModel(target.provider, target.modelId)?.reasoning, true);
     assert.equal(catalogRequests, 1);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Anthropic 自定义端点从顶层读取当前推理等级，官方配置沿用会话内等级消息', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-pi-anthropic-gateway-'));
+  const requests: { output_config?: { effort: string }; messages: { output_config?: { effort: string } }[] }[] = [];
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    response.writeHead(400, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { type: 'invalid_request_error', message: 'local payload probe' } }));
+  });
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const authPath = join(root, 'auth.json');
+    const modelsPath = join(root, 'models.json');
+    await writeFile(authPath, JSON.stringify({ anthropic: { type: 'api_key', key: 'local-test-only' } }), { mode: 0o600 });
+    const options = { authPath, modelsStorePath: join(root, 'models-store.json'), allowModelNetwork: false };
+    const base = await ModelRuntime.create({ ...options, modelsPath: null });
+    const target = { ...profile, provider: 'anthropic', modelId: 'claude-sonnet-5-5', protocol: 'anthropic-messages' as const, endpoint };
+    const official = base.getModel(target.provider, target.modelId)!;
+    assert.deepEqual(buildPiModelsConfig([{ ...target, endpoint: `${official.baseUrl.replace(/\/$/u, '')}/` }], base).config.providers.anthropic.modelOverrides, undefined);
+    await writeFile(modelsPath, JSON.stringify(buildPiModelsConfig([target], base).config));
+    const runtime = await ModelRuntime.create({ ...options, modelsPath });
+    const gateway = runtime.getModel(target.provider, target.modelId)!;
+    const context = { messages: [{ role: 'user' as const, content: 'test', timestamp: Date.now() }] };
+    for (const reasoning of ['low', 'high', 'max'] as const) {
+      await runtime.completeSimple(gateway, context, { reasoning, maxRetries: 0 });
+      const request = requests.at(-1)!;
+      assert.equal(request.output_config?.effort, reasoning);
+      assert.ok(request.messages.every(message => !message.output_config));
+    }
+    await base.completeSimple({ ...official, baseUrl: endpoint }, context, { reasoning: 'high', maxRetries: 0 });
+    assert.equal(requests.at(-1)?.output_config?.effort, 'low');
+    assert.equal(requests.at(-1)?.messages.at(-1)?.output_config?.effort, 'high');
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   }
 });
