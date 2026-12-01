@@ -1,11 +1,29 @@
+import { lstatSync, realpathSync } from 'node:fs';
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { AssistantMessageView, SessionFileReference } from '@multivac/contracts';
 import { isPathWithin } from '../modules/sessions/working-directory.js';
 
 export interface MessageFileSourceRepository {
   get(sessionId: string, runtimeSessionId: string, entryId: string): SessionFileReference[] | null;
   putIfAbsent(sessionId: string, runtimeSessionId: string, entryId: string, references: SessionFileReference[]): void;
+}
+
+/** 校验目标路径在当前工作目录内是否为真实存在的普通文件（排除目录、缺失路径及符号链接）。 */
+function isExistingRegularFile(root: string, filePath: string): boolean {
+  try {
+    const canonicalRoot = realpathSync(root);
+    const absolute = resolve(canonicalRoot, filePath);
+    if (!isPathWithin(canonicalRoot, absolute)) return false;
+    let current = canonicalRoot;
+    for (const segment of relative(canonicalRoot, absolute).split(sep).filter(Boolean)) {
+      current = join(current, segment);
+      if (lstatSync(current).isSymbolicLink()) return false;
+    }
+    return lstatSync(absolute).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** 路径识别只记录来源，实际读取仍由会话文件服务校验权限。 */
@@ -103,8 +121,11 @@ function recordKey(sessionId: string, message: AssistantMessageView): string {
 export class MessageFileSources {
   // 来源只写入一次、之后不变：记住已有记录的消息，每次采集只处理新增消息，不随历史长度逐条回查。
   private readonly recorded = new Set<string>();
+  private readonly onlyExistingFiles: boolean;
 
-  constructor(private readonly repository: MessageFileSourceRepository) {}
+  constructor(private readonly repository: MessageFileSourceRepository, options?: { onlyExistingFiles?: boolean }) {
+    this.onlyExistingFiles = options?.onlyExistingFiles ?? false;
+  }
 
   seed(sessionId: string, messages: readonly AssistantMessageView[]): void {
     for (const message of messages) {
@@ -120,7 +141,11 @@ export class MessageFileSources {
       const key = recordKey(sessionId, message);
       if (this.recorded.has(key)) continue;
       if (this.repository.get(sessionId, message.runtimeSessionId, message.runtimeEntryId) === null) {
-        this.repository.putIfAbsent(sessionId, message.runtimeSessionId, message.runtimeEntryId, message.role === 'assistant' ? messageFileReferences(message.text, root, true) : []);
+        const extracted = message.role === 'assistant' ? messageFileReferences(message.text, root, true) : [];
+        const references = this.onlyExistingFiles
+          ? extracted.filter(ref => ref.kind === 'image' || isExistingRegularFile(root, ref.path))
+          : extracted;
+        this.repository.putIfAbsent(sessionId, message.runtimeSessionId, message.runtimeEntryId, references);
       }
       this.recorded.add(key);
     }

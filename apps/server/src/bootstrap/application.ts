@@ -682,7 +682,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     attachments: attachmentAccess,
     images,
     stopExecution: async (id, commandId) => { await subagents.stopParent(id, commandId); await managedProcesses.bash.stopExecution(id, commandId); },
-    fileSources: new MessageFileSources(store.messageFileSources),
+    fileSources: new MessageFileSources(store.messageFileSources, { onlyExistingFiles: true }),
     adapter,
     bindingRepository: store.bindings,
     pageStateRepository: store.pageStates,

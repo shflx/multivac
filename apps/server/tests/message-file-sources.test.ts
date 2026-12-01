@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AssistantMessageView } from '@multivac/contracts';
@@ -54,4 +54,33 @@ test('重复采集只处理新增消息，已有记录的历史不再逐条读�
   sources.capture('session', '/workspace', [...history, next]);
   assert.equal(reads, 51);
   assert.equal(sources.project('session', next).fileReferences?.[0]?.path, 'source.ts');
+});
+
+test('启用真实文件校验时仅保留工作目录内的普通文件，目录与不存在路径按普通文字处理', () => {
+  const root = mkdtempSync(join(process.cwd(), '.test-file-sources-real-'));
+  try {
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'app.ts'), 'export const ok = true;\n');
+    const rows = new Map<string, NonNullable<ReturnType<MessageFileSourceRepository['get']>>>();
+    const sources = new MessageFileSources({
+      get: (sessionId, runtimeSessionId, entryId) => rows.get(`${sessionId}:${runtimeSessionId}:${entryId}`) ?? null,
+      putIfAbsent: (sessionId, runtimeSessionId, entryId, references) => {
+        const key = `${sessionId}:${runtimeSessionId}:${entryId}`;
+        if (!rows.has(key)) rows.set(key, references);
+      },
+    }, { onlyExistingFiles: true });
+    const message: AssistantMessageView = {
+      id: 'msg',
+      runtimeSessionId: 'pi',
+      runtimeEntryId: 'entry',
+      role: 'assistant',
+      text: '对比 Quartz/PowerJob，检查 src/app.ts 和 [目录](src) 以及 missing/file.ts。',
+      createdAt: new Date().toISOString(),
+    };
+    sources.capture('session', root, [message]);
+    const refs = sources.project('session', message).fileReferences ?? [];
+    assert.deepEqual(refs.map(ref => ref.path), ['src/app.ts']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -90,7 +90,9 @@ test('快速连续引用最后选择生效，同文件与跨文件迟到响应�
 test('路径文字选区保持原文且不触发打开，仍可引用', async ({ page, request }) => {
   await resetE2eState(request);
   const sessionId = crypto.randomUUID();
-  await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '路径选区验收' } });
+  const response = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '路径选区验收' } });
+  const root = (await response.json()).workingDirectory.path as string;
+  writeFileSync(join(root, 'path.ts'), Array.from({ length: 40 }, (_, i) => `export const line${i + 1} = ${i + 1};`).join('\n'));
   await page.goto('/'); await openPanel(page, 'workspace');
   const panel = page.locator(`.conversation-panel[data-session-id="${sessionId}"]`);
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data: { sessionId, messageId: 'selection', delta: '引用 path.ts:24–27 保留原文。', completed: true } });
