@@ -21,7 +21,7 @@ export class McpResourceService {
       try {
         const live = this.connections.get(connection.connectionId, sessionId), service = this.repository.get('service', connection.serviceId)!;
         const effective = new McpRules(this.repository).resolve(service.serviceId, { ...context, accountId: connection.accountId, transportAllowed: this.host.transport(service, context) });
-        if (!effective.available) return [];
+        if (!effective.available || effective.accountId !== connection.accountId) return [];
         return [...live.catalog.resources.map(resource => ({ kind: 'resource' as const, connectionId: connection.connectionId, catalogVersion: live.catalog.version, serviceId: service.serviceId, serviceName: service.name, accountId: connection.accountId, accountRevision: connection.accountRevision, resource })),
           ...live.catalog.resourceTemplates.map(resource => ({ kind: 'template' as const, connectionId: connection.connectionId, catalogVersion: live.catalog.version, serviceId: service.serviceId, serviceName: service.name, accountId: connection.accountId, accountRevision: connection.accountRevision, resource }))];
       } catch (error) { if (error instanceof McpError) return []; throw error; }
@@ -36,7 +36,7 @@ export class McpResourceService {
     const uri = resourceUri(selection, catalog.resources.map(value => value.uri), catalog.resourceTemplates.map(value => value.uriTemplate));
     assertResourceUri(uri, context.workingDirectory, service.transport.kind === 'stdio');
     const effective = new McpRules(this.repository).resolve(service.serviceId, { ...context, accountId: account.accountId, transportAllowed: this.host.transport(service, context) });
-    if (!effective.available) throw new McpError('rule-denied', effective.details.join('；'));
+    if (!effective.available || effective.accountId !== account.accountId) throw new McpError('rule-denied', effective.details.join('；') || '当前项目选择了其他账号。');
     const evidence = { serviceId: service.serviceId, serviceRevision: service.revision, serviceName: service.name, source: service.source, transport: service.transport,
       configVersion: service.configVersion, accountId: account.accountId, accountLabel: account.label, accountRevision: account.revision,
       catalogVersion: catalog.version, selection, uri, context, ruleVersions: effective.ruleVersions };
@@ -96,7 +96,7 @@ export class McpResourceService {
       || source.projectId !== context.projectId || source.workingDirectory !== context.workingDirectory) throw new McpError('identity-changed', '资源引用的服务、账号、项目或目录已变化，请重新读取。');
     assertResourceUri(snapshot.uri, context.workingDirectory, service.transport.kind === 'stdio');
     const effective = new McpRules(this.repository).resolve(service.serviceId, { ...context, accountId: snapshot.accountId, transportAllowed: this.host.transport(service, context) });
-    if (!effective.available || mcpCanonical(effective.ruleVersions) !== mcpCanonical(source.ruleVersions)) throw new McpError('rule-denied', '当前规则不允许将此资源快照交给模型，请重新核对。');
+    if (!effective.available || effective.accountId !== snapshot.accountId || mcpCanonical(effective.ruleVersions) !== mcpCanonical(source.ruleVersions)) throw new McpError('rule-denied', '当前规则不允许将此资源快照交给模型，请重新核对。');
     return { sourceKind: 'mcp', sourceMcp: this.reference(snapshot), sourceSessionId: sessionId, sourceTitle: source.serviceName, text: quote.text };
   }
 }

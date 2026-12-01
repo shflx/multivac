@@ -22,7 +22,8 @@ export class McpExecutionService implements McpOperationPolicy {
   private readonly pending = new Map<string, { sessionId: string; fingerprint: string; controller: AbortController; promise: Promise<McpCall> }>();
   readonly authorizations: McpAuthorizationService;
   constructor(private readonly repository: McpRepository, readonly connections: McpConnections, private readonly host: McpExecutionHost,
-    changed: (id: string) => void = () => {}, private readonly now = () => new Date().toISOString()) {
+    changed: (id: string) => void = () => {}, private readonly now = () => new Date().toISOString(),
+    private readonly connectionChanged: (serviceId: string) => void = () => {}) {
     this.authorizations = new McpAuthorizationService(repository, this, changed);
   }
   /** 发送时固定已发现的配置/账号/目录/工具及规则，之后目录刷新不得替换本轮身份。 */
@@ -30,9 +31,10 @@ export class McpExecutionService implements McpOperationPolicy {
     const key = this.key(sessionId, commandId);
     if (this.turns.has(key)) return;
     const context = this.host.context(sessionId, commandId, 'prepare'), capabilities: Capability[] = [];
+    const connections = this.connections.active(sessionId);
     for (const service of this.all('service')) {
-      const active = this.connections.active(sessionId).filter(connection => connection.serviceId === service.serviceId);
-      const actual = { ...context, accountId: active.length === 1 ? active[0]!.accountId : null, transportAllowed: this.host.transport(service, context) };
+      const active = connections.find(connection => connection.serviceId === service.serviceId);
+      const actual = { ...context, accountId: active?.accountId ?? null, transportAllowed: this.host.transport(service, context) };
       const effective = new McpRules(this.repository).resolve(service.serviceId, actual);
       if (!effective.available || !effective.accountId) continue;
       const account = this.repository.get('account', effective.accountId)!;
@@ -46,7 +48,7 @@ export class McpExecutionService implements McpOperationPolicy {
           definitionVersion: tool.definitionVersion, sessionId, projectId: context.projectId, workingDirectory: context.workingDirectory,
           commandId, toolCallId: 'candidate', taskId: context.taskId, runId: context.runId, agentId: context.agentId, host: context.host, ruleVersions: effective.ruleVersions };
         if (callPolicy(this.repository, service.serviceId, tool.toolId) === 'deny') continue;
-        capabilities.push({ capabilityId: mcpFingerprint(identity), identity, tool, preferred: effective.preferred, connectionId: active.find(value => value.accountId === account.accountId)?.connectionId ?? null });
+        capabilities.push({ capabilityId: mcpFingerprint(identity), identity, tool, preferred: effective.preferred, connectionId: active?.accountId === account.accountId ? active.connectionId : null });
       }
     }
     this.turns.set(key, capabilities.sort((a, b) => Number(b.preferred) - Number(a.preferred) || a.tool.name.localeCompare(b.tool.name) || a.tool.toolId.localeCompare(b.tool.toolId)));
@@ -211,7 +213,9 @@ export class McpExecutionService implements McpOperationPolicy {
     const pending = [...this.pending.values()].filter(value => value.sessionId === sessionId);
     for (const call of pending) call.controller.abort();
     await Promise.allSettled(pending.map(call => call.promise));
+    const active = this.connections.active(sessionId);
     await this.connections.closeSession(sessionId);
+    for (const connection of active) this.connectionChanged(connection.serviceId);
     for (const key of this.turns.keys()) if (key.startsWith(this.key(sessionId, ''))) this.turns.delete(key);
   }
   recover(): void {
@@ -227,14 +231,15 @@ export class McpExecutionService implements McpOperationPolicy {
     }
   }
   stopped(sessionId: string): boolean { return this.connections.stopped(sessionId) && ![...this.pending.values()].some(value => value.sessionId === sessionId); }
-  hasActivity(): boolean { return this.connections.sessions().length > 0 || this.pending.size > 0; }
-  async close(): Promise<void> { await Promise.all([...new Set([...this.connections.sessions(), ...[...this.pending.values()].map(value => value.sessionId)])].map(id => this.cancelSession(id))); }
+  hasActivity(): boolean { return this.connections.sessions().length > 0 || this.pending.size > 0 || this.connections.hasProbes; }
+  async close(): Promise<void> { await Promise.all([this.connections.closeProbes(), ...[...new Set([...this.connections.sessions(), ...[...this.pending.values()].map(value => value.sessionId)])].map(id => this.cancelSession(id))]); }
   private assertSnapshot(identity: McpOperationIdentity): void {
     const context = this.host.context(identity.sessionId, identity.commandId), service = this.repository.get('service', identity.serviceId), account = this.repository.get('account', identity.accountId);
     if (!service || service.revision !== identity.serviceRevision || service.configVersion !== identity.configVersion || !account || account.revision !== identity.accountRevision)
       throw new McpError('identity-changed', 'MCP 服务或账号已变化。');
     if (context.workingDirectory !== identity.workingDirectory) throw new McpError('identity-changed', 'MCP 执行目录已变化。');
-    new McpRules(this.repository).assert(identity, { ...context, accountId: identity.accountId, transportAllowed: this.host.transport(service, context) });
+    const active = this.connections.active(identity.sessionId).find(value => value.serviceId === identity.serviceId);
+    new McpRules(this.repository).assert(identity, { ...context, accountId: active?.accountId ?? null, transportAllowed: this.host.transport(service, context) });
     if (callPolicy(this.repository, identity.serviceId, identity.toolId) === 'deny') throw new McpError('rule-denied', '工具调用策略已禁止。');
   }
   private connection(capability: Capability) {
@@ -242,18 +247,28 @@ export class McpExecutionService implements McpOperationPolicy {
     return this.connections.get(capability.connectionId, capability.identity.sessionId);
   }
   private async ensureConnection(capability: Capability, signal: AbortSignal): Promise<void> {
-    if (capability.connectionId) { this.connection(capability); return; }
     const identity = capability.identity, key = this.key(identity.sessionId, identity.serviceId);
-    let opening = this.opening.get(key);
-    if (!opening) {
-      opening = this.connections.connect(identity.serviceId, identity.accountId, { sessionId: identity.sessionId, host: identity.host }, signal).then(value => value.connection.connectionId);
-      this.opening.set(key, opening);
+    if (!capability.connectionId) {
+      let opening = this.opening.get(key);
+      if (!opening) {
+        opening = this.openConnection(identity, signal).finally(() => this.opening.delete(key));
+        this.opening.set(key, opening);
+      }
+      capability.connectionId = await opening;
     }
+    const live = this.connection(capability);
+    if (live.connection.accountId !== identity.accountId || live.catalog.version !== identity.catalogVersion)
+      throw new McpError('catalog-changed', '连接后的账号或目录已变化，请重新发送。');
+  }
+  private async openConnection(identity: McpOperationIdentity, signal: AbortSignal): Promise<string> {
+    const active = this.connections.active(identity.sessionId).find(value => value.serviceId === identity.serviceId);
+    if (active?.accountId === identity.accountId) return active.connectionId;
+    if (active) await this.connections.close(active.connectionId);
+    this.assertSnapshot(identity);
     try {
-      const connectionId = await opening;
-      for (const candidates of this.turns.values()) for (const value of candidates) if (value.identity.sessionId === identity.sessionId && value.identity.serviceId === identity.serviceId && value.identity.accountId === identity.accountId) value.connectionId = connectionId;
-      if (this.connection(capability).catalog.version !== identity.catalogVersion) throw new McpError('catalog-changed', '连接后的目录版本已变化，请重新发现并发送。');
-    } finally { this.opening.delete(key); }
+      const { connection } = await this.connections.connect(identity.serviceId, identity.accountId, { sessionId: identity.sessionId, host: identity.host }, signal);
+      return connection.connectionId;
+    } finally { this.connectionChanged(identity.serviceId); }
   }
   private result(value: unknown, tool: McpTool): { text: string; error: boolean } {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new McpError('unsupported-protocol', 'MCP 已返回，但结果格式无效；不要自动重试。');

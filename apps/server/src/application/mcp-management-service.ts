@@ -3,7 +3,7 @@ import { McpTransportSchema, splitMcpClientConfig } from '@multivac/contracts';
 import { Check } from 'typebox/value';
 import { McpError, mcpFingerprint, validateMcpTransport, type McpFactKind, type McpFacts, type McpRepository } from '../modules/mcp/mcp.js';
 import { policySetting, policySettingId, setCallPolicy, toolEffects } from '../modules/mcp/call-policy.js';
-import { McpRules, McpRuleService, type McpRuleOwnerPolicy } from '../modules/mcp/rules.js';
+import { defaultMcpAccount, McpRules, McpRuleService, type McpRuleOwnerPolicy } from '../modules/mcp/rules.js';
 import type { McpAccountService } from './mcp-account-service.js';
 import type { McpExecutionHost, McpExecutionService } from './mcp-execution-service.js';
 
@@ -29,7 +29,7 @@ export class McpManagementService {
     });
     const connections = this.all('connection').filter(value => value.serviceId === id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 50)
       .map(connection => { try { this.execution.connections.get(connection.connectionId, connection.sessionId); return { connection, usable: true }; } catch { return { connection, usable: false }; } });
-    return { service: this.managed(service), accounts, catalogs, connections, rules: this.all('rule').filter(value => value.serviceId === id),
+    return { service: this.managed(service), accounts, catalogs, connections, effectiveDefaultAccountId: defaultMcpAccount(this.repository, service), rules: this.all('rule').filter(value => value.serviceId === id),
       toolPolicies: this.all('policySetting').filter(value => value.serviceId === id && value.toolId !== null),
       toolEffects: Object.fromEntries(catalogs.flatMap(({ catalog }) => catalog.tools.map(tool => [tool.toolId, toolEffects(this.repository, id, tool)]))),
       calls: this.all('call').filter(value => value.identity.serviceId === id).sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? '')).slice(0, 25).map(value => ({ ...value, resultText: null })) };
@@ -53,19 +53,26 @@ export class McpManagementService {
     this.repository.commit(`mcp-import-preview:${input.commandId}`, fingerprint, this.now(), tx => { for (const preview of previews) tx.put('importPreview', preview, 0); });
     return previews;
   }
-  async confirm(commandId: string, previewId: string): Promise<McpService> {
-    const fingerprint = mcpFingerprint({ previewId }), previous = this.repository.receipt(`mcp-import-confirm:${commandId}`, fingerprint);
+  async confirm(commandId: string, previewId: string, enableLocal = false): Promise<McpService> {
+    const fingerprint = mcpFingerprint({ previewId, ...(enableLocal ? { enableLocal } : {}) }), previous = this.repository.receipt(`mcp-import-confirm:${commandId}`, fingerprint);
     if (previous) return this.repository.get('service', previous.changes[0]!.id)!;
     const preview = this.repository.get('importPreview', previewId);
     if (!preview || preview.expiresAt <= this.now()) throw new McpError('conflict', 'MCP 导入预览已过期，请重新预览。');
     const serviceId = preview.existingServiceId ?? mcpFingerprint(['service', preview.previewId]);
+    const newUnauthenticated = !preview.existingServiceId && preview.transport.kind === 'stdio' && preview.transport.environmentKeys.length === 0;
+    const defaultAccountId = newUnauthenticated ? mcpFingerprint(['default-account', serviceId]) : null;
     this.repository.commit(`mcp-import-confirm:${commandId}`, fingerprint, this.now(), tx => {
       const old = tx.get('service', serviceId);
       if (preview.existingServiceId && (!old || old.removed || old.revision !== preview.expectedServiceRevision)) throw new McpError('conflict', 'MCP 服务版本已变化，未覆盖修改。');
       tx.put('service', { serviceId, revision: (old?.revision ?? 0) + 1, name: preview.name, source: preview.source, transport: preview.transport,
-        configVersion: preview.configVersion, enabled: false, removed: false, createdAt: old?.createdAt ?? this.now(), updatedAt: this.now() }, preview.expectedServiceRevision ?? 0);
+        configVersion: preview.configVersion, enabled: newUnauthenticated && enableLocal, defaultAccountId: old?.defaultAccountId ?? defaultAccountId, removed: false, createdAt: old?.createdAt ?? this.now(), updatedAt: this.now() }, preview.expectedServiceRevision ?? 0);
+      if (defaultAccountId) tx.put('account', { accountId: defaultAccountId, serviceId, revision: 1, label: '默认账号', auth: 'none',
+        credentialRef: null, state: 'ready', createdAt: this.now(), updatedAt: this.now() }, 0);
     });
-    this.changed(serviceId); await this.execution.connections.closeService(serviceId); return this.service(serviceId);
+    this.changed(serviceId);
+    if (preview.existingServiceId) await this.execution.connections.closeService(serviceId);
+    if (defaultAccountId && enableLocal) await this.discoverAccount(defaultAccountId);
+    return this.service(serviceId);
   }
   async state(commandId: string, serviceId: string, revision: number, action: 'enable' | 'disable' | 'remove'): Promise<McpService> {
     const key = `mcp-state:${commandId}`, fingerprint = mcpFingerprint({ serviceId, revision, action });
@@ -77,7 +84,8 @@ export class McpManagementService {
     });
     this.changed(serviceId);
     // 停用先落账阻止新调用，清理只结束既有连接，不重新执行工具。清理失败保留真实记录。
-    if (action !== 'enable') await this.execution.connections.closeService(serviceId);
+    if (action === 'enable') await this.discoverReadyAccounts(serviceId);
+    else await this.execution.connections.closeService(serviceId);
     return this.repository.get('service', serviceId)!;
   }
   connectionPreview(serviceId: string, accountId: string, sessionId: string) {
@@ -87,7 +95,8 @@ export class McpManagementService {
     const evidence = { serviceId, serviceRevision: service.revision, source: service.source, configVersion: service.configVersion, transport: service.transport,
       accountId, accountRevision: account.revision, accountLabel: account.label, sessionId, projectId: context.projectId,
       workingDirectory: context.workingDirectory, host: context.host, runId: context.runId, ruleVersions: effective.ruleVersions };
-    return { ...evidence, fingerprint: mcpFingerprint(evidence), available: effective.available, reasons: effective.details };
+    return { ...evidence, fingerprint: mcpFingerprint(evidence), available: effective.available && effective.accountId === accountId,
+      reasons: effective.accountId === accountId ? effective.details : [...effective.details, '当前项目选择了其他账号'] };
   }
   async connect(input: McpConnectInput) {
     const fingerprint = mcpFingerprint(input), command = `mcp-connect:${input.commandId}`, connectionId = mcpFingerprint(['connection', input.commandId]);
@@ -126,6 +135,33 @@ export class McpManagementService {
     this.changed(serviceId);
     return result;
   }
+  /** 配置或账号就绪后复用探测。失败保留已登记事实，并在管理页提供手动测试。 */
+  async discoverAccount(accountId: string): Promise<void> {
+    const account = this.repository.get('account', accountId);
+    if (!account || account.state !== 'ready') return;
+    const service = this.repository.get('service', account.serviceId);
+    if (!service?.enabled || service.removed || service.transport.kind === 'legacy-sse') return;
+    if (this.all('catalog').some(catalog => catalog.accountId === accountId && catalog.accountRevision === account.revision
+      && catalog.configVersion === service.configVersion)) return;
+    try { await this.probe(service.serviceId, accountId); }
+    catch { /* 探测失败不回滚配置，也不重发任何工具调用。 */ }
+  }
+  async discoverReadyAccounts(serviceId?: string): Promise<void> {
+    for (const account of this.all('account')) if (!serviceId || account.serviceId === serviceId) await this.discoverAccount(account.accountId);
+  }
+  async setDefaultAccount(commandId: string, serviceId: string, revision: number, accountId: string | null) {
+    const key = `mcp-default-account:${commandId}`, fingerprint = mcpFingerprint({ serviceId, revision, accountId });
+    if (this.repository.receipt(key, fingerprint)) return this.service(serviceId);
+    this.repository.commit(key, fingerprint, this.now(), tx => {
+      const service = tx.get('service', serviceId), selected = accountId ? tx.get('account', accountId) : null;
+      if (!service || service.removed || service.revision !== revision) throw new McpError('conflict', 'MCP 服务已变化。');
+      if (accountId && (selected?.serviceId !== serviceId || selected.state !== 'ready')) throw new McpError('credential-unavailable', '请选择此服务的就绪账号。');
+      tx.put('service', { ...service, defaultAccountId: accountId, revision: revision + 1, updatedAt: this.now() }, revision);
+    });
+    this.changed(serviceId);
+    await this.execution.connections.closeService(serviceId);
+    return this.service(serviceId);
+  }
   availability(serviceId: string, sessionId: string): McpAvailability {
     const context = this.host.context(sessionId, null), service = this.service(serviceId), live = this.execution.connections.active(sessionId).filter(value => value.serviceId === serviceId);
     return new McpRules(this.repository).resolve(serviceId, { ...context, accountId: live.length === 1 ? live[0]!.accountId : null, transportAllowed: this.host.transport(service, context) });
@@ -145,7 +181,10 @@ export class McpManagementService {
     return this.all('service').filter(service => !service.removed).map(service => {
       let availability: McpAvailability | null = null, reason: string | null = null;
       if (kind === 'session') { try { availability = this.availability(service.serviceId, id); } catch (error) { reason = error instanceof McpError ? error.message : '当前宿主无法提供有效能力。'; } }
-      return { service, accounts: accounts.filter(account => account.serviceId === service.serviceId), rule: this.rules.get(service.serviceId, target), availability, reason, editable };
+      const connected = kind === 'session' && this.execution.connections.active(id).some(connection => connection.serviceId === service.serviceId
+        && connection.accountId === availability?.accountId);
+      return { service, accounts: accounts.filter(account => account.serviceId === service.serviceId), rule: this.rules.get(service.serviceId, target),
+        availability, reason, editable, connected };
     });
   }
   call(callId: string) { const call = this.repository.get('call', callId); if (!call) throw new McpError('not-found', 'MCP 调用不存在。', 404); return call; }

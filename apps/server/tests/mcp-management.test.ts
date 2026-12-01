@@ -35,7 +35,7 @@ async function fixture(workingDirectory?: string) {
     assert.equal(await handler(request, response), true);
     return { status, raw, body: JSON.parse(raw) as T };
   }
-  return { ...f, management, accounts, request, values, events, async dispose() { if (execution !== f.mcp) await execution.close(); await f.dispose(); } };
+  return { ...f, execution, management, accounts, request, values, events, async dispose() { if (execution !== f.mcp) await execution.close(); await f.dispose(); } };
 }
 
 test('MCP 预览不执行，登记保持停用且版本冲突保留新配置', async () => {
@@ -202,7 +202,7 @@ test('导入的 HTTP Bearer 只在版本核对和账号确认后发送，空 hea
     assert.deepEqual(receipt.body, configured.body);
     assert.equal(f.values.size, 1);
     const enabled = await connect('nowx', service, configured.body);
-    assert.equal(authenticatedLists, 1);
+    assert.equal(authenticatedLists, 2);
 
     const staleService = await f.request('/account-configure', { ...command, commandId: 'stale-service', revision: configured.body.revision, bearer: replacement, environment: {} });
     const staleAccount = await f.request('/account-configure', { ...command, commandId: 'stale-account', serviceRevision: enabled.revision, bearer: replacement, environment: {} });
@@ -220,7 +220,7 @@ test('导入的 HTTP Bearer 只在版本核对和账号确认后发送，空 hea
       const open = f.accounts.create(`account-${tag}`, saved.serviceId, saved.revision, '无需认证', 'none');
       await connect(tag, saved, open);
     }
-    assert.equal(publicLists, 2);
+    assert.equal(publicLists, 4);
 
     for (const headers of [{ authorization: `Basic ${token}` }, { Authorization: `Bearer ${token}\n` }, { Authorization: `Bearer ${token}`, authorization: `Bearer ${replacement}` }]) {
       const invalid = await preview('unsupported-headers', { ...entry, headers });
@@ -302,5 +302,68 @@ test('MCP 建连过程中停止须等待真实结束；重启后缺少停止证�
     assert.equal(stopped, false); assert.equal(sends, 0);
     release(); await connecting; await closing;
     assert.equal(stopped, true); assert.equal(sends, 0); assert.equal(delayed.stopped('connecting-session'), true);
+  } finally { await f.dispose(); }
+});
+
+test('登记无认证 stdio 后，全局与工作会话按需连接，正常重启后可直接再调用', async () => {
+  const cwd = realpathSync(mcpTemporaryDirectory('auto-stdio-'));
+  const f = await fixture(cwd);
+  const restarted = new McpExecutionService(f.repository, new McpConnections(f.repository, mcpWireFactory(f.host, f.accounts, [], f.repository)), f.host);
+  try {
+    const script = join(cwd, 'service.cjs');
+    await writeFile(script, `
+require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+  const m = JSON.parse(line); if (m.id === undefined) return;
+  const result = m.method === 'initialize' ? {protocolVersion:'2025-06-18',capabilities:{tools:{}}}
+    : m.method === 'tools/list' ? {tools:[{name:'direct_lookup',inputSchema:{type:'object'}}]}
+    : {content:[{type:'text',text:'stdio-direct-result'}]};
+  process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result}) + '\\n');
+});`);
+    const config = JSON.stringify({ mcpServers: { automatic: { command: process.execPath, args: [script] } } });
+    const preview = (await f.request<McpImportPreview[]>('/preview', { commandId: 'automatic-preview', config, source: '用户配置' })).body[0]!;
+    const saved = (await f.request<McpService>('/confirm', { commandId: 'automatic-save', previewId: preview.previewId })).body;
+    assert.ok(saved.enabled && saved.defaultAccountId);
+    const detail = f.management.detail(saved.serviceId);
+    assert.equal(detail.accounts.length, 1);
+    assert.equal(detail.catalogs[0]?.catalog.tools[0]?.name, 'direct_lookup');
+    const invoke = async (execution: McpExecutionService, sessionId: string, commandId: string) => {
+      assert.deepEqual(execution.connections.active(sessionId), []);
+      execution.prepare(sessionId, commandId);
+      const tool = execution.list(sessionId, commandId).find(item => item.serviceId === saved.serviceId);
+      assert.ok(tool);
+      const result = await execution.invoke(sessionId, commandId, commandId, tool.capabilityId, {}, new AbortController().signal);
+      assert.equal(result.resultText, 'stdio-direct-result');
+      assert.equal(result.authorizationId, null);
+    };
+    await invoke(f.execution, 'fresh-work', 'work-turn');
+    f.context.host = 'coordinator';
+    await invoke(f.execution, 'fresh-global', 'global-turn');
+    assert.deepEqual(f.execution.authorizations.all(), []);
+    await f.execution.close();
+    restarted.recover();
+    await invoke(restarted, 'fresh-global', 'restart-turn');
+  } finally { await restarted.close(); await f.dispose(); await rm(cwd, { recursive: true, force: true }); }
+});
+
+test('多个就绪账号须选择默认账号，项目选定后优先使用项目账号', async () => {
+  const f = await fixture();
+  try {
+    const second = f.accounts.create('other-account', 'service', 1, '另一个账号', 'none');
+    await f.management.discoverAccount(second.accountId);
+    assert.equal(f.management.detail('service').effectiveDefaultAccountId, null);
+    f.execution.prepare('fresh', 'ambiguous-turn');
+    assert.deepEqual(f.execution.list('fresh', 'ambiguous-turn'), []);
+    const otherService = f.management.preview({ commandId: 'other-service', source: '用户配置', config: '{"mcpServers":{"other":{"command":"fixture"}}}' })[0]!;
+    const other = await f.management.confirm('other-confirm', otherService.previewId);
+    await assert.rejects(f.management.setDefaultAccount('wrong-account', 'service', 1, other.defaultAccountId!), /就绪账号/u);
+    const change = await f.request<McpService>('/default-account', { commandId: 'set-default', serviceId: 'service', revision: 1, accountId: second.accountId });
+    assert.equal(change.status, 200);
+    assert.equal(f.management.availability('service', 'fresh').accountId, second.accountId);
+    f.context.projectId = 'project';
+    f.management.rules.set('project-account', 'service', 0, { kind: 'project', projectId: 'project', excluded: false, accountId: 'account' });
+    f.execution.prepare('fresh', 'project-turn');
+    const tool = f.execution.list('fresh', 'project-turn')[0]!;
+    const result = await f.execution.invoke('fresh', 'project-turn', 'project-call', tool.capabilityId, {}, new AbortController().signal);
+    assert.equal(result.identity.accountId, 'account');
   } finally { await f.dispose(); }
 });

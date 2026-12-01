@@ -22,7 +22,7 @@ export function createMcpRequestHandler(service: McpManagementService, resources
     if (url.pathname !== '/api/mcp' && !url.pathname.startsWith('/api/mcp/')) return false;
     const send = (status: number, value: unknown) => { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); response.end(JSON.stringify(value)); };
     const query = (keys: string[]) => { const actual = [...url.searchParams.keys()]; if (new Set(actual).size !== actual.length || actual.some(key => !keys.includes(key))) throw new McpError('invalid-config', 'MCP 查询参数无效。', 400); };
-    const changedAccount = async (value: McpAccount) => { service.notify(value.serviceId); await service.execution.connections.closeAccount(value.accountId, value.revision); return value; };
+    const changedAccount = async (value: McpAccount) => { service.notify(value.serviceId); await service.execution.connections.closeAccount(value.accountId, value.revision); await service.discoverAccount(value.accountId); return value; };
     try {
       if (request.method === 'GET' && url.pathname === '/api/mcp/oauth/callback') {
         await changedAccount(await service.accounts.finishCallback(new URL(request.url!, `http://${request.headers.host}`).href));
@@ -50,7 +50,7 @@ export function createMcpRequestHandler(service: McpManagementService, resources
       else if (url.pathname === '/api/mcp/resource-preview' && resources && Check(McpResourceSelectionSchema, input)) send(200, resources.preview(input));
       else if (url.pathname === '/api/mcp/resource-read' && resources && Check(McpResourceReadSchema, input)) send(200, await resources.read(input));
       else if (url.pathname === '/api/mcp/resource-result' && resources && Check(McpResourceReadSchema, input)) send(200, resources.result(input));
-      else if (url.pathname === '/api/mcp/confirm' && Check(object({ ...command, previewId: id }), input)) send(200, await service.confirm(input.commandId, input.previewId));
+      else if (url.pathname === '/api/mcp/confirm' && Check(object({ ...command, previewId: id }), input)) send(200, await service.confirm(input.commandId, input.previewId, true));
       else if (url.pathname === '/api/mcp/state' && Check(Type.Object({ ...command, serviceId: id, revision, action: Type.Union([Type.Literal('enable'), Type.Literal('disable'), Type.Literal('remove')]) }, { additionalProperties: false }), input)) send(200, await service.state(input.commandId, input.serviceId, input.revision, input.action));
       else if (url.pathname === '/api/mcp/account-create' && Check(Type.Object({ ...command, serviceId: id, revision, label: Type.String({ minLength: 1, maxLength: 128 }), auth: Type.Union([Type.Literal('none'), Type.Literal('bearer'), Type.Literal('oauth')]) }, { additionalProperties: false }), input)) send(200, await changedAccount(service.accounts.create(input.commandId, input.serviceId, input.revision, input.label, input.auth)));
       else if (url.pathname === '/api/mcp/account-configure' && Check(Type.Object({ ...account, serviceRevision: Type.Optional(revision), bearer: Type.Union([Type.String({ maxLength: 16000 }), Type.Null()]), environment: Type.Record(Type.String(), Type.String({ maxLength: 16000 })) }, { additionalProperties: false }), input)) send(200, await changedAccount(await service.accounts.configure(input.commandId, input.accountId, input.revision, { bearer: input.bearer, environment: input.environment }, input.serviceRevision)));
@@ -66,6 +66,7 @@ export function createMcpRequestHandler(service: McpManagementService, resources
       else if (url.pathname === '/api/mcp/disconnect' && Check(object({ ...command, connectionId: id }), input)) send(200, await service.disconnect(input.commandId, input.connectionId));
       else if (url.pathname === '/api/mcp/refresh' && Check(object({ ...command, connectionId: id }), input)) send(200, await service.refresh(input.commandId, input.connectionId));
       else if (url.pathname === '/api/mcp/rule' && Check(Type.Object({ ...command, serviceId: id, revision: Type.Integer({ minimum: 0 }), target: McpRuleTargetSchema }, { additionalProperties: false }), input)) { const result = service.rules.set(input.commandId, input.serviceId, input.revision, input.target); service.notify(input.serviceId); send(200, result); }
+      else if (url.pathname === '/api/mcp/default-account' && Check(Type.Object({ ...command, serviceId: id, revision, accountId: Type.Union([id, Type.Null()]) }, { additionalProperties: false }), input)) send(200, await service.setDefaultAccount(input.commandId, input.serviceId, input.revision, input.accountId));
       else if (url.pathname === '/api/mcp/policy' && Check(Type.Object({ ...command, serviceId: id, toolId: Type.Union([id, Type.Null()]),
         revision: Type.Integer({ minimum: 0 }), policy: Type.Optional(Type.Union([McpCallPolicySchema, Type.Null()])),
         effects: Type.Optional(Type.Union([McpEffectsSchema, Type.Null()])) }, { additionalProperties: false }), input)) {

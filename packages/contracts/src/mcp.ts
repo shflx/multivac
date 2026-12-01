@@ -29,6 +29,8 @@ export interface McpService {
   /** 配置内容版本与管理 revision 分开；启停不修改配置版本。 */
   configVersion: McpVersion;
   enabled: boolean;
+  /** 未显式指定时，唯一就绪的账号自动作为默认账号。 */
+  defaultAccountId?: string | null;
   removed: boolean;
   createdAt: string;
   updatedAt: string;

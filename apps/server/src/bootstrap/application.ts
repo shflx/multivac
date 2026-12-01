@@ -1442,7 +1442,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     },
   };
   const mcpConnections = new McpConnections(store.mcp, harness.createMcpWires(mcpHost, mcpAccounts, taskProtectedPaths, store.mcp));
-  const mcp = new McpExecutionService(store.mcp, mcpConnections, mcpHost, id => workbenchEvents.publish({ type: 'inbox.changed', id: `mcp:${id}`, origin: { windowId: null, commandId: null } }));
+  const mcp = new McpExecutionService(store.mcp, mcpConnections, mcpHost, id => workbenchEvents.publish({ type: 'inbox.changed', id: `mcp:${id}`, origin: { windowId: null, commandId: null } }), undefined, serviceId => workbenchEvents.publish({ type: 'mcp.changed', serviceId }));
   mcp.recover();
   taskScheduler.start();
   const mcpResources = new McpResourceService(store.mcp, mcpConnections, mcpHost);
@@ -1678,7 +1678,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     remoteAccess,
     paths,
     workPaths,
-    ready: ready.then(async () => { await initialAttachmentCleanup; await managedProcesses.recover(); subagents.reconcileStops(); reconcileBashLeases(); taskScheduler.reconcileProcessExits(); }),
+    ready: ready.then(async () => { await initialAttachmentCleanup; await managedProcesses.recover(); await mcpManagement.discoverReadyAccounts(); subagents.reconcileStops(); reconcileBashLeases(); taskScheduler.reconcileProcessExits(); }),
     close() {
       const subagentsStopped = Promise.all(store.subagents.unsettled().map(record => subagents.stop(record.run.id, '应用正在退出。')));
       const schedulesStopped = scheduleScheduler.close();

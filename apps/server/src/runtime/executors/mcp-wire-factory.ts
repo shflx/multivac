@@ -15,7 +15,7 @@ import { MCP_STDIO_SUPERVISOR } from './mcp-stdio-supervisor.js';
 /**
  * 服务端拥有的传输装配；账号只在私有边界注入。
  * stdio 使用工作会话 bash 同一托管方式，任务另加 Run 租约与额度，
- * 以用户身份运行在独立进程组中，可联网、可派生子进程，靠登记启用、连接确认与逐次调用许可把关。
+ * 以用户身份运行在独立进程组中，可联网、可派生子进程，按服务配置、作用域及调用策略使用。
  */
 export function mcpWireFactory(host: McpExecutionHost, accounts: Pick<McpAccountService, 'credentials' | 'assertCurrent'>, protectedPaths: readonly string[], repository: McpRepository): McpWireFactory {
   const rules = new McpRules(repository);
@@ -34,7 +34,7 @@ export function mcpWireFactory(host: McpExecutionHost, accounts: Pick<McpAccount
       if (realpathSync(current.workingDirectory) !== current.workingDirectory) throw new McpError('identity-changed', 'MCP 执行目录真实路径已变化。');
       accounts.assertCurrent(service.serviceId, service.revision, account.accountId, account.revision);
       const effective = rules.resolve(service.serviceId, { ...current, accountId: account.accountId, transportAllowed: true });
-      if (!effective.available) throw new McpError('rule-denied', effective.details.join('；'));
+      if (!effective.available || effective.accountId !== account.accountId) throw new McpError('rule-denied', effective.details.join('；') || '当前项目选择了其他账号。');
     };
     if (service.transport.kind === 'streamable-http') return new McpHttpWire(service.transport.url, {
       authorize: async url => { await verify(); if (service.transport.kind !== 'streamable-http' || url !== service.transport.url) throw new McpError('rule-denied', 'MCP 网络地址已变化。'); },

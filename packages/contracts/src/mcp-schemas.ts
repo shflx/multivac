@@ -44,7 +44,7 @@ export const McpOperationIdentitySchema = object({
 const resource = { name: text, description: Type.String({ maxLength: 16384 }), mimeType: nullable(Type.String({ maxLength: 256 })) };
 export const McpFactSchemas = {
   service: object({ serviceId: id, revision, name: Type.String({ minLength: 1, maxLength: 128 }), source: text,
-    transport: McpTransportSchema, configVersion: version, enabled: Type.Boolean(), removed: Type.Boolean(), createdAt: date, updatedAt: date }),
+    transport: McpTransportSchema, configVersion: version, enabled: Type.Boolean(), defaultAccountId: Type.Optional(nullable(id)), removed: Type.Boolean(), createdAt: date, updatedAt: date }),
   account: object({ accountId: id, serviceId: id, revision, label: Type.String({ minLength: 1, maxLength: 128 }), credentialRef: nullable(id),
     auth: enumeration(['none', 'bearer', 'oauth']), state: enumeration(['unconfigured', 'ready', 'login-required', 'refresh-required', 'revoked']), createdAt: date, updatedAt: date }),
   connection: object({ ...binding, connectionId: id, sessionId: id, revision, state: enumeration(['connecting', 'connected', 'disconnected', 'failed', 'closing', 'closed']),

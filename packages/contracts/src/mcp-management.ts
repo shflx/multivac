@@ -8,6 +8,7 @@ export interface McpManagementDetail {
   catalogs: { catalog: McpCatalog; current: boolean }[];
   connections: { connection: McpConnection; usable: boolean }[];
   rules: McpRule[];
+  effectiveDefaultAccountId: string | null;
   toolPolicies: McpPolicySetting[];
   toolEffects: Record<string, McpEffect[]>;
   /** 列表不返回调用正文；查看结果需要用户显式打开单条调用。 */
@@ -21,4 +22,4 @@ export interface McpConnectionPreview {
 }
 export interface McpConnectionResult { connection: McpConnection | null; catalog: McpCatalog | null }
 export interface McpAccountStatus { account: McpAccount; phase: string; expiresAt: number | null }
-export interface McpScopeEntry { service: McpService; accounts: McpAccount[]; rule: McpRule | null; availability: McpAvailability | null; reason: string | null; editable: boolean }
+export interface McpScopeEntry { service: McpService; accounts: McpAccount[]; rule: McpRule | null; availability: McpAvailability | null; reason: string | null; editable: boolean; connected: boolean }

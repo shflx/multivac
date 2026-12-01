@@ -1,5 +1,5 @@
-import type { McpAvailability, McpHost, McpOperationIdentity, McpRule, McpRuleTarget } from '@multivac/contracts';
-import { McpError, mcpCanonical, mcpFingerprint, ruleIdentity, type McpRepository } from './mcp.js';
+import type { McpAvailability, McpService, McpHost, McpOperationIdentity, McpRule, McpRuleTarget } from '@multivac/contracts';
+import { McpError, mcpCanonical, mcpFingerprint, ruleIdentity, type McpReader, type McpRepository } from './mcp.js';
 
 export interface McpRuleContext {
   sessionId: string;
@@ -13,6 +13,22 @@ export interface McpRuleContext {
   accountId: string | null;
 }
 
+export function defaultMcpAccount(repository: McpReader, service: McpService): string | null {
+  let only: string | null = null;
+  if (service.defaultAccountId) {
+    const account = repository.get('account', service.defaultAccountId);
+    if (account?.serviceId === service.serviceId && account.state === 'ready') return account.accountId;
+  }
+  for (let offset = 0; ; offset += 100) {
+    const page = repository.list('account', { serviceId: service.serviceId, offset });
+    for (const account of page) if (account.state === 'ready') {
+      if (only) return null;
+      only = account.accountId;
+    }
+    if (page.length < 100) return only;
+  }
+}
+
 /** 展示、模型候选和执行入口共用的规则交集。偏好只排序，不能启用服务或越过排除。 */
 export class McpRules {
   constructor(private readonly repository: McpRepository) {}
@@ -21,7 +37,7 @@ export class McpRules {
     const project = rules.find(rule => rule.target.kind === 'project')?.target;
     const agent = rules.find(rule => rule.target.kind === 'agent')?.target;
     const session = rules.find(rule => rule.target.kind === 'session')?.target;
-    const accountId = project?.kind === 'project' ? project.accountId : context.accountId;
+    const accountId = (project?.kind === 'project' ? project.accountId : null) ?? context.accountId ?? (service ? defaultMcpAccount(this.repository, service) : null);
     const account = accountId ? this.repository.get('account', accountId) : null;
     const coordinator = rules.find(rule => rule.target.kind === 'coordinator')?.target;
     const reasons: McpAvailability['reasons'] = [], details: string[] = [];
@@ -33,7 +49,6 @@ export class McpRules {
     if (coordinator?.kind === 'coordinator' && coordinator.disabled) deny('rule-denied', '全局 Multivac 已停用此服务');
     if (session?.kind === 'session' && session.disabled) deny('rule-denied', '本会话已临时停用');
     if (!account || account.serviceId !== serviceId || account.state !== 'ready') deny('credential-unavailable', '未选择可用的服务账号');
-    if (accountId && context.accountId && accountId !== context.accountId) deny('identity-changed', '项目选择与本连接账号不一致');
     if (!context.transportAllowed) deny('rule-denied', '宿主未允许此服务的进程或网络访问');
     return { serviceId, accountId, available: !reasons.length, reasons, details,
       preferred: agent?.kind === 'agent' ? agent.preferred : false,

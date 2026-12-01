@@ -14,11 +14,18 @@ export interface McpWireFactory {
 }
 interface LiveConnection { client: McpClient; record: McpConnection; catalog: McpCatalog | null; generation: number; serviceRevision: number }
 
-/** 会话间不共享连接，配置变化不偷偷换账号，重连必须显式创建新连接。 */
+/** 会话间不共享连接，配置变化不偷偷换账号，重连须确认原连接已停止。 */
 export class McpConnections {
   private readonly live = new Map<string, LiveConnection>();
   private readonly attempts = new Map<string, { serviceId: string; accountId: string; accountRevision: number; sessionId: string; controller: AbortController; done: Promise<void> }>();
   private readonly closing = new Map<string, Promise<void>>();
+  private readonly probes = new Map<string, ReturnType<McpConnections['probeNow']>>();
+  private readonly probeLifetime = new AbortController();
+  get hasProbes(): boolean { return this.probes.size > 0; }
+  async closeProbes(): Promise<void> {
+    this.probeLifetime.abort();
+    await Promise.allSettled(this.probes.values());
+  }
   constructor(private readonly repository: McpRepository, private readonly factory: McpWireFactory, private readonly now = () => new Date().toISOString()) {}
   async connect(serviceId: string, accountId: string, context: McpConnectionContext, signal?: AbortSignal, connectionId: string = randomUUID()): Promise<{ connection: McpConnection; catalog: McpCatalog }> {
     if (this.unconfirmed().some(value => value.serviceId === serviceId && value.sessionId === context.sessionId)) throw new McpError('result-unknown', '本会话的旧 MCP 连接尚未证明停止，请核对原记录。');
@@ -83,7 +90,7 @@ export class McpConnections {
     if (!live || live.record.sessionId !== sessionId || live.record.state !== 'connected') throw new McpError('connection-failed', 'MCP 连接不可用，请重新验证连接。');
     const { service, account } = this.current(live.record.serviceId, live.record.accountId);
     if (service.revision !== live.serviceRevision || service.configVersion !== live.record.configVersion || account.revision !== live.record.accountRevision) throw new McpError('identity-changed', 'MCP 连接适用身份已变化。');
-    if (!live.catalog) throw new McpError('catalog-changed', 'MCP 目录已变化，请重新发现并核对分类。');
+    if (!live.catalog) throw new McpError('catalog-changed', 'MCP 目录已变化，请重新发现并发送。');
     return { client: live.client, connection: live.record, catalog: live.catalog };
   }
   /** 无独立 GET 事件流时，发送/调用前重新发现，不能把缓存目录当作最新事实。 */
@@ -101,7 +108,18 @@ export class McpConnections {
     live.catalog = catalog; return catalog;
   }
   /** 无会话测试连接：做一次握手与目录发现后立即断开，不落库连接记录，也不占用会话连接槽。 */
-  async probe(serviceId: string, accountId: string, signal?: AbortSignal): Promise<{ catalog: McpCatalog; protocolVersion: string | null; capabilities: McpConnection['capabilities'] }> {
+  async probe(serviceId: string, accountId: string, signal?: AbortSignal) {
+    const { service, account } = this.current(serviceId, accountId);
+    const key = mcpFingerprint([serviceId, service.revision, accountId, account.revision]);
+    const existing = this.probes.get(key);
+    if (existing) return existing;
+    const lifetime = this.probeLifetime.signal;
+    const probe = this.probeNow(serviceId, accountId, signal ? AbortSignal.any([signal, lifetime]) : lifetime)
+      .finally(() => this.probes.delete(key));
+    this.probes.set(key, probe);
+    return probe;
+  }
+  private async probeNow(serviceId: string, accountId: string, signal: AbortSignal): Promise<{ catalog: McpCatalog; protocolVersion: string | null; capabilities: McpConnection['capabilities'] }> {
     const { service, account } = this.current(serviceId, accountId);
     if (service.transport.kind === 'legacy-sse') throw new McpError('unsupported-transport', '不支持旧 HTTP+SSE；请提供 Streamable HTTP 地址。', 400);
     if (signal?.aborted) throw new McpError('cancelled', 'MCP 连接测试已取消。');

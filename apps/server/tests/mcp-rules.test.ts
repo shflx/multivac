@@ -24,17 +24,16 @@ test('MCP 项目排除、智能体开关、会话停用与宿主权限取交集�
   }
 });
 
-test('MCP 项目账号不静默回落，撤销及同服务不同账号被准确拒绝', () => {
+test('MCP 项目账号优先于连接和默认账号，撤销后不回落', () => {
   const f = mcpFixture(), rules = new McpRules(f.repository), settings = new McpRuleService(f.repository, { validate() {} }, () => mcpAt);
   try {
     const missing = settings.set('empty', 'service', 0, { kind: 'project', projectId: 'project', excluded: false, accountId: null });
-    assert.equal(rules.resolve('service', context).available, false);
-    assert.equal(rules.resolve('service', context).accountId, null);
+    assert.equal(rules.resolve('service', { ...context, accountId: null }).accountId, 'account');
     const chosen = settings.set('choose', 'service', missing.revision, { kind: 'project', projectId: 'project', excluded: false, accountId: 'account' });
     assert.equal(rules.resolve('service', context).available, true);
     assert.throws(() => settings.set('stale', 'service', 1, chosen.target), /已变化/);
     f.repository.commit('second', mcpFingerprint('second'), mcpAt, tx => tx.put('account', { ...f.account, accountId: 'other' }, 0));
-    assert.equal(rules.resolve('service', { ...context, accountId: 'other' }).available, false);
+    assert.equal(rules.resolve('service', { ...context, accountId: 'other' }).accountId, 'account');
     f.repository.commit('revoke', mcpFingerprint('revoke'), mcpAt, tx => tx.put('account', { ...f.account, revision: 2, state: 'revoked' }, 1));
     assert.equal(rules.resolve('service', context).available, false);
     assert.throws(() => settings.set('revoked', 'service', chosen.revision, { kind: 'project', projectId: 'project', excluded: false, accountId: 'account' }), /已撤销/);
