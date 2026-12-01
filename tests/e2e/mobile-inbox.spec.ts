@@ -41,9 +41,8 @@ test('局域网 HTTP 缺少 randomUUID 时仍可经手机 Inbox 单次授权', a
       expect((await action.boundingBox())?.height).toBeGreaterThanOrEqual(48);
     }
     await phone.screenshot({ path: info.outputPath('01-authorization-390.png'), animations: 'disabled' });
-    await drawer(phone).getByText('来源与补充说明', { exact: true }).click();
+    // 远程入口只显示来源名称，不提供跳转。
     await expect(drawer(phone).getByRole('button', { name: '返回来源会话' })).toHaveCount(0);
-    await expect(drawer(phone)).toContainText('远程入口不提供来源跳转');
     await drawer(phone).getByRole('button', { name: '允许并继续', exact: true }).click();
     await expect(drawer(phone).locator('.mobile-inbox-receipt')).toContainText('已批准');
     await expect(drawer(phone).locator('.inbox-item')).toHaveCount(0);
@@ -85,7 +84,7 @@ test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且�
     await remoteLogin(phone, 320);
     await pending(phone, 1).click();
     await drawer(phone).getByRole('button').filter({ hasText: '手机验收任务' }).click();
-    await expect(drawer(phone)).toContainText('没有后台运行或文件成果自检证据');
+    await expect(drawer(phone).getByText('无附带文件成果，请根据上方说明直接确认验收。', { exact: true })).toBeVisible();
     await drawer(phone).getByRole('button', { name: '提出修改', exact: true }).click();
     const answer = drawer(phone).getByRole('textbox', { name: '修改意见' });
     await answer.fill('请补充来源日期和版本。');

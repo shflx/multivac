@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { ToolAuthorizationRequest, WorkspaceSession } from '@multivac/contracts';
-import { escapeFromManagement, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, setWorkspaceMode, ensureWorkspaceRail } from './test-state.js';
+import { ensureWorkspaceRail, fakeApiRoot, openCreationDialog, openPanel, railSessionAction, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
 
 /**
  * 记住的授权：授权卡上的“本会话内允许 / 本项目内始终允许”、之后同类操作直接放行（运行轨迹注明依据、不出卡片）、
@@ -11,9 +11,6 @@ import { escapeFromManagement, fakeApiRoot, openCreationDialog, openPanel, reset
  * Fake 的越界写入场景每次写入同一目录中的新文件，越界读取场景读取同一目录中的文件。
  */
 
-const workspaceBar = (page: Page) => page.locator('.workspace-page');
-const switcherTrigger = (page: Page) => workspaceRail(page).locator('.rail-folder.active .rail-folder-toggle');
-const switcherMenu = (page: Page) => workspaceRail(page);
 const cards = (scope: Locator) => scope.getByRole('region', { name: /^工具授权：/u });
 const card = (scope: Locator, request: ToolAuthorizationRequest) =>
   cards(scope).and(scope.locator(`[data-request-id="${request.requestId}"]`));
@@ -58,9 +55,18 @@ async function sendAndRecord(
   return (await authorizations(request, sessionId)).at(-1)!;
 }
 
-async function createSession(page: Page, title: string): Promise<string> {
-  await openCreationDialog(page);
+async function createSession(page: Page, title: string, project?: string): Promise<string> {
   const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  if (project) {
+    await ensureWorkspaceRail(page);
+    const rail = workspaceRail(page);
+    await rail.getByRole('button', { name: new RegExp(`^在「${project}」新建会话(?:或终端)?$`, 'u') }).click();
+    const menu = page.getByRole('menu', { name: '新建' });
+    await expect(menu.or(dialog)).toBeVisible();
+    if (await menu.isVisible()) await menu.getByRole('menuitem', { name: /^会话/u }).click();
+  } else {
+    await openCreationDialog(page);
+  }
   await dialog.getByLabel('会话名称').fill(title);
   const created = page.waitForResponse((response) =>
     response.url().endsWith('/api/sessions') && response.request().method() === 'POST');
@@ -89,7 +95,7 @@ async function expectRemembered(scope: Locator, record: ToolAuthorizationRequest
   await expect(scope.locator('article.chat-row.assistant').last()).toContainText(`已写入 ${record.targetPath}`);
   await expect(card(scope, record)).toHaveCount(0);
   await expect(toolRow(scope, record).locator('em')).toHaveText(`已完成 · 按已记住的授权放行（${scopeLabel}）`);
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(toolRow(scope, record)).toHaveClass(/\bsucceeded\b/u);
   expect(readFileSync(record.targetPath, 'utf8')).toBe('Fake 越界写入');
 }
 
@@ -120,9 +126,9 @@ test('本会话内允许：卡片写明记住的范围；之后同类写入不�
   await expect(current).toContainText(`已批准（本会话内）：之后本会话修改或写入 ${directory}/ 中的文件不再确认`);
   await expect(current.locator('.authorization-actions').getByRole('button')).toHaveCount(0);
   await expect(toolRow(scope, first).locator('em')).toHaveText('已完成 · 已批准（本会话内）');
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(toolRow(scope, first)).toHaveClass(/\bsucceeded\b/u);
 
-  // 同类操作：直接放行，不出卡片，状态条不出现“等待你的授权”。
+  // 同类操作直接放行，不出现新的授权卡。
   const second = await sendAndRecord(scope, request, sessionId);
   await expectRemembered(scope, second, '本会话内');
   await expect(cards(scope)).toHaveCount(1);
@@ -150,12 +156,9 @@ test('本项目内始终允许：在同一项目的另一个会话中生效，�
   expect(created.status()).toBe(201);
   await page.reload();
   await openPanel(page, 'workspace');
-  await ensureWorkspaceRail(page);
-  await switcherMenu(page).getByRole('button', { name: /^授权项目/ }).click();
-  await expect(switcherTrigger(page)).toContainText('授权项目');
 
-  const firstId = await createSession(page, '项目甲');
-  const secondId = await createSession(page, '项目乙');
+  const firstId = await createSession(page, '项目甲', '授权项目');
+  const secondId = await createSession(page, '项目乙', '授权项目');
   await setWorkspaceMode(page, 'parallel');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   const first = panel(page, '项目甲');
@@ -216,22 +219,27 @@ test('归档授权：“本会话已允许”与按会话的“最近的授权�
   const first = await sendAndRecord(scope, request, sessionId);
   const directory = dirname(first.targetPath);
   await card(scope, first).getByRole('button', { name: '本会话内允许' }).click();
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(toolRow(scope, first)).toHaveClass(/\bsucceeded\b/u);
   const second = await sendAndRecord(scope, request, sessionId);
   await expectRemembered(scope, second, '本会话内');
   // 读取另算：先批准仅这一次，再一次拒绝。
   const readOnce = await sendAndRecord(scope, request, sessionId, '越界读取场景');
+  // Fake 读取固定探针，前面的写入使用各自独立的文件名。
+  writeFileSync(readOnce.targetPath, 'Fake 越界读取', { flag: 'wx' });
   await card(scope, readOnce).getByRole('button', { name: '仅这一次' }).click();
   await expect(card(scope, readOnce)).toContainText('已批准（仅这一次）');
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(toolRow(scope, readOnce)).toHaveClass(/\bsucceeded\b/u);
   const readDenied = await sendAndRecord(scope, request, sessionId, '越界读取场景');
   await card(scope, readDenied).getByRole('button', { name: '拒绝' }).click();
   await expect(card(scope, readDenied)).toContainText('已拒绝');
 
   // 重启后打开设置 · 归档：两节都从服务端读取，仍然可见。
   await restartServer(request);
-  expect((await request.post(`${fakeApiRoot}/api/sessions/${sessionId}/archive`)).ok()).toBe(true);
   await page.reload();
+  await openPanel(page, 'workspace');
+  await railSessionAction(page, '撤销授权', '归档');
+  await page.getByRole('dialog', { name: '归档「撤销授权」' }).getByRole('button', { name: '归档', exact: true }).click();
+  await expect(scope).toHaveCount(0);
   await openPanel(page, 'management');
   const archive = page.getByRole('main', { name: '归档' });
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '归档', exact: true }).click();
@@ -271,7 +279,7 @@ test('归档授权：“本会话已允许”与按会话的“最近的授权�
   await expect(grants).toBeFocused();
   expect((await (await request.get(`${fakeApiRoot}/api/authorization-grants`)).json()).grants).toEqual([]);
 
-  // 回到工作区（重启后从首页进入的管理，Esc 回到首页）：同类操作再次出现授权卡；标题栏的工作目录里同样没有了。
+  // 恢复并打开会话，验证标题栏和后续操作都反映撤销结果。
   await sessionDetail(page).getByRole('button', { name: '关闭授权' }).click();
   await archive.getByRole('button', { name: '恢复并打开' }).click();
   await directoryTrigger(scope).click();
@@ -293,7 +301,7 @@ test('标题栏的工作目录：“本会话已允许 N 项”没有时置灰�
   const directory = dirname(first.targetPath);
   await card(scope, first).getByRole('button', { name: '本会话内允许' }).click();
   await expect(card(scope, first)).toContainText('可在会话标题栏的“授权”或“设置 · 归档”的授权入口中撤销');
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(toolRow(scope, first)).toHaveClass(/\bsucceeded\b/u);
 
   // 授权窗口先看到这条授权（应用内授权数据共享，之后在标题栏撤销时一起更新）。
   await openAuthorizations(page, '标题栏授权');
@@ -339,10 +347,7 @@ test('项目详情：“权限 · 已记住的授权”列出本项目内的授�
   expect(created.status()).toBe(201);
   await page.reload();
   await openPanel(page, 'workspace');
-  await ensureWorkspaceRail(page);
-  await switcherMenu(page).getByRole('button', { name: /^撤销项目/ }).click();
-  await expect(switcherTrigger(page)).toContainText('撤销项目');
-  const sessionId = await createSession(page, '项目会话');
+  const sessionId = await createSession(page, '项目会话', '撤销项目');
   const scope = panel(page, '项目会话');
 
   const first = await sendAndRecord(scope, request, sessionId);
@@ -353,7 +358,7 @@ test('项目详情：“权限 · 已记住的授权”列出本项目内的授�
   );
   await current.getByRole('button', { name: '本项目内始终允许' }).click();
   await expect(current).toContainText('可在“设置 · 项目”的“权限”中撤销');
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(toolRow(scope, first)).toHaveClass(/\bsucceeded\b/u);
 
   // 授权窗口：本会话已允许里没有项目范围的授权；最近的请求写明“本项目内”。
   await openAuthorizations(page, '项目会话');
@@ -380,7 +385,7 @@ test('项目详情：“权限 · 已记住的授权”列出本项目内的授�
   expect((await (await request.get(`${fakeApiRoot}/api/authorization-grants`)).json()).grants).toEqual([]);
 
   // 回到工作区：同类操作再次出现授权卡（项目会话有“本项目内”）。
-  await escapeFromManagement(page);
+  await openPanel(page, 'workspace');
   const again = await sendAndRecord(scope, request, sessionId);
   expect(again.status).toBe('pending');
   await expect(card(scope, again).locator('.authorization-actions').getByRole('button')).toHaveText(['拒绝', '仅这一次', '本会话内允许', '本项目内始终允许']);
