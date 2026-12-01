@@ -143,7 +143,7 @@ export class InboxService {
       await this.mcp!.decide(item.mcp.requestId, input.revision, input.decision as 'once' | 'deny', input.commandId, 'effects' in input ? input.effects : undefined);
     } else if (item.external) await this.external!.decide(id, input);
     else if (item.authorization) {
-      if (!['once', 'session', 'project', 'deny'].includes(input.decision)) throw new TaskServiceError('INVALID_REQUEST', '目录授权决定无效。');
+      if (!['once', 'session', 'project', 'deny'].includes(input.decision)) throw new TaskServiceError('INVALID_REQUEST', '工具授权决定无效。');
       if (item.status === 'pending' && item.revision !== input.revision) throw new TaskServiceError('TASK_CONFLICT', '请求版本已变化。');
       this.authorization.decide(item.authorization.sessionId, item.authorization.requestId, input.decision as 'once' | 'session' | 'project' | 'deny', origin);
     } else if (item.human) await this.humans.decide(item.human.requestId, input, origin);

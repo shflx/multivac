@@ -12,7 +12,7 @@ import { ExpandableContent } from '../../components/expandable-content.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { useTaskRequests } from './task-requests-provider.js';
 
-export const INBOX_LABELS: Record<InboxItem['kind'], string> = { clarification: '澄清', authorization: '目录授权', external: '外发授权', review: '成果验收', recovery: '恢复确认', notification: '提醒通知', mcp: 'MCP 调用授权' };
+export const INBOX_LABELS: Record<InboxItem['kind'], string> = { clarification: '澄清', authorization: '工具授权', external: '外发授权', review: '成果验收', recovery: '恢复确认', notification: '提醒通知', mcp: 'MCP 调用授权' };
 
 /** 清理通知文本里后端拼接的英文运行状态码，保留人类可读的中文表达。 */
 export function formatInboxTitle(item: InboxItem): string {
