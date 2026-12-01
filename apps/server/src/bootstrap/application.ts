@@ -1423,7 +1423,6 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return { sessionId, projectId: run ? run.projectId : record.kind === 'work' ? workspaceRepository.get(record.workspaceId)?.project?.projectId ?? null : null,
         agentId: host === 'coordinator' ? COORDINATOR_AGENT_ID : run?.agentId ?? command?.agentExecution?.executor.agentId ?? DEFAULT_AGENT_ID,
         taskId: run?.taskId ?? null, runId: run?.runId ?? null, host, accountId: null, transportAllowed: false,
-        hostEffects: host === 'coordinator' ? ['read', 'data-transfer'] : ['read', 'local-write', 'external-write', 'data-transfer'],
         workingDirectory: directory };
     },
     transport: (service, context) => {
@@ -1451,7 +1450,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     try {
       if (target.kind === 'project') projectService.getProject(target.projectId);
       else if (target.kind === 'agent') agents.get(target.agentId);
-      else { const record = sessionRegistry.get(target.sessionId); if (!record || record.host || record.archivedAt && !readOnly) throw new Error(); }
+      else if (target.kind === 'session') { const record = sessionRegistry.get(target.sessionId); if (!record || record.host || record.archivedAt && !readOnly) throw new Error(); }
     } catch { throw new McpError('rule-denied', 'MCP 规则归属不存在、已归档或当前宿主不可管理。'); }
   } }, serviceId => workbenchEvents.publish({ type: 'mcp.changed', serviceId }));
   const unsubscribeMcp = eventStream.subscribe(event => {

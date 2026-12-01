@@ -5,7 +5,8 @@ import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { GLOBAL_ASSISTANT_SESSION_ID, type McpCall } from '@multivac/contracts';
 import { mcpCanonical, mcpFingerprint, validateMcpTransport } from '../src/modules/mcp/mcp.js';
-import { MCP_MIGRATION } from '../src/storage/sqlite-mcp-repository.js';
+import { callPolicy, toolEffects } from '../src/modules/mcp/call-policy.js';
+import { MCP_CALL_POLICY_MIGRATION, MCP_MIGRATION } from '../src/storage/sqlite-mcp-repository.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 import { mcpAt, mcpFixture, mcpTemporaryDirectory } from './fixtures/mcp-fixture.js';
 
@@ -74,4 +75,23 @@ test('MCP 迁移可重放，旧数据库升级前备份且保留原业务数据'
     assert.ok(readdirSync(root).some(file => file.endsWith('.bak')));
     const replay = new DatabaseSync(dbPath); replay.exec(MCP_MIGRATION); replay.exec(MCP_MIGRATION); replay.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('MCP 升级将旧智能体效果上限迁为允许，旧服务默认允许且分类成为提示', () => {
+  const f = mcpFixture();
+  try {
+    const oldRule = { ruleId: 'old-rule', serviceId: 'service', revision: 4, updatedAt: mcpAt,
+      target: { kind: 'agent', agentId: 'agent', preferred: true, effectCeiling: ['read'] } };
+    f.db.prepare('INSERT INTO mcp_fact VALUES (?,?,?,?,?)').run('rule', 'old-rule', 'service', 4, mcpCanonical(oldRule));
+    f.repository.commit('legacy-classification', mcpFingerprint('legacy-classification'), mcpAt, tx => tx.put('classification', {
+      classificationId: 'legacy', revision: 1, serviceId: 'service', accountId: 'account', accountRevision: 1, configVersion: f.service.configVersion,
+      catalogVersion: f.catalog.version, toolId: f.tool.toolId, definitionVersion: f.tool.definitionVersion, effects: ['external-write'],
+      sourceDecisionId: 'legacy-decision', confirmedAt: mcpAt, revokedAt: null,
+    }, 0));
+    f.db.exec(MCP_CALL_POLICY_MIGRATION);
+    f.db.exec(MCP_CALL_POLICY_MIGRATION);
+    assert.deepEqual(f.repository.get('rule', 'old-rule')?.target, { kind: 'agent', agentId: 'agent', preferred: true, enabled: true });
+    assert.equal(callPolicy(f.repository, 'service', f.tool.toolId), 'allow');
+    assert.deepEqual(toolEffects(f.repository, 'service', { ...f.tool, definitionVersion: mcpFingerprint('changed-definition') }), ['external-write']);
+  } finally { f.close(); }
 });

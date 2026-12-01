@@ -11,6 +11,7 @@ const date = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\
 const nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
 const enumeration = <T extends string>(values: readonly T[]) => Type.Enum(values);
 const data = Type.Record(Type.String(), Type.Unknown());
+export const McpCallPolicySchema = enumeration(['allow', 'ask', 'deny']);
 export const McpEffectsSchema = Type.Array(enumeration(['read', 'local-write', 'external-write', 'data-transfer']), { maxItems: 4, uniqueItems: true });
 export const McpTransportSchema = Type.Union([
   object({ kind: Type.Literal('stdio'), command: text, args: Type.Array(text, { maxItems: 128 }), cwd: nullable(text), environmentKeys: Type.Array(Type.String({ pattern: '^[A-Za-z_][A-Za-z0-9_]{0,127}$' }), { maxItems: 64, uniqueItems: true }) }),
@@ -30,7 +31,8 @@ export const McpToolSchema = object({
 });
 export const McpRuleTargetSchema = Type.Union([
   object({ kind: Type.Literal('project'), projectId: id, excluded: Type.Boolean(), accountId: nullable(id) }),
-  object({ kind: Type.Literal('agent'), agentId: id, preferred: Type.Boolean(), effectCeiling: McpEffectsSchema }),
+  object({ kind: Type.Literal('agent'), agentId: id, preferred: Type.Boolean(), enabled: Type.Boolean() }),
+  object({ kind: Type.Literal('coordinator'), disabled: Type.Boolean() }),
   object({ kind: Type.Literal('session'), sessionId: id, disabled: Type.Boolean() }),
 ]);
 export const McpOperationIdentitySchema = object({
@@ -52,6 +54,7 @@ export const McpFactSchemas = {
     resourceTemplates: Type.Array(object({ ...resource, uriTemplate: text }), { maxItems: 1000 }), discoveredAt: date }),
   classification: object({ ...catalogBinding, classificationId: id, revision, toolId: id, definitionVersion: version,
     effects: McpEffectsSchema, sourceDecisionId: id, confirmedAt: date, revokedAt: nullable(date) }),
+  policySetting: object({ settingId: id, serviceId: id, revision, toolId: nullable(id), policy: nullable(McpCallPolicySchema), effects: Type.Optional(nullable(McpEffectsSchema)) }),
   rule: object({ ruleId: id, serviceId: id, revision, target: McpRuleTargetSchema, updatedAt: date }),
   authorization: object({ requestId: id, operation: object({ serviceName: text, source: text, transport: McpTransportSchema, accountLabel: text, toolName: text }), revision, identity: McpOperationIdentitySchema, argumentsFingerprint: version, arguments: data,
     effects: McpEffectsSchema, classificationRequired: Type.Optional(Type.Boolean()), suggestedEffects: Type.Optional(McpEffectsSchema),

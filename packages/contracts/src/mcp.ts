@@ -1,6 +1,17 @@
 /** MCP 公开契约。凭据仅由私有存储解析，不保存值、摘要或 OAuth 授权码。 */
 export type McpVersion = string;
 export type McpEffect = 'read' | 'local-write' | 'external-write' | 'data-transfer';
+export type McpCallPolicy = 'allow' | 'ask' | 'deny';
+export type McpCallDecision = 'once' | 'deny' | 'always-tool' | 'always-service';
+export interface McpPolicySetting {
+  settingId: string;
+  serviceId: string;
+  revision: number;
+  toolId: string | null;
+  policy: McpCallPolicy | null;
+  /** 缺省沿用迁移的提示，null 恢复服务注解。 */
+  effects?: McpEffect[] | null;
+}
 export type McpHost = 'work' | 'task' | 'coordinator';
 export type McpJson = null | boolean | number | string | McpJson[] | { [key: string]: McpJson };
 
@@ -93,7 +104,7 @@ export interface McpCatalog {
   discoveredAt: string;
 }
 
-/** 分类必须由真实用户决定产生，并绑定当前配置、账号及目录。 */
+/** 旧效果分类记录，仅用于升级后的提示和历史核对。 */
 export interface McpClassification {
   classificationId: string;
   revision: number;
@@ -112,7 +123,8 @@ export interface McpClassification {
 
 export type McpRuleTarget =
   | { kind: 'project'; projectId: string; excluded: boolean; accountId: string | null }
-  | { kind: 'agent'; agentId: string; preferred: boolean; effectCeiling: McpEffect[] }
+  | { kind: 'agent'; agentId: string; preferred: boolean; enabled: boolean }
+  | { kind: 'coordinator'; disabled: boolean }
   | { kind: 'session'; sessionId: string; disabled: boolean };
 export interface McpRule {
   ruleId: string;
@@ -153,7 +165,7 @@ export interface McpAuthorization {
   argumentsFingerprint: string;
   arguments: { [key: string]: McpJson };
   effects: McpEffect[];
-  /** 工具尚无用户分类：本次许可同时确认效果，效果在决定前为空。旧记录缺省即已分类。 */
+  /** 旧记录字段，仅用于历史核对。 */
   classificationRequired?: boolean;
   /** 按服务注解给出的预选效果，只是提示，不授予可信等级。 */
   suggestedEffects?: McpEffect[];
@@ -223,8 +235,7 @@ export interface McpAvailability {
   available: boolean;
   reasons: McpErrorCode[];
   details: string[];
-  effectCeiling: McpEffect[];
   ruleVersions: { ruleId: string; revision: number }[];
-  /** 偏好只影响排序，不能改变 available 或效果上限。 */
+  /** 偏好只影响排序，不能改变 available 或调用策略。 */
   preferred: boolean;
 }

@@ -1,13 +1,15 @@
-import type { McpAccount, McpAvailability, McpCall, McpCatalog, McpClassification, McpConnection, McpHost, McpRule, McpService, McpTransport } from './mcp.js';
+import type { McpAccount, McpAvailability, McpCall, McpCallPolicy, McpCatalog, McpEffect, McpPolicySetting, McpConnection, McpHost, McpRule, McpService, McpTransport } from './mcp.js';
 
-export interface McpManagementList { services: McpService[]; total: number; nextOffset: number | null }
+export interface McpManagedService extends McpService { defaultPolicy: McpCallPolicy; policyRevision: number }
+export interface McpManagementList { services: McpManagedService[]; total: number; nextOffset: number | null }
 export interface McpManagementDetail {
-  service: McpService;
+  service: McpManagedService;
   accounts: McpAccount[];
   catalogs: { catalog: McpCatalog; current: boolean }[];
   connections: { connection: McpConnection; usable: boolean }[];
   rules: McpRule[];
-  classifications: McpClassification[];
+  toolPolicies: McpPolicySetting[];
+  toolEffects: Record<string, McpEffect[]>;
   /** 列表不返回调用正文；查看结果需要用户显式打开单条调用。 */
   calls: McpCall[];
 }

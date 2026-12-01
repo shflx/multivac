@@ -11,7 +11,7 @@ import { SqliteNoteAssistantRepository, NOTE_ASSISTANT_MIGRATION } from './sqlit
 import { SqliteNotesRepository, NOTES_MIGRATION, NOTE_DELETION_MIGRATION } from './sqlite-notes-repository.js';
 import { NOTE_SUMMARY_MIGRATION } from './sqlite-note-summaries.js';
 import { SqliteSkillRepository, SKILL_MIGRATION } from './sqlite-skill-repository.js';
-import { SqliteMcpRepository, MCP_MIGRATION } from './sqlite-mcp-repository.js';
+import { SqliteMcpRepository, MCP_MIGRATION, MCP_CALL_POLICY_MIGRATION } from './sqlite-mcp-repository.js';
 import { READING_CONTENT_MIGRATION } from './sqlite-book-content.js';
 import { SqliteUsageRepository } from './sqlite-usage-repository.js';
 import { INBOX_MIGRATION, SqliteInboxRepository } from './sqlite-inbox-repository.js';
@@ -364,6 +364,7 @@ const MIGRATIONS = [
   DAILY_SESSION_MIGRATION,
   SESSION_PROGRESS_MIGRATION,
   BASH_AUTHORIZATION_MIGRATION,
+  MCP_CALL_POLICY_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */

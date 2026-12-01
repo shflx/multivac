@@ -1,7 +1,7 @@
 import type { GitPublishService } from './git-publish-service.js';
 import type { McpAuthorizationService } from './mcp-authorization-service.js';
 import { Check } from 'typebox/value';
-import { compareInboxItems, InboxQuerySchema, InboxDecisionSchema, UpdateInboxStateSchema, UNKNOWN_CHANGE_ORIGIN, type InboxDecision, type InboxItem, type InboxQuery, type InboxList, type UpdateInboxState, type WorkbenchChangeOrigin } from '@multivac/contracts';
+import { compareInboxItems, InboxQuerySchema, InboxDecisionSchema, UpdateInboxStateSchema, UNKNOWN_CHANGE_ORIGIN, type InboxDecision, type McpCallDecision, type InboxItem, type InboxQuery, type InboxList, type UpdateInboxState, type WorkbenchChangeOrigin } from '@multivac/contracts';
 import type { InboxStateRepository } from '../modules/tasks/inbox-state.js';
 import type { ReminderRepository } from '../modules/tasks/reminder.js';
 import type { HumanRequestService } from './human-request-service.js';
@@ -120,6 +120,7 @@ export class InboxService {
     if (item.notification || item.scheduleInput) return this.decide(id, input, origin);
     if (input.decision === 'acknowledge') throw new TaskServiceError('INVALID_REQUEST', '知道了仅用于普通通知。');
     if (!item.human || item.authorization || item.external || item.mcp) throw new TaskServiceError('INVALID_REQUEST', '权限与外发请求只能由用户在界面中处理。');
+    if (input.decision === 'always-tool' || input.decision === 'always-service') throw new TaskServiceError('INVALID_REQUEST', 'MCP 策略只能由用户在界面中处理。');
     await this.humans.respond(item.human.requestId, input, origin); return this.get(id);
   }
   async reconcile(id: string): Promise<InboxItem> {
@@ -139,8 +140,12 @@ export class InboxService {
     if (input.decision === 'acknowledge') throw new TaskServiceError('INVALID_REQUEST', '知道了仅用于普通通知。');
     this.states.claimCommand(input.commandId, fingerprint({ id, ...input }));
     if (item.mcp) {
-      if (!['once', 'deny'].includes(input.decision)) throw new TaskServiceError('INVALID_REQUEST', 'MCP 调用只支持本次允许或拒绝。');
-      await this.mcp!.decide(item.mcp.requestId, input.revision, input.decision as 'once' | 'deny', input.commandId, 'effects' in input ? input.effects : undefined);
+      if (!['once', 'deny', 'always-tool', 'always-service'].includes(input.decision)) throw new TaskServiceError('INVALID_REQUEST', 'MCP 调用决定无效。');
+      const request = await this.mcp!.decide(item.mcp.requestId, input.revision, input.decision as McpCallDecision, input.commandId);
+      if (request.status === 'allowed' && (input.decision === 'always-tool' || input.decision === 'always-service'))
+        this.events.publish({ type: 'mcp.changed', serviceId: request.identity.serviceId });
+    } else if (input.decision === 'always-tool' || input.decision === 'always-service') {
+      throw new TaskServiceError('INVALID_REQUEST', '记住调用策略只用于 MCP 请求。');
     } else if (item.external) await this.external!.decide(id, input);
     else if (item.authorization) {
       if (!['once', 'session', 'project', 'deny'].includes(input.decision)) throw new TaskServiceError('INVALID_REQUEST', '工具授权决定无效。');

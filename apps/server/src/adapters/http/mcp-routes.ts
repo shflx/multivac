@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
 import type { McpResourceService } from '../../application/mcp-resource-service.js';
-import { McpResourceReadSchema, McpResourceSelectionSchema, McpEffectsSchema, McpRuleTargetSchema, type McpAccount } from '@multivac/contracts';
+import { McpResourceReadSchema, McpResourceSelectionSchema, McpEffectsSchema, McpCallPolicySchema, McpRuleTargetSchema, type McpAccount } from '@multivac/contracts';
 import type { McpManagementService } from '../../application/mcp-management-service.js';
 import { McpError } from '../../modules/mcp/mcp.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
@@ -38,7 +38,7 @@ export function createMcpRequestHandler(service: McpManagementService, resources
         else if (url.pathname === '/api/mcp/availability') { query(['serviceId', 'sessionId']); send(200, service.availability(url.searchParams.get('serviceId') ?? '', url.searchParams.get('sessionId') ?? '')); }
         else if (url.pathname === '/api/mcp/scope') {
           query(['kind', 'id']); const kind = url.searchParams.get('kind');
-          if (kind !== 'project' && kind !== 'agent' && kind !== 'session') throw new McpError('invalid-config', 'MCP 作用域无效。', 400);
+          if (kind !== 'project' && kind !== 'agent' && kind !== 'session' && kind !== 'coordinator') throw new McpError('invalid-config', 'MCP 作用域无效。', 400);
           send(200, service.scope(kind, url.searchParams.get('id') ?? ''));
         } else if (url.pathname === '/api/mcp/call') { query(['callId']); send(200, service.call(url.searchParams.get('callId') ?? '')); }
         else throw new McpError('not-found', 'MCP 接口不存在。', 404);
@@ -66,13 +66,11 @@ export function createMcpRequestHandler(service: McpManagementService, resources
       else if (url.pathname === '/api/mcp/disconnect' && Check(object({ ...command, connectionId: id }), input)) send(200, await service.disconnect(input.commandId, input.connectionId));
       else if (url.pathname === '/api/mcp/refresh' && Check(object({ ...command, connectionId: id }), input)) send(200, await service.refresh(input.commandId, input.connectionId));
       else if (url.pathname === '/api/mcp/rule' && Check(Type.Object({ ...command, serviceId: id, revision: Type.Integer({ minimum: 0 }), target: McpRuleTargetSchema }, { additionalProperties: false }), input)) { const result = service.rules.set(input.commandId, input.serviceId, input.revision, input.target); service.notify(input.serviceId); send(200, result); }
-      else if (url.pathname === '/api/mcp/classify' && Check(Type.Object({ ...command, sessionId: id, connectionId: id, toolId: id, catalogVersion: id, definitionVersion: id, effects: McpEffectsSchema }, { additionalProperties: false }), input)) {
-        const identity = service.execution.userIdentity(input.sessionId, input.connectionId, input.toolId);
-        if (identity.catalogVersion !== input.catalogVersion || identity.definitionVersion !== input.definitionVersion) throw new McpError('catalog-changed', '目录或工具定义已变化，请重新核对。');
-        const result = service.execution.authorizations.confirmClassification(input.commandId, identity, input.effects); service.notify(identity.serviceId); send(200, result);
-      } else if (url.pathname === '/api/mcp/classification-revoke' && Check(Type.Object({ ...command, classificationId: id, serviceId: id, revision }, { additionalProperties: false }), input)) {
-        if (!service.detail(input.serviceId).classifications.some(value => value.classificationId === input.classificationId)) throw new McpError('identity-changed', '分类不属于此服务。');
-        service.execution.authorizations.revokeClassification(input.commandId, input.classificationId, input.revision); service.notify(input.serviceId); send(200, { revoked: true });
+      else if (url.pathname === '/api/mcp/policy' && Check(Type.Object({ ...command, serviceId: id, toolId: Type.Union([id, Type.Null()]),
+        revision: Type.Integer({ minimum: 0 }), policy: Type.Optional(Type.Union([McpCallPolicySchema, Type.Null()])),
+        effects: Type.Optional(Type.Union([McpEffectsSchema, Type.Null()])) }, { additionalProperties: false }), input)) {
+        const { commandId, serviceId, toolId, revision, ...patch } = input;
+        send(200, service.setPolicy(commandId, serviceId, toolId, revision, patch));
       } else throw new McpError('invalid-config', 'MCP 管理参数无效。', 400);
     } catch (error) {
       const status = error instanceof McpError ? error.status : error instanceof RequestBodyTooLargeError ? 413 : error instanceof SyntaxError || error instanceof URIError ? 400 : 500;

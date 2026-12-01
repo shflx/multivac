@@ -2,12 +2,14 @@ import type { McpExecutionHost } from '../../src/application/mcp-execution-servi
 import { McpExecutionService } from '../../src/application/mcp-execution-service.js';
 import { McpConnections } from '../../src/modules/mcp/connections.js';
 import type { McpMessage, McpWire } from '../../src/modules/mcp/client.js';
+import { setCallPolicy } from '../../src/modules/mcp/call-policy.js';
+import { mcpFingerprint } from '../../src/modules/mcp/mcp.js';
 import { mcpFixture } from './mcp-fixture.js';
 
 export async function mcpExecutionFixture(options: { resources?: boolean } = {}) {
   const f = mcpFixture(), sent: McpMessage[] = [], state = { hang: false, changed: false, opened: 0, directory: '/workspace', hangResource: false, resourceText: '资源正文 fixture-secret', resourceMimeType: 'text/plain', resourceRevision: 1 };
   const context: ReturnType<McpExecutionHost['context']> = { sessionId: 'session', projectId: null, agentId: null, taskId: null, runId: null,
-    host: 'work', hostEffects: ['read', 'local-write', 'external-write', 'data-transfer'], transportAllowed: true, accountId: null, workingDirectory: '/workspace' };
+    host: 'work', transportAllowed: true, accountId: null, workingDirectory: '/workspace' };
   const leases: string[] = [];
   const host: McpExecutionHost = { context: id => ({ ...context, sessionId: id, workingDirectory: state.directory }), transport: () => true,
     lease(_id, phase) { leases.push(phase); return 2_000_000; }, async redactor() { return text => text.replaceAll('fixture-secret', '[已隐藏]'); } };
@@ -34,8 +36,11 @@ export async function mcpExecutionFixture(options: { resources?: boolean } = {})
   } });
   const mcp = new McpExecutionService(f.repository, connections, host);
   const live = await connections.connect('service', 'account', { sessionId: 'session', host: 'work' });
-  const classify = () => mcp.authorizations.confirmClassification('user-classification', mcp.userIdentity('session', live.connection.connectionId, f.tool.toolId), ['read']);
-  return { ...f, mcp, host, connections, live, classify, sent, state, context, leases, async dispose() { await mcp.close(); f.close(); } };
+  const policy = (value: 'allow' | 'ask' | 'deny', toolId: string | null = null) => {
+    const command = `fixture-policy-${f.repository.list('policySetting').reduce((sum, item) => sum + item.revision, 0)}`;
+    f.repository.commit(command, mcpFingerprint(command), new Date().toISOString(), tx => setCallPolicy(tx, 'service', toolId, { policy: value }));
+  };
+  return { ...f, mcp, host, connections, live, policy, sent, state, context, leases, async dispose() { await mcp.close(); f.close(); } };
 }
 export async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 100; i++) { if (check()) return; await new Promise<void>(resolve => setImmediate(resolve)); }

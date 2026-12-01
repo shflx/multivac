@@ -54,7 +54,13 @@ export const AcknowledgeNotificationSchema = Type.Object({
   revision: Type.Integer({ minimum: 1 }), decision: Type.Literal('acknowledge'),
   answer: Type.Optional(Type.String({ maxLength: 0 })),
 }, { additionalProperties: false });
-export const InboxDecisionSchema = Type.Union([DecideHumanRequestSchema, AcknowledgeNotificationSchema]);
+const rememberMcpDecision = <T extends 'always-tool' | 'always-service'>(decision: T) => Type.Object({
+  commandId: Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' }),
+  revision: Type.Integer({ minimum: 1 }), decision: Type.Literal(decision),
+  answer: Type.Optional(Type.String({ maxLength: 0 })),
+}, { additionalProperties: false });
+export const InboxDecisionSchema = Type.Union([DecideHumanRequestSchema, AcknowledgeNotificationSchema,
+  rememberMcpDecision('always-tool'), rememberMcpDecision('always-service')]);
 export type InboxDecision = Type.Static<typeof InboxDecisionSchema>;
 
 /** 查看不改变待处理事实；稳定身份作为同时间请求的最后排序键。 */

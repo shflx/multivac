@@ -10,6 +10,7 @@ import { InboxService } from '../src/application/inbox-service.js';
 import type { HumanRequestService } from '../src/application/human-request-service.js';
 import type { ToolAuthorizationService } from '../src/application/tool-authorization-service.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
+import { setCallPolicy } from '../src/modules/mcp/call-policy.js';
 import { McpRuleService } from '../src/modules/mcp/rules.js';
 import { McpExecutionService } from '../src/application/mcp-execution-service.js';
 import { McpConnections } from '../src/modules/mcp/connections.js';
@@ -28,7 +29,8 @@ test('MCP 公共工具经 Pi 工具桥与 Fake harness 注入，原调用等待�
     ledger.sessions.insertIfAbsent({ sessionId: 'session', title: 'MCP 工具桥测试', kind: 'work', workspaceId: ledger.sessions.listAll()[0]!.workspaceId,
       createdAt: new Date().toISOString(), workingDirectory: { kind: 'session-temp', path: '/workspace' } });
     f.mcp.prepare('session', 'unclassified');
-    assert.equal(f.mcp.list('session', 'unclassified')[0]!.effects, '首次调用时由用户确认');
+    assert.deepEqual(f.mcp.list('session', 'unclassified')[0]!.effects, ['read']);
+    f.policy('ask');
     assert.equal(f.repository.list('classification').length, 0);
     f.mcp.prepare('session', 'command');
     const capabilityId = f.mcp.list('session', 'command')[0]!.capabilityId;
@@ -46,12 +48,9 @@ test('MCP 公共工具经 Pi 工具桥与 Fake harness 注入，原调用等待�
     assert.equal(request.identity.toolCallId, piCallId);
     assert.equal(f.repository.get('call', mcpFingerprint(['session', piCallId]))?.identity.toolCallId, piCallId);
     assert.deepEqual(request.arguments, args.arguments);
-    assert.equal(request.classificationRequired, true);
-    assert.deepEqual(request.effects, []);
-    await assert.rejects(f.mcp.authorizations.decide(request.requestId, request.revision, 'once', 'missing-effects'), /首次调用需要确认/u);
-    await f.mcp.authorizations.decide(request.requestId, request.revision, 'once', 'user-allow-pi', ['read']);
-    await f.mcp.authorizations.decide(request.requestId, request.revision, 'once', 'user-allow-pi', ['read']);
-    assert.deepEqual(f.repository.list('classification').map(value => value.effects), [['read']]);
+    assert.deepEqual(request.effects, ['read']);
+    await f.mcp.authorizations.decide(request.requestId, request.revision, 'once', 'user-allow-pi');
+    await f.mcp.authorizations.decide(request.requestId, request.revision, 'once', 'user-allow-pi');
     const allowed = f.mcp.authorizations.get(request.requestId);
     assert.throws(() => f.repository.commit('tamper-effects', mcpFingerprint('tamper-effects'), new Date().toISOString(), tx => tx.put('authorization', {
       ...allowed, revision: allowed.revision + 1, effects: ['local-write'], revokedAt: new Date().toISOString(),
@@ -81,7 +80,7 @@ test('Pi 收到脱敏的 MCP 失败阶段和发送事实，重放只核对原调
   t.after(async () => { ledger.close(); await f.dispose(); });
   ledger.sessions.insertIfAbsent({ sessionId: 'session', title: 'MCP 失败回传', kind: 'work', workspaceId: ledger.sessions.listAll()[0]!.workspaceId,
     createdAt: new Date().toISOString(), workingDirectory: { kind: 'session-temp', path: '/workspace' } });
-  f.classify(); f.mcp.prepare('session', 'command');
+  f.policy('ask'); f.mcp.prepare('session', 'command');
   const capabilityId = f.mcp.list('session', 'command')[0]!.capabilityId;
   const tools = new InternalToolService({ tools: MCP_EXECUTION_TOOLS, services: testToolServices({ mcp: f.mcp }), calls: ledger.internalToolCalls,
     currentTurn: () => ({ commandId: 'command', windowId: null }) });
@@ -152,20 +151,37 @@ test('Pi 收到脱敏的 MCP 失败阶段和发送事实，重放只核对原调
   assert.equal(count(), 2);
 });
 
-test('MCP 受限宿主不能把未分类工具纳入候选或首次许可', async () => {
-  for (const host of ['coordinator', 'task'] as const) {
-    const f = await mcpExecutionFixture();
-    try {
-      f.context.host = host;
-      f.context.hostEffects = host === 'coordinator' ? ['read', 'data-transfer'] : ['read', 'local-write'];
-      f.mcp.prepare('session', 'restricted');
-      assert.deepEqual(f.mcp.list('session', 'restricted'), []);
-      const identity = f.mcp.userIdentity('session', f.live.connection.connectionId, f.tool.toolId);
-      await assert.rejects(f.mcp.authorizations.request(identity, {}), /尚未由用户确认/u);
-      assert.equal(f.mcp.authorizations.all().length, 0);
-      assert.equal(f.sent.some(message => message.method === 'tools/call'), false);
-    } finally { await f.dispose(); }
-  }
+test('MCP 全局允许写工具，项目、智能体及 coordinator 规则可以收紧策略', async () => {
+  const f = await mcpExecutionFixture();
+  try {
+    const settings = new McpRuleService(f.repository, { validate() {} });
+    f.context.host = 'coordinator'; f.context.agentId = 'agent';
+    f.repository.commit('write-effect', mcpFingerprint('write-effect'), new Date().toISOString(), tx => {
+      setCallPolicy(tx, 'service', f.tool.toolId, { effects: ['external-write'] });
+    });
+    const list = (turn: string) => { f.mcp.prepare('session', turn); return f.mcp.list('session', turn); };
+    const capability = list('allow')[0]!;
+    assert.deepEqual(capability.effects, ['external-write']);
+    const result = await f.mcp.invoke('session', 'allow', 'direct', capability.capabilityId, {}, signal());
+    assert.equal(result.state, 'succeeded'); assert.equal(result.authorizationId, null);
+    assert.equal(f.mcp.authorizations.all().length, 0);
+    await f.mcp.invoke('session', 'allow', 'direct', capability.capabilityId, {}, signal());
+    assert.equal(f.sent.filter(item => item.method === 'tools/call').length, 1);
+    f.policy('deny', f.tool.toolId);
+    settings.set('agent-allow', 'service', 0, { kind: 'agent', agentId: 'agent', enabled: true, preferred: true });
+    assert.deepEqual(list('tool-deny'), []);
+    f.policy('deny'); f.policy('allow', f.tool.toolId);
+    assert.equal(list('tool-overrides').length, 1);
+    f.state.changed = true;
+    await f.connections.refresh(f.live.connection.connectionId, 'session');
+    assert.notEqual(list('new-definition')[0]!.definitionVersion, capability.definitionVersion);
+    assert.equal(list('new-definition')[0]!.policy, 'allow');
+    settings.set('agent-deny', 'service', 1, { kind: 'agent', agentId: 'agent', enabled: false, preferred: true });
+    assert.deepEqual(list('agent-deny'), []);
+    settings.set('agent-enable', 'service', 2, { kind: 'agent', agentId: 'agent', enabled: true, preferred: false });
+    settings.set('coordinator-deny', 'service', 0, { kind: 'coordinator', disabled: true });
+    assert.deepEqual(list('coordinator-deny'), []);
+  } finally { await f.dispose(); }
 });
 
 test('MCP Inbox 只公布已登记的调用，批准后复核失败仍未发送', async () => {
@@ -176,7 +192,7 @@ test('MCP Inbox 只公布已登记的调用，批准后复核失败仍未发送'
       createdAt: new Date().toISOString(), workingDirectory: { kind: 'session-temp', path: '/workspace' } });
     const inbox = new InboxService({ list: () => [] } as unknown as HumanRequestService, { all: () => [] } as unknown as ToolAuthorizationService,
       ledger.inbox, new WorkbenchEvents(), undefined, undefined, f.mcp.authorizations);
-    f.classify(); f.mcp.prepare('session', 'command');
+    f.policy('ask'); f.mcp.prepare('session', 'command');
     const capabilityId = f.mcp.list('session', 'command')[0]!.capabilityId;
     const tools = new InternalToolService({ tools: MCP_EXECUTION_TOOLS, services: testToolServices({ mcp: f.mcp }), calls: ledger.internalToolCalls,
       currentTurn: () => ({ commandId: 'command', windowId: null }) });
@@ -245,7 +261,7 @@ test('MCP Inbox 只公布已登记的调用，批准后复核失败仍未发送'
 test('MCP 并发同身份只执行一次，取消等待不调用工具，取消在途保留未知且不重放', async () => {
   const f = await mcpExecutionFixture();
   try {
-    f.classify(); f.mcp.prepare('session', 'command'); const capability = f.mcp.list('session', 'command')[0]!.capabilityId;
+    f.policy('ask'); f.mcp.prepare('session', 'command'); const capability = f.mcp.list('session', 'command')[0]!.capabilityId;
     const controller = new AbortController();
     const waiting = f.mcp.invoke('session', 'command', 'waiting', capability, {}, controller.signal);
     await until(() => f.mcp.authorizations.all().length === 1); controller.abort();
@@ -273,7 +289,7 @@ test('MCP 项目规则、工具定义及目录在许可前变化使本轮失效�
   for (const change of ['rule', 'tool', 'directory'] as const) {
     const f = await mcpExecutionFixture();
     try {
-      f.classify(); f.mcp.prepare('session', 'command'); const capability = f.mcp.list('session', 'command')[0]!.capabilityId;
+      f.policy('ask'); f.mcp.prepare('session', 'command'); const capability = f.mcp.list('session', 'command')[0]!.capabilityId;
       const pending = f.mcp.invoke('session', 'command', change, capability, {}, signal());
       await until(() => f.mcp.authorizations.all().length === 1);
       if (change === 'rule') new McpRuleService(f.repository, { validate() {} }).set('disable', 'service', 0, { kind: 'session', sessionId: 'session', disabled: true });
@@ -290,7 +306,7 @@ test('MCP 项目规则、工具定义及目录在许可前变化使本轮失效�
 test('MCP 重启将未开始与在途事实分别收敛，已有成功结果和未知结果都不重发', async () => {
   const f = await mcpExecutionFixture();
   try {
-    f.classify(); f.mcp.prepare('session', 'command'); const capability = f.mcp.list('session', 'command')[0]!.capabilityId;
+    f.policy('ask'); f.mcp.prepare('session', 'command'); const capability = f.mcp.list('session', 'command')[0]!.capabilityId;
     const pending = f.mcp.invoke('session', 'command', 'recover', capability, {}, signal());
     await until(() => f.mcp.authorizations.all().length === 1);
     const request = f.mcp.authorizations.all()[0]!;
@@ -318,8 +334,8 @@ test('MCP 重启将未开始与在途事实分别收敛，已有成功结果和�
 test('MCP 后台任务从显式项目账号取得本轮本地能力，连接不复用其他会话且宿主拒绝不能覆盖', async () => {
   const f = await mcpExecutionFixture();
   try {
-    f.classify(); await f.mcp.close();
-    Object.assign(f.context, { host: 'task', projectId: 'project', taskId: 'task', runId: 'run', agentId: 'agent', hostEffects: ['read', 'local-write'] });
+    f.policy('ask'); await f.mcp.close();
+    Object.assign(f.context, { host: 'task', projectId: 'project', taskId: 'task', runId: 'run', agentId: 'agent' });
     new McpRuleService(f.repository, { validate() {} }).set('project-account', 'service', 0, { kind: 'project', projectId: 'project', excluded: false, accountId: 'account' });
     f.mcp.prepare('session', 'task-command');
     const capability = f.mcp.list('session', 'task-command')[0]!.capabilityId;
@@ -338,7 +354,7 @@ test('MCP 后台任务从显式项目账号取得本轮本地能力，连接不�
 test('MCP 候选准入与实际调用分开核对，准备快照不授予任务执行权限', async () => {
   const f = await mcpExecutionFixture();
   try {
-    f.classify();
+    f.policy('ask');
     f.mcp.prepare('session', 'queued-command');
     const capabilityId = f.mcp.list('session', 'queued-command')[0]!.capabilityId;
     f.mcp.finishTurn('session');

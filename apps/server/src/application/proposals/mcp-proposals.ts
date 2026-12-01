@@ -15,7 +15,7 @@ export function createMcpManagementKind(service: () => McpManagementService, now
       return { service: detail.service, state: input.state, scope: '全局服务登记；不改变宿主权限', account: null };
     }
     if (input.action === 'connect') return { connection: service().connectionPreview(input.serviceId, input.accountId, input.sessionId) };
-    const target = input.target, id = target.kind === 'project' ? target.projectId : target.kind === 'agent' ? target.agentId : target.sessionId;
+    const target = input.target, id = target.kind === 'project' ? target.projectId : target.kind === 'agent' ? target.agentId : target.kind === 'session' ? target.sessionId : '';
     const scope = service().scope(target.kind, id).find(item => item.service.serviceId === input.serviceId);
     if (!scope?.editable || (scope.rule?.revision ?? 0) !== input.revision) throw new McpError('conflict', '范围版本或可编辑状态已变化。');
     const account = target.kind === 'project' && target.accountId ? detail.accounts.find(item => item.accountId === target.accountId) : null;
@@ -29,7 +29,7 @@ export function createMcpManagementKind(service: () => McpManagementService, now
       if (input.action === 'import') current.imports = service().preview({ ...input, commandId });
       const impact = input.action === 'import' ? '登记为停用；修改会使旧目录和许可失效，并关闭旧连接。账号需在管理页单独配置，不导入凭据。'
         : input.action === 'connect' ? '在固定会话及真实目录建立连接，可能启动所示程序或访问所示地址；不授予工具调用许可。'
-        : input.action === 'rule' ? '更改所示范围的能力交集；既有许可失效。宿主目录、网络和进程权限不变，每次调用仍需单独确认。'
+        : input.action === 'rule' ? '更改所示范围的能力交集；既有许可失效。宿主目录、网络和进程权限不变，工具按各自的调用策略执行。'
         : '更改全局登记状态；停用或移除会阻止新调用并请求关闭旧连接，停止结果以持久事实为准。';
       return { title: `MCP：${({ import: '登记或修改服务', state: '更改服务状态', rule: '更改能力范围', connect: '建立固定范围连接' })[input.action]}`,
         preview: { commandId, facts: current, fingerprint: mcpFingerprint(current), impact, expiresAt: new Date(Date.parse(now()) + 15 * 60_000).toISOString() } };

@@ -1,9 +1,10 @@
-import type { McpCall, McpCatalog, McpEffect, McpJson, McpOperationIdentity, McpService, McpTool } from '@multivac/contracts';
+import type { McpCall, McpCatalog, McpJson, McpOperationIdentity, McpService, McpTool } from '@multivac/contracts';
 import { McpAuthorizationService, type McpOperationPolicy } from './mcp-authorization-service.js';
 import { McpConnections } from '../modules/mcp/connections.js';
 import { McpRules, type McpRuleContext } from '../modules/mcp/rules.js';
 import { McpError, mcpCanonical, mcpFingerprint, type McpRepository } from '../modules/mcp/mcp.js';
 import { McpCallFailure, mcpCallErrorCode, type McpCallStage } from '../modules/mcp/call-failure.js';
+import { callPolicy, toolEffects } from '../modules/mcp/call-policy.js';
 import { validateMcpArguments } from '../modules/mcp/arguments.js';
 
 export interface McpExecutionHost {
@@ -13,10 +14,6 @@ export interface McpExecutionHost {
   redactor(accountId: string, revision: number): Promise<(text: string) => string>;
 }
 interface Capability { capabilityId: string; identity: McpOperationIdentity; tool: McpTool; connectionId: string | null; preferred: boolean }
-
-const ALL_EFFECTS: McpEffect[] = ['read', 'local-write', 'external-write', 'data-transfer'];
-/** 效果未知时无法判断是否越界，只有上限覆盖全部效果的宿主（工作会话）才允许首次调用时确认。 */
-const coversAllEffects = (ceiling: readonly McpEffect[]) => ALL_EFFECTS.every(effect => ceiling.includes(effect));
 
 /** 公共工具端口；两个 harness 均只依赖同一个发现/调用入口，不取得授权决定方法。 */
 export class McpExecutionService implements McpOperationPolicy {
@@ -48,13 +45,8 @@ export class McpExecutionService implements McpOperationPolicy {
           accountId: account.accountId, accountRevision: account.revision, catalogVersion: catalog.version, toolId: tool.toolId,
           definitionVersion: tool.definitionVersion, sessionId, projectId: context.projectId, workingDirectory: context.workingDirectory,
           commandId, toolCallId: 'candidate', taskId: context.taskId, runId: context.runId, agentId: context.agentId, host: context.host, ruleVersions: effective.ruleVersions };
-        try {
-          // 未分类的工具只在宿主与智能体上限覆盖全部效果时进入候选，首次调用时由用户确认效果。
-          const effects = this.classifiedOrNull(identity, catalog);
-          if (!effects && !coversAllEffects(effective.effectCeiling)) continue;
-          new McpRules(this.repository).assert(identity, actual, effects ?? []);
-          capabilities.push({ capabilityId: mcpFingerprint(identity), identity, tool, preferred: effective.preferred, connectionId: active.find(value => value.accountId === account.accountId)?.connectionId ?? null });
-        } catch (error) { if (!(error instanceof McpError)) throw error; }
+        if (callPolicy(this.repository, service.serviceId, tool.toolId) === 'deny') continue;
+        capabilities.push({ capabilityId: mcpFingerprint(identity), identity, tool, preferred: effective.preferred, connectionId: active.find(value => value.accountId === account.accountId)?.connectionId ?? null });
       }
     }
     this.turns.set(key, capabilities.sort((a, b) => Number(b.preferred) - Number(a.preferred) || a.tool.name.localeCompare(b.tool.name) || a.tool.toolId.localeCompare(b.tool.toolId)));
@@ -63,11 +55,12 @@ export class McpExecutionService implements McpOperationPolicy {
     const capabilities = commandId ? this.turns.get(this.key(sessionId, commandId)) ?? [] : [];
     return capabilities.flatMap(value => {
       try {
-        const effects = this.effectsForCall(value.identity); this.assertSnapshot(value.identity, effects ?? []);
+        this.assertSnapshot(value.identity);
+        const effects = toolEffects(this.repository, value.identity.serviceId, value.tool);
         if (value.connectionId) this.connection(value);
         return [{ capabilityId: value.capabilityId, serviceId: value.identity.serviceId, toolId: value.tool.toolId, preferred: value.preferred,
           name: value.tool.name, description: value.tool.description, inputSchema: value.tool.inputSchema, definitionVersion: value.identity.definitionVersion,
-          catalogVersion: value.identity.catalogVersion, effects: effects ?? '首次调用时由用户确认', ruleVersions: value.identity.ruleVersions }];
+          catalogVersion: value.identity.catalogVersion, effects, policy: callPolicy(this.repository, value.identity.serviceId, value.tool.toolId), ruleVersions: value.identity.ruleVersions }];
       } catch (error) { if (error instanceof McpError) return []; throw error; }
     });
   }
@@ -96,15 +89,15 @@ export class McpExecutionService implements McpOperationPolicy {
     };
     try {
       const capability = commandId ? this.turns.get(this.key(sessionId, commandId))?.find(value => value.capabilityId === capabilityId) : null;
-      const callId = mcpFingerprint([sessionId, toolCallId]), fingerprint = mcpFingerprint(args);
+      const callId = mcpFingerprint([sessionId, toolCallId]);
       stage = 'registration';
       const old = this.repository.get('call', callId);
-      if (old) return await this.readReplay(old, commandId, capability, fingerprint, signal);
+      if (old) return await this.readReplay(old, commandId, capability, args, signal);
       if (signal.aborted) throw new McpError('cancelled', '本轮已停止。');
       stage = 'validation';
       if (!capability) throw new McpError('identity-changed', 'MCP 本轮能力不存在。');
       const identity = { ...capability.identity, toolCallId };
-      this.assertSnapshot(identity, this.effectsForCall(identity) ?? []);
+      this.assertSnapshot(identity);
       validateMcpArguments(capability.tool.inputSchema, args);
       // 建连只使用用户已选择的账号与宿主隔离，尚未发送 tools/call。
       stage = 'connection';
@@ -114,18 +107,19 @@ export class McpExecutionService implements McpOperationPolicy {
       call = prepared;
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) abort();
-      stage = 'authorization';
-      const decision = await this.authorizations.wait(request.requestId, controller.signal);
-      if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
-      if (decision.status !== 'allowed') throw new McpError('authorization-invalid', '本次许可未生效。');
+      if (request) {
+        const decision = await this.authorizations.wait(request.requestId, controller.signal);
+        if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
+        if (decision.status !== 'allowed') throw new McpError('authorization-invalid', '本次许可未生效。');
+      }
       stage = 'pre-send';
-      await this.authorizations.authorize(request.requestId, identity, args);
+      await this.authorizations.authorize(prepared.authorizationId, identity, args);
       if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
       const redact = await this.host.redactor(identity.accountId, identity.accountRevision);
       const result = await this.connection(capability).client.rpc('tools/call', { name: capability.tool.name, arguments: args }, controller.signal, () => {
         // 凭据和传输准备可能等待，真正发送前同步复核并记录发送意图。
-        this.authorizations.assertAuthorized(request.requestId, identity, args);
-        this.assertSnapshot(identity, this.classified(identity));
+        this.authorizations.assertAuthorized(prepared.authorizationId, identity, args);
+        this.assertSnapshot(identity);
         if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
         this.host.lease(sessionId, 'starting', callId, Buffer.byteLength(mcpCanonical(args)));
         leased = true;
@@ -148,7 +142,7 @@ export class McpExecutionService implements McpOperationPolicy {
         this.host.lease(sessionId, 'settled', callId, outputBytes);
       }
       // 按原身份复核后才交付，撤销许可时只留下账本结果。
-      await this.authorizations.authorize(request.requestId, identity, args);
+      await this.authorizations.authorize(prepared.authorizationId, identity, args);
       if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
       return completed;
     } catch (error) {
@@ -177,53 +171,33 @@ export class McpExecutionService implements McpOperationPolicy {
     catch { throw new McpCallFailure('ledger-unavailable', 'replay', 'result-unknown'); }
     if (!call) throw new McpCallFailure('result-unknown', 'replay', 'result-unknown');
     const capability = commandId ? this.turns.get(this.key(sessionId, commandId))?.find(value => value.capabilityId === capabilityId) : null;
-    return this.readReplay(call, commandId, capability, mcpFingerprint(args), signal);
+    return this.readReplay(call, commandId, capability, args, signal);
   }
-  private async readReplay(call: McpCall, commandId: string | null, capability: Capability | null | undefined, fingerprint: string, signal: AbortSignal): Promise<McpCall> {
+  private async readReplay(call: McpCall, commandId: string | null, capability: Capability | null | undefined, args: Record<string, McpJson>, signal: AbortSignal): Promise<McpCall> {
     const requestState = call.resultRef ? 'result-recorded' : call.startedAt || ['running', 'cancel-requested', 'unknown'].includes(call.state) ? 'result-unknown' : 'not-sent';
-    if (call.argumentsFingerprint !== fingerprint)
+    if (call.argumentsFingerprint !== mcpFingerprint(args))
       throw new McpCallFailure('conflict', 'replay', requestState, call.callId);
     if (!capability || call.identity.commandId !== commandId || mcpCanonical(call.identity) !== mcpCanonical({ ...capability.identity, toolCallId: call.identity.toolCallId }))
       throw new McpCallFailure('identity-changed', 'replay', requestState, call.callId);
-    if (!call.resultRef || !call.authorizationId)
+    if (!call.resultRef)
       throw new McpCallFailure(call.errorCode ?? 'result-unknown', 'replay', requestState, call.callId);
     try {
-      const request = this.authorizations.get(call.authorizationId);
-      this.authorizations.assertAuthorized(call.authorizationId, call.identity, request.arguments);
-      this.assertSnapshot(call.identity, this.classified(call.identity));
+      this.authorizations.assertAuthorized(call.authorizationId, call.identity, args);
+      this.assertSnapshot(call.identity);
       if (signal.aborted) throw new McpError('cancelled', '本轮已停止。');
     } catch (error) {
       throw new McpCallFailure(mcpCallErrorCode(error, 'result-unknown'), 'delivery', 'result-recorded', call.callId);
     }
     return call;
   }
-  async verify(identity: McpOperationIdentity, _args: Record<string, McpJson>, effects: McpEffect[]): Promise<void> {
+  async verify(identity: McpOperationIdentity, _args: Record<string, McpJson>): Promise<void> {
     const capability = this.turns.get(this.key(identity.sessionId, identity.commandId))?.find(value => value.identity.toolId === identity.toolId && value.identity.accountId === identity.accountId);
     if (!capability) throw new McpError('identity-changed', 'MCP 本轮能力快照已失效。');
-    this.assertSnapshot(identity, effects);
+    this.assertSnapshot(identity);
     await this.connections.refresh(this.connection(capability).connection.connectionId, identity.sessionId);
-    this.catalog(identity); this.assertSnapshot(identity, effects);
-  }
-  allowsUnclassified(identity: McpOperationIdentity): boolean {
-    const context = this.host.context(identity.sessionId, identity.commandId), service = this.repository.get('service', identity.serviceId);
-    if (!service) return false;
-    const effective = new McpRules(this.repository).resolve(identity.serviceId, { ...context, accountId: identity.accountId, transportAllowed: this.host.transport(service, context) });
-    return effective.available && coversAllEffects(effective.effectCeiling);
-  }
-  userIdentity(sessionId: string, connectionId: string, toolId: string): McpOperationIdentity {
-    const { connection, catalog } = this.connections.get(connectionId, sessionId), context = this.host.context(sessionId, null);
-    const service = this.repository.get('service', connection.serviceId)!, tool = catalog.tools.find(value => value.toolId === toolId);
-    if (!tool) throw new McpError('not-found', 'MCP 工具不存在。', 404);
-    return { serviceId: service.serviceId, serviceRevision: service.revision, configVersion: service.configVersion, accountId: connection.accountId,
-      accountRevision: connection.accountRevision, catalogVersion: catalog.version, toolId, definitionVersion: tool.definitionVersion,
-      sessionId, projectId: context.projectId, workingDirectory: context.workingDirectory, commandId: 'management', toolCallId: 'classification',
-      taskId: context.taskId, runId: context.runId, agentId: context.agentId, host: context.host, ruleVersions: [] };
+    this.catalog(identity); this.assertSnapshot(identity);
   }
   catalog(identity: McpOperationIdentity): McpCatalog {
-    if (identity.commandId === 'management') {
-      const active = this.connections.active(identity.sessionId).filter(value => value.serviceId === identity.serviceId && value.accountId === identity.accountId);
-      if (active.length === 1) return this.connections.get(active[0]!.connectionId, identity.sessionId).catalog;
-    }
     const capability = this.turns.get(this.key(identity.sessionId, identity.commandId))?.find(value => value.identity.toolId === identity.toolId && value.identity.accountId === identity.accountId);
     if (!capability) throw new McpError('catalog-changed', 'MCP 本轮能力快照不存在。');
     return this.connection(capability).catalog;
@@ -255,12 +229,13 @@ export class McpExecutionService implements McpOperationPolicy {
   stopped(sessionId: string): boolean { return this.connections.stopped(sessionId) && ![...this.pending.values()].some(value => value.sessionId === sessionId); }
   hasActivity(): boolean { return this.connections.sessions().length > 0 || this.pending.size > 0; }
   async close(): Promise<void> { await Promise.all([...new Set([...this.connections.sessions(), ...[...this.pending.values()].map(value => value.sessionId)])].map(id => this.cancelSession(id))); }
-  private assertSnapshot(identity: McpOperationIdentity, effects: McpEffect[]): void {
+  private assertSnapshot(identity: McpOperationIdentity): void {
     const context = this.host.context(identity.sessionId, identity.commandId), service = this.repository.get('service', identity.serviceId), account = this.repository.get('account', identity.accountId);
     if (!service || service.revision !== identity.serviceRevision || service.configVersion !== identity.configVersion || !account || account.revision !== identity.accountRevision)
       throw new McpError('identity-changed', 'MCP 服务或账号已变化。');
     if (context.workingDirectory !== identity.workingDirectory) throw new McpError('identity-changed', 'MCP 执行目录已变化。');
-    new McpRules(this.repository).assert(identity, { ...context, accountId: identity.accountId, transportAllowed: this.host.transport(service, context) }, effects);
+    new McpRules(this.repository).assert(identity, { ...context, accountId: identity.accountId, transportAllowed: this.host.transport(service, context) });
+    if (callPolicy(this.repository, identity.serviceId, identity.toolId) === 'deny') throw new McpError('rule-denied', '工具调用策略已禁止。');
   }
   private connection(capability: Capability) {
     if (!capability.connectionId) throw new McpError('connection-failed', 'MCP 尚未建立本会话连接。');
@@ -279,26 +254,6 @@ export class McpExecutionService implements McpOperationPolicy {
       for (const candidates of this.turns.values()) for (const value of candidates) if (value.identity.sessionId === identity.sessionId && value.identity.serviceId === identity.serviceId && value.identity.accountId === identity.accountId) value.connectionId = connectionId;
       if (this.connection(capability).catalog.version !== identity.catalogVersion) throw new McpError('catalog-changed', '连接后的目录版本已变化，请重新发现并发送。');
     } finally { this.opening.delete(key); }
-  }
-  private classifiedOrNull(identity: McpOperationIdentity, catalog?: McpCatalog): McpEffect[] | null {
-    try { return this.classified(identity, catalog); }
-    catch (error) { if (error instanceof McpError && error.code === 'classification-required') return null; throw error; }
-  }
-  /** 调用前的效果：已分类返回分类；未分类且宿主允许首次确认时返回 null；否则按缺少分类拒绝。 */
-  private effectsForCall(identity: McpOperationIdentity): McpEffect[] | null {
-    const effects = this.classifiedOrNull(identity);
-    if (effects || this.allowsUnclassified(identity)) return effects;
-    throw new McpError('classification-required', '工具需要用户确认效果。');
-  }
-  private classified(identity: McpOperationIdentity, catalog?: McpCatalog): McpEffect[] {
-    // 发送时允许读取已经固定的目录；真实调用与许可始终通过活跃连接的 identity 校验。
-    const classifications = this.all('classification').filter(value => !value.revokedAt && value.serviceId === identity.serviceId && value.accountId === identity.accountId
-      && value.accountRevision === identity.accountRevision && value.configVersion === identity.configVersion && value.catalogVersion === (catalog?.version ?? identity.catalogVersion)
-      && value.toolId === identity.toolId && value.definitionVersion === identity.definitionVersion);
-    if (!classifications.length) throw new McpError('classification-required', '工具需要用户确认效果。');
-    const effects = new Set(classifications.flatMap(value => value.effects));
-    if (this.repository.get('service', identity.serviceId)?.transport.kind === 'streamable-http') effects.add('data-transfer');
-    return [...effects].sort();
   }
   private result(value: unknown, tool: McpTool): { text: string; error: boolean } {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new McpError('unsupported-protocol', 'MCP 已返回，但结果格式无效；不要自动重试。');

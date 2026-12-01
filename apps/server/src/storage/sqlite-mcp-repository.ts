@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS mcp_event (
 ) STRICT;
 `;
 
+export const MCP_CALL_POLICY_MIGRATION = `
+UPDATE mcp_fact SET record_json=json_set(json_remove(record_json,'$.target.effectCeiling'),'$.target.enabled',json('true'))
+  WHERE kind='rule' AND json_extract(record_json,'$.target.kind')='agent' AND json_type(record_json,'$.target.enabled') IS NULL;
+`;
+
 /** MCP 事实及回执共用显式短事务；外部 I/O 不属于此事务。 */
 export class SqliteMcpRepository implements McpRepository {
   constructor(private readonly db: DatabaseSync) {}

@@ -5,6 +5,7 @@ import { mkdir, readFile, rm, writeFile, symlink } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpService } from '@multivac/contracts';
+import { setCallPolicy } from '../src/modules/mcp/call-policy.js';
 import { McpConnections } from '../src/modules/mcp/connections.js';
 import { mcpFingerprint } from '../src/modules/mcp/mcp.js';
 import { mcpWireFactory } from '../src/runtime/executors/mcp-wire-factory.js';
@@ -69,7 +70,7 @@ input.on('line',async line=>{
     context: sessionId => {
       if (stopped) throw new Error('原 Run 已停止。');
       return { sessionId, projectId: null, agentId: null, taskId: sessionId === 'task' ? 'task-id' : null, runId: sessionId === 'task' ? 'run-id' : null,
-        host: sessionId === 'task' ? 'task' : 'work', accountId: 'account', hostEffects: ['read', 'local-write', 'external-write', 'data-transfer'], transportAllowed: true, workingDirectory: work };
+        host: sessionId === 'task' ? 'task' : 'work', accountId: 'account', transportAllowed: true, workingDirectory: work };
     }, transport: () => true,
     lease: (_id, phase, marker, size) => { bytes += size; if (phase === 'starting') pending.add(marker); if (phase === 'settled') pending.delete(marker); return 2_000_000 - bytes; },
     redactor: async () => value => value,
@@ -80,13 +81,11 @@ input.on('line',async line=>{
   const connections = new McpConnections(f.repository, mcpWireFactory(host, accounts, [], f.repository));
   const execution = new McpExecutionService(f.repository, connections, host);
   try {
+    f.repository.commit('ask', mcpFingerprint('ask'), new Date().toISOString(), tx => setCallPolicy(tx, 'service', null, { policy: 'ask' }));
     for (const session of ['work', 'task']) {
       t.diagnostic(`${session}: connecting`);
       const live = await connections.connect('service', 'account', { sessionId: session, host: session === 'task' ? 'task' : 'work' });
       t.diagnostic(`${session}: connected`);
-      const tool = live.catalog.tools[0]!;
-      const identity = execution.userIdentity(session, live.connection.connectionId, tool.toolId);
-      execution.authorizations.confirmClassification(`classify-${session}`, identity, transport === 'http' ? ['read', 'data-transfer'] : ['read']);
       execution.prepare(session, 'turn');
       const capability = execution.list(session, 'turn')[0]!; assert.ok(capability);
       const invoking = execution.invoke(session, 'turn', `allowed-${session}`, capability.capabilityId, {}, new AbortController().signal);

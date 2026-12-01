@@ -70,10 +70,6 @@ test('MCP 资源/模板真实分页发现，选择不读取；读取及稳定回
     assert.throws(() => f.resources.quote('other-session', quote), /跨会话/u);
     assert.throws(() => f.resources.quote('session', { ...quote, text: '伪造未读取内容' }), /不匹配/u);
     assert.throws(() => f.resources.quote('session', { ...quote, sourceMcp: { ...quote.sourceMcp, accountId: 'other' } }), /不匹配/u);
-    f.context.hostEffects = ['read'];
-    assert.equal(f.resources.preview(f.selection).uri, f.selection.uri);
-    assert.throws(() => f.resources.quote('session', quote), /不允许/u);
-    f.context.hostEffects = ['read', 'data-transfer'];
     new McpRuleService(f.repository, { validate() {} }).set('resource-disable', 'service', 0, { kind: 'session', sessionId: 'session', disabled: true });
     assert.throws(() => f.resources.preview(f.selection), /停用/u); assert.throws(() => f.resources.quote('session', quote), /不允许/u);
     assert.equal(f.resources.result(input).snapshot!.text, result.snapshot!.text);

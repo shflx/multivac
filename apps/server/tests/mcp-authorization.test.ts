@@ -6,27 +6,28 @@ import type { HumanRequestService } from '../src/application/human-request-servi
 import type { ToolAuthorizationService } from '../src/application/tool-authorization-service.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { INBOX_MIGRATION, SqliteInboxRepository } from '../src/storage/sqlite-inbox-repository.js';
+import { callPolicy, setCallPolicy } from '../src/modules/mcp/call-policy.js';
 import { mcpFingerprint } from '../src/modules/mcp/mcp.js';
 import { validateMcpArguments } from '../src/modules/mcp/arguments.js';
 import { mcpAt, mcpFixture } from './fixtures/mcp-fixture.js';
 
 function fixture() {
   const f = mcpFixture(); let clock = Date.parse(mcpAt), allowed = true, catalog = f.catalog;
-  const permits = new McpAuthorizationService(f.repository, { catalog: () => catalog, allowsUnclassified: () => false, async verify() { if (!allowed) throw new Error('宿主拒绝'); } }, () => {}, () => clock);
+  const permits = new McpAuthorizationService(f.repository, { catalog: () => catalog, async verify() { if (!allowed) throw new Error('宿主拒绝'); } }, () => {}, () => clock);
+  f.repository.commit('ask-default', mcpFingerprint('ask-default'), mcpAt, tx => setCallPolicy(tx, 'service', null, { policy: 'ask' }));
   f.db.exec(INBOX_MIGRATION);
   const inbox = new InboxService({ list: () => [] } as unknown as HumanRequestService, { all: () => [] } as unknown as ToolAuthorizationService,
     new SqliteInboxRepository(f.db), new WorkbenchEvents(), undefined, undefined, permits);
   return { ...f, permits, inbox, deny: () => { allowed = false; }, advance: () => { clock += 11 * 60_000; }, changeCatalog: () => { catalog = { ...catalog, version: mcpFingerprint('changed') }; } };
 }
 
-test('MCP readOnlyHint 不授予分类或执行许可；真实 Inbox 决定固定本次身份参数', async () => {
+test('MCP readOnlyHint 不绕过询问策略；真实 Inbox 决定固定本次身份参数', async () => {
   const f = fixture();
   try {
-    await assert.rejects(f.permits.request(f.identity, {}), /尚未由用户确认/);
-    f.permits.confirmClassification('user-classification', f.identity, ['read']);
     const { request } = await f.permits.request(f.identity, {});
+    assert.ok(request);
     const { request: repeated } = await f.permits.request(f.identity, {});
-    assert.equal(repeated.requestId, request.requestId);
+    assert.equal(repeated!.requestId, request.requestId);
     assert.equal(f.inbox.page().pendingCount, 1);
     assert.deepEqual(f.inbox.get(`mcp:${request.requestId}`).mcp?.arguments, {});
     await assert.rejects(f.permits.authorize(request.requestId, f.identity, {}), /不适用于/);
@@ -49,8 +50,8 @@ test('MCP 授权过期、配置/账号/目录及宿主变化不能被旧决定�
   for (const change of ['time', 'account', 'catalog', 'host'] as const) {
     const f = fixture();
     try {
-      f.permits.confirmClassification('classify', f.identity, ['read']);
       const { request } = await f.permits.request(f.identity, {});
+    assert.ok(request);
       if (change === 'time') f.advance();
       if (change === 'catalog') f.changeCatalog();
       if (change === 'host') f.deny();
@@ -62,20 +63,19 @@ test('MCP 授权过期、配置/账号/目录及宿主变化不能被旧决定�
   }
 });
 
-test('MCP 用户拒绝、取消与恢复使待确认终结，全局 Multivac 不取得写工具', async () => {
+test('MCP 用户拒绝、取消与恢复使待确认终结', async () => {
   const f = fixture();
   try {
-    f.permits.confirmClassification('classify', f.identity, ['external-write']);
-    await assert.rejects(f.permits.request({ ...f.identity, host: 'coordinator' }, {}), /不开放第三方写/);
     const { request } = await f.permits.request(f.identity, {});
+    assert.ok(request);
     await f.permits.decide(request.requestId, 1, 'deny', 'deny');
     await assert.rejects(f.permits.authorize(request.requestId, f.identity, {}));
     const { request: next } = await f.permits.request({ ...f.identity, toolCallId: 'next' }, {});
     f.permits.cancelSession('session');
-    assert.equal(f.permits.get(next.requestId).status, 'cancelled');
+    assert.equal(f.permits.get(next!.requestId).status, 'cancelled');
     const { request: restart } = await f.permits.request({ ...f.identity, toolCallId: 'restart' }, {});
     f.permits.invalidatePending();
-    assert.equal(f.permits.get(restart.requestId).status, 'invalidated');
+    assert.equal(f.permits.get(restart!.requestId).status, 'invalidated');
   } finally { f.close(); }
 });
 
@@ -105,4 +105,27 @@ test('MCP 参数 Schema 有界校验，不忽略不支持的引用或正则约�
   assert.throws(() => validateMcpArguments(schema, { action: 'read', added: true }), /不符合/);
   assert.throws(() => validateMcpArguments({ type: 'object', properties: { ignored: { pattern: '(a+)+' } } }, {}), /支持范围/);
   assert.throws(() => validateMcpArguments({ $ref: 'https://external.test/schema' }, {}), /支持范围/);
+});
+
+test('Inbox 记住工具或服务策略，下次直接执行并保留其他工具覆盖', async () => {
+  for (const decision of ['always-tool', 'always-service'] as const) {
+    const f = fixture();
+    try {
+      f.repository.commit('overrides', mcpFingerprint('overrides'), mcpAt, tx => {
+        setCallPolicy(tx, 'service', f.tool.toolId, { policy: 'ask' });
+        setCallPolicy(tx, 'service', 'another-tool', { policy: 'deny' });
+      });
+      const { request } = await f.permits.request(f.identity, {});
+      assert.ok(request);
+      assert.deepEqual(request.effects, ['read']);
+      const next = await f.inbox.decide(`mcp:${request.requestId}`, { commandId: 'remember', revision: 1, decision });
+      assert.equal(next.mcp?.status, 'allowed');
+      await f.permits.authorize(request.requestId, f.identity, {});
+      const direct = await f.permits.request({ ...f.identity, toolCallId: 'direct' }, {});
+      assert.equal(direct.call.authorizationId, null);
+      assert.equal(f.inbox.page().pendingCount, 0);
+      assert.equal(callPolicy(f.repository, 'service', 'another-tool'), 'deny');
+      assert.equal(callPolicy(f.repository, 'service', 'unspecified'), decision === 'always-tool' ? 'ask' : 'allow');
+    } finally { f.close(); }
+  }
 });

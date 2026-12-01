@@ -1,7 +1,8 @@
-import type { McpAccount, McpAvailability, McpCatalog, McpConnection, McpImportPreview, McpRuleTarget, McpScopeEntry, McpService, McpTransport } from '@multivac/contracts';
+import type { McpAccount, McpAvailability, McpCallPolicy, McpCatalog, McpEffect, McpConnection, McpImportPreview, McpRuleTarget, McpScopeEntry, McpService, McpTransport } from '@multivac/contracts';
 import { McpTransportSchema, splitMcpClientConfig } from '@multivac/contracts';
 import { Check } from 'typebox/value';
 import { McpError, mcpFingerprint, validateMcpTransport, type McpFactKind, type McpFacts, type McpRepository } from '../modules/mcp/mcp.js';
+import { policySetting, policySettingId, setCallPolicy, toolEffects } from '../modules/mcp/call-policy.js';
 import { McpRules, McpRuleService, type McpRuleOwnerPolicy } from '../modules/mcp/rules.js';
 import type { McpAccountService } from './mcp-account-service.js';
 import type { McpExecutionHost, McpExecutionService } from './mcp-execution-service.js';
@@ -17,7 +18,7 @@ export class McpManagementService {
   list(offset = 0, limit = 100) {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new McpError('invalid-config', 'MCP 分页无效。', 400);
     const services = this.all('service');
-    return { services: services.slice(offset, offset + limit), total: services.length, nextOffset: offset + limit < services.length ? offset + limit : null };
+    return { services: services.slice(offset, offset + limit).map(service => this.managed(service)), total: services.length, nextOffset: offset + limit < services.length ? offset + limit : null };
   }
   detail(id: string) {
     const service = this.service(id, true), accounts = this.all('account').filter(value => value.serviceId === id);
@@ -28,8 +29,9 @@ export class McpManagementService {
     });
     const connections = this.all('connection').filter(value => value.serviceId === id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 50)
       .map(connection => { try { this.execution.connections.get(connection.connectionId, connection.sessionId); return { connection, usable: true }; } catch { return { connection, usable: false }; } });
-    return { service, accounts, catalogs, connections, rules: this.all('rule').filter(value => value.serviceId === id),
-      classifications: this.all('classification').filter(value => value.serviceId === id),
+    return { service: this.managed(service), accounts, catalogs, connections, rules: this.all('rule').filter(value => value.serviceId === id),
+      toolPolicies: this.all('policySetting').filter(value => value.serviceId === id && value.toolId !== null),
+      toolEffects: Object.fromEntries(catalogs.flatMap(({ catalog }) => catalog.tools.map(tool => [tool.toolId, toolEffects(this.repository, id, tool)]))),
       calls: this.all('call').filter(value => value.identity.serviceId === id).sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? '')).slice(0, 25).map(value => ({ ...value, resultText: null })) };
   }
   preview(input: McpImportInput, userImport = false): McpImportPreview[] {
@@ -136,7 +138,7 @@ export class McpManagementService {
   }
   scope(kind: McpRuleTarget['kind'], id: string): McpScopeEntry[] {
     const target: McpRuleTarget = kind === 'project' ? { kind, projectId: id, excluded: false, accountId: null }
-      : kind === 'agent' ? { kind, agentId: id, preferred: false, effectCeiling: [] } : { kind, sessionId: id, disabled: false };
+      : kind === 'agent' ? { kind, agentId: id, preferred: false, enabled: true } : kind === 'coordinator' ? { kind, disabled: false } : { kind, sessionId: id, disabled: false };
     this.owners.validate(target, true);
     let editable = true; try { this.owners.validate(target); } catch { editable = false; }
     const accounts = this.all('account');
@@ -147,6 +149,22 @@ export class McpManagementService {
     });
   }
   call(callId: string) { const call = this.repository.get('call', callId); if (!call) throw new McpError('not-found', 'MCP 调用不存在。', 404); return call; }
+  setPolicy(commandId: string, serviceId: string, toolId: string | null, revision: number,
+    patch: { policy?: McpCallPolicy | null; effects?: McpEffect[] | null }) {
+    if (toolId === null && (patch.policy == null || patch.effects !== undefined) || !Object.keys(patch).length)
+      throw new McpError('invalid-config', '默认策略必须为允许、询问或禁止。', 400);
+    this.repository.commit(`mcp-policy:${commandId}`, mcpFingerprint({ serviceId, toolId, revision, patch }), this.now(), tx => {
+      if (toolId && !policySetting(tx, serviceId, toolId) && !this.all('catalog').some(catalog => catalog.serviceId === serviceId && catalog.tools.some(tool => tool.toolId === toolId)))
+        throw new McpError('not-found', 'MCP 工具不存在。', 404);
+      setCallPolicy(tx, serviceId, toolId, patch, revision);
+    });
+    this.changed(serviceId);
+    return this.repository.get('policySetting', policySettingId(serviceId, toolId))!;
+  }
+  private managed(service: McpService) {
+    const setting = policySetting(this.repository, service.serviceId, null);
+    return { ...service, defaultPolicy: setting?.policy ?? 'allow' as const, policyRevision: setting?.revision ?? 0 };
+  }
   notify(serviceId: string): void { this.changed(serviceId); }
   private service(id: string, includeRemoved = false): McpService { const value = this.repository.get('service', id); if (!value || value.removed && !includeRemoved) throw new McpError('not-found', 'MCP 服务不存在。', 404); return value; }
   private all<K extends McpFactKind>(kind: K): McpFacts[K][] {

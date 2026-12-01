@@ -1,25 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import type { McpAuthorization, McpCall, McpCatalog, McpClassification, McpEffect, McpJson, McpOperationIdentity } from '@multivac/contracts';
+import type { McpAuthorization, McpCall, McpCallDecision, McpCatalog, McpJson, McpOperationIdentity } from '@multivac/contracts';
 import { McpError, mcpCanonical, mcpFingerprint, type McpRepository } from '../modules/mcp/mcp.js';
+import { callPolicy, policySetting, setCallPolicy, toolEffects } from '../modules/mcp/call-policy.js';
 import { McpCallFailure } from '../modules/mcp/call-failure.js';
 import { validateMcpArguments } from '../modules/mcp/arguments.js';
 
 export interface McpOperationPolicy {
   /** 由会话/运行事实解析，必须复核原宿主权限、有效规则及实际参数。 */
-  verify(identity: McpOperationIdentity, args: Record<string, McpJson>, effects: McpEffect[]): Promise<void>;
+  verify(identity: McpOperationIdentity, args: Record<string, McpJson>): Promise<void>;
   /** 活跃连接的真实目录；目录通知失效时必须抛错，不能用旧快照冒充当前目录。 */
   catalog(identity: McpOperationIdentity): McpCatalog;
-  /** 未分类工具能否以“首次调用时确认”进入许可：仅宿主与智能体上限覆盖全部效果时成立。 */
-  allowsUnclassified(identity: McpOperationIdentity): boolean;
 }
-const ALL_EFFECTS: McpEffect[] = ['read', 'local-write', 'external-write', 'data-transfer'];
-
-/** 按服务注解预选效果：只作提示，用户确认后才成为分类。 */
-function suggestEffects(tool: McpCatalog['tools'][number]): McpEffect[] {
-  const annotations = tool.annotations as { readOnlyHint?: unknown } | null;
-  return annotations && typeof annotations === 'object' && annotations.readOnlyHint === true ? ['read'] : [];
-}
-/** Agent 仅拿到 request/inspect；decide 和 confirmClassification 只装配到用户决定入口。 */
+/** 策略要求询问时才登记许可。调用账本独立于是否进入 Inbox。 */
 export class McpAuthorizationService {
   private readonly waits = new Map<string, Set<(request: McpAuthorization) => void>>();
   wait(id: string, signal: AbortSignal): Promise<McpAuthorization> {
@@ -52,122 +44,85 @@ export class McpAuthorizationService {
     if (!value) throw new McpError('not-found', 'MCP 授权请求不存在。', 404);
     return value;
   }
-  confirmClassification(commandId: string, identity: McpOperationIdentity, effects: McpEffect[]): McpClassification {
-    const classification = this.classification(commandId, identity, effects);
-    this.repository.commit(`classify:${commandId}`, mcpFingerprint({ identity, effects }), this.at(), tx => tx.put('classification', classification, 0));
-    return this.repository.get('classification', classification.classificationId)!;
-  }
-  /** 构造一份用户分类；管理页确认与首次调用许可共用，绑定当前账号、配置、目录与工具定义版本。 */
-  private classification(commandId: string, identity: McpOperationIdentity, effects: McpEffect[]): McpClassification {
-    const { catalog, tool } = this.identity(identity);
-    if (!effects.length || new Set(effects).size !== effects.length || effects.some(effect => !ALL_EFFECTS.includes(effect)))
-      throw new McpError('invalid-config', '请明确选择工具的实际效果。', 400);
-    return { classificationId: mcpFingerprint(['classification', commandId, identity.serviceId, identity.toolId]), revision: 1, serviceId: identity.serviceId,
-      accountId: identity.accountId, accountRevision: identity.accountRevision, configVersion: identity.configVersion, catalogVersion: catalog.version,
-      toolId: tool.toolId, definitionVersion: tool.definitionVersion, effects: [...effects].sort(), sourceDecisionId: commandId, confirmedAt: this.at(), revokedAt: null };
-  }
-  /** 当前适用的效果；尚无分类时返回 null，由调用方决定能否首次调用时确认。 */
-  private currentEffects(identity: McpOperationIdentity): McpEffect[] | null {
-    try { return this.effects(identity); }
-    catch (error) { if (error instanceof McpError && error.code === 'classification-required') return null; throw error; }
-  }
-  effects(identity: McpOperationIdentity): McpEffect[] {
-    this.identity(identity);
-    const applicable: McpClassification[] = [];
-    for (let offset = 0; ; offset += 100) {
-      const records = this.repository.list('classification', { serviceId: identity.serviceId, offset });
-      applicable.push(...records.filter(item => !item.revokedAt && item.accountId === identity.accountId && item.accountRevision === identity.accountRevision
-        && item.configVersion === identity.configVersion && item.catalogVersion === identity.catalogVersion && item.toolId === identity.toolId && item.definitionVersion === identity.definitionVersion));
-      if (records.length < 100) break;
-    }
-    if (!applicable.length) throw new McpError('classification-required', 'MCP 工具效果尚未由用户确认，或适用版本已变化。');
-    // 多份适用分类取效果并集，不能利用较宽松的旧记录降低效果。
-    const effects = new Set(applicable.flatMap(item => item.effects));
-    const service = this.repository.get('service', identity.serviceId)!;
-    if (service.transport.kind === 'streamable-http') effects.add('data-transfer');
-    return [...effects].sort();
-  }
-  async request(identity: McpOperationIdentity, args: Record<string, McpJson>, signal?: AbortSignal): Promise<{ request: McpAuthorization; call: McpCall }> {
+  async request(identity: McpOperationIdentity, args: Record<string, McpJson>, signal?: AbortSignal): Promise<{ request: McpAuthorization | null; call: McpCall }> {
     identity = structuredClone(identity); args = structuredClone(args);
-    const classified = this.currentEffects(identity);
-    // 未分类工具只在宿主允许全部效果时进入许可，由用户在本次决定中一并确认效果。
-    if (!classified && !this.policy.allowsUnclassified(identity)) throw new McpError('classification-required', 'MCP 工具效果尚未由用户确认，或适用版本已变化。');
-    const effects = classified ?? [];
     const { tool } = this.identity(identity);
     validateMcpArguments(tool.inputSchema, args);
-    await this.policy.verify(identity, args, effects); this.identity(identity);
-    if (identity.host === 'coordinator' && effects.some(effect => effect === 'local-write' || effect === 'external-write')) throw new McpError('rule-denied', '全局 Multivac 不开放第三方写工具。');
-    const fingerprint = mcpFingerprint({ identity, args, effects, classificationRequired: !classified });
+    await this.policy.verify(identity, args);
+    this.identity(identity);
+    const policy = callPolicy(this.repository, identity.serviceId, identity.toolId);
+    if (policy === 'deny') throw new McpError('rule-denied', '工具调用策略已禁止。');
+    const fingerprint = mcpFingerprint({ identity, args });
     const callId = mcpFingerprint([identity.sessionId, identity.toolCallId]);
     const commandId = `mcp-permit:${callId}`;
     const old = this.repository.receipt(commandId, fingerprint);
     if (old) {
-      const request = this.get(old.changes[0]!.id), call = this.repository.get('call', callId);
-      if (!call || call.authorizationId !== request.requestId) throw new McpCallFailure('conflict', 'registration', 'not-sent');
-      return { request, call };
+      const call = this.repository.get('call', callId);
+      if (!call) throw new McpCallFailure('conflict', 'registration', 'not-sent');
+      return { request: call.authorizationId ? this.get(call.authorizationId) : null, call };
     }
     if (signal?.aborted) throw new McpError('cancelled', 'MCP 许可发布前已取消。');
     const service = this.repository.get('service', identity.serviceId)!, account = this.repository.get('account', identity.accountId)!;
-    const request: McpAuthorization = { requestId: randomUUID(), revision: 1, identity, argumentsFingerprint: mcpFingerprint(args), arguments: args,
-      operation: { serviceName: service.name, source: service.source, transport: service.transport, accountLabel: account.label, toolName: this.identity(identity).tool.name },
-      effects, ...(classified ? {} : { classificationRequired: true, suggestedEffects: suggestEffects(tool) }), status: 'pending', createdAt: this.at(), expiresAt: new Date(this.now() + 10 * 60_000).toISOString(), decidedAt: null, revokedAt: null };
-    const call: McpCall = { callId, revision: 1, identity, argumentsFingerprint: request.argumentsFingerprint, authorizationId: request.requestId,
+    const request: McpAuthorization | null = policy === 'ask' ? { requestId: randomUUID(), revision: 1, identity, argumentsFingerprint: mcpFingerprint(args), arguments: args,
+      operation: { serviceName: service.name, source: service.source, transport: service.transport, accountLabel: account.label, toolName: tool.name },
+      effects: toolEffects(this.repository, service.serviceId, tool), status: 'pending', createdAt: this.at(), expiresAt: new Date(this.now() + 10 * 60_000).toISOString(), decidedAt: null, revokedAt: null } : null;
+    const call: McpCall = { callId, revision: 1, identity, argumentsFingerprint: mcpFingerprint(args), authorizationId: request?.requestId ?? null,
       state: 'prepared', errorCode: null, startedAt: null, finishedAt: null, resultRef: null, resultText: null };
     try {
       // 两份记录同时提交，Inbox 只公布已登记且可以继续的许可。
       this.repository.commit(commandId, fingerprint, this.at(), tx => {
-        tx.put('authorization', request, 0);
+        if (request) tx.put('authorization', request, 0);
         tx.put('call', call, 0);
       });
     } catch (error) {
       throw new McpCallFailure(error instanceof McpError ? error.code : 'ledger-unavailable', 'registration', 'not-sent');
     }
-    this.changed(request.requestId);
+    if (request) this.changed(request.requestId);
     return { request, call };
   }
-  async decide(id: string, revision: number, decision: 'once' | 'deny', commandId: string, chosen?: McpEffect[]): Promise<McpAuthorization> {
-    const fingerprint = mcpFingerprint({ id, revision, decision, ...(chosen ? { effects: [...chosen].sort() } : {}) });
-    const receipt = this.repository.receipt(`mcp-decision:${commandId}`, fingerprint);
-    if (receipt) return this.get(id);
-    let request = this.get(id);
-    if (request.status === 'pending' && Date.parse(request.expiresAt) <= this.now()) return this.terminal(request, 'expired');
+  async decide(id: string, revision: number, decision: McpCallDecision, commandId: string): Promise<McpAuthorization> {
+    const fingerprint = mcpFingerprint({ id, revision, decision });
+    if (this.repository.receipt(`mcp-decision:${commandId}`, fingerprint)) return this.get(id);
+    const request = this.get(id);
+    if (request.status === 'pending' && this.isExpired(request)) return this.terminal(request, 'expired');
     if (request.revision !== revision || request.status !== 'pending') throw new McpError('authorization-invalid', 'MCP 请求版本已变化或已终结。');
-    // 首次调用：用户必须同时确认效果；分类与许可在同一次提交中写入。
-    const classifying = decision === 'once' && request.classificationRequired && !request.effects.length;
-    if (classifying && !chosen?.length) throw new McpError('invalid-config', '首次调用需要确认这个工具的实际效果。', 400);
-    let classification: McpClassification | null = null, effects = request.effects;
-    if (decision === 'once') {
+    if (decision !== 'deny') {
       try {
         this.assertRequestCurrent(request);
-        if (classifying) {
-          classification = this.classification(commandId, request.identity, chosen!);
-          effects = [...new Set([...classification.effects, ...(request.operation.transport.kind === 'streamable-http' ? ['data-transfer' as const] : [])])].sort();
-        }
-        await this.policy.verify(request.identity, request.arguments, effects);
+        await this.policy.verify(request.identity, request.arguments);
         this.assertRequestCurrent(request);
-      } catch (error) {
-        if (error instanceof McpError && error.code === 'invalid-config') throw error;
-        request = this.terminal(request, 'invalidated');
-        return request;
+      } catch {
+        const current = this.get(id);
+        return current.revision === revision ? this.terminal(current, 'invalidated') : current;
       }
     }
-    const next: McpAuthorization = { ...request, revision: revision + 1, effects, status: decision === 'once' ? 'allowed' : 'denied', decidedAt: this.at() };
+    const { serviceId, toolId } = request.identity;
+    const next: McpAuthorization = { ...request, revision: revision + 1, status: decision === 'deny' ? 'denied' : 'allowed', decidedAt: this.at() };
     this.repository.commit(`mcp-decision:${commandId}`, fingerprint, this.at(), tx => {
-      if (classification) tx.put('classification', classification, 0);
+      if (decision === 'always-tool') setCallPolicy(tx, serviceId, toolId, { policy: 'allow' });
+      if (decision === 'always-service') {
+        setCallPolicy(tx, serviceId, null, { policy: 'allow' });
+        if (policySetting(tx, serviceId, toolId)?.policy === 'ask') setCallPolicy(tx, serviceId, toolId, { policy: null });
+      }
       tx.put('authorization', next, revision);
     });
     this.notify(id); return next;
   }
-  assertAuthorized(id: string, identity: McpOperationIdentity, args: Record<string, McpJson>): void {
+  assertAuthorized(id: string | null, identity: McpOperationIdentity, args: Record<string, McpJson>): void {
+    if (!id) {
+      this.identity(identity);
+      if (callPolicy(this.repository, identity.serviceId, identity.toolId) !== 'allow') throw new McpError('authorization-invalid', '工具调用策略已变化。');
+      return;
+    }
     const request = this.get(id);
     if (request.status !== 'allowed' || request.revokedAt !== null || Date.parse(request.expiresAt) <= this.now()
       || mcpCanonical(request.identity) !== mcpCanonical(identity) || request.argumentsFingerprint !== mcpFingerprint(args))
       throw new McpError('authorization-invalid', 'MCP 授权不适用于本次参数、身份或时间。');
     this.assertRequestCurrent(request);
   }
-  async authorize(id: string, identity: McpOperationIdentity, args: Record<string, McpJson>): Promise<void> {
+  async authorize(id: string | null, identity: McpOperationIdentity, args: Record<string, McpJson>): Promise<void> {
     this.assertAuthorized(id, identity, args);
-    await this.policy.verify(identity, args, this.get(id).effects);
+    await this.policy.verify(identity, args);
     this.assertAuthorized(id, identity, args);
   }
   revoke(commandId: string, id: string, revision: number): McpAuthorization {
@@ -178,13 +133,6 @@ export class McpAuthorizationService {
     });
     this.notify(id); return this.get(id);
   }
-  revokeClassification(commandId: string, id: string, revision: number): void {
-    this.repository.commit(`mcp-classification-revoke:${commandId}`, mcpFingerprint({ id, revision }), this.at(), tx => {
-      const classification = tx.get('classification', id);
-      if (!classification || classification.revision !== revision || classification.revokedAt) throw new McpError('conflict', 'MCP 分类已变化。');
-      tx.put('classification', { ...classification, revision: revision + 1, revokedAt: this.at() }, revision);
-    });
-  }
   cancelSession(sessionId: string): void {
     for (const request of this.all().filter(item => item.identity.sessionId === sessionId && item.status === 'pending')) this.terminal(request, 'cancelled');
   }
@@ -193,8 +141,8 @@ export class McpAuthorizationService {
     const current = this.get(request.requestId);
     if (current.revision !== request.revision || current.revokedAt !== null) throw new McpError('authorization-invalid', 'MCP 请求已变化或已撤销。');
     this.identity(request.identity);
-    // 待确认分类的请求在决定前效果为空，当前也必须仍未分类；其他请求的效果须与当前分类一致。
-    if (Date.parse(request.expiresAt) <= this.now() || mcpCanonical(this.currentEffects(request.identity) ?? []) !== mcpCanonical(request.effects)) throw new McpError('authorization-invalid', 'MCP 请求的分类或时间已失效。');
+    if (this.isExpired(request) || callPolicy(this.repository, request.identity.serviceId, request.identity.toolId) === 'deny')
+      throw new McpError('authorization-invalid', 'MCP 请求的调用策略或时间已失效。');
   }
   private identity(identity: McpOperationIdentity) {
     const service = this.repository.get('service', identity.serviceId), account = this.repository.get('account', identity.accountId);

@@ -3,7 +3,7 @@ import { Check } from 'typebox/value';
 import { isMcpEnvironmentKey, McpFactSchemas } from '@multivac/contracts';
 import type {
   McpAccount, McpAuthorization, McpCall, McpCatalog, McpClassification, McpConnection,
-  McpErrorCode, McpImportPreview, McpJson, McpResourceSnapshot, McpRule, McpService, McpTransport,
+  McpErrorCode, McpImportPreview, McpJson, McpPolicySetting, McpResourceSnapshot, McpRule, McpService, McpTransport,
 } from '@multivac/contracts';
 
 export class McpError extends Error {
@@ -63,6 +63,7 @@ export interface McpFacts {
   catalog: McpCatalog;
   classification: McpClassification;
   rule: McpRule;
+  policySetting: McpPolicySetting;
   authorization: McpAuthorization;
   call: McpCall;
   resourceSnapshot: McpResourceSnapshot;
@@ -92,7 +93,7 @@ export interface McpRepository extends McpReader {
 
 export const mcpIdKeys = {
   service: 'serviceId', account: 'accountId', connection: 'connectionId', catalog: 'catalogId',
-  classification: 'classificationId', rule: 'ruleId', authorization: 'requestId', call: 'callId',
+  classification: 'classificationId', policySetting: 'settingId', rule: 'ruleId', authorization: 'requestId', call: 'callId',
   resourceSnapshot: 'snapshotId', importPreview: 'previewId',
 } as const;
 export function mcpFactId<K extends McpFactKind>(kind: K, value: McpFacts[K]): string {
@@ -170,10 +171,7 @@ export function assertMcpTransition(kind: McpFactKind, before: McpFacts[McpFactK
     const previous = before as McpAuthorization, next = after as McpAuthorization;
     const deciding = previous.status === 'pending' && next.status !== 'pending' && next.revokedAt === null;
     const revoking = previous.status === 'allowed' && next.status === 'allowed' && previous.revokedAt === null && next.revokedAt !== null && previous.decidedAt === next.decidedAt;
-    // 首次允许时可把待确认的空效果固定为用户选择；拒绝、撤销及已分类请求不能改变效果。
-    const classifying = deciding && previous.classificationRequired === true && !previous.effects.length
-      && next.status === 'allowed' && next.effects.length > 0;
-    if ((!deciding && !revoking) || !classifying && mcpCanonical(previous.effects) !== mcpCanonical(next.effects)
+    if ((!deciding && !revoking) || mcpCanonical(previous.effects) !== mcpCanonical(next.effects)
       || Boolean(previous.classificationRequired) !== Boolean(next.classificationRequired)
       || mcpCanonical(previous.suggestedEffects ?? []) !== mcpCanonical(next.suggestedEffects ?? [])
       || previous.expiresAt !== next.expiresAt || previous.createdAt !== next.createdAt
@@ -189,6 +187,6 @@ export function assertMcpTransition(kind: McpFactKind, before: McpFacts[McpFactK
 export function ruleIdentity(target: McpRule['target']): McpJson {
   if (target.kind === 'project') return [target.kind, target.projectId];
   if (target.kind === 'agent') return [target.kind, target.agentId];
-  return [target.kind, target.sessionId];
+  return target.kind === 'session' ? [target.kind, target.sessionId] : [target.kind];
 }
 function conflict(): never { throw new McpError('conflict', 'MCP 身份、版本或状态迁移冲突。'); }
