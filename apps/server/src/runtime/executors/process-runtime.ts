@@ -3,6 +3,7 @@ import type { TerminalProcessFactory } from '../../modules/terminals/terminal-pr
 import { TerminalProcess } from './terminal-process.js';
 import type { CodexThreads } from '../../modules/terminals/codex-threads.js';
 import { CodexAppServer } from './codex-app-server.js';
+export { nativeAntigravityActivity } from './antigravity-activity.js';
 export { nativeClaudeActivity } from './claude-code-activity.js';
 import type { ProcessSupervisors, TaskIsolation } from '../../modules/processes/process-runtime.js';
 import { BASH_PROCESS_SUPERVISOR } from './bash-process-supervisor.js';

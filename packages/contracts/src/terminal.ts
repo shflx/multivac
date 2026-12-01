@@ -89,7 +89,7 @@ export const ProjectTerminalSchema = Type.Object({
   /**
    * coding agent 的会话 ID，重开时据此接回同一会话；只是元数据，不读取会话内容。
    * Claude Code 由 Multivac 生成并以 --session-id 传入；Codex 由 Multivac 管理的 app-server 创建后取得。
-   * 其他预设与自带会话参数的命令为 null（旧记录可缺省）。
+   * Antigravity 从当前进程的 statusline 绑定首个会话 ID。其他预设与自带会话参数的命令为 null（旧记录可缺省）。
    */
   agentSessionId: Type.Optional(Type.Union([Uuid, Type.Null()])),
   /** 由服务器实时提供，不随终端记录持久化。 */
@@ -165,7 +165,7 @@ const CODEX_SUBCOMMANDS = new Set(['resume', 'fork', 'exec', 'e', 'review', 'app
 /** agy 自带会话、settings 或非交互/管理模式时，保留用户的启动参数，不注入 statusline。 */
 const ANTIGRAVITY_UNTRACKED = new Set([
   '--conversation', '-c', '--continue', '-p', '--print', '--prompt', '--settings',
-  '--help', '-h', '--version', '-v', '-V', 'acp', 'plugin', 'mcp', 'help',
+  '--help', '-h', '--version', '-v', '-V', 'acp', 'agent', 'agents', 'models', 'plugin', 'plugins', 'mcp', 'remote-control', 'mic-serve', 'changelog', 'update', 'install', 'help',
 ]);
 
 /** 是否由 Multivac 跟踪这个终端里 coding agent 的会话 ID，以便重开时接回同一会话。 */

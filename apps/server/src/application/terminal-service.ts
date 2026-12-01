@@ -5,6 +5,7 @@ import { DEFAULT_WORKSPACE_ID, agentSessionTrackable, terminalIsActive, terminal
 import { assertTerminalOperation, selectTerminalDirectory, type TerminalRepository } from '../modules/terminals/terminal-record.js';
 import { TerminalScreen } from '../modules/terminals/terminal-screen.js';
 import type { ClaudeActivity, ClaudeActivityFactory, ReportAgentActivity } from '../modules/terminals/claude-activity.js';
+import type { AntigravityActivity, AntigravityActivityFactory } from '../modules/terminals/antigravity-activity.js';
 import type { CodexTerminalActivity, CodexThreads } from '../modules/terminals/codex-threads.js';
 import { CODEX_RELAY_KEY_ENV, type TerminalProcess, type TerminalProcessFactory } from '../modules/terminals/terminal-process.js';
 import { TerminalScreenPages, TerminalScreenReadError } from './terminal-screen-pages.js';
@@ -19,6 +20,7 @@ export interface TerminalRuntime {
   terminalId: string;
   agentActivity?: TerminalAgentActivity;
   claudeActivity?: ClaudeActivity;
+  antigravityActivity?: AntigravityActivity;
   codexActivity?: CodexTerminalActivity;
   process: TerminalProcess; screen: TerminalScreen; owner: string | null;
   listeners: Set<(event: TerminalRuntimeEvent) => void>;
@@ -46,7 +48,7 @@ export class TerminalService {
   get hasActivity(): boolean { return this.runtimes.size > 0; }
   private unsubscribe: () => void;
   /** codexThreads 缺省时不跟踪 Codex 会话（Claude Code 的会话 ID 由 Multivac 生成，不依赖它）。 */
-  constructor(readonly repository: TerminalRepository, private readonly project: (id: string) => Project, private readonly events: WorkbenchEvents, private readonly createProcess: TerminalProcessFactory, private readonly codexThreads?: CodexThreads, private readonly dailyDirectory?: string, private readonly claudeActivity?: ClaudeActivityFactory) {
+  constructor(readonly repository: TerminalRepository, private readonly project: (id: string) => Project, private readonly events: WorkbenchEvents, private readonly createProcess: TerminalProcessFactory, private readonly codexThreads?: CodexThreads, private readonly dailyDirectory?: string, private readonly claudeActivity?: ClaudeActivityFactory, private readonly antigravityActivity?: AntigravityActivityFactory) {
     repository.endInterrupted(new Date().toISOString());
     this.unsubscribe = events.subscribe(event => {
       if (event.type !== 'workspace.changed' || !event.workspace.project) return;
@@ -63,7 +65,7 @@ export class TerminalService {
   }
   runtime(id: string): TerminalRuntime | undefined { return this.runtimes.get(this.get(id).instanceId); }
   private withActivity(record: ProjectTerminal): ProjectTerminal {
-    if (record.status !== 'running' || (record.preset.kind !== 'claude' && record.preset.kind !== 'codex')) return record;
+    if (record.status !== 'running' || (record.preset.kind === 'blank' || record.preset.kind === 'custom')) return record;
     return { ...record, agentActivity: this.runtimes.get(record.instanceId)?.agentActivity ?? 'unknown' };
   }
   /** 仅接收本机适配器的事件，迟到的旧实例事件不影响当前活动。 */
@@ -71,8 +73,17 @@ export class TerminalService {
     const record = this.repository.get(id);
     const runtime = this.runtimes.get(instanceId);
     if (!record || record.instanceId !== instanceId || record.status !== 'running' || !runtime || runtime.terminalId !== id) return;
-    if (record.preset.kind !== 'claude' && record.preset.kind !== 'codex') return;
-    const next = sessionId && sessionId === record.agentSessionId ? activity : 'unknown';
+    if (record.preset.kind === 'blank' || record.preset.kind === 'custom') return;
+    const antigravity = record.preset.kind === 'antigravity';
+    if (antigravity && !agentSessionTrackable(record.preset)) return;
+    const unbound = antigravity && !record.agentSessionId;
+    if (unbound && sessionId && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(sessionId)) {
+      runtime.agentActivity = activity;
+      this.save({ ...record, agentSessionId: sessionId });
+      return;
+    }
+    const matches = sessionId === null ? unbound : sessionId === record.agentSessionId;
+    const next = matches ? activity : 'unknown';
     if ((runtime.agentActivity ?? 'unknown') === next) return;
     runtime.agentActivity = next;
     this.events.publish({ type: 'terminal.changed', workspaceId: terminalWorkspaceId(record) });
@@ -184,6 +195,7 @@ export class TerminalService {
    * - Codex：会话已在 Multivac 管理的 app-server 中创建，用 `resume <id> --remote <地址>` 接入；
    *   app-server 不可用时，有 ID 则用 `resume <id>` 由 Codex 自行接回，没有 ID 则开始新会话。
    *   不加 -c、--profile、--no-daemon 等参数：它们会让 Codex 在终端进程内运行服务，部分用户配置下收到输入即空转。
+   * - Antigravity：用 statusline 绑定 CLI 分配的 ID，重开用 --conversation，未绑定时开始新会话。
    * 会话内容由 CLI 自己保存，Multivac 只记 ID。
    */
   private launch(record: ProjectTerminal, session: 'new' | 'resume', codexLaunch?: CodexLaunch): TerminalPreset {
@@ -193,27 +205,34 @@ export class TerminalService {
       const sessionArgs = record.agentSessionId ? [session === 'resume' ? '--resume' : '--session-id', record.agentSessionId] : session === 'resume' ? ['--continue'] : [];
       return { ...preset, argv: [...sessionArgs, ...preset.argv] };
     }
+    if (preset.kind === 'antigravity' && session === 'resume' && record.agentSessionId) {
+      return { ...preset, argv: ['--conversation', record.agentSessionId, ...preset.argv] };
+    }
     if (preset.kind !== 'codex' || !record.agentSessionId) return preset;
     const remote = codexLaunch ? ['--remote', codexLaunch.endpoint] : [];
     if (codexLaunch?.activity) remote.push('--remote-auth-token-env', CODEX_RELAY_KEY_ENV);
     return { ...preset, argv: ['resume', record.agentSessionId, ...remote, ...preset.argv] };
   }
   private start(record: ProjectTerminal, size: TerminalSize, session: 'new' | 'resume', codexLaunch?: CodexLaunch): ProjectTerminal {
-    let activity: ClaudeActivity | undefined;
+    let claudeActivity: ClaudeActivity | undefined;
+    let antigravityActivity: AntigravityActivity | undefined;
     try {
       const report: ReportAgentActivity = (id, state) => this.updateAgentActivity(record.terminalId, record.instanceId, id, state);
       codexLaunch?.bind?.(report);
       let preset = this.launch(record, session, codexLaunch);
       // 已指定 settings 或参数分隔符时，保留用户的启动语义。
       if (preset.kind === 'claude' && record.agentSessionId && !preset.argv.some(arg => arg === '--' || arg === '--settings' || arg.startsWith('--settings='))) {
-        activity = this.claudeActivity?.(record.agentSessionId, report);
-        if (activity) preset = { ...preset, argv: ['--settings', activity.settings, ...preset.argv] };
+        claudeActivity = this.claudeActivity?.(record.agentSessionId, report);
+        if (claudeActivity) preset = { ...preset, argv: ['--settings', claudeActivity.settings, ...preset.argv] };
+      } else if (preset.kind === 'antigravity' && agentSessionTrackable(record.preset)) {
+        antigravityActivity = this.antigravityActivity?.(report);
+        if (antigravityActivity) preset = { ...preset, argv: ['--settings', antigravityActivity.settings, ...preset.argv] };
       }
       let process: TerminalProcess | undefined;
       const screen = new TerminalScreen(size, { pause: () => process?.pty.pause(), resume: () => process?.pty.resume() });
       try { process = this.createProcess(record.directory, preset, size, codexLaunch?.activity?.key); }
       catch (error) { screen.dispose(); throw error; }
-      const runtime: TerminalRuntime = { terminalId: record.terminalId, process, screen, owner: null, listeners: new Set(), ...(activity ? { claudeActivity: activity } : {}), ...(codexLaunch?.activity ? { codexActivity: codexLaunch.activity } : {}) };
+      const runtime: TerminalRuntime = { terminalId: record.terminalId, process, screen, owner: null, listeners: new Set(), ...(claudeActivity ? { claudeActivity } : {}), ...(antigravityActivity ? { antigravityActivity } : {}), ...(codexLaunch?.activity ? { codexActivity: codexLaunch.activity } : {}) };
       this.runtimes.set(record.instanceId, runtime);
       process.onOutput = data => {
         try { screen.output(data); } catch { void this.end(record.terminalId, record.instanceId, 'user-ended'); }
@@ -245,7 +264,8 @@ export class TerminalService {
       };
       return this.save({ ...record, status: 'running' });
     } catch (error) {
-      activity?.close();
+      claudeActivity?.close();
+      antigravityActivity?.close();
       const failed = this.save({ ...record, status: 'failed', lastExit: { instanceId: record.instanceId, code: null, signal: null, reason: 'spawn-failed', occurredAt: new Date().toISOString() } });
       throw new TerminalError(400, `终端启动失败：${error instanceof Error ? error.message : String(error)}（${failed.title}）`);
     }
@@ -268,6 +288,7 @@ export class TerminalService {
     this.screenPages.invalidate(instance);
     runtime.endReason = reason;
     runtime.claudeActivity?.close();
+    runtime.antigravityActivity?.close();
     runtime.screen.resumeForStop();
     this.save({ ...record, status: 'stopping' });
     runtime.codexActivity?.close();

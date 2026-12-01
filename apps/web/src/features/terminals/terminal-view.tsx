@@ -73,8 +73,10 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
   const lostWithService = !running && (currentExit?.reason === 'multivac-restarted' || currentExit?.reason === 'service-shutdown');
   const detached = Boolean(record.closedAt) || record.status === 'failed' || lostWithService;
   // coding agent 终端随服务结束时，显示出来即自动接回原会话（每个实例只尝试一次，失败时保留按钮）。
-  // Claude Code 没有 ID 时仍可继续该目录最近的会话；Codex 需要已记录 app-server 创建的会话 ID。
-  const agentResumable = agentSessionTrackable(record.preset) && (record.preset.kind === 'claude' || Boolean(record.agentSessionId));
+  // Claude Code 无 ID 时继续最近会话；Antigravity 无 ID 时自动启动新会话。
+  const trackable = agentSessionTrackable(record.preset);
+  const agentResumable = trackable && (record.preset.kind === 'claude' || Boolean(record.agentSessionId));
+  const autoReopen = agentResumable || (trackable && record.preset.kind === 'antigravity');
   const autoResumed = useRef<string | null>(null);
 
   useEffect(() => {
@@ -230,10 +232,10 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
     finally { setBusy(false); }
   }
   useEffect(() => {
-    if (!visible || !lostWithService || !agentResumable || record.closedAt || autoResumed.current === record.instanceId) return;
+    if (!visible || !lostWithService || !autoReopen || record.closedAt || autoResumed.current === record.instanceId) return;
     autoResumed.current = record.instanceId;
     void action('reopen', 'resume');
-  }, [visible, lostWithService, agentResumable, record.closedAt, record.instanceId]);
+  }, [visible, lostWithService, autoReopen, record.closedAt, record.instanceId]);
 
   function close() {
     if (!running) { void action('close'); return; }

@@ -260,7 +260,7 @@ test('侧栏和快速跳转同步显示 CLI 活动，并可用方向键进入等
   }
 });
 
-test('Antigravity：从侧栏启动 agy，按命令名快速搜索并结束、重开、关闭', async ({ page, request }) => {
+test('Antigravity：从侧栏启动 agy，在侧栏与快速跳转显示活动并接回原会话', async ({ page, request }) => {
   test.skip(process.env.MULTIVAC_AGY_FIXTURE_E2E !== '1' || process.platform !== 'darwin' || process.arch !== 'arm64');
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
@@ -271,16 +271,23 @@ test('Antigravity：从侧栏启动 agy，按命令名快速搜索并结束、�
   await expect.poll(() => output(page)).toContain('AGY-E2E-READY');
   const row = daily.locator('.rail-item[data-terminal-id]');
   await expect(row.locator('.terminal-badge.antigravity')).toHaveText('Ag');
+  await command(page, 'work');
+  await expect(row.locator('.terminal-activity')).toHaveAttribute('aria-label', '处理中');
+  await command(page, 'confirm');
+  await expect(row.locator('.terminal-activity')).toHaveAttribute('aria-label', '等待你操作');
   await page.keyboard.press('Meta+k');
   const palette = page.getByRole('dialog', { name: '快速跳转' });
   await palette.getByRole('combobox').fill('agy');
   await expect(palette.getByRole('option').locator('.terminal-badge.antigravity')).toHaveText('Ag');
+  await expect(palette.getByRole('option').locator('.terminal-activity')).toHaveAttribute('aria-label', '等待你操作');
   await page.keyboard.press('Escape');
+  await command(page, 'done');
+  await expect(row.locator('.terminal-activity')).toHaveCount(0);
   await menuAction(page, '结束进程');
   await expect(view(page)).toContainText('用户结束');
-  await view(page).getByRole('button', { name: '重新打开终端' }).click();
+  await view(page).getByRole('button', { name: '继续原会话' }).click();
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
-  await expect.poll(() => output(page)).toContain('AGY-E2E-READY');
+  await expect.poll(() => output(page)).toContain('AGY-E2E-RESUMED');
   await menuAction(page, '关闭终端');
   await page.getByRole('dialog', { name: '关闭「antigravity」' }).getByRole('button', { name: '结束并关闭' }).click();
   await expect(row).toHaveCount(0);

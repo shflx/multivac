@@ -8,7 +8,7 @@ export default defineConfig({ ...base,
   webServer: Array.isArray(base.webServer) ? [{
     ...base.webServer[0]!,
     ...(process.env.MULTIVAC_AGY_FIXTURE_E2E === '1' ? {
-      env: { SHELL: fileURLToPath(new URL('./tests/e2e/fixtures/antigravity/login-shell', import.meta.url)) },
+      env: { AGY_FIXTURE_NODE: process.execPath, SHELL: fileURLToPath(new URL('./tests/e2e/fixtures/antigravity/login-shell', import.meta.url)) },
     } : {}),
   }] : base.webServer,
 });
