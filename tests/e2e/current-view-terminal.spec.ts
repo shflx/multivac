@@ -158,12 +158,15 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
     let check = 0;
     const pwd = async (path: string) => {
       await expect(terminalPane).toHaveAttribute('data-connection', 'connected');
-      await terminalPane.locator('.xterm-helper-textarea').focus();
-      const suffix = `-END-${++check}`;
-      await page.keyboard.insertText(`printf '\\n%s%s%s\\n' 'CWD-' "$(pwd -P)" '${suffix}'`);
-      await page.keyboard.press('Enter');
-      // 窄栏可能换行，标记只匹配本次命令的结果。
-      await expect.poll(async () => (await terminalPane.locator('.xterm-rows > div').allTextContents()).map(line => line.trim()).join('')).toContain(`CWD-${path}${suffix}`);
+      // 重新打开后 shell 可能尚未就绪而吞掉首条输入，未见本次标记时重发。
+      await expect(async () => {
+        await terminalPane.locator('.xterm-helper-textarea').focus();
+        const suffix = `-END-${++check}`;
+        await page.keyboard.insertText(`printf '\\n%s%s%s\\n' 'CWD-' "$(pwd -P)" '${suffix}'`);
+        await page.keyboard.press('Enter');
+        // 窄栏可能换行，标记只匹配本次命令的结果。
+        await expect.poll(async () => (await terminalPane.locator('.xterm-rows > div').allTextContents()).map(line => line.trim()).join(''), { timeout: 4000 }).toContain(`CWD-${path}${suffix}`);
+      }).toPass({ timeout: 20000 });
     };
     const mixed = recent.locator('.rail-item');
     await expect(mixed).toHaveCount(3);
