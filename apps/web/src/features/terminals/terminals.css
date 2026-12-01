@@ -92,7 +92,7 @@
 
 /* 侧栏中会话与终端按活动时间混排，左侧都不放图标：终端标题用等宽字体，并在右侧附预设徽标（Claude Code、Codex、空白终端）。 */
 .workspace-rail .rail-terminal-title { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-/* 活动标签与徽标不收缩；保留标题最小宽度，空间不足时先压缩所属项目名。 */
+/* 活动标签与徽标不收缩，有活动时不显示所属项目名；保留标题最小宽度，空间不足时先压缩项目名。 */
 .workspace-rail .rail-session-open .rail-terminal-title { min-width: 6ch; }
 .workspace-rail .rail-item .terminal-badge { width: 18px; height: 16px; flex: 0 0 18px; font-size: 9px; }
 .workspace-rail .rail-item .terminal-badge svg { width: 11px !important; height: 11px !important; }

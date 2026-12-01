@@ -226,7 +226,8 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                       {/* 左侧不放图标：终端以等宽标题和右侧预设徽标与会话区分。 */}
                       <span className="nav-label rail-terminal-title">{terminal.title}</span>
                       <TerminalActivityBadge activity={terminal.agentActivity} />
-                      {logical && <small className="nav-label rail-owner" title={ownerName}>{ownerName}</small>}
+                      {/* 有 CLI 活动时让出所属项目名，避免两者都被挤成残片；项目名仍在悬停提示中。 */}
+                      {logical && !terminal.agentActivity && <small className="nav-label rail-owner" title={ownerName}>{ownerName}</small>}
                       <TerminalBadge preset={terminal.preset} />
                       {terminal.notificationCount > 0 && <span className="rail-terminal-bell" title={`终端发出了 ${terminal.notificationCount} 次通知`} aria-label="终端发出了通知"><Bell /></span>}
                       {terminal.unread && !terminal.notificationCount && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
