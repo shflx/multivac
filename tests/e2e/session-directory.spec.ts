@@ -91,7 +91,9 @@ async function expectDirectory(scope: Locator, kind: keyof typeof RULES, path: s
 async function sendInPanel(scope: Locator, text: string): Promise<void> {
   await scope.getByLabel('Multivac 草稿').fill(text);
   await scope.getByLabel('发送消息').click();
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  // 例行完成不再占状态条：以助手回复出现、停止按钮收起判断本轮结束。
+  await expect(scope.locator('article.chat-row.assistant').last()).toBeVisible();
+  await expect(scope.getByRole('button', { name: '取消当前处理', exact: true })).toHaveCount(0);
 }
 
 let mountedRoot: string;
