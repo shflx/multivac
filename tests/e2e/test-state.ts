@@ -29,8 +29,18 @@ export async function openPanel(page: Page, panel: keyof typeof PANEL_KEYS): Pro
  * 在管理中按 Esc 回到进入前的面板。输入框里的 Esc 只作用于输入框，所以先点一下页面标题，
  * 让焦点回到管理页本身（侧栏开着时第一下 Esc 只收起侧栏，由调用方处理）。
  */
+/**
+ * 等这一轮处理结束：输入区展开时例行完成不再占状态条，
+ * 改看用户可见的结果——最后一条消息是助手回复，且「取消当前处理」已收起。
+ */
+export async function expectTurnSettled(scope: Locator): Promise<void> {
+  await expect(scope.locator('article.chat-row').last()).toHaveClass(/\bassistant\b/u);
+  await expect(scope.getByRole('button', { name: '取消当前处理', exact: true })).toHaveCount(0);
+}
+
+/** 先把焦点交给管理导航的当前页（离开输入框，页头大标题仅供无障碍读取），再按 Esc 返回。 */
 export async function escapeFromManagement(page: Page): Promise<void> {
-  await page.locator('main.management-page:visible h1').click();
+  await page.getByRole('complementary', { name: '管理导航' }).locator('[aria-current="page"]').click();
   await page.keyboard.press('Escape');
 }
 

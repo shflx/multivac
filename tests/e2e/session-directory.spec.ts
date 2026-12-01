@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, setWorkspaceMode, selectWorkspaceLayout, ensureWorkspaceRail } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, setWorkspaceMode, selectWorkspaceLayout, ensureWorkspaceRail, expectTurnSettled } from './test-state.js';
 
 interface ListedSession {
   sessionId: string;
@@ -91,9 +91,7 @@ async function expectDirectory(scope: Locator, kind: keyof typeof RULES, path: s
 async function sendInPanel(scope: Locator, text: string): Promise<void> {
   await scope.getByLabel('Multivac 草稿').fill(text);
   await scope.getByLabel('发送消息').click();
-  // 例行完成不再占状态条：以助手回复出现、停止按钮收起判断本轮结束。
-  await expect(scope.locator('article.chat-row.assistant').last()).toBeVisible();
-  await expect(scope.getByRole('button', { name: '取消当前处理', exact: true })).toHaveCount(0);
+  await expectTurnSettled(scope);
 }
 
 let mountedRoot: string;

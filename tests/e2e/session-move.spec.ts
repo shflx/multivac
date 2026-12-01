@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Project, ToolAuthorizationRequest, WorkspaceSession } from '@multivac/contracts';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, railSessionAction } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, railSessionAction, expectTurnSettled } from './test-state.js';
 import { chooseOption, openOptions, selectTrigger } from './select-helpers.js';
 
 /**
@@ -95,7 +95,7 @@ test('标题栏菜单归入项目：卡上写明目录与边界的变化，临�
   const sessionId = await createSession(page, '临时探索');
   const scope = panel(page, '临时探索');
   await send(scope, '归入前的第一条消息');
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(scope);
   const tempDir = (await sessionById(request, sessionId)).workingDirectory.path;
   writeFileSync(join(tempDir, 'notes.md'), '探索记录');
   writeFileSync(join(tempDir, 'README.md'), '临时说明');
@@ -164,7 +164,7 @@ test('标题栏菜单归入项目：卡上写明目录与边界的变化，临�
   const pending = inProject.locator(`[data-request-id="${request1.requestId}"]`);
   await expect(pending).toContainText(projectDir);
   await pending.getByRole('button', { name: '拒绝' }).click();
-  await expect(inProject.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(inProject);
 
   // 重启后仍在项目工作区与项目目录。
   await restartServer(request);
@@ -176,7 +176,7 @@ test('标题栏菜单归入项目：卡上写明目录与边界的变化，临�
   const request2 = await sendOutsideWrite(restarted, request, sessionId);
   expect(request2.workingDirectory).toEqual({ kind: 'project-managed', path: projectDir });
   await restarted.locator(`[data-request-id="${request2.requestId}"]`).getByRole('button', { name: '拒绝' }).click();
-  await expect(restarted.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(restarted);
 });
 
 test('运行中（等待授权）不能归入：会话列表入口打开的卡片说明先停止、确认不可执行，服务端同样拒绝；这一轮结束后即可归入', async ({ page, request }) => {

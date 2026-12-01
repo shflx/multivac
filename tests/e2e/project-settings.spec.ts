@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { escapeFromManagement, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, ensureWorkspaceRail } from './test-state.js';
+import { escapeFromManagement, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, ensureWorkspaceRail, selectWorkspace } from './test-state.js';
 
 interface ListedSession {
   sessionId: string;
@@ -153,9 +153,11 @@ test('在设置 · 项目新建挂载项目：非法目录在卡上说明原因�
   writeFileSync(join(tempRoot, 'notes.txt'), 'x');
   await openProjectsPage(page);
   await expect(projectsPage(page).getByRole('heading', { name: '还没有项目' })).toBeVisible();
-  // “新建项目…”只在页头的主要操作位，空状态里不再重复放一个。
-  await expect(projectsPage(page).locator('.projects-page').getByRole('button')).toHaveCount(0);
-  await projectsPage(page).locator('.management-page-actions').getByRole('button', { name: '新建项目…' }).click();
+  // 空状态只有一个主要操作：新建项目。
+  const emptyCreate = projectsPage(page).locator('.projects-page').getByRole('button');
+  await expect(emptyCreate).toHaveCount(1);
+  await expect(emptyCreate).toHaveAccessibleName('新建项目…');
+  await emptyCreate.click();
 
   const card = newProjectCard(page);
   await card.getByLabel('项目名称').fill('Multivac 开发');
@@ -223,7 +225,7 @@ test('设置 · 项目：改名、挂载与卸载目录、切换主目录、默�
   await expect(projectList(page)).toContainText('1 个会话');
   await escapeFromManagement(page);
   await ensureWorkspaceRail(page);
-  await switcherMenu(page).getByRole('button', { name: /^技术研究/ }).click();
+  await selectWorkspace(page, '技术研究');
   await openSwitcherFooter(page, '项目设置');
   await expect(detail(page).getByRole('heading', { name: '技术研究' })).toBeVisible();
   await expect(detail(page)).toContainText('项目内的工作会话与使用共用执行后端的新任务运行可直接读取、编辑和写入当前已确认的主目录、附加目录及合法子目录，也可用 bash 的 cwd 指定本次执行目录；挂载、卸载和会话归属变化对后续文件及 bash 调用生效。');
@@ -320,7 +322,7 @@ test('设置 · 项目：改名、挂载与卸载目录、切换主目录、默�
   await expect(projectList(page)).toContainText('2 个会话');
 });
 
-test('设置 · 项目按原型排版：“新建项目…”在页头，列表 300px 带箭头与提示，详情头写明工作目录，默认约束的说明在输入框下方', async ({ page, request }) => {
+test('设置 · 项目排版：列表栏顶是标题、数量与新建按钮，详情头写明工作目录，默认约束的说明在输入框下方', async ({ page, request }) => {
   const docs = join(tempRoot, 'docs');
   mkdirSync(docs);
   await createProjectByApi(request, '技术研究');
@@ -328,23 +330,29 @@ test('设置 · 项目按原型排版：“新建项目…”在页头，列表 
   await page.reload();
   await openProjectsPage(page);
 
-  // 页头的主要操作位：原型 .secondary 尺寸；列表下只剩一句提示。
-  const newButton = projectsPage(page).locator('.management-page-actions').getByRole('button', { name: '新建项目…' });
+  // 列表栏顶即页面标题：名称与数量，右侧只有图标的新建按钮带提示；页头不再放可见操作。
+  const pane = projectsPage(page).locator('.project-list-pane');
+  await expect(pane.getByRole('heading', { level: 2 })).toHaveText('项目2');
+  const newButton = pane.getByRole('button', { name: '新建项目…', exact: true });
   await expect(newButton).toBeVisible();
-  expect((await newButton.boundingBox())!.height).toBe(36);
-  await expect(newButton).toHaveCSS('font-size', '15px');
-  await expect(projectsPage(page).locator('.projects-page').getByRole('button', { name: '新建项目…' })).toHaveCount(0);
-  await expect(projectsPage(page).locator('.settings-list-hint')).toHaveText('也可以对 Multivac 说“把 ~/code/notes 作为项目”，是同一张确认卡。');
+  await expect(newButton).toHaveAttribute('title', '新建项目');
+  await expect(projectsPage(page).getByRole('button', { name: '新建项目…' })).toHaveCount(1);
 
-  // 列表 300px；行：名称 15px / 700，右侧箭头，选中底色与竖条。
-  expect((await projectsPage(page).locator('.project-list-pane').boundingBox())!.width).toBeCloseTo(300, 0);
+  // 列表栏宽度在 248–288px 之间；当前项标记为 aria-current，名称与一行目录摘要不溢出。
+  const paneWidth = (await pane.boundingBox())!.width;
+  expect(paneWidth).toBeGreaterThanOrEqual(248);
+  expect(paneWidth).toBeLessThanOrEqual(289);
   const rows = projectList(page).getByRole('button');
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0).locator('svg')).toHaveCount(2);
-  await expect(rows.nth(0).locator('strong')).toHaveCSS('font-size', '15px');
-  await expect(rows.nth(0).locator('strong')).toHaveCSS('font-weight', '700');
-  await expect(rows.nth(0)).toHaveCSS('box-shadow', /inset/u);
-  expect((await rows.nth(0).boundingBox())!.height).toBeGreaterThanOrEqual(60);
+  await expect(rows.nth(0)).toHaveAttribute('aria-current', 'true');
+  for (const row of [rows.nth(0), rows.nth(1)]) {
+    const [rowBox, nameBox] = await Promise.all([row.boundingBox(), row.locator('strong').boundingBox()]);
+    expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width);
+  }
+  await newButton.click();
+  await expect(newProjectCard(page)).toBeVisible();
+  await newProjectCard(page).getByRole('button', { name: '取消' }).click();
+  await expect(newProjectCard(page)).toHaveCount(0);
 
   // 详情头：标题旁是行内的“改名”，下面写明同名工作区、项目中的会话在哪里工作，以及主目录。
   await rows.nth(1).click();
@@ -358,7 +366,7 @@ test('设置 · 项目按原型排版：“新建项目…”在页头，列表 
   await expect(detail(page).locator('.project-working-directory')).toHaveText(`新会话默认工作目录：挂载目录 ${basename(docs)}`);
 
   // 目录、默认约束与权限：小节标题 11px；挂载输入框的占位文字按原型。权限只放已记住的授权（没有时一句说明）。
-  await expect(detail(page).locator('.section-title h3')).toHaveText(['目录', '默认约束', 'MCP 服务与工具', '权限']);
+  await expect(detail(page).locator('.section-title h3')).toHaveText(['目录', '默认约束', 'Skill', 'MCP 服务与工具', '权限']);
   await expect(detail(page).getByRole('region', { name: '权限' }).getByRole('heading', { level: 4 })).toHaveText(['已记住的授权']);
   await expect(detail(page).getByRole('region', { name: '权限' }))
     .toContainText('本项目还没有记住的授权。在授权卡上选“本项目内始终允许”后会出现在这里，可以随时撤销。');
@@ -375,7 +383,7 @@ test('设置 · 项目按原型排版：“新建项目…”在页头，列表 
   await expect(detail(page).locator('.project-constraints-actions button')).toHaveText(['还原', '保存']);
 });
 
-test('设置 · 项目改名：重名与空名在输入框下方就地说明，保存后标题旁短暂显示“已保存”（减少动效时不淡出）', async ({ page, request }) => {
+test('设置 · 项目改名：重名与空名在输入框下方就地说明，保存后标题旁短暂显示“已保存”（减少动效时只保留透明度淡出）', async ({ page, request }) => {
   const project = await createProjectByApi(request, '技术研究');
   await createProjectByApi(request, 'Multivac 开发');
   await page.reload();
@@ -436,13 +444,13 @@ test('设置 · 项目改名：重名与空名在输入框下方就地说明，�
   await expect(mark).toHaveCount(0, { timeout: 4_000 });
   expect(await listProjects(request)).toEqual(expect.arrayContaining([expect.objectContaining({ projectId: project.projectId, name: '技术调研' })]));
 
-  // 偏好减少动效：不做淡出动画，到时同样消失。
+  // 偏好减少动效：成功提示仍只以透明度淡出，到时同样消失。
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await rename.click();
   await input.fill('技术研究');
   await input.press('Enter');
   await expect(mark).toBeVisible();
-  await expect(mark).toHaveCSS('animation-name', 'none');
+  await expect(mark).toHaveCSS('animation-name', 'saved-fade');
   await expect(mark).toHaveCount(0, { timeout: 4_000 });
 });
 

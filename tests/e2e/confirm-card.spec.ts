@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, currentWorkspaceGroup, railSessionAction, ensureWorkspaceRail } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, currentWorkspaceGroup, railSessionAction, ensureWorkspaceRail, expectTurnSettled } from './test-state.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 const sessionMenu = (page: Page) => currentWorkspaceGroup(page);
@@ -134,7 +134,7 @@ test('确认进行中卡片忙碌、不可取消；失败时原因留在卡上�
   expect(await archivedAt(page, '运行中归档')).toBeNull();
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(target.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(target);
 
   // 重试：请求进行中卡片忙碌，按钮禁用，Esc 不取消。
   let release!: () => void;
