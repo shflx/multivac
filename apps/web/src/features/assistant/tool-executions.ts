@@ -38,6 +38,8 @@ export interface ToolExecution {
   authorization: AssistantToolExecutionView['authorization'];
   /** 内部工具成功时公开的结果摘要与涉及的对象；其余调用没有。 */
   result?: AssistantToolExecutionView['result'];
+  /** 最后一次更新本记录的事件位置；仅由事件更新的记录携带，快照回读不能用更早的投影覆盖它。 */
+  eventCursor?: number;
 }
 
 export type ToolExecutionRecords = readonly ToolExecution[];
@@ -78,16 +80,29 @@ function withRecord(
   });
 }
 
-/** 会话快照重建记录集；重复读取同一水位时保持已有明细。 */
+/** 事件已推进到快照水位之后的记录，比快照里的投影更新。 */
+function newerThanSnapshot(record: ToolExecution, snapshotCursor: number): boolean {
+  return record.eventCursor !== undefined && record.eventCursor > snapshotCursor;
+}
+
+/**
+ * 会话快照重建记录集；重复读取同一水位时保持已有明细。
+ * 快照可能在之后的事件（如授权请求）到达后才返回：事件位置晚于快照水位的记录保持事件给出的状态，
+ * 快照中还没有的这类记录也保留。
+ */
 export function hydrateToolExecutions(
   current: ToolExecutionRecords,
   page: AssistantSessionPageResponse,
 ): ToolExecution[] {
   const snapshot = page.toolExecutions ?? [];
+  const snapshotCursor = cursorValue(page.eventCursor);
   const previous = new Map(current.map((record) => [record.toolCallId, record]));
-  return snapshot.map((view) => {
+  const included = new Set(snapshot.map((view) => view.toolCallId));
+  const later = current.filter((record) => !included.has(record.toolCallId) && newerThanSnapshot(record, snapshotCursor));
+  return [...snapshot.map((view): ToolExecution => {
     const existing = previous.get(view.toolCallId);
     if (!existing) return { ...view, detailState: 'absent' as const };
+    if (newerThanSnapshot(existing, snapshotCursor)) return existing;
     return {
       ...view,
       detailState: existing.detailState,
@@ -98,7 +113,7 @@ export function hydrateToolExecutions(
           }
         : {}),
     };
-  }).sort(byCursor);
+  }), ...later].sort(byCursor);
 }
 
 /**
@@ -128,6 +143,7 @@ export function applyToolExecutionEvent(
         endedAt: null,
         detailState: 'absent',
         authorization: null,
+        eventCursor: cursorValue(event.cursor),
       });
     case 'assistant.tool.updated':
       // 增量事件不携带展示所需正文；记录已由 started 建立，保持原状态即可。
@@ -138,7 +154,7 @@ export function applyToolExecutionEvent(
         const authorization = record.authorization;
         if (authorization && authorization.status !== 'pending' && authorization.status !== 'approved') {
           // 未获批准的调用已按失败收尾；结束事件只补上真实的结束位置。
-          return { ...record, endedAt: event.occurredAt, cursor: event.cursor };
+          return { ...record, endedAt: event.occurredAt, cursor: event.cursor, eventCursor: cursorValue(event.cursor) };
         }
         if (record.status !== 'running' && record.status !== 'awaiting_authorization') return record;
         const status = event.data.isError ? 'failed' as const : 'succeeded' as const;
@@ -149,6 +165,7 @@ export function applyToolExecutionEvent(
           isError: event.data.isError,
           endedAt: event.occurredAt,
           cursor: event.cursor,
+          eventCursor: cursorValue(event.cursor),
           ...(event.data.result ? { result: event.data.result } : {}),
         };
       });
@@ -160,7 +177,7 @@ export function applyToolExecutionEvent(
         const authorization = { requestId: request.requestId, status: request.status, approval: request.approval };
         // 已结束的记录只更新授权信息（例如结束事件先到）。
         if (record.status === 'succeeded' || (record.status === 'failed' && request.status === 'pending')) {
-          return { ...record, authorization };
+          return { ...record, authorization, eventCursor: cursorValue(event.cursor) };
         }
         const status = request.status === 'pending'
           ? 'awaiting_authorization' as const
@@ -172,6 +189,7 @@ export function applyToolExecutionEvent(
           summary: assistantToolSummary(record.toolName, status),
           isError: status === 'failed',
           endedAt: status === 'failed' ? record.endedAt ?? request.decidedAt : null,
+          eventCursor: cursorValue(event.cursor),
         };
       });
     }

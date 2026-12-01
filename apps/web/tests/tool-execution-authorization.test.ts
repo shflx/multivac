@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { AssistantPublicEvent, ToolAuthorizationRequest, ToolAuthorizationStatus } from '@multivac/contracts';
+import type { AssistantPublicEvent, AssistantSessionPageResponse, ToolAuthorizationRequest, ToolAuthorizationStatus } from '@multivac/contracts';
 import { runTraceSummary } from '../src/features/assistant/run-trace-summary.js';
 import {
   applyRunTraceEvent,
   applyToolExecutionEvent,
   awaitingAuthorization,
+  hydrateToolExecutions,
   toolExecutionStateLabel,
   type RunTrace,
   type ToolExecution,
@@ -124,4 +125,29 @@ test('命令终结而运行没有终态（等待授权时重启）：轨迹随�
   const succeeded: RunTrace[] = applyRunTraceEvent(running, event('assistant.run.succeeded', {}));
   assert.equal(applyRunTraceEvent(succeeded, reconciled('failed'))[0]!.status, 'succeeded');
   assert.deepEqual(applyRunTraceEvent([], reconciled('failed')), []);
+});
+
+test('授权事件之后返回的旧快照不把待授权记录改回执行中，晚于快照开始的工具也不被丢弃', () => {
+  const runningRecords = started();
+  const snapshotCursor = cursor;
+  const waiting = requested(runningRecords);
+  const view = ({ detailState: _detail, eventCursor: _cursor, ...rest }: ToolExecution) => rest;
+  const page = (eventCursor: number, records: readonly ToolExecution[]) =>
+    ({ eventCursor: String(eventCursor), toolExecutions: records.map(view) }) as unknown as AssistantSessionPageResponse;
+
+  // 快照在授权请求之前生成、之后才返回：仍显示待授权。
+  const stale = hydrateToolExecutions(waiting, page(snapshotCursor, runningRecords));
+  assert.equal(stale[0]!.status, 'awaiting_authorization');
+  assert.equal(toolExecutionStateLabel(stale[0]!), '待授权');
+
+  // 快照之后才开始的另一个工具不在快照里，也要保留。
+  const another = applyToolExecutionEvent(waiting, event('assistant.tool.started', {
+    toolCallId: 'tool-2', toolName: 'read', inputText: 'path: a.txt', inputTruncated: false,
+  }));
+  assert.deepEqual(hydrateToolExecutions(another, page(snapshotCursor, runningRecords)).map((record) => record.toolCallId), ['tool-1', 'tool-2']);
+
+  // 水位追上事件的快照以服务端投影为准。
+  const current = hydrateToolExecutions(waiting, page(cursor, [{ ...waiting[0]!, status: 'failed', summary: '写入文件失败', isError: true }]));
+  assert.equal(current[0]!.status, 'failed');
+  assert.equal(current[0]!.eventCursor, undefined);
 });
