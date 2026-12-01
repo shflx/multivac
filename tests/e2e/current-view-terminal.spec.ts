@@ -141,9 +141,10 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
     await ensureWorkspaceRail(page);
     const recent = page.locator('[data-workspace-id="recent"]');
     const projectGroup = page.locator(`[data-workspace-id="${owner}"]`);
+    // 目录行只负责展开收起；打开分组内的终端才切换到该分组。
     const selectGroup = async (group: Locator) => {
       await ensureWorkspaceRail(page);
-      await group.locator('.rail-folder-toggle').click();
+      await group.getByRole('button', { name: terminalTitle, exact: true }).click();
       await expect(group.locator('.rail-folder')).toHaveClass(/active/);
     };
     const assign = async (group: Locator, slot: number) => {
@@ -206,9 +207,10 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
     await expect(sessionPane).toHaveCount(0);
     await selectGroup(projectGroup);
     await expect(slot).toHaveText('第 1 栏');
+    // 从侧栏重新打开终端即回到它所在的栏位，与会话并排。
     await selectGroup(recent);
-    await expect(terminalPane).toHaveClass(/focused/);
-    await terminalPane.getByRole('button', { name: '返回并排' }).click();
+    await expect(terminalPane).not.toHaveClass(/focused/);
+    await expect(slot).toHaveText('第 2 栏');
     await expect(sessionPane).toBeVisible();
 
     expect((await request.post(`${terminalPath}/${terminal.terminalId}/end`, { ...options, data: { instanceId: terminal.instanceId } })).ok()).toBe(true);

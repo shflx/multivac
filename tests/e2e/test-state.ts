@@ -90,10 +90,13 @@ export async function selectWorkspaceLayout(page: Page, count: number): Promise<
   await workspaceRail(page).getByRole('radio', { name: `并排 ${count} 栏` }).click();
 }
 
+/** 目录行只负责展开收起；像用户一样打开分组里的第一项来切换工作区，空分组须经「新建」进入。 */
 export async function selectWorkspace(page: Page, name: string): Promise<void> {
   await ensureWorkspaceRail(page);
-  const target = workspaceRail(page).locator('.rail-folder-toggle').filter({ hasText: name });
-  await target.click();
+  const group = workspaceRail(page).locator('.rail-group').filter({ has: page.locator('.rail-folder-toggle').filter({ hasText: name }) }).first();
+  const toggle = group.locator('.rail-folder-toggle');
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  await group.locator('.rail-session-open').first().click();
   await expect(workspaceRail(page).locator('.rail-folder.active')).toContainText(name);
 }
 

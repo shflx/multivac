@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, setWorkspaceMode, selectWorkspaceLayout, ensureWorkspaceRail, selectWorkspace } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, setWorkspaceMode, selectWorkspaceLayout, ensureWorkspaceRail } from './test-state.js';
 
 interface ListedSession {
   sessionId: string;
@@ -54,10 +54,17 @@ async function createProject(request: APIRequestContext, name: string, directory
   return await response.json() as CreatedProject;
 }
 
-async function switchWorkspace(page: Page, name: string): Promise<void> {
+/** 从侧栏该项目分组的「新建」入口创建会话；新会话落在该项目，并切换到该项目工作区。 */
+async function createSessionIn(page: Page, project: string, title: string): Promise<void> {
   await ensureWorkspaceRail(page);
-  await selectWorkspace(page, name);
-  await expect(switcherTrigger(page)).toContainText(name);
+  await workspaceRail(page).getByRole('button', { name: new RegExp(`^在「${project}」新建会话`, 'u') }).click();
+  const item = page.getByRole('menuitem', { name: /^会话/u });
+  if (await item.isVisible()) await item.click();
+  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  await dialog.getByLabel('会话名称').fill(title);
+  await dialog.getByRole('button', { name: '创建' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(switcherTrigger(page)).toContainText(project);
 }
 
 /** 标题栏的工作目录：类型、目录名、悬停提示；展开后的类型、完整路径与规则。 */
@@ -170,14 +177,12 @@ test('项目托管目录与挂载目录的会话：标题栏只显示目录名�
   await page.reload();
   await openPanel(page, 'workspace');
 
-  await switchWorkspace(page, '技术研究');
-  await createSession(page, '文献整理');
+  await createSessionIn(page, '技术研究', '文献整理');
   const managed = await sessionByTitle(request, '文献整理');
   expect(managed.workingDirectory).toEqual({ kind: 'project-managed', path: managedPath });
   await expectDirectory(panel(page, '文献整理'), '项目托管目录', managedPath, basename(managedPath));
 
-  await switchWorkspace(page, 'Multivac 开发');
-  await createSession(page, '修复恢复问题');
+  await createSessionIn(page, 'Multivac 开发', '修复恢复问题');
   const mounted = await sessionByTitle(request, '修复恢复问题');
   expect(mounted.workingDirectory).toEqual({ kind: 'project-mounted', path: mountedRoot });
   await expectDirectory(panel(page, '修复恢复问题'), '挂载目录', mountedRoot, basename(mountedRoot));
