@@ -145,6 +145,8 @@ export class AssistantTurnCommandService {
   private activePromptWindowId: string | null = null;
   // 发起窗口在发送时的当前视图；同一窗口在这一轮中追加（steer / followUp）的消息带来更新的视图。
   private activePromptView: CurrentViewSnapshot | null = null;
+  // 本机 HTTP 来源仅在本轮有效，远程追加会撤销。
+  private activePromptLocal = false;
   // 仅由 HTTP 终端入口校验授予；不可信追加一旦交接，本轮保持撤销。
   private activePromptTerminalAccessAllowed = false;
   private readonly startupCommandIds: string[];
@@ -162,7 +164,7 @@ export class AssistantTurnCommandService {
    */
   send(
     command: SendAssistantMessageCommand,
-    delivery: { windowId?: string | null; signal?: AbortSignal; terminalAccessAllowed?: boolean } = {},
+    delivery: { windowId?: string | null; signal?: AbortSignal; localPrompt?: boolean; terminalAccessAllowed?: boolean } = {},
   ): Promise<AssistantCommandReceipt> {
     const fingerprint = sendFingerprint(command);
     return this.singleFlight(command.commandId, 'send', fingerprint, async () => {
@@ -170,7 +172,8 @@ export class AssistantTurnCommandService {
       if (existing) return this.replayOrConflict(existing, 'send', fingerprint);
       this.options.authorizeSend?.(command);
       this.validateSend(command);
-      return this.executeSend(command, fingerprint, delivery.windowId ?? null, command.view ?? null, delivery.terminalAccessAllowed === true, delivery.signal);
+      return this.executeSend(command, fingerprint, delivery.windowId ?? null, command.view ?? null,
+        { localPrompt: delivery.localPrompt === true, terminalAccessAllowed: delivery.terminalAccessAllowed === true }, delivery.signal);
     });
   }
 
@@ -210,6 +213,10 @@ export class AssistantTurnCommandService {
   /** 发起窗口在发送（或在这一轮中追加消息）时的当前视图；不在一轮之中或没有带视图时为 null。 */
   currentPromptView(): CurrentViewSnapshot | null {
     return this.activePromptCommandId === null ? null : this.activePromptView;
+  }
+
+  currentPromptIsLocal(): boolean {
+    return this.activePromptCommandId !== null && this.activePromptLocal;
   }
 
   /** 服务端核实的本轮终端来源；视图更新和本机追加不能重新授予。 */
@@ -270,7 +277,7 @@ export class AssistantTurnCommandService {
     fingerprint: string,
     windowId: string | null,
     view: CurrentViewSnapshot | null,
-    terminalAccessAllowed: boolean,
+    { localPrompt, terminalAccessAllowed }: { localPrompt: boolean; terminalAccessAllowed: boolean },
     signal?: AbortSignal,
   ): Promise<AssistantCommandReceipt> {
     const binding = await this.options.sessionService.initialize();
@@ -416,6 +423,7 @@ export class AssistantTurnCommandService {
           if (command.quote?.sourceKind === 'mcp') this.options.assertMcpQuoteForDispatch?.(command.quote, command.commandId);
           this.options.images?.retain(command.assistantSessionId, command.imageIds ?? []);
           // 在任何交接事件和 adapter 调用前撤销，避免异步入队期间借用旧本机来源。
+          if (!localPrompt) this.activePromptLocal = false;
           if (!terminalAccessAllowed) this.activePromptTerminalAccessAllowed = false;
           const handed = this.options.commandRepository.markHandedToPi(command.commandId, behavior);
           this.options.eventStream.publish(handed.event);
@@ -463,6 +471,7 @@ export class AssistantTurnCommandService {
         this.activePromptCommandId = command.commandId;
         this.activePromptWindowId = windowId;
         this.activePromptView = view;
+        this.activePromptLocal = localPrompt;
         this.activePromptTerminalAccessAllowed = terminalAccessAllowed;
         // 提议的结果在这一轮开始时由服务端写入：与正文同一次交给 Pi，取出与交出之间没有 await。
         const notice = this.options.takeServerNotice?.();
@@ -502,6 +511,7 @@ export class AssistantTurnCommandService {
           this.activePromptCommandId = null;
           this.activePromptWindowId = null;
           this.activePromptView = null;
+          this.activePromptLocal = false;
           this.activePromptTerminalAccessAllowed = false;
           return { receipt: this.reconcileFailure(command.commandId, 'RUNTIME_OPERATION_FAILED', detail?.message ?? '执行失败，原因未提供。', runAnchor()) };
         }
@@ -536,6 +546,7 @@ export class AssistantTurnCommandService {
         this.activePromptCommandId = null;
         this.activePromptWindowId = null;
         this.activePromptView = null;
+        this.activePromptLocal = false;
         this.activePromptTerminalAccessAllowed = false;
         // 回执与 Pi 已收尾后再通知，读取方此时才能看到真实空闲。
         this.options.onRunningChanged?.();

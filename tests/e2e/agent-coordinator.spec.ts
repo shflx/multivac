@@ -39,7 +39,7 @@ test('协调者详情说明固定原因、跟随对话所选模型，并按分�
 
   // 工具清单取自服务端实际注册的内部工具；空分组不展示，e2e 专用的示例工具落入“其他”。
   const groups = detail(page).locator('.coordinator-tools > li');
-  await expect(groups.locator('strong')).toHaveText(['任务', '运行', 'Inbox', '定时安排', '提醒', '成果', '工作区与会话', '项目', '网页', '阅读', '笔记', '智能体', '能力', '其他']);
+  await expect(groups.locator('strong')).toHaveText(['日常事项', '任务', '运行', 'Inbox', '定时安排', '提醒', '成果', '工作区与会话', '项目', '网页', '阅读', '笔记', '智能体', '能力', '其他']);
   await expect(groups.filter({ hasText: /^笔记/ }).locator('.coordinator-tool-names')).toContainText('新建独立笔记');
   await expect(groups.filter({ hasText: /^笔记/ }).locator('.coordinator-tool-names')).toContainText('核对笔记保存回执');
   await expect(groups.filter({ hasText: /^任务/ }).locator('.coordinator-tool-names')).toContainText('新建任务');

@@ -2,7 +2,7 @@ import type { DailySessionLifecycle } from '../../application/daily-session-life
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Check } from 'typebox/value';
-import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, DailyCommandSchema, DailyConvertSchema, DailyImageUploadSchema, DailyOpenSessionSchema, DailyPreviewInputSchema, IMAGE_LIMITS, truncateUtf8, WORKSPACE_SESSION_TITLE_MAX_LENGTH, type DailyView } from '@multivac/contracts';
+import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, DailyCommandSchema, DailyConvertSchema, DailyImageUploadSchema, DailyOpenSessionSchema, DailyPreviewInputSchema, DailyViewSchema, IMAGE_LIMITS, truncateUtf8, WORKSPACE_SESSION_TITLE_MAX_LENGTH } from '@multivac/contracts';
 import { DailyError, type DailyRepository } from '../../modules/daily/repository.js';
 import type { DailyImageService } from '../../modules/daily/daily-images.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
@@ -19,7 +19,6 @@ import { requestOrigin } from './window-origin.js';
 // Base64 编码、每张图的填充，以及 JSON 文本最坏情况下的转义开销。
 const previewBodyLimit = Math.ceil(IMAGE_LIMITS.totalBytes / 3) * 4 + 128 * 1024;
 const imageUploadLimit = Math.ceil(IMAGE_LIMITS.bytes / 3) * 4 + 64 * 1024;
-const views = new Set<string>(['today', 'later', 'done', 'done-today', 'bugs']);
 
 export function createDailyRequestHandler(
   daily: DailyRepository,
@@ -118,10 +117,10 @@ export function createDailyRequestHandler(
         const view = url.searchParams.get('view') ?? 'today';
         const offset = Number(url.searchParams.get('offset') ?? 0);
         const limit = Number(url.searchParams.get('limit') ?? 50);
-        if (!views.has(view) || !Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+        if (!Check(DailyViewSchema, view) || !Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
           throw new DailyError('列表参数无效。');
         }
-        send(200, daily.list(view as DailyView, url.searchParams.get('zone') ?? 'UTC', offset, limit));
+        send(200, daily.list(view, url.searchParams.get('zone') ?? 'UTC', offset, limit));
       } else if (request.method === 'POST') {
         const input = await readJsonBody(request, 2 * 1024 * 1024);
         if (!Check(DailyCommandSchema, input)) throw new DailyError('事项参数无效。');

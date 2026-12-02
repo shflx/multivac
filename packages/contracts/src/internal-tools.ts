@@ -37,6 +37,7 @@ export const INTERNAL_TOOL_DISPLAY: Readonly<Record<string, InternalToolDisplay>
   get_book: { displayName: '查看书籍信息', keyArgument: { argument: 'bookId', action: '查看书籍' } },
   open_book: { displayName: '打开书籍', keyArgument: { argument: 'bookId', action: '打开书籍' } },
   list_workspaces: { displayName: '列出工作区' },
+  list_daily_items: { displayName: '查询日常事项' },
   list_tasks: { displayName: '列出任务', keyArgument: { argument: 'query', action: '查找任务' } },
   get_task: { displayName: '查看任务', keyArgument: { argument: 'taskId', action: '查看任务' } },
   get_reminder_context: { displayName: '读取提醒时间与时区' },
@@ -177,6 +178,7 @@ export interface CoordinatorToolGroup {
  * 这里只负责归类与说明；每个已注册工具必须恰好落在一组里，由服务端测试保证。
  */
 export const COORDINATOR_TOOL_GROUPS: readonly CoordinatorToolGroup[] = [
+  { label: '日常事项', purpose: '从本机对话只读查询日常页面中的事项。', tools: ['list_daily_items'] },
   {
     label: '任务',
     purpose: '查询、新建与管理任务，处理任务提出的请求，所有有副作用的执行都转交任务会话。',

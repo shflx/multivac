@@ -94,6 +94,15 @@ test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒�
     }
     assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, { ...headers, origin: 'https://evil.example' })).status, 403);
     assert.equal((await http(f.port, '/api/access/login?token=forbidden', 'POST', { token }, headers)).status, 400);
+    assert.equal((await http(f.port, '/api/daily', 'GET', undefined, headers)).status, 403);
+    const daily = await http(f.port, '/api/assistant/turns', 'POST', {
+      commandId: 'remote-daily-query', assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID,
+      text: '内部工具：list_daily_items', contextRefs: [],
+    }, headers);
+    assert.equal(daily.body.terminalOutcome, 'succeeded', JSON.stringify(daily.body));
+    const session = (await http(f.port, '/api/assistant/session', 'GET', undefined, headers)).body;
+    assert.equal(session.toolExecutions.find((tool: { commandId: string }) => tool.commandId === 'remote-daily-query').status, 'failed');
+    assert.match(session.messages.at(-1).text, /日常事项查询仅限本机发起的对话/u);
     // 默认local入口仍由真实回环对端和原本地Host/Origin判断，范围外接口本机可用。
     assert.equal((await http(f.port, '/api/tasks')).status, 200);
     assert.equal((await http(f.port, '/api/inbox')).status, 200);

@@ -7,6 +7,7 @@ import { readSessionHistoryTool, readSessionMessageTool } from './session-transc
 import { MCP_MANAGEMENT_TOOLS } from './mcp-management-tools.js';
 import { MCP_EXECUTION_TOOLS } from './mcp-tools.js';
 import { NOTE_TOOLS } from './note-tools.js';
+import { listDailyItemsTool } from './daily-query-tool.js';
 import { readGitTool } from './git-read-tools.js';
 import { readProjectResourceTool } from './project-resource-tools.js';
 import { getAgentTool, listAgentsTool, proposeCreateAgentTool } from './agent-tools.js';
@@ -59,6 +60,7 @@ export const MULTIVAC_INTERNAL_TOOLS: readonly InternalToolDefinition[] = [
   ...MCP_EXECUTION_TOOLS,
   ...READING_TOOLS,
   ...NOTE_TOOLS,
+  listDailyItemsTool,
   ...RUN_TOOLS, stopSessionProcessTool, stopSessionProcessesTool,
   listTasksTool, getTaskTool, listTaskGroupsTool,
   confirmHumanTaskTool, createTaskTool, proposeCreateTaskTool, updateTaskTool, controlTaskTool, deleteTaskTool, createTaskGroupTool,

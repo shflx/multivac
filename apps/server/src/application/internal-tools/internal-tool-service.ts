@@ -47,6 +47,7 @@ export interface InternalToolServices {
   web?: Pick<import('../web-access-service.js').WebAccessService, 'search' | 'fetch'>;
   mcpManagement?: Pick<import('../mcp-management-service.js').McpManagementService, 'list' | 'detail'> & { receipt(sessionId: string, proposalId: string): unknown };
   mcp?: Pick<import('../mcp-execution-service.js').McpExecutionService, 'list' | 'invoke' | 'replay'>;
+  daily?: Pick<import('../../modules/daily/repository.js').DailyRepository, 'list'>;
   notes?: Pick<import('../notes-service.js').NotesService, 'list' | 'get' | 'create' | 'update' | 'operation'>;
   reminders?: Pick<import('../reminder-service.js').ReminderService, 'context' | 'get' | 'page' | 'create' | 'update' | 'cancel' | 'reconcile'>;
   readingPages?: Pick<import('../reading-service.js').ReadingService, 'readAdjacentPage'>;
@@ -143,6 +144,8 @@ export interface InternalToolCallContext<K extends InternalToolCapability = neve
    * 只含 id。不在一轮之中、或发送时没有带视图（例如不是从界面发出的消息）时为 null，不能据此猜测。
    */
   originView: CurrentViewSnapshot | null;
+  /** 本轮由服务端核实且未被远程追加撤销的本机来源。 */
+  localPrompt?: boolean;
   /** 服务端终端入口核实的来源，不接受公共消息 JSON 授权。 */
   terminalAccessAllowed?: boolean;
   /**
@@ -273,6 +276,7 @@ export interface InternalToolTurn {
   commandId: string;
   windowId: string | null;
   view?: CurrentViewSnapshot | null;
+  localPrompt?: boolean;
   /** 本轮由服务端核实且未被不可信追加撤销的终端来源。 */
   terminalAccessAllowed?: boolean;
   /** 更新这一轮的当前视图（导航之后）；没有提供时导航不影响本轮之后的工具看到的视图。 */
@@ -362,6 +366,10 @@ export class InternalToolService implements CoordinatorInternalTools {
       originWindowId,
       origin: { windowId: originWindowId, commandId: turnCommandId },
       originView: turn?.view ?? null,
+      get localPrompt() {
+        const current = thisService.options.currentTurn(invocation.assistantSessionId);
+        return current?.commandId === turnCommandId && current.localPrompt === true;
+      },
       get terminalAccessAllowed() {
         // 使用当前轮次的撤销状态；旧调用不能借用下一轮的权限。
         const current = thisService.options.currentTurn(invocation.assistantSessionId);

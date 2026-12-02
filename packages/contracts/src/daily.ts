@@ -42,7 +42,8 @@ export const DailyItemSchema = Type.Object({
 export type DailyDraft = Static<typeof DailyDraftSchema>;
 export type DailyItem = Static<typeof DailyItemSchema>;
 export const DailyPageSchema = Type.Object({ items: Type.Array(DailyItemSchema), total: Type.Integer(), nextOffset: nullable(Type.Integer()) });
-export type DailyView = 'today' | 'later' | 'done' | 'done-today' | 'bugs';
+export const DailyViewSchema = Type.Enum(['today', 'later', 'done', 'done-today', 'bugs']);
+export type DailyView = Static<typeof DailyViewSchema>;
 const version = { id, commandId: id, revision: Type.Integer({ minimum: 1 }) };
 export const DailyCommandSchema = Type.Union([
   Type.Object({ kind: Type.Literal('create'), commandId: id, items: Type.Array(DailyDraftSchema, { minItems: 1, maxItems: 100 }) }, { additionalProperties: false }),

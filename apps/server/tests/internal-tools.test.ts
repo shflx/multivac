@@ -133,6 +133,7 @@ test('注册的内部工具都有展示口径；提示词由注册的工具生�
     ['list_mcp_tools', 'query'], ['call_mcp_tool', 'manage'],
     ['list_books', 'query'], ['get_book', 'query'], ['open_book', 'manage'],
     ['list_notes', 'query'], ['read_note', 'query'], ['create_note', 'manage'], ['update_note', 'manage'], ['get_note_operation', 'query'],
+    ['list_daily_items', 'query'],
     ['list_runs', 'query'], ['list_managed_processes', 'query'], ['read_managed_process_log', 'query'], ['propose_stop_managed_process', 'propose'], ['stop_managed_process', 'manage'], ['stop_session_processes', 'manage'],
     ['list_tasks', 'query'], ['get_task', 'query'], ['list_task_groups', 'query'],
     ['confirm_human_task', 'manage'], ['create_task', 'manage'], ['propose_create_task', 'propose'], ['update_task', 'manage'], ['control_task', 'manage'], ['delete_task', 'manage'], ['create_task_group', 'manage'],

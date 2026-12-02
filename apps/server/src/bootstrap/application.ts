@@ -653,6 +653,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     tools: [...MULTIVAC_INTERNAL_TOOLS, ...webTools, ...(exampleProposals ? [exampleProposeRenameSessionTool] : [])],
     services: {
       ...internalToolServices,
+      daily: store.daily,
       // 与新建智能体提议一样，调用时才取用稍后创建的服务。
       agents: {
         list: () => agents.list(),
@@ -671,6 +672,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
             commandId,
             windowId: commands.currentPromptWindowId(),
             view: commands.currentPromptView(),
+            localPrompt: commands.currentPromptIsLocal(),
             terminalAccessAllowed: commands.currentPromptAllowsTerminalAccess(),
             updateView: (view) => commands.updatePromptView(commandId, view),
           }

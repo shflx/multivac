@@ -6,7 +6,12 @@ import { join } from 'node:path';
 import test from 'node:test';
 import {
   GLOBAL_ASSISTANT_SESSION_ID,
+  dailyDate,
+  shiftDailyDate,
   type AssistantSessionPageResponse,
+  type CurrentViewSnapshot,
+  type DailyDraft,
+  type DailyItem,
 } from '@multivac/contracts';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { openSessionEvents } from './fixtures/sse-client.js';
@@ -55,9 +60,9 @@ async function startApplication(root: string) {
 const base = (sessionId: string) =>
   sessionId === GLOBAL_ASSISTANT_SESSION_ID ? '/api/assistant' : `/api/sessions/${sessionId}`;
 
-async function send(port: number, sessionId: string, commandId: string, text: string) {
+async function send(port: number, sessionId: string, commandId: string, text: string, view?: CurrentViewSnapshot) {
   const response = await httpJson(port, `${base(sessionId)}/turns`, 'POST', {
-    commandId, assistantSessionId: sessionId, text, contextRefs: [],
+    commandId, assistantSessionId: sessionId, text, contextRefs: [], view,
   });
   assert.equal(response.body.terminalOutcome, 'succeeded', JSON.stringify(response.body));
   const page = await httpJson(port, `${base(sessionId)}/session`);
@@ -122,6 +127,85 @@ test('HTTP（Fake）：全局 Multivac 调用示例内部工具读到真实数�
     assert.match(work.reply.text, /list_workspaces 没有完成：Tool list_workspaces not found/u);
   } finally {
     stream?.close();
+    stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('HTTP（Fake）：日常事项沿用页面的视图、时区和分页，查询前后记录一致', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-daily-query-'));
+  const { port, stop } = await startApplication(root);
+  try {
+    const empty = await send(port, GLOBAL_ASSISTANT_SESSION_ID, 'daily-empty', '内部工具：list_daily_items');
+    const emptyPage = JSON.parse(empty.reply.text);
+    assert.deepEqual([emptyPage.total, emptyPage.nextOffset, emptyPage.items], [0, null, []]);
+    assert.match(emptyPage.message, /没有符合条件的日常事项/u);
+
+    const now = new Date();
+    const utc = dailyDate(now, 'UTC');
+    const timeZone = dailyDate(now, 'Pacific/Kiritimati') !== utc ? 'Pacific/Kiritimati' : 'Pacific/Honolulu';
+    const today = dailyDate(now, timeZone);
+    const draft: DailyDraft = {
+      kind: 'item', title: '今日事项', date: today, time: null, deadline: null, important: false, projectId: null,
+      source: { label: '原话', quote: '仅保存在事项里的原文' },
+    };
+    const created = await httpJson(port, '/api/daily', 'POST', { commandId: 'seed-daily', kind: 'create', items: [
+      draft, { ...draft, title: '逾期事项', date: shiftDailyDate(today, -2) },
+      { ...draft, title: '未来事项', date: shiftDailyDate(today, 2) }, { ...draft, title: '未排期事项', date: null },
+      { ...draft, title: '已完成事项' }, { ...draft, title: '待处理的开发事项', kind: 'bug', date: null },
+      { ...draft, title: '已完成的开发事项', kind: 'bug', date: null },
+    ] });
+    assert.equal(created.status, 200);
+    for (const index of [4, 6]) {
+      const { id, revision } = created.body.items[index] as DailyItem;
+      assert.equal((await httpJson(port, '/api/daily', 'POST', { commandId: `finish-${index}`, kind: 'complete', id, revision, completed: true })).status, 200);
+    }
+    assert.equal((await httpJson(port, '/api/tasks', 'POST', { commandId: 'daily-task', title: '没有项目的正式任务', goal: '正式任务' })).status, 200);
+
+    const windowView: CurrentViewSnapshot = { panel: 'home', narrow: false, workspace: null, management: null, timeZone };
+    const query = (commandId: string, params: object) => send(port, GLOBAL_ASSISTANT_SESSION_ID, commandId, `内部工具：list_daily_items ${JSON.stringify(params)}`, windowView);
+    const views = ['today', 'later', 'done', 'done-today', 'bugs'] as const;
+    const page = async (view: typeof views[number], offset = 0, limit = 50) => {
+      const result = await httpJson(port, `/api/daily?${new URLSearchParams({ view, zone: timeZone, offset: String(offset), limit: String(limit) })}`);
+      assert.equal(result.status, 200);
+      return result.body;
+    };
+    const snapshot = () => Promise.all(views.map(view => page(view)));
+    const before = await snapshot();
+    assert.deepEqual(before.map(value => value.total), [2, 2, 2, 2, 1]);
+
+    for (const view of views) {
+      let offset: number | null = 0;
+      while (offset !== null) {
+        const expected = await page(view, offset, 1);
+        const { tools, reply } = await query(`daily-${view}-${offset}`, { ...(view === 'today' ? {} : { view }), offset, limit: 1 });
+        assert.equal(tools[0]!.status, 'succeeded');
+        assert.equal(tools[0]!.authorization, null);
+        assert.equal(tools[0]!.result?.refs.length, 0);
+        const result = JSON.parse(reply.text);
+        assert.equal(result.view, view);
+        assert.equal(result.timeZone, timeZone);
+        assert.equal(result.offset, offset);
+        assert.equal(result.total, expected.total);
+        assert.equal(result.nextOffset, expected.nextOffset);
+        assert.deepEqual(result.items, expected.items.map(({ title, kind, date, time, createdAt, completedAt }: DailyItem) => ({
+          title, kind, date, time, completed: completedAt !== null,
+          ...(kind === 'bug' ? { createdDate: dailyDate(new Date(createdAt), timeZone) } : {}),
+          ...(completedAt ? { completedDate: dailyDate(new Date(completedAt), timeZone) } : {}),
+        })));
+        offset = result.nextOffset;
+      }
+    }
+    const task = await send(port, GLOBAL_ASSISTANT_SESSION_ID, 'list-daily-task', '内部工具：list_tasks {"projectId":"daily"}');
+    assert.match(task.reply.text, /没有项目的正式任务/u);
+    assert.doesNotMatch(task.reply.text, /今日事项/u);
+    const pastEnd = await query('daily-past-end', { view: 'bugs', offset: 1 });
+    assert.match(JSON.parse(pastEnd.reply.text).message, /本页没有日常事项/u);
+    const invalid = await query('daily-invalid-zone', { timeZone: 'Invalid/Zone' });
+    assert.equal(invalid.tools[0]!.status, 'failed');
+    assert.match(invalid.reply.text, /未读取日常事项：时区无效/u);
+    assert.deepEqual(await snapshot(), before);
+  } finally {
     stop();
     await rm(root, { recursive: true, force: true });
   }
