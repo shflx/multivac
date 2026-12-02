@@ -41,7 +41,7 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 
     await page.getByRole('button', { name: remote ? 'Inbox 2' : 'Inbox，2 项待处理', exact: true }).click();
     const drawer = remote ? page.getByRole('region', { name: 'Inbox', exact: true }) : page.getByRole('dialog', { name: 'Inbox', exact: true });
     await drawer.locator('.inbox-item').filter({ hasText: questions[0] }).click();
-    await drawer.getByRole('textbox', { name: '澄清回应' }).fill('只使用已确认资料');
+    await drawer.getByRole('textbox', { name: '回应', exact: true }).fill('只使用已确认资料');
     await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/inbox/${ids[0]}`)).json()).item.state.draft).toBe('只使用已确认资料');
     await expect.poll(() => active).toBe(0);
     hold = true;
@@ -50,12 +50,16 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 
     expect((await receipt).ok()).toBeTruthy();
     await expect.poll(() => held).toBe(true);
     await expect(drawer).toContainText('回应已保存：只使用已确认资料');
-    if (!remote) await expect(drawer.getByRole('heading', { name: questions[0], exact: true })).toBeVisible();
-    const next = remote ? drawer.locator('.inbox-item').filter({ hasText: questions[1] }) : drawer.getByRole('button', { name: `处理下一项：${questions[1]}`, exact: true });
-    await expect(next).toBeEnabled();
-    await page.screenshot({ path: info.outputPath('inbox-delayed-receipt.png'), animations: 'disabled' });
-    await next.click();
-    await expect(drawer.getByRole('heading', { name: questions[1], exact: true })).toBeVisible();
+    // 桌面端处理后自动顺延到下一项；移动布局回到列表，由用户选择下一项。
+    if (remote) {
+      const next = drawer.locator('.inbox-item').filter({ hasText: questions[1] });
+      await expect(next).toBeEnabled();
+      await page.screenshot({ path: info.outputPath('inbox-delayed-receipt.png'), animations: 'disabled' });
+      await next.click();
+    } else await page.screenshot({ path: info.outputPath('inbox-delayed-receipt.png'), animations: 'disabled' });
+    const requestDetail = drawer.getByRole('region', { name: '请求详情' });
+    await expect(requestDetail).toContainText(questions[1]);
+    await expect(requestDetail.getByRole('textbox', { name: '回应', exact: true })).toBeEditable();
     expect(maxActive).toBe(1);
     const detail = await (await request.get(`${fakeApiRoot}/api/tasks/${tasks[0]}`)).json();
     expect(detail.task.pauseSource).toBe('user'); expect(detail.task.currentRunId).toBe(null);

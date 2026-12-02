@@ -307,7 +307,7 @@ test('真实任务回应到达后断开图片组，已打开的第二张预览�
     // 任务中只记录待回应的请求，经引导入口在 Inbox 中回应。
     await expect(responder.getByRole('complementary', { name: '任务详情' }).locator('.task-request-notice')).toContainText('采用哪张图片？');
     const drawer = await openTaskRequestInInbox(responder);
-    await drawer.getByRole('textbox', { name: '澄清回应', exact: true }).fill('采用第二张图片。');
+    await drawer.getByRole('textbox', { name: '回应', exact: true }).fill('采用第二张图片。');
     await drawer.getByRole('button', { name: '提交回应', exact: true }).click();
     await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/task-requests/${question.requestId}`)).json()).request.status).toBe('answered');
     const decided = (await (await request.get(`${fakeApiRoot}/api/task-requests/${question.requestId}`)).json()).request;
@@ -322,9 +322,10 @@ test('真实任务回应到达后断开图片组，已打开的第二张预览�
     await expectPixels(preview.locator('.image-preview-canvas img'), colors[0]!);
     await page.screenshot({ path: info.outputPath('task-reply-preview.png') });
     await page.keyboard.press('Escape');
-    const reply = view.locator(`.task-request-reply[data-request-id="${question.requestId}"]`);
+    // 回应与原问题同属一个问答组，组上标记请求 ID。
+    const reply = view.locator(`.task-request-exchange[data-request-id="${question.requestId}"]`).getByRole('article', { name: '你的回应' });
     await expect(reply).toContainText('采用第二张图片。');
-    const rows = view.locator('.tool-image-row, .task-request-reply');
+    const rows = view.locator('.tool-image-row, .task-request-exchange');
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0).locator('[data-entry-id="task-image-a"]')).toHaveCount(1);
     await expect(rows.nth(1)).toHaveAttribute('data-request-id', question.requestId);

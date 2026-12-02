@@ -56,7 +56,7 @@ test('首屏之外的旧人工请求可回应，分页不丢失待处理事实',
   const notice = page.getByRole('complementary', { name: '任务详情' }).locator('.task-request-notice');
   await expect(notice).toContainText('旧任务应采用哪份资料？');
   const drawer = await openTaskRequestInInbox(page);
-  await drawer.getByRole('textbox', { name: '澄清回应', exact: true }).fill('采用资料 A，并保留引用。');
+  await drawer.getByRole('textbox', { name: '回应', exact: true }).fill('采用资料 A，并保留引用。');
   await drawer.getByRole('button', { name: '提交回应', exact: true }).click();
   await expect(notice).toHaveCount(0);
   const decided = (await (await request.get(`${fakeApiRoot}/api/task-requests/${old.question.requestId}`)).json()).request;
