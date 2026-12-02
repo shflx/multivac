@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, LoaderCircle } from 'lucide-react';
+import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { useProcesses, useRuns } from './runs-provider.js';
-import { activeRunStates, RunStateBadge } from './run-presentation.js';
+import { activeRunStates, runSummary, RunStateBadge } from './run-presentation.js';
 import { runIndicatorView } from './run-indicator-state.js';
 import { TaskIconButton } from '../tasks/task-icon-button.js';
 
@@ -48,22 +48,64 @@ export function RunIndicator({ onViewRuns, onOpenSession, onOpenTask }: Navigati
   </div>;
 }
 
+function trimRetryHint(message: string): string {
+  return message.replace(/[，,]?\s*请重试[。.]?$/u, '').replace(/[。.]$/u, '');
+}
+
+/** 合并两路报错为单条紧凑文案，避免两路同时超时把弹层挤满。 */
+function combinedErrorText(runsError: string, processesError: string): string {
+  if (runsError && processesError) {
+    if (runsError.includes('超时') && processesError.includes('超时')) return '任务与进程状态读取超时';
+    return `${trimRetryHint(runsError)}；${trimRetryHint(processesError)}`;
+  }
+  return trimRetryHint(runsError || processesError);
+}
+
 /** 弹层独立呈现两路读取状态，任一路失败时仍保留已确认的明细。 */
 export function RunIndicatorContent({ runs, processes, onClose, onViewRuns, onOpenSession, onOpenTask }: Navigation & {
   runs: ReturnType<typeof useRuns>; processes: ReturnType<typeof useProcesses>; onClose: () => void;
 }) {
   const { data, error, store } = runs;
-  const { state, label, summary, counts, activeProcesses, empty, checking, error: statusError } = runIndicatorView(runs, processes);
+  const { state, label, counts, activeProcesses, empty, checking, confirmed, error: statusError } = runIndicatorView(runs, processes);
+  const runsInitial = !data && !error;
+  const processesInitial = !processes.overview && !processes.error;
+  const runsRetrying = runs.loading && !!error;
+  const processesRetrying = processes.loading && !!processes.error;
+  const retrying = runsRetrying || processesRetrying;
+  const hasSnapshot = !!data || !!processes.overview;
+  const headerSummary = confirmed ? runSummary(counts) : statusError ? '暂时无法核对最新运行状态' : '正在读取运行事实';
   const groups = [
     { title: '异常', items: data?.highlights.filter((item) => item.anomaly && activeRunStates.has(item.state)) ?? [] },
     { title: '执行中', items: data?.highlights.filter((item) => !item.anomaly && activeRunStates.has(item.state)) ?? [] },
   ];
+  const retryFailed = () => {
+    if (error) void store.refresh();
+    if (processes.error) void processes.store.refresh();
+  };
   return <>
-    <header><strong>{label}</strong>{(state !== 'idle' || checking || statusError) && <span>{summary}</span>}</header>
-    {((!data && !error) || (runs.loading && error)) && <p role="status">{data ? '正在核对任务运行状态，暂时保留上次确认结果。' : <span className="loading-reveal">正在读取任务运行状态…</span>}</p>}
-    {((!processes.overview && !processes.error) || (processes.loading && processes.error)) && <p role="status">{processes.overview ? '正在核对进程状态，暂时保留上次确认结果。' : <span className="loading-reveal">正在读取进程明细…</span>}</p>}
-    {error && <p role="alert">{error}{data && ' 当前任务信息为上次确认结果。'}<button type="button" className="inline-link" onClick={() => void store.refresh()}>重试任务状态</button></p>}
-    {processes.error && <p role="alert">{processes.error}{processes.overview && ' 当前进程信息为上次确认结果。'}<button type="button" className="inline-link" onClick={() => void processes.store.refresh()}>重试进程状态</button></p>}
+    <header><strong>{label}</strong>{(state !== 'idle' || checking || statusError) && <span>{headerSummary}</span>}</header>
+    {!error && !processes.error && (runsInitial || processesInitial) && (
+      <div className="run-popover-notice checking" role="status">
+        <LoaderCircle className="spin" aria-hidden="true" />
+        <span className="run-popover-notice-text loading-reveal">
+          {runsInitial && processesInitial ? '正在读取运行状态…' : runsInitial ? '正在读取任务运行状态…' : '正在读取进程明细…'}
+        </span>
+      </div>
+    )}
+    {(error || processes.error) && (
+      <div className="run-popover-notice error" role="alert">
+        {retrying ? <LoaderCircle className="spin" aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
+        <span className="run-popover-notice-text">
+          {combinedErrorText(error, processes.error)}
+          {retrying ? (
+            <small role="status">正在核对{runsRetrying && processesRetrying ? '任务与进程' : runsRetrying ? '任务运行' : '进程'}状态，暂保留上次确认结果…</small>
+          ) : hasSnapshot ? (
+            <small>当前展示为上次确认结果</small>
+          ) : null}
+        </span>
+        <button type="button" className="run-popover-retry" onClick={retryFailed}>重试</button>
+      </div>
+    )}
     {groups.filter((group) => group.items.length).map((group) => <section key={group.title} aria-label={group.title}><h3>{group.title}</h3>
       {group.items.slice(0, 5).map((item) => <button className="run-popover-row" key={item.taskId} onClick={() => {
         onClose(); if (item.sessionAvailable && item.sessionId) onOpenSession(item.sessionId); else onOpenTask(item.taskId);

@@ -129,7 +129,7 @@ test('刷新失败保留已有列表和旧结果标记，恢复后迟到响应�
   await screenshot(page, info, 'refresh-error');
   await control(page, 'allow', '/api/processes');
   await control(page, 'hold', '/api/processes');
-  await popover.getByRole('button', { name: '重试进程状态' }).click();
+  await popover.getByRole('button', { name: '重试', exact: true }).click();
   await expect.poll(() => control(page, 'pending', '/api/processes')).toBeGreaterThan(0);
   await expect(popover).toContainText('正在核对进程状态');
   await control(page, 'allow', '/api/processes');
@@ -156,8 +156,7 @@ for (const source of ['/api/runs', '/api/processes'] as const) {
     await expect(popover.getByRole('alert')).toContainText('超时');
     await expect(popover.locator('header strong')).toHaveText('状态待核对');
     await expect(popover).not.toContainText('没有运行中的任务会话或进程。');
-    const retryName = source === '/api/runs' ? '重试任务状态' : '重试进程状态';
-    await popover.getByRole('button', { name: retryName }).click();
+    await popover.getByRole('button', { name: '重试', exact: true }).click();
     await expect(popover).toHaveAttribute('aria-busy', 'true');
     await expect(popover.getByRole('alert')).toContainText('超时');
     await expect(popover.locator('header strong')).toHaveText('状态待核对');
@@ -263,12 +262,11 @@ for (const source of ['/api/runs', '/api/processes'] as const) {
     await expect(popover.getByRole('alert')).toContainText('上次确认结果');
     await expect(popover).toContainText(process.name);
     await control(page, 'allow', source); await control(page, 'hold', source);
-    const retryName = source === '/api/runs' ? '重试任务状态' : '重试进程状态';
-    await popover.getByRole('button', { name: retryName }).click();
+    await popover.getByRole('button', { name: '重试', exact: true }).click();
     await expect.poll(() => control(page, 'pending', source)).toBeGreaterThan(0);
-    await expect(popover.getByRole('alert')).toContainText('上次确认结果');
     await expect(popover.locator('header strong')).toHaveText('状态待核对');
     await expect(popover.getByRole('status')).toContainText('正在核对');
+    await expect(popover.getByRole('status')).toContainText('上次确认结果');
     await screenshot(page, info, source === '/api/runs' ? 'task-retry-error-retained' : 'process-retry-error-retained');
     await control(page, 'release', source, source === '/api/runs' ? runs : active);
     await expect(popover.getByRole('alert')).toHaveCount(0);
@@ -295,7 +293,7 @@ test('最窄桌面视口长标题与错误可达，移动视口沿用隐藏入�
   expect(await popover.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await control(page, 'fail', '/api/processes');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(popover.getByRole('button', { name: '重试进程状态' })).toBeVisible();
+  await expect(popover.getByRole('button', { name: '重试', exact: true })).toBeVisible();
   expect(await popover.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await info.attach('narrow-dimensions', { body: JSON.stringify(measurement, null, 2), contentType: 'application/json' });
   await screenshot(page, info, 'narrow-long-title');
