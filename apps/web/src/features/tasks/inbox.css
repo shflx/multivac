@@ -92,17 +92,6 @@
 .inbox-decision-option small { color: var(--muted); font-size: var(--t-xs); line-height: 1.5; }
 .inbox-grant-note { display: flex; align-items: center; gap: 6px; margin: -8px 0 0; color: var(--muted); font-size: var(--t-xs); }
 .inbox-grant-note svg { flex: 0 0 13px; width: 13px; height: 13px; color: var(--faint); }
-/* MCP 首次调用影响确认：无原生复选框杂质的克制胶囊按钮。 */
-.inbox-mcp-effects { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
-.inbox-mcp-effects .inbox-section-label { margin-bottom: 0; }
-.inbox-mcp-effect-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
-.inbox-mcp-chip { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: var(--t-xs); line-height: 1.4; cursor: pointer; user-select: none; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
-.inbox-mcp-chip:hover { border-color: var(--line-strong); background: var(--surface-subtle); color: var(--ink); }
-.inbox-mcp-chip.checked { border-color: var(--ink); background: var(--ink); color: var(--surface); font-weight: 500; }
-.inbox-mcp-chip.checked:hover { background: var(--ink); opacity: .92; }
-.inbox-mcp-chip:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.inbox-mcp-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
-.inbox-mcp-chip svg { width: 12px; height: 12px; flex: none; }
 /* 次要技术元数据折叠区 */
 .inbox-tech-details { padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--t-xs); }
 .inbox-tech-details > summary { cursor: pointer; user-select: none; color: var(--faint); list-style: none; display: inline-flex; align-items: center; gap: 6px; }

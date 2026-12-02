@@ -22,4 +22,4 @@ export interface McpConnectionPreview {
 }
 export interface McpConnectionResult { connection: McpConnection | null; catalog: McpCatalog | null }
 export interface McpAccountStatus { account: McpAccount; phase: string; expiresAt: number | null }
-export interface McpScopeEntry { service: McpService; accounts: McpAccount[]; rule: McpRule | null; availability: McpAvailability | null; reason: string | null; editable: boolean; connected: boolean }
+export interface McpScopeEntry { service: McpService; accounts: McpAccount[]; rule: McpRule | null; availability: McpAvailability | null; reason: string | null; editable: boolean; connected: boolean; disabledAgents?: { agentId: string; name: string }[] }

@@ -62,7 +62,7 @@ export function McpResourcePicker({ sessionId, onQuote, open, onClose }: { sessi
         <button type="button" className="secondary-button" disabled={busy} onClick={() => { remember(sessionId, null); setIntent(null); setResult(null); setPreview(null); setSelected(null); setExcerpt(''); }}>放弃本次引用并重新选择</button>
       </> : preview ? <><p>{preview.impact}</p><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 300, overflow: 'auto', overflowWrap: 'anywhere' }}>{JSON.stringify(preview.evidence, null, 2)}</pre><button type="button" disabled={busy} onClick={() => setPreview(null)}>返回选择</button></> : <>
         <p className="section-hint">共 {page?.total ?? 0} 项。目录来自已发现元数据，浏览列表不会读取资源正文。</p>
-        {page && !page.items.length && <p className="mcp-resource-empty">本会话还没有可引用的资源。可在输入框底栏的“MCP”中连接服务。</p>}
+        {page && !page.items.length && <p className="mcp-resource-empty">本会话还没有可引用的资源。可在能力管理的服务详情中连接，以读取资源。</p>}
         <div className="mcp-resource-options" role="radiogroup" aria-label="选择资源">
           {page?.items.map((item, index) => <label key={`${item.connectionId}:${item.kind}:${index}`} className={selected === item ? 'selected' : ''}>
             <input type="radio" name={`mcp-resource-${sessionId}`} checked={selected === item} onChange={() => { setSelected(item); setParameters('{}'); }} />

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { ArrowRight, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
 import { Type } from 'typebox';
-import { InboxItemSchema, type InboxDecision, type InboxItem, type McpEffect } from '@multivac/contracts';
+import { InboxItemSchema, type InboxDecision, type InboxItem } from '@multivac/contracts';
 import { fetchJson } from '../../data/assistant-api.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { approvedDetail, authorizationDeadline, AUTHORIZATION_OUTCOMES, AUTHORIZATION_TOOL_ACTIONS, GRANT_REVOKE_PLACES } from '../assistant/tool-authorizations.js';
@@ -70,10 +70,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
   const { store, drafts, errors, pending, uncertainDecisions } = useTaskRequests();
   // 远程入口不产生长期授权，服务端同样拒绝记住范围；这里只展示可用选项。
   const remote = useRemoteConversation();
-  const [choice, setChoice] = useState(() => choices.current[item.id] ?? (item.kind === 'authorization' ? 'once' : ''));
-  // 首次调用的 MCP 工具：在许可中一并确认效果，按服务注解预选，用户可修改。
-  const [mcpEffects, setMcpEffects] = useState<McpEffect[]>(() => item.mcp?.suggestedEffects ?? []);
-  useEffect(() => { setMcpEffects(item.mcp?.suggestedEffects ?? []); }, [item.id]);
+  const [choice, setChoice] = useState(() => choices.current[item.id] ?? (item.kind === 'authorization' || item.kind === 'mcp' ? 'once' : ''));
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState('');
   const body = useRef<HTMLDivElement>(null);
@@ -90,16 +87,16 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
   const uncertain = mobile && item.status === 'pending' && uncertainDecisions.has(item.id);
   const remember = remote ? undefined : authorization?.remember;
   const safeChoice = authorization && (choice === 'project' && !remember?.projectId || choice === 'session' && !remember) ? 'once' : choice;
-  useEffect(() => { if (active) setChoice(choices.current[item.id] ?? (item.kind === 'authorization' ? 'once' : '')); }, [active, item.id, item.kind, choices]);
+  useEffect(() => { if (active) setChoice(choices.current[item.id] ?? (item.kind === 'authorization' || item.kind === 'mcp' ? 'once' : '')); }, [active, item.id, item.kind, choices]);
   useEffect(() => { if (active && resolved) result.current?.focus({ preventScroll: true }); }, [active, resolved]);
   useEffect(() => { if (active && (choice === 'changes' || choice === 'answer')) answer.current?.focus({ preventScroll: true }); }, [active, choice]);
   useEffect(() => { if (active && body.current) body.current.scrollTop = scroll.current[item.id] ?? 0; }, [active, item.id, scroll]);
   function choose(value: string) { choices.current[item.id] = value; setChoice(value); }
-  function decide(value: InboxDecision['decision'], effects?: McpEffect[]) {
+  function decide(value: InboxDecision['decision']) {
     if (!store || busy || uncertain) return;
     // 管理页默认显示首项；提交前固定选中项，让回执保留在原位。
     onRetainSelection();
-    void store.decideItem(item, value, effects, mobile);
+    void store.decideItem(item, value, mobile);
   }
   async function checkDecision() {
     if (!store || checking) return;
@@ -119,6 +116,15 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
     } catch { setCheckError('远端核对失败，请稍后重试；没有再次执行发布。'); }
     finally { setChecking(false); }
   }
+  const mcpChoices: Choice[] = [
+    { value: 'once', label: '允许本次', description: '执行当前调用。' },
+    { value: 'deny', label: '拒绝', description: '终止当前调用。' },
+    ...(!remote ? [
+      { value: 'always-tool', label: '总是允许此工具', description: '为此工具保存允许策略。' },
+      { value: 'always-service', label: '总是允许此服务', description: '将服务默认策略改为允许。保留其他工具的覆盖。' },
+    ] : []),
+  ];
+  const safeMcpChoice = mcpChoices.some(option => option.value === choice) ? choice : 'once';
   const finishLabel = compact ? '关闭 Inbox' : '返回任务面板';
   const replyInput = resolved ? null
     : item.scheduleInput ? { label: '回应', placeholder: '填写对本问题的回应；不扩大原执行权限' }
@@ -130,11 +136,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
   else if (uncertain) actions = <button className="secondary-button" disabled={busy} onClick={() => void checkDecision()}>刷新核对结果</button>;
   else if (notification) actions = <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button" disabled={busy} onClick={() => decide('acknowledge')}>知道了</button></>;
   else if (external) actions = item.status === 'unknown' ? external.status === 'unknown' ? <button className="secondary-button" disabled={busy} onClick={() => void reconcile()}>只读核对远端结果</button> : <span className="inbox-action-note">正在发布，等待服务端核对结果。</span> : <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>拒绝发布</button><button className="primary-button" disabled={busy} onClick={() => decide('once')}>允许本次发布</button></>;
-  else if (mcp) {
-    const classifying = Boolean(mcp.classificationRequired && !mcp.effects.length);
-    actions = <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>拒绝调用</button><button className="primary-button" disabled={busy || classifying && !mcpEffects.length}
-      title={classifying && !mcpEffects.length ? '请先确认这个工具会做什么' : undefined} onClick={() => decide('once', classifying ? mcpEffects : undefined)}>允许这一次</button></>;
-  }
+  else if (mcp) actions = <button className="primary-button" disabled={busy || !mcpChoices.some(option => option.value === safeMcpChoice)} onClick={() => decide(safeMcpChoice as InboxDecision['decision'])}>确认决定</button>;
   else if (authorization) actions = <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>拒绝</button><button className="primary-button" disabled={busy} onClick={() => decide(safeChoice as 'once' | 'session' | 'project')}>允许并继续</button></>;
   else if (item.kind === 'recovery') actions = <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button" disabled={busy || !choice || choice !== 'stop' && !human?.recovery?.canResume} onClick={() => decide(choice as 'continue' | 'restart' | 'stop')}>确认恢复方式</button></>;
   else if (item.kind === 'review') actions = choice === 'changes' ? <><button className="secondary-button" disabled={busy} onClick={() => choose('')}>返回</button><button className="primary-button" disabled={busy || !draft.trim()} onClick={() => decide('changes')}>提交修改意见</button></> : <><button className="secondary-button" disabled={busy} onClick={() => choose('changes')}>提出修改</button><button className="primary-button" disabled={busy} onClick={() => decide('accept')}>接受成果</button></>;
@@ -164,7 +166,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
           </div>
           {!next && <div className="inbox-completion inline"><h3>全部处理完毕</h3><p>新的决策请求会显示在这里。</p></div>}
         </div> : <>
-          {item.scheduleInput ? null : notification ? null : mcp ? <McpRequestEvidence request={mcp} {...(!resolved && mcp.classificationRequired && !mcp.effects.length ? { effects: mcpEffects, onEffects: setMcpEffects, disabled: busy } : {})} /> : authorization ? <section className="inbox-evidence">
+          {item.scheduleInput ? null : notification ? null : mcp ? <><McpRequestEvidence request={mcp} /><DecisionOptions legend="调用决定" choices={mcpChoices} value={safeMcpChoice} onChange={choose} disabled={busy} /></> : authorization ? <section className="inbox-evidence">
             <Facts entries={authorization.bash ? [
               ['操作', '执行命令'],
               ['启动目录', <code>{authorization.targetPath}</code>],

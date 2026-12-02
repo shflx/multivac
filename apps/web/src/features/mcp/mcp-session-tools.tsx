@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { CircleAlert, LoaderCircle, Plug, Settings2 } from 'lucide-react';
-import type { McpScopeEntry } from '@multivac/contracts';
+import { GLOBAL_ASSISTANT_SESSION_ID, type McpScopeEntry } from '@multivac/contracts';
+import { SessionAuthorizationsDialog } from '../authorizations/session-authorizations-dialog.js';
 import { usePageOpener } from '../assistant/object-links.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { mcpApi, mcpCommand } from './mcp-api.js';
@@ -10,6 +11,7 @@ export function McpSessionTools({ sessionId, disabled }: { sessionId: string; di
   const openPage = usePageOpener();
   const [open, setOpen] = useState(false), [loading, setLoading] = useState(false), [error, setError] = useState('');
   const [entries, setEntries] = useState<McpScopeEntry[]>([]), [busy, setBusy] = useState(false);
+  const [showAuthorization, setShowAuthorization] = useState(false);
   const menu = useRef<HTMLDivElement>(null), generation = useRef(0);
   const menuId = useId();
 
@@ -71,7 +73,11 @@ export function McpSessionTools({ sessionId, disabled }: { sessionId: string; di
           </section>;
         })}
       </div>
-      {openPage && <div className="mcp-session-footer"><button type="button" onClick={() => { setOpen(false); openPage('skills'); }}><Settings2 aria-hidden="true" />管理 MCP</button></div>}
+      <div className="mcp-session-footer">
+        {sessionId === GLOBAL_ASSISTANT_SESSION_ID && <button type="button" onClick={() => setShowAuthorization(true)}>会话授权</button>}
+        {openPage && <button type="button" onClick={() => { setOpen(false); openPage('skills'); }}><Settings2 aria-hidden="true" />管理 MCP</button>}
+      </div>
     </div>}
+    {showAuthorization && <SessionAuthorizationsDialog sessionId={sessionId} title="全局 Multivac" onClose={() => setShowAuthorization(false)} />}
   </div>;
 }

@@ -27,7 +27,7 @@ export function createMcpManagementKind(service: () => McpManagementService, now
     prepare(input) {
       const commandId = randomUUID(), current = facts(input);
       if (input.action === 'import') current.imports = service().preview({ ...input, commandId });
-      const impact = input.action === 'import' ? '登记为停用；修改会使旧目录和许可失效，并关闭旧连接。账号需在管理页单独配置，不导入凭据。'
+      const impact = input.action === 'import' ? '登记为停用；修改会使旧目录和许可失效，并关闭旧连接。账号在管理页配置。stdio 启用后会以你的身份在本机运行。默认允许该服务的工具。'
         : input.action === 'connect' ? '在固定会话及真实目录建立连接，可能启动所示程序或访问所示地址；不授予工具调用许可。'
         : input.action === 'rule' ? '更改所示范围的能力交集；既有许可失效。宿主目录、网络和进程权限不变，工具按各自的调用策略执行。'
         : '更改全局登记状态；停用或移除会阻止新调用并请求关闭旧连接，停止结果以持久事实为准。';

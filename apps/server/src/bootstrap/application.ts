@@ -1452,7 +1452,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       else if (target.kind === 'agent') agents.get(target.agentId);
       else if (target.kind === 'session') { const record = sessionRegistry.get(target.sessionId); if (!record || record.host || record.archivedAt && !readOnly) throw new Error(); }
     } catch { throw new McpError('rule-denied', 'MCP 规则归属不存在、已归档或当前宿主不可管理。'); }
-  } }, serviceId => workbenchEvents.publish({ type: 'mcp.changed', serviceId }));
+  }, agentName(id) { try { return agents.get(id).name; } catch { return null; } } }, serviceId => workbenchEvents.publish({ type: 'mcp.changed', serviceId }));
   const unsubscribeMcp = eventStream.subscribe(event => {
     if (event.type === 'assistant.run.succeeded' && !store.taskRuns.bySession(event.assistantSessionId)) mcp.finishTurn(event.assistantSessionId);
     else if (['assistant.run.succeeded', 'assistant.run.failed', 'assistant.run.cancelled'].includes(event.type)) void mcp.cancelSession(event.assistantSessionId).catch(() => {});

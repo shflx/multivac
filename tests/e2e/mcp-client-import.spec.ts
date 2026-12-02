@@ -132,7 +132,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     expect((await lookup).ok()).toBeTruthy();
     expect(writes).toBe(1);
     const detail = await connect(httpName, 'verified_http_auth');
-    expect(authenticatedLists).toBe(1);
+    expect(authenticatedLists).toBe(2);
     const before = await serviceDetail(httpName);
 
     await detail.getByRole('button', { name: '编辑配置' }).click();

@@ -51,7 +51,7 @@ export function McpAccountEditor({ account, service, onRefresh, onBusy, onDirty 
         <button type="button" className="secondary-button" disabled={busy || account.state !== 'login-required'} onClick={() => void run(() => mcpApi('/oauth-cancel', identity()))}>取消此次登录</button>
       </>}
       {(edited || privateDirty) && <button type="button" className="secondary-button" disabled={busy} onClick={() => { setBearer(''); setEnvironment({}); setEdited(false); setBase(account.revision); setError(''); }}>放弃账号草稿</button>}
-      <button type="button" className="mcp-remove-button" disabled={busy || account.state === 'revoked'} onClick={() => void confirm({ title: `撤销账号「${account.label}」`, description: '使旧分类、许可和连接失效，并删除本机凭据。提供方的远程登录需在提供方自行撤销。', tone: 'danger', confirmLabel: '撤销本机账号', action: () => run(() => mcpApi('/account-revoke', identity())) })}>撤销账号</button>
+      <button type="button" className="mcp-remove-button" disabled={busy || account.state === 'revoked'} onClick={() => void confirm({ title: `撤销账号「${account.label}」`, description: '使旧许可和连接失效，并删除本机凭据。提供方的远程登录需在提供方自行撤销。', tone: 'danger', confirmLabel: '撤销本机账号', action: () => run(() => mcpApi('/account-revoke', identity())) })}>撤销账号</button>
     </div>
   </section>;
 }

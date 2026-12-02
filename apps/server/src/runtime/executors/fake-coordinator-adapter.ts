@@ -1012,17 +1012,22 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     const controller = new AbortController();
     session.authorizationAbort = controller;
     const replies: string[] = [];
+    const mcpCapabilities = new Map<string, string>();
     try {
       const execute = async (call: ScriptedInternalToolCall) => {
         const toolCallId = call.toolCallId ?? `internal-${randomUUID()}`;
+        // Fake 可用 "$mcp:工具名" 引用本轮目录中的真实能力 ID。
+        const args = call.toolName === 'call_mcp_tool' && isPlainRecord(call.args)
+          && typeof call.args.capabilityId === 'string' && call.args.capabilityId.startsWith('$mcp:')
+          ? { ...call.args, capabilityId: mcpCapabilities.get(call.args.capabilityId.slice(5)) ?? '' } : call.args;
         this.emitEvents(session, [{
           ...base[0]!, type: 'coordinator.tool.started', toolCallId, toolName: call.toolName,
-          argumentKeys: isPlainRecord(call.args) ? Object.keys(call.args) : [],
-          inputText: toolInputText(call.toolName, call.args),
+          argumentKeys: isPlainRecord(args) ? Object.keys(args) : [],
+          inputText: toolInputText(call.toolName, args),
           inputTruncated: false,
         }]);
-        this.recordProcess(session, { role: 'tool', toolName: call.toolName, toolCallId, phase: 'input', text: JSON.stringify(call.args) });
-        const outcome = await this.callInternalTool(session, call.toolName, toolCallId, call.args, controller.signal);
+        this.recordProcess(session, { role: 'tool', toolName: call.toolName, toolCallId, phase: 'input', text: JSON.stringify(args) });
+        const outcome = await this.callInternalTool(session, call.toolName, toolCallId, args, controller.signal);
         if (controller.signal.aborted || session.aborted || session.generation !== generation) {
           return ok({ status: 'cancelled' });
         }
@@ -1031,6 +1036,10 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
           ...(outcome.ok ? { result: outcome.result } : {}),
         }]);
         this.recordProcess(session, { role: 'tool', toolName: call.toolName, toolCallId, phase: 'output', text: outcome.ok ? outcome.content : outcome.reason });
+        if (outcome.ok && call.toolName === 'list_mcp_tools') {
+          const { items } = JSON.parse(outcome.content) as { items: { name: string; capabilityId: string }[] };
+          for (const item of items) mcpCapabilities.set(item.name, item.capabilityId);
+        }
         replies.push(outcome.ok ? outcome.content : `${call.toolName} 没有完成：${outcome.reason}`);
       };
       if (calls.every(call => call.toolName === 'delegate_to_subagent')) await Promise.all(calls.map(execute));

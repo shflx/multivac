@@ -8,7 +8,7 @@ import {
   TimerOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { TOOL_AUTHORIZATION_HISTORY_LIMIT, type ToolAuthorizationRequest } from '@multivac/contracts';
+import { GLOBAL_ASSISTANT_SESSION_ID, TOOL_AUTHORIZATION_HISTORY_LIMIT, type ToolAuthorizationRequest } from '@multivac/contracts';
 import { listRecentAuthorizations } from '../../data/assistant-api.js';
 import { recordTime, requestOutcomeText, requestSubject } from './authorization-view.js';
 import { GrantList } from './grant-list.js';
@@ -39,6 +39,7 @@ export function SessionAuthorizations({ sessionId, visible }: { sessionId: strin
 
   return (
     <>
+      {sessionId === GLOBAL_ASSISTANT_SESSION_ID && <McpScope kind="coordinator" id={sessionId} active={visible} title="全局 Multivac 的 MCP 服务" />}
       <McpScope kind="session" id={sessionId} active={visible} />
       <section className="detail-section" aria-labelledby={grantsTitleId} ref={grantsRef} tabIndex={-1}>
         <div className="section-title">

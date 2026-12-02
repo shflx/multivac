@@ -11,7 +11,7 @@ import { McpError } from '../../modules/mcp/mcp.js';
 import { isRemoteRequest } from './remote-policy.js';
 
 /** 远程入口不产生长期授权：记住会话或项目的目录授权只能回本机处理。 */
-const LOCAL_ONLY_DECISIONS = new Set(['session', 'project']);
+const LOCAL_ONLY_DECISIONS = new Set(['session', 'project', 'always-tool', 'always-service']);
 
 export function createInboxHandler(service: InboxService, artifacts?: ArtifactService) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {

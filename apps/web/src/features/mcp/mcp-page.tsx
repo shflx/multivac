@@ -6,7 +6,7 @@ import { useConfirm } from '../../components/confirm-card.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { McpDetail } from './mcp-detail.js';
 import { McpImportAccount } from './mcp-import-account.js';
-import { listMcpServices, mcpApi, mcpCommand, mcpTransportLabel } from './mcp-api.js';
+import { MCP_LOCAL_PROCESS_NOTICE, listMcpServices, mcpApi, mcpCommand, mcpTransportLabel } from './mcp-api.js';
 import { McpTransportFacts } from './mcp-transport.js';
 import './mcp.css';
 
@@ -121,7 +121,8 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
           return <section className="mcp-card mcp-preview" key={preview.previewId} aria-label={`导入预览 ${preview.name}`}>
             <header><strong>{preview.name}</strong><span className="mcp-tag">{mcpTransportLabel(preview.transport.kind)}</span></header>
             <McpTransportFacts transport={preview.transport} />
-            <p className="section-hint">登记范围：本实例；服务初始停用。项目账号、排除规则、智能体上限和会话停用在对应入口单独确认。预览有效至 {new Date(preview.expiresAt).toLocaleTimeString()}。{preview.existingServiceId && `本次修改绑定服务版本 ${preview.expectedServiceRevision}，不覆盖较新修改。`}</p>
+            <p className="section-hint">默认允许所有工具，可在详情中调整。{preview.transport.kind === 'stdio' && !preview.transport.environmentKeys.length ? ' 确认后会启用服务并发现工具。' : ' 登记后请配置账号并启用服务。'}</p>
+            {preview.transport.kind === 'stdio' && <p className="mcp-run-notice" role="note">{MCP_LOCAL_PROCESS_NOTICE}</p>}
             {credentials && <p className="section-hint">此配置含私有值。登记后可为选定账号保存。</p>}
             {registered?.service.name === preview.name && credentials
               ? <McpImportAccount detail={registered} credentials={credentials} disabled={disabled} run={run} onFinish={() => finish(preview, registered.service)} />

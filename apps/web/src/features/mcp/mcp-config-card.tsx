@@ -3,7 +3,7 @@ import { CircleAlert, Pencil } from 'lucide-react';
 import { splitMcpClientConfig, type McpImportPreview, type McpManagementDetail, type McpService, type McpStaticCredentials } from '@multivac/contracts';
 import { InfoTip } from '../../components/info-tip.js';
 import { McpImportAccount } from './mcp-import-account.js';
-import { mcpApi, mcpCommand } from './mcp-api.js';
+import { MCP_LOCAL_PROCESS_NOTICE, mcpApi, mcpCommand } from './mcp-api.js';
 import { McpTransportFacts } from './mcp-transport.js';
 
 /**
@@ -135,6 +135,7 @@ export function McpConfigCard({ detail, disabled, onBusy, onDirty, refresh }: {
               本次修改绑定服务版本 {preview.expectedServiceRevision}；确认后服务会保持停用状态，可按需重新启用。
               {credentialsRef.current && ' 此配置含私有值，确认后可保存到指定账号。'}
             </p>
+            {preview.transport.kind === 'stdio' && <p className="mcp-run-notice" role="note">{MCP_LOCAL_PROCESS_NOTICE}</p>}
             {registered && credentialsRef.current ? (
               <McpImportAccount detail={registered} credentials={credentialsRef.current} disabled={working} run={run} onFinish={reset} />
             ) : (

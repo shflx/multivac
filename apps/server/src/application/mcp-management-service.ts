@@ -178,13 +178,20 @@ export class McpManagementService {
     this.owners.validate(target, true);
     let editable = true; try { this.owners.validate(target); } catch { editable = false; }
     const accounts = this.all('account');
+    const agentRules = kind === 'project' ? this.all('rule').filter(rule => rule.target.kind === 'agent' && !rule.target.enabled) : [];
     return this.all('service').filter(service => !service.removed).map(service => {
       let availability: McpAvailability | null = null, reason: string | null = null;
       if (kind === 'session') { try { availability = this.availability(service.serviceId, id); } catch (error) { reason = error instanceof McpError ? error.message : '当前宿主无法提供有效能力。'; } }
       const connected = kind === 'session' && this.execution.connections.active(id).some(connection => connection.serviceId === service.serviceId
         && connection.accountId === availability?.accountId);
+      const disabledAgents = agentRules.flatMap(rule => {
+        if (rule.serviceId !== service.serviceId || rule.target.kind !== 'agent') return [];
+        const { agentId } = rule.target;
+        const name = this.owners.agentName ? this.owners.agentName(agentId) : agentId;
+        return name ? [{ agentId, name }] : [];
+      });
       return { service, accounts: accounts.filter(account => account.serviceId === service.serviceId), rule: this.rules.get(service.serviceId, target),
-        availability, reason, editable, connected };
+        availability, reason, editable, connected, ...(disabledAgents.length ? { disabledAgents } : {}) };
     });
   }
   call(callId: string) { const call = this.repository.get('call', callId); if (!call) throw new McpError('not-found', 'MCP 调用不存在。', 404); return call; }
