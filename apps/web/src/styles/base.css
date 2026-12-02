@@ -4879,10 +4879,19 @@ svg {
   white-space: nowrap;
 }
 
-/* 标题下的会话信息行：工作目录“类型 · 目录名”，与栈式路径同样降权。 */
+/* 标题下的会话信息行：工作目录与子会话来源入口，与栈式路径同样降权。 */
 .session-meta {
   display: flex;
+  align-items: center;
   min-width: 0;
+  gap: 6px;
+}
+
+.session-meta-sep {
+  flex: 0 0 auto;
+  color: var(--faint);
+  font-size: var(--t-xs);
+  line-height: 1.6;
 }
 
 .session-directory {
@@ -4940,45 +4949,76 @@ svg {
   animation: toolbar-pop 150ms ease-out;
 }
 
-/* 子会话顶部：来自父会话的选中内容。 */
+/* 子会话标题栏：来自父会话的选中内容入口与弹出预览。 */
 .stack-source {
   display: flex;
   flex: 0 0 auto;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--accent-soft);
 }
 
-.stack-source > svg {
-  width: 14px;
-  height: 14px;
+.stack-source-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stack-source-trigger:hover,
+.stack-source-trigger[aria-expanded='true'] {
+  color: var(--ink);
+}
+
+.stack-source-trigger svg {
   flex: 0 0 auto;
-  margin-top: 3px;
-  color: var(--accent);
+  width: 12px;
+  height: 12px;
 }
 
-.stack-source > div {
-  flex: 1;
-  min-width: 0;
+.stack-source-popover {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 4px);
+  left: 12px;
+  width: max-content;
+  min-width: 180px;
+  max-width: min(360px, calc(100% - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  animation: toolbar-pop 150ms ease-out;
 }
 
-.stack-source span {
+.stack-source-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--accent);
   font-size: var(--t-xs);
   font-weight: 600;
 }
 
-.stack-source p {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  margin: 2px 0 0;
+.stack-source-header svg {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+}
+
+.stack-source-popover p {
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 6px 0 0;
   color: var(--quote-ink);
   font-size: var(--t-sm);
-  line-height: 1.5;
+  line-height: 1.55;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

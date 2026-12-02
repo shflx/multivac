@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, currentWorkspaceGroup, setWorkspaceMode, ensureWorkspaceRail, railSessionAction } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, currentWorkspaceGroup, setWorkspaceMode, ensureWorkspaceRail, railSessionAction, expectTurnSettled } from './test-state.js';
 
 interface ListedSession {
   sessionId: string;
@@ -61,7 +61,7 @@ async function sendIn(page: Page, title: string, text: string): Promise<void> {
   await target.getByLabel('Multivac 草稿').fill(text);
   await target.getByLabel('发送消息').click();
   await expect(target.locator('article.chat-row.user').filter({ hasText: text })).toHaveCount(1);
-  await expect(target.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(target);
 }
 
 async function listSessions(page: Page): Promise<ListedSession[]> {
@@ -181,7 +181,10 @@ test('栈式父子：父会话归档后子会话路径标注已归档且不能�
   await closeSessionMenu(page);
   await expect(child.locator('.conversation-path')).toHaveText(`栈式路径 · 导航结构（已归档） / ${childTitle}`);
   await expect(child.getByRole('button', { name: '返回父会话' })).toHaveCount(0);
-  await expect(child.locator('.stack-source p')).toHaveText(childTitle);
+  await child.getByRole('button', { name: '来自父会话的选中内容' }).click();
+  await expect(child.locator('.stack-source-popover p')).toHaveText(childTitle);
+  await page.keyboard.press('Escape');
+  await expect(child.locator('.stack-source-popover')).toHaveCount(0);
   await expect(child.locator('article.chat-row.user')).toHaveCount(1);
   await expect(child.locator('article.chat-row.user')).toContainText(['展开讲讲子话题']);
   await sendIn(page, childTitle, '恢复后继续追问');

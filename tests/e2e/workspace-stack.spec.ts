@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, expectTurnSettled } from './test-state.js';
 import { chooseOption } from './select-helpers.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
@@ -30,7 +30,7 @@ async function sendInPanel(page: Page, text: string): Promise<void> {
   await panel(page).getByLabel('Multivac 草稿').fill(text);
   await panel(page).getByLabel('发送消息').click();
   await expect(panel(page).locator('article.chat-row.user').filter({ hasText: text })).toHaveCount(1);
-  await expect(panel(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(panel(page));
 }
 
 async function drillDown(page: Page, needle: string): Promise<void> {
@@ -74,7 +74,10 @@ test('从选中内容深入两层：路径正确、可逐层返回，父会话�
   await drillDown(page, 'Fake Multivac 已处理当前消息');
   await expect(panel(page)).toHaveCount(1);
   await expect(panel(page).locator('.conversation-path')).toHaveText('栈式路径 · 导航结构 / Fake Multivac 已处理当前消息');
-  await expect(panel(page).locator('.stack-source p')).toHaveText('Fake Multivac 已处理当前消息');
+  await panel(page).getByRole('button', { name: '来自父会话的选中内容' }).click();
+  await expect(panel(page).locator('.stack-source-popover p')).toHaveText('Fake Multivac 已处理当前消息');
+  await page.keyboard.press('Escape');
+  await expect(panel(page).locator('.stack-source-popover')).toHaveCount(0);
   await expect(workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
   await sendInPanel(page, '展开讲讲子话题');
 
@@ -162,8 +165,11 @@ test('深入后选中内容作为来自父会话的引用出现在子会话输�
   await expect(quote.locator('.quote-source')).toHaveText('来自「导航结构」');
   await expect(quote.locator('p')).toHaveText('Fake Multivac 已处理当前消息');
   await expect(child.getByLabel('Multivac 草稿')).toBeFocused();
-  // 子会话顶部的来源横条保留。
-  await expect(child.locator('.stack-source p')).toHaveText('Fake Multivac 已处理当前消息');
+  // 子会话标题栏保留来源内容入口，点击可查看完整选中原文。
+  await child.getByRole('button', { name: '来自父会话的选中内容' }).click();
+  await expect(child.locator('.stack-source-popover p')).toHaveText('Fake Multivac 已处理当前消息');
+  await page.keyboard.press('Escape');
+  await expect(child.locator('.stack-source-popover')).toHaveCount(0);
 
   await page.reload();
   await openPanel(page, 'workspace');

@@ -1,7 +1,7 @@
-import { Archive, ArrowLeft, CircleAlert, Columns2, FileText, FolderInput, Layers3, Maximize2, MoreHorizontal, ShieldCheck, Quote, X } from 'lucide-react';
+import { Archive, ArrowLeft, ChevronDown, CircleAlert, Columns2, FileText, FolderInput, Layers3, Maximize2, MoreHorizontal, ShieldCheck, Quote, X } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { createPortal } from 'react-dom';
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import type { AssistantQuote, CurrentFileReading, SessionFileReference, WorkingDirectory } from '@multivac/contracts';
 import { AssistantView } from '../assistant/assistant-view.js';
 import { ObjectLink } from '../assistant/object-links.js';
@@ -187,9 +187,11 @@ export function ConversationPanel({
               {slotLabel && <span className="slot-tag">{slotLabel}</span>}
               <h2 title={title}>{title}</h2>
             </div>
-            {workingDirectory && (
+            {(workingDirectory || originText) && (
               <div className="session-meta">
-                <SessionDirectory sessionId={sessionId} directory={workingDirectory} />
+                {workingDirectory && <SessionDirectory sessionId={sessionId} directory={workingDirectory} />}
+                {workingDirectory && originText && <span className="session-meta-sep" aria-hidden="true">·</span>}
+                {originText && <StackOriginPopover originText={originText} visible={visible} />}
               </div>
             )}
           </div>
@@ -232,15 +234,6 @@ export function ConversationPanel({
           </button>
         </div>
       )}
-      {originText && (
-        <div className="stack-source">
-          <Layers3 aria-hidden="true" />
-          <div>
-            <span>来自父会话的选中内容</span>
-            <p>{originText}</p>
-          </div>
-        </div>
-      )}
       <div className={`discussion-surface ${browserVisible && readingView !== 'discussion' && !discussionHidden ? 'has-reading' : ''}`}>
       <div className="conversation-discussion" hidden={discussionHidden}>
       <AssistantView
@@ -278,6 +271,100 @@ export function ConversationPanel({
         <button title="关闭选中工具条" aria-label="关闭原文选中工具条" onClick={() => { fileSelection.clear(); setFileSelection(null); }}><X /></button>
       </div>, document.body)}
     </section>
+  );
+}
+
+/**
+ * 子会话标题栏里的来源入口：收进会话元信息行，避免与标题和首条引用重复占位；
+ * 点击展开完整选中原文，点击别处或按 Esc 收起。
+ */
+function StackOriginPopover({ originText, visible }: { originText: string; visible: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [left, setLeft] = useState<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const detailId = useId();
+
+  useEffect(() => {
+    if (!visible) setOpen(false);
+  }, [visible, originText]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setLeft(null);
+      return;
+    }
+    const trigger = triggerRef.current;
+    const popover = popoverRef.current;
+    const header = trigger?.closest('.conversation-header');
+    if (!trigger || !popover || !header) return;
+    const updatePosition = () => {
+      const headerRect = header.getBoundingClientRect();
+      const triggerRect = trigger.getBoundingClientRect();
+      const popoverRect = popover.getBoundingClientRect();
+      const idealLeft = triggerRect.left - headerRect.left;
+      const maxLeft = Math.max(12, headerRect.width - popoverRect.width - 12);
+      setLeft(Math.max(12, Math.min(idealLeft, maxLeft)));
+    };
+    updatePosition();
+    const observer = new ResizeObserver(updatePosition);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [open, originText]);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [open]);
+
+  return (
+    <div
+      className="stack-source"
+      ref={rootRef}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !open) return;
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }}
+    >
+      <button
+        type="button"
+        ref={triggerRef}
+        className="stack-source-trigger"
+        aria-expanded={open}
+        aria-controls={open ? detailId : undefined}
+        aria-label="来自父会话的选中内容"
+        title={open ? undefined : `来自父会话的选中内容：\n${originText}`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Layers3 aria-hidden="true" />
+        <span>来源内容</span>
+        <ChevronDown aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          id={detailId}
+          ref={popoverRef}
+          className="stack-source-popover"
+          role="dialog"
+          aria-label="来自父会话的选中内容"
+          style={left !== null ? { left } : undefined}
+          tabIndex={-1}
+        >
+          <div className="stack-source-header">
+            <Layers3 aria-hidden="true" />
+            <span>来自父会话的选中内容</span>
+          </div>
+          <p>{originText}</p>
+        </div>
+      )}
+    </div>
   );
 }
 
