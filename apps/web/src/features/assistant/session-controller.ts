@@ -55,6 +55,7 @@ import {
 import { echoOccurrences, type LocalEcho } from './local-echo.js';
 
 const COMMAND_RECONCILIATION_TIMEOUT_MS = 12_000;
+const COMMAND_LOOKUP_TIMEOUT_MS = 3_000;
 const COMMAND_RECONCILIATION_DELAYS_MS = [100, 200, 400, 800, 1_000] as const;
 const EVENT_RECOVERY_DELAYS_MS = [250, 500, 1_000, 2_000, 5_000] as const;
 
@@ -843,14 +844,19 @@ export class AssistantSessionController {
     if (sameCommand(this.reconciliationCommand, owner)) return;
     this.reconciliationCommand = owner;
     if (this.isActive(lifecycle)) this.update({ reconcilingCommandId: owner.commandId });
-    const startedAt = this.clock();
+    const deadline = this.clock() + COMMAND_RECONCILIATION_TIMEOUT_MS;
     let attempt = 0;
     let remainedUnknown = true;
 
     try {
-      while (this.isActive(lifecycle) && this.clock() - startedAt < COMMAND_RECONCILIATION_TIMEOUT_MS) {
+      while (this.isActive(lifecycle) && this.isCurrentPending(owner)) {
+        const remaining = deadline - this.clock();
+        if (remaining <= 0) break;
+        // 单次查询也受总期限约束，避免请求挂起时一直占用核对入口。
+        const lookup = new AbortController();
+        const timeout = this.timers.setTimeout(() => lookup.abort(), Math.min(COMMAND_LOOKUP_TIMEOUT_MS, remaining));
         try {
-          const reconciliation = await this.api.getCommand(this.sessionId, submitted.commandId);
+          const reconciliation = await this.api.getCommand(this.sessionId, submitted.commandId, lookup.signal);
           if (!this.isActive(lifecycle) || !this.isCurrentPending(owner)) return;
           if (reconciliation.status === 'terminal' && reconciliation.receipt) {
             await this.applyCommandReceipt(reconciliation.receipt, submitted);
@@ -871,10 +877,14 @@ export class AssistantSessionController {
           }
         } catch {
           if (!this.isActive(lifecycle) || !this.isCurrentPending(owner)) return;
+        } finally {
+          this.timers.clearTimeout(timeout);
         }
         const delay = COMMAND_RECONCILIATION_DELAYS_MS[Math.min(attempt, COMMAND_RECONCILIATION_DELAYS_MS.length - 1)]!;
+        const remainingAfterLookup = deadline - this.clock();
+        if (remainingAfterLookup <= 0) break;
         attempt += 1;
-        await this.delay(delay);
+        await this.delay(Math.min(delay, remainingAfterLookup));
       }
 
       if (!this.isActive(lifecycle) || !this.isCurrentPending(owner)) return;
@@ -885,7 +895,7 @@ export class AssistantSessionController {
         this.clearActivePrompt(owner);
         this.setPromptFeedback(owner, UNKNOWN_FEEDBACK);
       }
-      this.update({ sendError: pending.agentId ? '发送结果未知，原智能体选择已保留，可核对结果或按原命令重试。' : '发送结果未知，可按原命令重试。' });
+      this.update({ sendError: pending.agentId ? '发送结果未知，可核对结果或按原命令重试。' : '发送结果未知，可按原命令重试。' });
     } finally {
       if (sameCommand(this.reconciliationCommand, owner)) {
         this.reconciliationCommand = null;

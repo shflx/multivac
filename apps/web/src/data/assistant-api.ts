@@ -156,10 +156,11 @@ export function cancelAssistantTurn(
 export function getAssistantCommand(
   sessionId: string,
   commandId: string,
+  signal?: AbortSignal,
 ): Promise<AssistantCommandReconciliationResponse> {
   return fetchJson(
     `${assistantApiBase(sessionId)}/commands/${encodeURIComponent(commandId)}`,
-    undefined,
+    signal ? { signal } : undefined,
     AssistantCommandReconciliationResponseSchema,
   );
 }

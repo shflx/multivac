@@ -71,7 +71,7 @@ function harness(api: Partial<SessionApi> = {}, options: { eventCursor?: string 
     persistence: new SessionPersistence('session', new MemoryStorage(), new MemoryStorage()),
     // 计时器立即触发，并按等待时长推进时钟：对账超时等规则不需要真实等待。
     timers: {
-      setTimeout: (callback, delay) => { clock += delay; return setTimeout(callback, 0) as unknown as number; },
+      setTimeout: (callback, delay) => setTimeout(() => { clock += delay; callback(); }, 0) as unknown as number,
       clearTimeout: (handle) => clearTimeout(handle as never),
     },
     clock: () => clock,
@@ -220,6 +220,45 @@ test('智能体命令已确认受理后，即使结果核对失败也不再次�
   assert.equal(controller.getState().pendingCommand?.unknown, true);
   await controller.retryUnknownSubmission();
   assert.equal(sent.length, 1);
+  controller.dispose();
+});
+
+test('回执查询挂起时超时解锁，用户可重新核对已受理的原命令', { timeout: 1_000 }, async () => {
+  const response = deferred<AssistantCommandReceipt>();
+  const queries: string[] = [];
+  let aborted = 0;
+  let receiptAvailable = false;
+  const { controller, sent, feeds } = harness({
+    send: () => response.promise,
+    getCommand: async (_session, commandId, signal) => {
+      queries.push(commandId);
+      if (receiptAvailable) return { commandId, status: 'terminal', receipt: receipt(commandId, 'terminal', 'succeeded') };
+      return new Promise((_, reject) => signal?.addEventListener('abort', () => {
+        aborted += 1;
+        reject(signal.reason);
+      }, { once: true }));
+    },
+  });
+  await ready(controller);
+  controller.setAgentId('reviewer');
+  controller.updateDraft('原问题');
+  const submitting = controller.submitDraft();
+  feeds[0]!.handlers.deliver({ cursor: '2', eventId: 'handed', assistantSessionId: 'session', commandId: 'command-1', occurredAt: '2026-10-18T00:00:00.000Z', type: 'assistant.command.handed_to_pi', data: { dispatchMode: 'prompt' } } as AssistantPublicEvent);
+  response.reject(new TypeError('network'));
+  await submitting;
+
+  const state = controller.getState();
+  const view = deriveSessionView(state, controller.model, { ids: () => [], ready: true });
+  assert.ok(aborted > 1);
+  assert.equal(aborted, queries.length);
+  assert.equal(state.submitting, false);
+  assert.deepEqual(view.pendingSubmission, { commandId: 'command-1', agentId: 'reviewer', unknown: true, confirmed: true, checking: false });
+
+  receiptAvailable = true;
+  await controller.checkPendingSubmission();
+  assert.deepEqual(new Set(queries), new Set(['command-1']));
+  assert.equal(sent.length, 1);
+  assert.equal(controller.getState().pendingCommand, null);
   controller.dispose();
 });
 
