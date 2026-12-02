@@ -37,6 +37,9 @@ test('任务看板、详情与任务会话显示执行智能体，缺省为通�
   await expect(reviewedCard.locator('.task-card-assignee.agent')).toHaveAttribute('aria-label', '执行智能体：安全审查');
   await page.screenshot({ path: testInfo.outputPath('task-agent-1440.png'), animations: 'disabled' });
 
+  // 任务会话顶栏的「任务会话」标签直达任务详情，执行智能体在详情里查看。
   await inspector.getByRole('button', { name: `打开任务会话：${reviewed.title}` }).click();
-  await expect(page.locator('.session-task-link').filter({ hasText: reviewed.title }).locator('.session-task-agent')).toHaveText('执行智能体：安全审查');
+  const taskSession = page.getByRole('region', { name: reviewed.title, exact: true });
+  await taskSession.getByRole('button', { name: '任务会话', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: '任务详情' }).getByRole('button', { name: '任务处理方：安全审查', exact: true })).toBeVisible();
 });

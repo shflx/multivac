@@ -27,7 +27,10 @@ test('智能体发送未到达服务端：刷新后可按原命令重试，保�
   await page.clock.install();
   await draft.fill('原命令正文');
   await draft.press('Enter');
-  await expect(panel.getByText('正在确认消息是否已接受', { exact: true })).toBeVisible();
+  // 核对期间保留未确认提示，重试入口暂不可用，避免与核对结果竞争。
+  const unconfirmed = panel.getByRole('status').filter({ hasText: '发送结果尚未确认。' });
+  await expect(unconfirmed).toBeVisible();
+  await expect(unconfirmed.getByRole('button', { name: '按原命令重试', exact: true })).toBeDisabled();
   await page.clock.runFor(13_000);
   await expect(panel.getByRole('button', { name: '按原命令重试', exact: true })).toBeEnabled();
   expect(commands).toHaveLength(1);
@@ -36,7 +39,8 @@ test('智能体发送未到达服务端：刷新后可按原命令重试，保�
   await expect(page.locator('.assistant-composer:visible').first()).toBeVisible();
   if (!await panel.isVisible()) await openPanel(page, 'workspace');
   await expect(draft).toHaveValue('原命令正文');
-  await expect(panel.getByText('正在确认消息是否已接受', { exact: true })).toBeVisible();
+  await expect(unconfirmed).toBeVisible();
+  await expect(unconfirmed.getByRole('button', { name: '按原命令重试', exact: true })).toBeDisabled();
   await page.clock.runFor(13_000);
   await expect(panel.getByRole('button', { name: '按原命令重试', exact: true })).toBeEnabled();
   await draft.fill('下一条消息');

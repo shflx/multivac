@@ -33,8 +33,10 @@ test('智能体列表显示通用执行与固定的协调者，协调者只读',
   await agentList(page).getByRole('button', { name: /Multivac（协调）/ }).click();
   await expect(detail(page).getByRole('heading', { level: 2 })).toHaveText('Multivac（协调）');
   await expect(detail(page).locator('.agent-fixed-badge')).toHaveText('固定配置');
-  await expect(detail(page).getByRole('button')).toHaveCount(0);
-  await expect(detail(page).locator('textarea, select, input')).toHaveCount(0);
+  // MCP 服务规则不属于协调者自身配置，不在只读范围内。
+  const fixed = detail(page).locator('.project-detail-head, .detail-section:not(.mcp-scope)');
+  await expect(fixed.getByRole('button')).toHaveCount(0);
+  await expect(fixed.locator('textarea, select, input')).toHaveCount(0);
 });
 
 test('页内新建、编辑、改模型、指令保存与还原、确认后删除', async ({ page, request }, testInfo) => {
