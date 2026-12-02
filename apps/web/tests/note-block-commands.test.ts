@@ -7,7 +7,7 @@ import { history, undo, redo, closeHistory } from '@tiptap/pm/history';
 import { noteRichTextExtensions } from '../src/features/notes/note-rich-text-schema.js';
 import { parseNoteMarkdown } from '../src/features/notes/note-markdown.js';
 import { prepareNoteEdit } from '../src/features/notes/note-edit-protection.js';
-import { keepsNoteBlockBoundaries, noteBlockTransaction, type NoteBlockAction } from '../src/features/notes/note-block-commands.js';
+import { keepsNoteBlockBoundaries, noteBlockSource, noteBlockTransaction, type NoteBlockAction } from '../src/features/notes/note-block-commands.js';
 import { noteBlockTransactionSource } from '../src/features/notes/note-block-source-step.js';
 import { noteBlocks } from '../src/features/notes/note-blocks.js';
 
@@ -46,6 +46,14 @@ for (const action of ['insert', 'split', 'merge', 'up', 'down', 'copy', 'delete'
     assert.ok(redo(ctx.state, ctx.apply)); assert.equal(ctx.markdown.source, changed);
   });
 }
+test('复制原文只去掉首尾空行，保留首块、列表、代码围栏和末块的原始写法', () => {
+  const blocks = ['  # 标题  ', '+ 第一项  \r\n  第二行\r\n+ __第二项__', '~~~ts\r\n  const fence = "```";\r\n  ---\r\n~~~', '末块  '];
+  const markdown = parseNoteMarkdown(` \r\n\r\n${blocks.join('\r\n\r\n---\r\n\t\r\n')}\r\n \r\n`, schema);
+  assert.equal(noteBlocks(markdown.doc).length, blocks.length);
+  blocks.forEach((block, index) => assert.equal(noteBlockSource(markdown, index), block));
+  assert.equal(noteBlockSource(parseNoteMarkdown('---\n\n甲\n\n---', schema), 0), '');
+});
+
 test('第 3 块移动到第 1 块前，内容和其他块原文保留', () => {
   const ctx = setup(); const tr = noteBlockTransaction(ctx.state, ctx.markdown, 'move', 2, serialize, 0)!;
   ctx.apply(tr);

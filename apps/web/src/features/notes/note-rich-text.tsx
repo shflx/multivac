@@ -56,7 +56,7 @@ export function NoteRichText({ allowImageUploads = true, noteId, body, disabled,
     extensions: [...(allowImageUploads ? images.extensions() : noteRichTextExtensions), ...(blockModeAvailable ? [noteBlockExtension(noteId, (action, index, destination) => {
       try { return runNoteBlockAction(editor!, source.current, action, index, props.current.blocksDisabled, destination); }
       catch { props.current.onError({ kind: 'conversion', message: '该块边界无法无损保存为 Markdown，本次操作未写入。请先检查代码围栏或相邻列表。' }); return false; }
-    }, () => props.current.blocksDisabled, message => props.current.onPreferenceError?.(message))] : []), Extension.create({
+    }, () => props.current.blocksDisabled, () => source.current, message => props.current.onPreferenceError?.(message))] : []), Extension.create({
       name: 'noteSourceProtection',
       addKeyboardShortcuts() {
         const collapse = (end: boolean) => {

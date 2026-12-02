@@ -1,8 +1,11 @@
 import { Extension, type Editor } from '@tiptap/core';
+import { DOMSerializer, Fragment } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { NoteBlockDrag } from './note-block-drag.js';
-import { keepsNoteBlockBoundaries, type NoteBlockAction } from './note-block-commands.js';
+import { keepsNoteBlockBoundaries, noteBlockSource, type NoteBlockAction } from './note-block-commands.js';
+import { copyNoteText } from './note-clipboard.js';
+import type { NoteMarkdown } from './note-markdown.js';
 import { loadNoteBlockFolds, noteBlockFoldsKey, noteBlockPreview, reconcileNoteBlockFolds } from './note-block-folding.js';
 import { loadNoteBlocks, noteBlocks, noteBlocksKey } from './note-blocks.js';
 import { fitNotePopover } from './note-popover.js';
@@ -13,13 +16,35 @@ const stopBlockControlEvent = (event: Event) => !['dragover', 'drop', 'dragend']
 
 export const noteBlocksPlugin = new PluginKey<BlockDisplay>('noteBlocks');
 
+async function copyBlockContent(markdown: NoteMarkdown | null, index: number, plain: boolean, anchor: HTMLElement): Promise<string> {
+  // 原文状态对应去除上传占位的文档。折叠与只读状态不影响此处取数。
+  const block = markdown && noteBlocks(markdown.doc)[index];
+  if (!block) return '复制失败：块内容尚未载入';
+  const content = Fragment.fromArray(block.nodes.map(({ node }) => node));
+  try {
+    if (plain) {
+      const text = content.textBetween(0, content.size, '\n\n', node =>
+        node.type.name === 'hardBreak' ? '\n' : node.type.name === 'noteImage' ? String(node.attrs.alt) : '');
+      if (await copyNoteText(text, anchor)) return '已复制';
+    } else {
+      const document = anchor.ownerDocument;
+      const container = document.createElement('div');
+      container.append(DOMSerializer.fromSchema(markdown.doc.type.schema).serializeFragment(content, { document }));
+      if (await copyNoteText(noteBlockSource(markdown, index), anchor, container.innerHTML)) return '已复制';
+    }
+    return '复制失败：浏览器未写入剪贴板';
+  } catch {
+    return '复制失败：无法转换块内容';
+  }
+}
+
 export function toggleNoteBlocks(editor: Editor, noteId: string): boolean {
   const enabled = !noteBlocksPlugin.getState(editor.state)?.enabled;
   editor.view.dispatch(editor.state.tr.setMeta(noteBlocksPlugin, enabled).setMeta('addToHistory', false));
   try { localStorage.setItem(noteBlocksKey(noteId), String(enabled)); return true; } catch { return false; }
 }
 
-export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction | 'move', index: number, destination?: number) => boolean, blocked: () => boolean, preferenceError: (message: string) => void) {
+export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction | 'move', index: number, destination?: number) => boolean, blocked: () => boolean, source: () => NoteMarkdown | null, preferenceError: (message: string) => void) {
   return Extension.create({
     name: 'noteBlocks',
     addKeyboardShortcuts() {
@@ -128,6 +153,7 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
             for (const block of blocks) {
               const preview = noteBlockPreview(block), folded = display.folded.has(preview.key);
               decorations.push(Decoration.widget(block.from, view => {
+                const document = view.dom.ownerDocument;
                 const chrome = document.createElement('span'); chrome.className = 'note-block-chrome'; chrome.contentEditable = 'false';
                 chrome.dataset.block = String(block.index);
                 const menu = document.createElement('details'); menu.className = 'note-block-menu'; menu.name = `note-block-menu-${noteId}`;
@@ -135,14 +161,45 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
                 // 保留正文选区，同时让 Escape 和 Tab 从实际打开的菜单开始。
                 trigger.addEventListener('click', () => trigger.focus({ preventScroll: true }));
                 const items = document.createElement('span'); items.className = 'note-block-menu-items'; items.setAttribute('role', 'group'); items.setAttribute('aria-label', '块操作');
-                const actions: [NoteBlockAction, string][] = [['insert', '在下方插入块'], ['split', '在光标处拆分'], ['merge', '与上一块合并'], ['up', '上移'], ['down', '下移'], ['copy', '复制块'], ['delete', '删除块']];
+                const actions: [NoteBlockAction | 'copy-rich' | 'copy-text', string][] = [
+                  ['insert', '在下方插入块'], ['split', '在光标处拆分'], ['merge', '与上一块合并'],
+                  ['up', '上移'], ['down', '下移'], ['copy', '创建副本'],
+                  ['copy-rich', '复制内容'], ['copy-text', '复制为纯文本'], ['delete', '删除块'],
+                ];
+                const feedback = document.createElement('span');
+                feedback.className = 'note-block-copy-status';
+                feedback.setAttribute('role', 'status');
+                const hasContent = block.nodes.some(({ node }) => node.type.name !== 'paragraph' ||
+                  node.content.content.some(child => child.isText ? !!child.text?.trim() :
+                    child.type.name !== 'noteImageUpload' && child.type.name !== 'hardBreak'));
+                let copying = false;
+                let timer: number | undefined;
                 for (const [action, label] of actions) {
                   const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
-                  button.disabled = !view.editable || blocked() || (action === 'merge' || action === 'up') && block.index === 0 || action === 'down' && block.index === blocks.length - 1 || action === 'split' && (state.selection.from < block.from || state.selection.to > block.to || !state.selection.empty);
                   button.addEventListener('mousedown', event => event.preventDefault());
-                  button.addEventListener('click', () => { menu.open = false; run(action, block.index); });
+                  if (action === 'copy-rich' || action === 'copy-text') {
+                    button.disabled = !hasContent;
+                    button.addEventListener('click', async () => {
+                      if (copying) return;
+                      copying = true;
+                      window.clearTimeout(timer);
+                      feedback.textContent = '';
+                      feedback.textContent = await copyBlockContent(source(), block.index, action === 'copy-text', button);
+                      copying = false;
+                      if (!menu.open || !menu.isConnected) return;
+                      fitNotePopover(trigger, items);
+                      timer = window.setTimeout(() => {
+                        feedback.textContent = '';
+                        if (menu.open && menu.isConnected) fitNotePopover(trigger, items);
+                      }, 2000);
+                    });
+                  } else {
+                    button.disabled = !view.editable || blocked() || (action === 'merge' || action === 'up') && block.index === 0 || action === 'down' && block.index === blocks.length - 1 || action === 'split' && (state.selection.from < block.from || state.selection.to > block.to || !state.selection.empty);
+                    button.addEventListener('click', () => { menu.open = false; run(action, block.index); });
+                  }
                   items.append(button);
                 }
+                items.append(feedback);
                 menu.addEventListener('toggle', () => { if (menu.open) fitNotePopover(trigger, items); });
                 menu.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); menu.open = false; trigger.focus(); } });
                 const handle = document.createElement('button'); handle.type = 'button'; handle.className = 'note-block-drag'; handle.textContent = '⠿'; handle.setAttribute('aria-label', `拖动块 ${block.index + 1}`); handle.title = '拖动排序；也可用菜单上移、下移'; handle.draggable = true; handle.disabled = !view.editable || blocked();

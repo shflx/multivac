@@ -1,10 +1,12 @@
 /** 兼容 HTTP 与剪贴板 API 受限时的复制。选区放在编辑器外，避免正文复制规则改写内容。 */
-export async function copyNoteText(text: string, anchor: HTMLElement): Promise<boolean> {
+export async function copyNoteText(text: string, anchor: HTMLElement, html?: string): Promise<boolean> {
   const document = anchor.ownerDocument;
+  const data = { 'text/plain': text, ...(html === undefined ? {} : { 'text/html': html }) };
   try {
     const clipboard = document.defaultView?.navigator.clipboard;
     if (clipboard?.write && typeof ClipboardItem !== 'undefined') {
-      await clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+      const blobs = Object.fromEntries(Object.entries(data).map(([type, value]) => [type, new Blob([value], { type })]));
+      await clipboard.write([new ClipboardItem(blobs)]);
       return true;
     }
   } catch {
@@ -15,12 +17,12 @@ export async function copyNoteText(text: string, anchor: HTMLElement): Promise<b
   const selection = document.getSelection();
   const ranges = Array.from({ length: selection?.rangeCount ?? 0 }, (_, index) => selection!.getRangeAt(index).cloneRange());
   const field = document.createElement('textarea');
-  field.value = text;
+  field.value = text || ' ';
   field.readOnly = true;
   field.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0;pointer-events:none';
   field.addEventListener('copy', event => {
     if (!event.clipboardData) return;
-    event.clipboardData.setData('text/plain', text);
+    for (const [type, value] of Object.entries(data)) event.clipboardData.setData(type, value);
     event.preventDefault();
   });
   // 模态框外的元素无法聚焦。历史预览在同一个对话框内临时建立选区。

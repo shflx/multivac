@@ -449,6 +449,7 @@
 .note-block-menu-items button { padding: 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
 .note-block-menu-items button:hover { background: var(--surface-subtle); }
 .note-block-menu-items button:disabled { opacity: .4; cursor: default; }
+.note-block-copy-status:not(:empty) { padding: 6px 8px; color: var(--muted); }
 .note-block-insert { display: block; height: 0; position: relative; text-align: center; user-select: none; }
 .note-block-insert button { position: absolute; top: 0; left: 50%; transform: translateX(-50%); height: 22px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface); color: var(--muted); font-size: 12px; white-space: nowrap; opacity: 0; cursor: pointer; z-index: 1; }
 .note-block-insert:hover button, .note-block-insert:focus-within button, .note-block-insert button:hover { opacity: 1; }

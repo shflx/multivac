@@ -151,9 +151,13 @@ test('长文末块折叠后的操作菜单不会被正文滚动区裁剪', async
   const remove = menu.getByRole('button', { name: '删除块', exact: true });
   const field = await body(page).boundingBox();
   await page.mouse.move(field!.x + 30, 200); await page.mouse.wheel(0, -80);
-  await expect.poll(() => menu.evaluate(element => [element.firstElementChild!, element.lastElementChild!].every(button => {
-    const rect = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-  }))).toBe(true);
+  // 菜单末尾附带复制反馈的状态区，只核对首尾两个操作按钮。
+  await expect.poll(() => menu.evaluate(element => {
+    const buttons = element.querySelectorAll('button');
+    return [buttons[0]!, buttons[buttons.length - 1]!].every(button => {
+      const rect = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    });
+  })).toBe(true);
   await expect.poll(async () => {
     const popup = (await menu.boundingBox())!, trigger = (await current(page).getByLabel('块 31 操作', { exact: true }).boundingBox())!;
     return Math.abs(popup.x + popup.width - trigger.x - trigger.width);

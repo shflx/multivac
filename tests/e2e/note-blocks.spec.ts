@@ -47,6 +47,11 @@ test('分块开关不改正文，各笔记切换刷新保持，空块和嵌套�
   await current(page).getByRole('button', { name: '分块模式', exact: true }).click();
   await expect(current(page).locator('.note-block-chrome')).toHaveCount(4);
   await expect(current(page).locator('.note-block-empty')).toHaveCount(3);
+  const emptyMenu = current(page).locator('.note-block-menu').first();
+  await emptyMenu.locator('summary').click();
+  await expect(emptyMenu.getByRole('button', { name: '复制内容', exact: true })).toBeDisabled();
+  await expect(emptyMenu.getByRole('button', { name: '复制为纯文本', exact: true })).toBeDisabled();
+  await emptyMenu.locator('summary').click();
   await expect(current(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
   await choose(page, b.title); await expect(current(page).getByRole('button', { name: '分块模式' })).toHaveAttribute('aria-pressed', 'false');
   await choose(page, a.title); await expect(current(page).getByRole('button', { name: '分块模式' })).toHaveAttribute('aria-pressed', 'true');
@@ -69,7 +74,7 @@ test('菜单和快捷键按块修改，一次撤销还原原文，保存期间�
   const original = '首块 **保留**。 \n\n---\n\n第二块内容\n\n---\n\n末块 _原文_。 \n';
   const a = await create(request, original); await openNotes(page); await choose(page, a.title);
   await current(page).getByRole('button', { name: '分块模式' }).click();
-  for (const label of ['在下方插入块', '复制块', '上移', '下移', '与上一块合并', '删除块']) {
+  for (const label of ['在下方插入块', '创建副本', '上移', '下移', '与上一块合并', '删除块']) {
     await menu(page, 1, label); await expect.poll(() => source(page)).not.toBe(original);
     await undo(page); await expect.poll(() => source(page)).toBe(original);
   }
@@ -78,7 +83,7 @@ test('菜单和快捷键按块修改，一次撤销还原原文，保存期间�
   await expect.poll(() => source(page)).toBe(original);
   await setCursor(page, 1); await noteBody(page).press('Backspace'); await expect(current(page).locator('.note-block-chrome')).toHaveCount(2); await undo(page);
   await setCursor(page, 1); await noteBody(page).press('Alt+ArrowUp'); await expect.poll(() => source(page)).not.toBe(original); await undo(page);
-  await menu(page, 1, '复制块');
+  await menu(page, 1, '创建副本');
   const changed = await source(page);
   let release: (() => void) | undefined;
   await page.route(`**/api/notes/${a.id}`, async route => {
@@ -88,6 +93,7 @@ test('菜单和快捷键按块修改，一次撤销还原原文，保存期间�
   await current(page).getByRole('button', { name: '保存笔记', exact: true }).click();
   const chrome = current(page).locator('.note-block-chrome').first(); await chrome.locator('summary').click();
   await expect(chrome.getByRole('button', { name: '删除块', exact: true })).toBeDisabled();
+  await expect(chrome.getByRole('button', { name: '复制内容', exact: true })).toBeEnabled();
   await expect(current(page).locator('.note-block-drag').first()).toBeDisabled();
   await expect.poll(() => !!release).toBe(true); release!();
   await expect(current(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
@@ -95,6 +101,70 @@ test('菜单和快捷键按块修改，一次撤销还原原文，保存期间�
   await current(page).getByRole('button', { name: '分块模式' }).click();
   await expect(current(page).locator('.note-block-chrome')).toHaveCount(0);
   expect((await saved(request, a.id)).body).toBe(changed);
+});
+
+test('折叠块可复制 Markdown、富文本或纯文字，粘贴到另一篇笔记保留原块', async ({ page, context, request }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const block = '  # 标题\n\n__重点__  \n换行\n\n+ 第一项\n+ 第二项';
+  const original = `前块\n\n---\n\n${block}\n\n---\n\n后块`;
+  const a = await create(request, original), b = await create(request, '');
+  await openNotes(page); await choose(page, a.title);
+  await current(page).getByRole('button', { name: '分块模式' }).click();
+  await current(page).getByRole('button', { name: '折叠块 2', exact: true }).click();
+  await menu(page, 1, '复制内容');
+  const opened = current(page).locator('.note-block-menu[open]');
+  await expect(opened.getByRole('status')).toHaveText('已复制');
+  const readClipboard = () => page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    return {
+      text: await (await item!.getType('text/plain')).text(),
+      html: item!.types.includes('text/html') ? await (await item!.getType('text/html')).text() : null,
+    };
+  });
+  const rich = await readClipboard();
+  expect(rich.text).toBe(block);
+  expect(rich.html).toMatch(/<h1>标题<\/h1>[\s\S]*<strong>重点<\/strong>[\s\S]*<ul>[\s\S]*<li><p>第一项<\/p><\/li>/);
+  await opened.getByRole('button', { name: '复制为纯文本', exact: true }).click();
+  await expect(opened.getByRole('status')).toHaveText('已复制');
+  expect(await readClipboard()).toEqual({ text: '标题\n\n重点\n换行\n\n第一项\n\n第二项', html: null });
+  await opened.getByRole('button', { name: '复制内容', exact: true }).click();
+  await expect(opened.getByRole('status')).toHaveText('已复制');
+  await expect(current(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
+  await expect(current(page).getByRole('button', { name: '撤销正文修改', exact: true })).toBeDisabled();
+  await expect(current(page).locator('.note-block-folded')).toHaveCount(1);
+  expect(await saved(request, a.id)).toMatchObject({ body: original, revision: 1 });
+
+  await choose(page, b.title);
+  await noteBody(page).click();
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(noteBody(page).locator('h1')).toHaveText('标题');
+  await expect(noteBody(page).locator('strong')).toHaveText('重点');
+  await expect(noteBody(page).locator('ul li')).toHaveText(['第一项', '第二项']);
+  await current(page).getByRole('button', { name: '保存笔记', exact: true }).click();
+  await expect(current(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
+  expect((await saved(request, b.id)).body).toBe(block);
+});
+
+test('Clipboard API 不可用时通过选区复制写入纯文本和富文本', async ({ page, request }) => {
+  // 模拟非安全 HTTP 来源缺少 Clipboard API，仍使用浏览器真实的复制和粘贴。
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  const a = await create(request, '# 标题\n\n**粗体**');
+  await openNotes(page); await choose(page, a.title);
+  expect(await page.evaluate(() => navigator.clipboard)).toBeUndefined();
+  await current(page).getByRole('button', { name: '分块模式' }).click();
+  await menu(page, 0, '复制内容');
+  await expect(current(page).locator('.note-block-menu[open]').getByRole('status')).toHaveText('已复制');
+  await page.evaluate(() => {
+    const field = document.createElement('textarea');
+    field.setAttribute('aria-label', '剪贴板验证');
+    field.addEventListener('paste', event => { field.dataset.html = event.clipboardData?.getData('text/html'); });
+    document.body.append(field);
+    field.focus();
+  });
+  const paste = page.getByRole('textbox', { name: '剪贴板验证' });
+  await paste.press('ControlOrMeta+V');
+  await expect(paste).toHaveValue('# 标题\n\n**粗体**');
+  await expect(paste).toHaveAttribute('data-html', /<h1>标题<\/h1>.*<strong>粗体<\/strong>/s);
 });
 
 test('真实鼠标拖动第 3 块到第 1 块前，一次撤销，图片文件仍上传', async ({ page, request }) => {
@@ -151,7 +221,10 @@ test('触屏通过菜单排序，禁编辑仍阻止块命令', async ({ browser,
   await menu(page, 1, '上移'); await expect(current(page).locator('.note-block-first').first()).toHaveText('乙');
   await noteBody(page).evaluate(element => { (element as HTMLElement & { editor: Editor }).editor.setEditable(false); });
   await current(page).locator('.note-block-chrome').first().locator('summary').click();
-  await expect(current(page).locator('.note-block-menu[open]').getByRole('button', { name: '复制块', exact: true })).toBeDisabled();
+  const readOnlyMenu = current(page).locator('.note-block-menu[open]');
+  await expect(readOnlyMenu.getByRole('button', { name: '创建副本', exact: true })).toBeDisabled();
+  await expect(readOnlyMenu.getByRole('button', { name: '复制内容', exact: true })).toBeEnabled();
+  await expect(readOnlyMenu.getByRole('button', { name: '复制为纯文本', exact: true })).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath('blocks-touch.png'), animations: 'disabled' }); await context.close();
 });
 

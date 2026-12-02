@@ -19,6 +19,22 @@ function sourceBlocks(markdown: NoteMarkdown) {
   })) };
 }
 
+export function noteBlockSource(markdown: NoteMarkdown, index: number): string {
+  const part = sourceBlocks(markdown).parts[index];
+  if (!part) return '';
+  // 只去掉首尾空行，保留内容行的缩进和末尾空格（例如 Markdown 硬换行）。
+  const content = markdown.source.slice(part.from, part.to).replace(/^(?:[ \t]*(?:\r\n|[\r\n]))+/, '');
+  let end = content.length;
+  let lastLineEnd = end;
+  while (end > 0) {
+    const character = content[end - 1];
+    if (character === '\n' || character === '\r') lastLineEnd = end - 1;
+    else if (character !== ' ' && character !== '\t') break;
+    end--;
+  }
+  return end ? content.slice(0, lastLineEnd) : '';
+}
+
 /**
  * 保存或上传期间块操作不可用，块边界也不能被普通编辑移除。
  * 键盘处理可能读到尚未同步的选区而放行默认删除，因此在事务入口兜底；块操作自身的原文事务不受限。
