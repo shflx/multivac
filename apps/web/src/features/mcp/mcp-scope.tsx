@@ -48,7 +48,7 @@ function ScopeRow({ entry, kind, ownerId, hideServiceName, reload }: { entry: Mc
         options={[{ id: '', label: '未选择' }, ...entry.accounts.filter(account => account.state !== 'revoked').map(account => ({ id: account.accountId, label: `${account.label} · ${mcpStateLabel(account.state)}` }))]}
         onChange={id => change({ ...draft, accountId: id || null })} /></div></>}
       {draft.kind === 'agent' && <>
-        <label><input type="checkbox" role="switch" aria-label="允许此智能体使用服务" checked={draft.enabled} onChange={event => change({ ...draft, enabled: event.target.checked })} />{draft.enabled ? '允许' : '禁止'}</label>
+        <label><input type="checkbox" role="switch" aria-label="允许此智能体使用服务" checked={draft.enabled} onChange={event => change({ ...draft, enabled: event.target.checked })} />允许使用</label>
         <label><input type="checkbox" checked={draft.preferred} onChange={event => change({ ...draft, preferred: event.target.checked })} />优先使用</label>
       </>}
       {draft.kind === 'coordinator' && <label><input type="checkbox" role="switch" checked={draft.disabled} onChange={event => change({ ...draft, disabled: event.target.checked })} />在全局 Multivac 停用</label>}
