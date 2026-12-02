@@ -58,6 +58,7 @@ export function mapPiActiveBranch(
   const messageCounts = new Map<string, number>();
   // 引用 entry 是其所属用户消息的父节点；按 entry id 索引即可还原归属，无需解析正文。
   const quotesByEntryId = new Map<string, PiQuoteDetails | PiFileQuoteDetails | PiBookQuoteDetails | PiMcpQuoteDetails>();
+  let pendingQuote: PiQuoteDetails | PiFileQuoteDetails | PiBookQuoteDetails | PiMcpQuoteDetails | undefined;
   // Skill entry 可能与用户消息之间隔着引用 entry；归属紧随其后的第一条用户消息。
   let pendingAttachments: MessageAttachments | undefined;
   let pendingSkill: AssistantMessageSkill | undefined;
@@ -90,7 +91,10 @@ export function mapPiActiveBranch(
 
     if (entry.type === 'custom_message' && entry.customType === ASSISTANT_QUOTE_CUSTOM_TYPE) {
       const details = readAssistantQuoteDetails(entry.details);
-      if (details) quotesByEntryId.set(entry.id, details);
+      if (details) {
+        quotesByEntryId.set(entry.id, details);
+        pendingQuote = details;
+      }
       continue;
     }
 
@@ -107,9 +111,11 @@ export function mapPiActiveBranch(
       continue;
     }
 
-    const quote = entry.message.role === 'user' && entry.parentId
-      ? quotesByEntryId.get(entry.parentId)
+    // 优先按父节点精确关联引用；若引用与用户消息之间插入了非消息 entry（如模型切换），由 pendingQuote 兜底并只消费一次。
+    const quote = entry.message.role === 'user'
+      ? (entry.parentId ? quotesByEntryId.get(entry.parentId) : undefined) ?? pendingQuote
       : undefined;
+    if (entry.message.role === 'user' || entry.message.role === 'assistant') pendingQuote = undefined;
     const skill = entry.message.role === 'user' ? pendingSkill : undefined;
     pendingSkill = undefined;
 

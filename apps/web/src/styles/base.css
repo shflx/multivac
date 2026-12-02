@@ -4960,6 +4960,7 @@ svg {
 }
 
 .stack-source > div {
+  flex: 1;
   min-width: 0;
 }
 
@@ -4978,6 +4979,7 @@ svg {
   color: var(--quote-ink);
   font-size: var(--t-sm);
   line-height: 1.5;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 

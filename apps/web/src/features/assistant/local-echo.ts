@@ -1,6 +1,6 @@
 import {
   parseSkillInvocation, skillRequestText,
-  type AssistantContextRef, type AssistantMessageSkill, type AssistantQuote,
+  type AssistantCommandAnchor, type AssistantContextRef, type AssistantMessageSkill, type AssistantQuote,
 } from '@multivac/contracts';
 import { sameQuote } from './message-quote.js';
 import type { CommandIdentity } from './pending-command.js';
@@ -59,8 +59,14 @@ export function echoOccurrences(
 export function messagesWithEcho(
   messages: readonly VisibleAssistantMessage[],
   echo: LocalEcho | null,
+  commandAnchors: readonly AssistantCommandAnchor[] = [],
 ): { messages: readonly VisibleAssistantMessage[]; echoId: string | null } {
-  if (!echo || echoOccurrences(messages, echo) > echo.baseline) return { messages, echoId: null };
+  if (!echo) return { messages, echoId: null };
+  // 服务端已通过命令锚点把本轮用户消息落库并回读时，立即交还给历史渲染，避免回显残留在轨迹末尾形成重复气泡。
+  const anchored = commandAnchors.some((anchor) =>
+    anchor.commandId === echo.commandId &&
+    messages.some((message) => message.role === 'user' && message.streamCursor === undefined && message.runtimeEntryId === anchor.runtimeEntryId));
+  if (anchored || echoOccurrences(messages, echo) > echo.baseline) return { messages, echoId: null };
   const id = `pending:${echo.commandId}`;
   const row: VisibleAssistantMessage = {
     id,
