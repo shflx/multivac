@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
 
 test.beforeEach(async ({ request }) => {
   await resetE2eState(request);
@@ -172,7 +172,7 @@ test('管理导航按分组只列已实现的页面，界面统一称“管理�
   const settings = nav.getByRole('group', { name: '设置' });
   await expect(nav.getByRole('group', { name: '工作' }).getByRole('button')).toHaveText(['日常', '任务', '定时安排', '运行', 'Inbox']);
   await expect(settings.getByText('设置', { exact: true })).toBeVisible();
-  await expect(nav.getByRole('group', { name: '应用' }).getByRole('button')).toHaveText(['读书', '笔记']);
+  await expect(nav.getByRole('group', { name: '应用' }).getByRole('button')).toHaveText(['读书', '笔记', '分析本']);
   await expect(settings.getByRole('button')).toHaveText(['能力', '归档', '项目', '智能体', '模型', '偏好', '通知渠道', '统计']);
   await expect(nav.getByText('授权记录')).toHaveCount(0);
   await expect(nav.getByRole('button', { name: '任务' })).toHaveAttribute('aria-current', 'page');
@@ -211,7 +211,7 @@ test('管理导航按分组只列已实现的页面，界面统一称“管理�
   await expect(main).toBeVisible();
 });
 
-test('管理外壳按原型：导航分组有分隔线、条目 38px、选中项左侧竖条；页头只有标题；列表页铺满，偏好页正文限宽', async ({ page }) => {
+test('管理外壳按原型：导航分组有分隔线、条目 38px、选中项左侧竖条；无工具栏时页头零占位；列表页铺满，偏好页正文限宽', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await openPanel(page, 'management');
@@ -230,13 +230,14 @@ test('管理外壳按原型：导航分组有分隔线、条目 38px、选中项
   await expect(active).toHaveCSS('background-color', 'rgb(233, 237, 242)');
   await expect(active).toHaveCSS('box-shadow', 'rgb(51, 66, 79) 2px 0px 0px 0px inset');
 
-  // 页头：只有 22px 标题（主要操作位为空时不占位），下方一条分隔线。
+  // 页头：左侧导航已高亮当前页，标题只留给读屏的 h1；没有工具栏或操作位时零占位、不画分隔线。
   const sessions = page.getByRole('main', { name: '归档' });
   const sessionsHeader = sessions.locator('.management-page-header');
   await expect(sessionsHeader).toHaveText('归档');
   await expect(sessionsHeader.locator('p')).toHaveCount(0);
-  await expect(sessionsHeader.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '22px');
-  await expect(sessionsHeader).toHaveCSS('border-bottom-width', '1px');
+  await expect(sessionsHeader.getByRole('heading', { level: 1 })).toHaveClass(/\bsr-only\b/u);
+  await expect(sessionsHeader).toHaveCSS('border-bottom-width', '0px');
+  expect((await sessionsHeader.boundingBox())!.height).toBe(0);
   await expect(sessionsHeader.locator('.management-page-actions')).toBeHidden();
 
   // 列表 + 详情的页铺满可用宽度（左右各 30px 内边距），不再统一限宽。
@@ -274,7 +275,7 @@ test('首页默认不显示管理侧栏，并可双向切换到模型管理页',
   await expect(page.locator('[data-management-page="models"] input[type="password"]')).toHaveCount(1);
   await expect(page.getByLabel('API Key', { exact: true })).toHaveValue('');
   await expect(page.locator('[data-management-page="models"] select')).toHaveCount(0);
-  await expect(page.locator('.management-sidebar button')).toHaveCount(9);
+  await expect(page.locator('.management-sidebar button')).toHaveCount(16);
   await expect(page.getByRole('button', { name: /收件箱|成果|资料库|记忆/ })).toHaveCount(0);
 
   await page.keyboard.press('Escape');
@@ -461,7 +462,7 @@ test('管理页接管焦点，返回时恢复助手内最后一个非输入焦�
   await expect(messageScroll).toHaveCSS('outline-style', 'none');
 });
 
-test('窄屏从选模菜单进入模型管理时提示在桌面使用，回到宽屏后管理页独立纵向滚动', async ({ page }) => {
+test('窄屏从选模菜单进入模型管理时提示在桌面使用，回到宽屏后模型详情栏独立纵向滚动', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 });
   await page.goto('/');
   const scroll = page.locator('.message-scroll');
@@ -487,17 +488,19 @@ test('窄屏从选模菜单进入模型管理时提示在桌面使用，回到�
   await expect(page.getByRole('heading', { name: '管理请在桌面使用' })).toHaveCount(0);
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(assistantScrollTop);
 
-  // 宽屏（高度仍然很矮）从同一入口进入模型页，管理页自己纵向滚动。
+  // 宽屏（高度仍然很矮）从同一入口进入模型页：贴边分栏外层不滚动，右侧详情栏自己纵向滚动。
   await page.setViewportSize({ width: 1024, height: 500 });
   await page.getByRole('button', { name: '当前会话模型' }).click();
   await manageModels.click();
   await expect(managementPage).toBeFocused();
-  expect(await managementPage.evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto');
-  expect(await managementPage.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
-    await managementPage.evaluate((element) => element.clientHeight),
+  expect(await managementPage.evaluate((element) => getComputedStyle(element).overflowY)).toBe('hidden');
+  const detailPane = managementPage.locator('.model-detail-pane');
+  expect(await detailPane.evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto');
+  expect(await detailPane.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
+    await detailPane.evaluate((element) => element.clientHeight),
   );
-  await managementPage.evaluate((element) => { element.scrollTop = 120; });
-  await expect.poll(() => managementPage.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await detailPane.evaluate((element) => { element.scrollTop = 120; });
+  await expect.poll(() => detailPane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 
   await page.keyboard.press('Escape');
   await expect(scroll).toBeVisible();
@@ -517,7 +520,7 @@ test('已开始的 Turn 在管理中继续运行且返回后展示终态', async
 
   await draft.fill('切换到管理时继续运行的消息');
   await page.getByLabel('发送消息').click();
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expect(page.getByRole('button', { name: '取消当前处理', exact: true })).toBeVisible();
 
   await openModelSettings(page);
   await expect(page.getByRole('heading', { name: 'GPT Fixture' })).toBeVisible();
@@ -525,14 +528,15 @@ test('已开始的 Turn 在管理中继续运行且返回后展示终态', async
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   await expect(page.locator('.work-surface')).toHaveAttribute('hidden', '');
-  await expect(page.locator('.work-surface .run-status')).toContainText('处理完成');
+  // 例行完成不再占状态条：以最后一条是助手回复、取消按钮收起为准。
+  await expectTurnSettled(page.locator('.work-surface'));
   await expect(page.locator('article.chat-row.user').filter({
     hasText: '切换到管理时继续运行的消息',
   })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'GPT Fixture' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page.locator('.work-surface'));
   await expect(page.locator('article.chat-row.user').filter({
     hasText: '切换到管理时继续运行的消息',
   })).toHaveCount(1);

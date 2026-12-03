@@ -1,5 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { escapeFromManagement, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+
+/** 列表栏标题的总数胶囊；悬停提示里给出可用数。 */
+async function expectModelCount(page: Page, total: number, available: number): Promise<void> {
+  const count = page.getByRole('region', { name: '模型配置列表' }).locator('.pane-list-header h2 > span');
+  await expect(count).toHaveText(String(total));
+  await expect(count).toHaveAttribute('title', `${available}/${total} 可用`);
+}
 
 test.beforeEach(async ({ request }) => {
   await resetE2eState(request);
@@ -44,7 +51,7 @@ test('模型页支持列表、编辑放弃、保存、添加、设默认和未�
   await page.getByLabel('API 端点').fill('https://added.fixture.example/v1');
   await page.getByRole('button', { name: '保存' }).click();
   await expect(page.getByRole('heading', { name: '新增兼容模型' })).toBeVisible();
-  await expect(page.locator('.model-list-heading')).toHaveText('模型配置 · 3/4 可用');
+  await expectModelCount(page, 4, 3);
 
   await page.getByRole('button', { name: /Claude Fixture/ }).click();
   await page.getByRole('button', { name: '设为默认' }).click();
@@ -328,9 +335,9 @@ test('模型页展示空配置状态', async ({ page }) => {
   }));
   await openModels(page);
   await expect(page.getByText('暂无模型配置')).toBeVisible();
-  await expect(page.locator('.model-list-heading')).toHaveText('模型配置 · 0/0 可用');
-  // 页头的“添加模型”之外，列表为空时列表里也有一个。
-  await expect(page.locator('.management-page-actions').getByRole('button', { name: '添加模型', exact: true })).toBeVisible();
+  await expectModelCount(page, 0, 0);
+  // 列表栏标题旁的“添加模型”之外，列表为空时列表里也有一个。
+  await expect(page.locator('.pane-list-header').getByRole('button', { name: '添加模型', exact: true })).toBeVisible();
   await expect(page.locator('.model-empty-list').getByRole('button', { name: '添加模型', exact: true })).toBeVisible();
 });
 
@@ -359,17 +366,17 @@ test('模型页加载错误可原位重试', async ({ page }) => {
   expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
-test('模型页按原型排版：页头添加、列表的“默认”标签与不可用原因、详情头与“配置”小节，默认模型失效的提示在页面顶部', async ({ page, request }) => {
+test('模型页按原型排版：列表栏标题添加、列表的“默认”标签与不可用原因、详情头与“配置”小节，默认模型失效的提示在页面顶部', async ({ page, request }) => {
   await openModels(page);
   const main = page.getByRole('main', { name: '模型' });
 
-  // “添加模型”在页头操作位（次要按钮，36px），列表头只有一行小字。
-  const add = main.locator('.management-page-actions').getByRole('button', { name: '添加模型', exact: true });
-  await expect(add).toHaveClass(/secondary-button/);
-  expect(Math.round((await add.boundingBox())!.height)).toBe(36);
+  // 与项目、智能体页一致：列表栏标题带总数胶囊，右侧是只有图标的“添加模型”，页头不再放操作。
+  const add = main.locator('.pane-list-header').getByRole('button', { name: '添加模型', exact: true });
+  await expect(add).toHaveClass(/pane-list-add/);
+  await expect(add).toHaveAttribute('title', '添加模型');
+  await expect(main.locator('.management-page-actions').getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '添加模型配置' })).toHaveCount(0);
-  await expect(page.locator('.model-list-heading')).toHaveText('模型配置 · 2/3 可用');
-  await expect(page.locator('.model-list-heading')).toHaveCSS('font-size', '11px');
+  await expectModelCount(page, 3, 2);
 
   // 列表行：默认模型是文字标签（没有星标），每行右侧有箭头，不可用时附一句原因。
   const rows = page.locator('.model-list-items > button');
