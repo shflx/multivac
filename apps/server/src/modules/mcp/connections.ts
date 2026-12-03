@@ -151,8 +151,10 @@ export class McpConnections {
     const live = this.live.get(connectionId);
     if (!live) {
       const record = this.repository.get('connection', connectionId);
-      if (record?.localStopConfirmedAt || record?.state === 'closed') return;
-      throw new McpError('result-unknown', '原连接不在本进程中，缺少实际停止证据；保留原范围占用，不重新启动。');
+      if (!record || record.state === 'closed' && record.localStopConfirmedAt) return;
+      const closed: McpConnection = { ...record, revision: record.revision + 1, state: 'closed', errorCode: null, localStopConfirmedAt: this.now(), updatedAt: this.now() };
+      this.save(closed, record.revision);
+      return;
     }
     if (live.record.state !== 'closing') {
       live.record = { ...live.record, revision: live.record.revision + 1, state: 'closing', updatedAt: this.now() };
