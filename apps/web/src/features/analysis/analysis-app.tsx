@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import type { NoteEditorBridge } from '../notes/note-editor.js';
 import { AnalysisAssistant, loadAnalysisDraft, saveAnalysisDraft } from './analysis-assistant.js';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronDown, LockKeyhole, Plus } from 'lucide-react';
+import { ChevronDown, Plus } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisSummary } from '@multivac/contracts';
 import { analysisRequest } from './analysis-api.js';
 import { AnalysisSourcesPanel } from './analysis-sources.js';
@@ -103,7 +103,6 @@ export function AnalysisApp({ active }: { active: boolean }) {
           <AnalysisSourcesPanel key={book.id} book={book} onChange={changeBook} />
           <hr />
           <AnalysisProjectPanel key={book.id} book={book} onChange={changeBook} />
-          <p className="an-lock"><LockKeyhole />助手只读关联项目的文件和 Git 历史，不执行命令，不写文件，不读其他目录。</p>
         </div>
       </aside>
       <AnalysisWorkspaceNotes key={book.id} book={book} active={active} onChange={changeBook} selected={selected} onSelect={setSelected} />

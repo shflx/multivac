@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AnalysisTurn, CoordinatorRuntimeConfig, CoordinatorSessionBinding, WorkingDirectory } from '@multivac/contracts';
+import type { AnalysisToolStep, AnalysisTurn, CoordinatorAdapterEvent, CoordinatorRuntimeConfig, CoordinatorSessionBinding, WorkingDirectory } from '@multivac/contracts';
 import type { CoordinatorAdapter } from '../sessions/coordinator-adapter.js';
 import type { AnalysisProjects } from './analysis-projects.js';
 import type { AnalysisSources } from './analysis-sources.js';
@@ -10,10 +10,28 @@ import { AnalysisError, type AnalysisStore } from './analysis-store.js';
 import { AnalysisReadTrace, analysisTools } from './analysis-tools.js';
 
 interface Conversation { turns: AnalysisTurn[]; binding?: CoordinatorSessionBinding; profileId?: string }
-interface RunningTurn { controller: AbortController; done: Promise<void>; sessionId: string; prompting: boolean }
+interface RunningTurn {
+  controller: AbortController;
+  done: Promise<void>;
+  sessionId: string;
+  prompting: boolean;
+  trace: AnalysisReadTrace;
+  startedAt: string;
+  thinking: string;
+  streamingAnswer: string;
+  tools: AnalysisToolStep[];
+  unsubscribe?: () => void;
+}
+
+const MAX_LIVE_THINKING = 12_000;
+const MAX_SAVED_THINKING = 8_000;
+const MAX_LIVE_ANSWER = 95_000;
+const MAX_TOOL_STEPS = 60;
 
 export class AnalysisConversation {
   private readonly running = new Map<string, RunningTurn>();
+  private readonly subscribers = new Map<string, Set<() => void>>();
+  private readonly notifyTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private closing = false;
 
   constructor(private readonly options: {
@@ -22,6 +40,35 @@ export class AnalysisConversation {
     config(profileId?: string): Promise<CoordinatorRuntimeConfig>;
     models(): Promise<{ id: string; name: string }[]>;
   }) {}
+
+  subscribe(bookId: string, listener: () => void): () => void {
+    let group = this.subscribers.get(bookId);
+    if (!group) { group = new Set(); this.subscribers.set(bookId, group); }
+    group.add(listener);
+    return () => {
+      group?.delete(listener);
+      if (group && group.size === 0) this.subscribers.delete(bookId);
+    };
+  }
+
+  private notify(bookId: string, immediate = false) {
+    const group = this.subscribers.get(bookId);
+    if (!group || group.size === 0) return;
+    if (immediate) {
+      const pending = this.notifyTimers.get(bookId);
+      if (pending) { clearTimeout(pending); this.notifyTimers.delete(bookId); }
+      for (const listener of [...group]) { try { listener(); } catch { /* 忽略单个失效连接。 */ } }
+      return;
+    }
+    if (this.notifyTimers.has(bookId)) return;
+    const timer = setTimeout(() => {
+      this.notifyTimers.delete(bookId);
+      const current = this.subscribers.get(bookId);
+      if (!current) return;
+      for (const listener of [...current]) { try { listener(); } catch { /* 忽略单个失效连接。 */ } }
+    }, 80);
+    this.notifyTimers.set(bookId, timer);
+  }
 
   private state(bookId: string): Conversation {
     const row = this.options.store.db.prepare('SELECT data FROM conversation WHERE notebook_id=?').get(bookId);
@@ -36,7 +83,22 @@ export class AnalysisConversation {
 
   get(bookId: string) {
     const { turns, profileId } = this.state(bookId);
-    return { profileId, turns: this.running.has(bookId) ? turns : turns.map(turn => turn.status === 'running' ? { ...turn, status: 'interrupted' as const, reason: '服务或会话已中断。' } : turn) };
+    const active = this.running.get(bookId);
+    if (!active) {
+      return { profileId, turns: turns.map(turn => turn.status === 'running' ? { ...turn, status: 'interrupted' as const, reason: '服务或会话已中断。' } : turn) };
+    }
+    const reads = [...active.trace.reads];
+    return {
+      profileId,
+      turns: turns.map(turn => turn.status === 'running' ? {
+        ...turn,
+        reads,
+        startedAt: active.startedAt,
+        ...(active.thinking ? { thinking: active.thinking } : {}),
+        ...(active.streamingAnswer ? { streamingAnswer: active.streamingAnswer } : {}),
+        ...(active.tools.length ? { tools: active.tools.map(tool => ({ ...tool })) } : {}),
+      } : turn),
+    };
   }
 
   models() { return this.options.models(); }
@@ -55,27 +117,76 @@ export class AnalysisConversation {
     const quotedNote = typeof input.quoteNoteId === 'string' ? notes.get(bookId, input.quoteNoteId) : note;
     const quote = quotedNote && typeof input.quote === 'string' && input.quote.trim() && input.quote.length <= 16_000 ? { title: quotedNote.title, text: input.quote } : undefined;
     state.turns = this.get(bookId).turns;
-    const turn: AnalysisTurn = { id, question: input.question.trim(), status: 'running', reads: [], ...(quote ? { quote } : {}) };
+    const startedAt = new Date().toISOString();
+    const turn: AnalysisTurn = { id, question: input.question.trim(), status: 'running', reads: [], startedAt, ...(quote ? { quote } : {}) };
     state.turns.push(turn);
     if (profileId) state.profileId = profileId; else delete state.profileId;
     this.save(bookId, state);
 
-    const run: RunningTurn = { controller: new AbortController(), done: Promise.resolve(), sessionId: book.conversationId, prompting: false };
-    this.running.set(bookId, run);
     const trace = new AnalysisReadTrace();
+    const run: RunningTurn = {
+      controller: new AbortController(), done: Promise.resolve(), sessionId: book.conversationId,
+      prompting: false, trace, startedAt, thinking: '', streamingAnswer: '', tools: [],
+    };
+    this.running.set(bookId, run);
+    this.notify(bookId, true);
     run.done = this.execute(bookId, book, state, turn, run, trace, note && { title: note.title, body: noteBody ?? '' })
       .catch(error => {
         turn.status = run.controller.signal.aborted ? 'cancelled' : 'failed';
         turn.reason = run.controller.signal.aborted ? '已停止回答。' : (error as Error).message;
       }).finally(() => {
         try {
+          run.unsubscribe?.();
           this.options.adapter.disposeSession(run.sessionId);
           turn.reads = [...trace.reads];
+          turn.completedAt = new Date().toISOString();
+          if (run.tools.length) turn.tools = run.tools.map(tool => tool.status === 'running' ? { ...tool, status: 'failed' as const } : { ...tool });
+          if (run.thinking.trim()) turn.thinking = run.thinking.slice(0, MAX_SAVED_THINKING);
+          delete turn.streamingAnswer;
           this.save(bookId, state);
-        } finally { this.running.delete(bookId); }
+        } finally {
+          this.running.delete(bookId);
+          this.notify(bookId, true);
+        }
       });
     void run.done.catch(error => console.error('分析对话收尾失败。', error));
     return this.get(bookId);
+  }
+
+  private onAdapterEvent(bookId: string, run: RunningTurn, event: CoordinatorAdapterEvent) {
+    if (event.type === 'coordinator.message.started' && event.role === 'assistant') {
+      run.streamingAnswer = '';
+      this.notify(bookId);
+      return;
+    }
+    if (event.type === 'coordinator.message.delta') {
+      if (event.channel === 'thinking') {
+        if (run.thinking.length < MAX_LIVE_THINKING) run.thinking = (run.thinking + event.delta).slice(0, MAX_LIVE_THINKING);
+        this.notify(bookId);
+      } else if (event.channel === 'text') {
+        if (run.streamingAnswer.length < MAX_LIVE_ANSWER) run.streamingAnswer = (run.streamingAnswer + event.delta).slice(0, MAX_LIVE_ANSWER);
+        this.notify(bookId);
+      }
+      return;
+    }
+    if (event.type === 'coordinator.tool.started') {
+      if (run.tools.length < MAX_TOOL_STEPS) {
+        const existing = run.tools.find(item => item.toolCallId === event.toolCallId);
+        const summary = event.inputText.trim().slice(0, 160) || undefined;
+        if (existing) { existing.status = 'running'; if (summary) existing.summary = summary; }
+        else run.tools.push({ toolCallId: event.toolCallId, toolName: event.toolName, status: 'running', ...(summary ? { summary } : {}) });
+      }
+      this.notify(bookId, true);
+      return;
+    }
+    if (event.type === 'coordinator.tool.ended') {
+      const existing = run.tools.find(item => item.toolCallId === event.toolCallId);
+      const status = event.isError ? 'failed' as const : 'succeeded' as const;
+      const summary = event.result?.summary?.trim().slice(0, 160);
+      if (existing) { existing.status = status; if (summary) existing.summary = summary; }
+      else if (run.tools.length < MAX_TOOL_STEPS) run.tools.push({ toolCallId: event.toolCallId, toolName: event.toolName, status, ...(summary ? { summary } : {}) });
+      this.notify(bookId, true);
+    }
   }
 
   private async execute(bookId: string, book: ReturnType<AnalysisStore['get']>, state: Conversation, turn: AnalysisTurn, run: RunningTurn,
@@ -109,6 +220,8 @@ export class AnalysisConversation {
       if (!changed.ok) throw new AnalysisError(changed.error.message);
     }
     signal.throwIfAborted();
+    const subscribed = adapter.subscribe(run.sessionId, event => this.onAdapterEvent(bookId, run, event));
+    if (subscribed.ok) run.unsubscribe = subscribed.value;
     const imageSupported = adapter.supportsImageInput(run.sessionId);
     const content = JSON.stringify({
       question: turn.question, quote: turn.quote, note,
@@ -152,6 +265,8 @@ export class AnalysisConversation {
 
   close(): Promise<void> | undefined {
     this.closing = true;
+    for (const timer of this.notifyTimers.values()) clearTimeout(timer);
+    this.notifyTimers.clear();
     if (!this.running.size) return;
     const runs = [...this.running.entries()];
     return Promise.all(runs.map(async ([bookId, run]) => { await this.cancel(bookId); await run.done; })).then(() => {});

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Ellipsis, Plus, Upload, X } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisSource } from '@multivac/contracts';
+import { InfoTip } from '../../components/info-tip.js';
 import { analysisRequest } from './analysis-api.js';
 
 const tabs = [['upload', '上传文件'], ['paste', '粘贴文本'], ['web', '网页链接'], ['project', '从项目资料选择']] as const;
@@ -56,8 +57,7 @@ export function AnalysisSourcesPanel({ book, onChange }: { book: AnalysisNoteboo
   const ref = options?.projects.find(item => `${item.projectId}/${item.resourceId}` === project);
   const canAdd = mode === 'upload' ? Boolean(file) : mode === 'paste' ? Boolean(name.trim() && text.trim()) : mode === 'web' ? Boolean(options?.web && url.trim()) : Boolean(ref);
   return <>
-    <div className="an-section"><b>资料</b><span>{book.sourceCount}</span><button className="an-btn" disabled={busy} onClick={openAdd}><Plus />添加</button></div>
-    <p className="an-hint">勾选的资料作为本轮参考，助手按需读取。</p>
+    <div className="an-section"><b>资料</b><span>{book.sourceCount}</span><InfoTip label="资料参考说明">勾选的资料作为本轮参考，助手按需读取。</InfoTip><button className="an-btn" disabled={busy} onClick={openAdd}><Plus />添加</button></div>
     {book.sources.map(source => <div className={`an-source${source.checked ? '' : ' off'}`} key={source.id}>
       <input type="checkbox" aria-label={`参考 ${source.name}`} checked={source.checked} disabled={busy} onChange={event => run(() => analysisRequest(`${base}/${source.id}`, 'PUT', { checked: event.target.checked }))} />
       <span className={`an-type ${source.kind}`}>{labels[source.kind]}</span>

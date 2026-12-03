@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Folder, Plus, X } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisProject } from '@multivac/contracts';
+import { InfoTip } from '../../components/info-tip.js';
 import { analysisRequest } from './analysis-api.js';
 
 export function AnalysisProjectPanel({ book, onChange }: { book: AnalysisNotebook; onChange(book: AnalysisNotebook): void }) {
@@ -12,7 +13,7 @@ export function AnalysisProjectPanel({ book, onChange }: { book: AnalysisNoteboo
   useEffect(() => { void load().catch(reason => setError(reason.message)); }, [book.id]);
   const linked = book.projectIds.map(id => projects.find(project => project.id === id)).filter(project => project !== undefined);
   return <>
-    <div className="an-section"><b>关联项目</b><span>{book.projectCount}</span><button className="an-btn" onClick={() => { setError(''); setSelected(book.projectIds); void load().catch(reason => setError(reason.message)); }}><Plus />关联</button></div>
+    <div className="an-section"><b>关联项目</b><span>{book.projectCount}</span><InfoTip label="关联项目权限说明">助手只读关联项目的文件和 Git 历史，不执行命令，不写文件，不读其他目录。</InfoTip><button className="an-btn" onClick={() => { setError(''); setSelected(book.projectIds); void load().catch(reason => setError(reason.message)); }}><Plus />关联</button></div>
     {linked.map(project => <details className="an-project" key={project.id}>
       <summary><span className="an-project-icon">{project.name.slice(0, 1).toUpperCase()}</span><span><b>{project.name}</b><small>{projectMeta(project)}</small></span></summary>
       {project.directories.map(root => <div className="an-dir" key={root} title={root}><Folder /><code>{root}</code></div>)}

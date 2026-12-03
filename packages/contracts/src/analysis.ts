@@ -65,6 +65,13 @@ export function analysisEvidenceLabel(evidence: AnalysisEvidence, full = false):
     : `${evidence.path.split('/').at(-1)}:${evidence.line}`;
 }
 
+export interface AnalysisToolStep {
+  toolCallId: string;
+  toolName: string;
+  status: 'running' | 'succeeded' | 'failed';
+  summary?: string;
+}
+
 export interface AnalysisTurn {
   id: string;
   question: string;
@@ -73,6 +80,11 @@ export interface AnalysisTurn {
   answer?: string;
   reason?: string;
   reads: string[];
+  startedAt?: string;
+  completedAt?: string;
+  thinking?: string;
+  streamingAnswer?: string;
+  tools?: AnalysisToolStep[];
 }
 
 export const ANALYSIS_PROJECT_TOOLS = ['read_file', 'list_directory', 'search_files', 'read_git', 'read_project_resource'] as const;
