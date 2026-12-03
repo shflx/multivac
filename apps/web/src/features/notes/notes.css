@@ -249,7 +249,7 @@
 .markdown-body .note-code-card > pre { margin: 0; padding: 12px 14px; border: 0; border-radius: 0; background: transparent; }
 .note-image-placeholder { display: inline-block; padding: 2px 8px; border-radius: var(--r-sm); background: var(--surface-subtle); color: var(--muted); font-size: var(--t-sm); }
 .note-raw-markdown { color: var(--muted); white-space: pre-wrap; }
-.notes-app :is(.note-title, .note-rich-editor, .note-companion-composer textarea):focus-visible { outline: none; outline-offset: 0; box-shadow: none; }
+.notes-detail :is(.note-title, .note-rich-editor, .note-companion-composer textarea):focus-visible { outline: none; outline-offset: 0; box-shadow: none; }
 .note-editing-indicator { display: none; color: var(--muted); }
 .note-document:has(.note-rich-editor:focus) .note-editing-indicator { display: inline; }
 .note-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 8px 24px; border-top: 1px solid var(--line); background: var(--surface-subtle); color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }

@@ -58,7 +58,12 @@ test('分析本桌面流程保存资料、项目、回答、版本与独立导�
     await route.fulfill({ json: { turns } });
   });
   await page.getByRole('button', { name: '新建笔记', exact: true }).click();
+  const title = page.getByRole('textbox', { name: '笔记标题', exact: true });
+  await title.click();
+  await expect(title).toHaveCSS('outline-style', 'none');
   const body = page.getByRole('textbox', { name: '笔记正文', exact: true });
+  await body.click();
+  await expect(body).toHaveCSS('outline-style', 'none');
   await body.fill('笔记开头。笔记结尾。');
   await page.getByRole('textbox', { name: '向分析助手提问' }).fill('对照第 2 页与实现');
   await page.getByRole('button', { name: '发送问题' }).click();
