@@ -1,4 +1,5 @@
 import { Type } from 'typebox';
+import { MODEL_PROFILE_ID_MAX_LENGTH } from './model-settings.js';
 import { TerminalCommandPresetsSchema } from './terminal.js';
 
 /**
@@ -33,6 +34,17 @@ export const TempRetentionDaysSchema = Type.Union([
 /** 临时目录保留天数；null 为从不清理。 */
 export type TempRetentionDays = Type.Static<typeof TempRetentionDaysSchema>;
 
+/** 会话进展摘要所用的模型配置 profileId；null 表示跟随当前会话模型。 */
+export const SessionSummaryModelProfileIdSchema = Type.Union([
+  Type.String({
+    minLength: 1,
+    maxLength: MODEL_PROFILE_ID_MAX_LENGTH,
+    pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$',
+  }),
+  Type.Null(),
+]);
+export type SessionSummaryModelProfileId = Type.Static<typeof SessionSummaryModelProfileIdSchema>;
+
 export const PreferencesSchema = Type.Object(
   {
     /** 会话归档（或归入项目后留下的临时目录）之后，临时目录保留的天数；到期移到废纸篓。 */
@@ -44,6 +56,8 @@ export const PreferencesSchema = Type.Object(
     executionDiagnosticsEnabled: Type.Optional(Type.Boolean()),
     /** 顶栏每日一句；旧记录缺失时默认关闭。 */
     showDailyQuote: Type.Optional(Type.Boolean()),
+    /** 会话进展摘要所用的模型配置 ID；null 或缺失时跟随当前会话模型。 */
+    sessionSummaryModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
     /** 仅保存自定义命令预设，不保存终端输入或输出。 */
     terminalCommandPresets: Type.Optional(TerminalCommandPresetsSchema),
   },
@@ -51,7 +65,13 @@ export const PreferencesSchema = Type.Object(
 );
 export type Preferences = Type.Static<typeof PreferencesSchema>;
 
-export const DEFAULT_PREFERENCES: Preferences = { tempRetentionDays: DEFAULT_TEMP_RETENTION_DAYS, taskBudgetMillis: DEFAULT_TASK_BUDGET_MILLIS, executionDiagnosticsEnabled: true, showDailyQuote: false };
+export const DEFAULT_PREFERENCES: Preferences = {
+  tempRetentionDays: DEFAULT_TEMP_RETENTION_DAYS,
+  taskBudgetMillis: DEFAULT_TASK_BUDGET_MILLIS,
+  executionDiagnosticsEnabled: true,
+  showDailyQuote: false,
+  sessionSummaryModelProfileId: null,
+};
 
 /** 更新偏好：只改给出的字段，至少给出一项。 */
 export const UpdatePreferencesSchema = Type.Object(
@@ -61,6 +81,7 @@ export const UpdatePreferencesSchema = Type.Object(
     taskBudgetMillis: Type.Optional(TaskBudgetMillisSchema),
     executionDiagnosticsEnabled: Type.Optional(Type.Boolean()),
     showDailyQuote: Type.Optional(Type.Boolean()),
+    sessionSummaryModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
     terminalCommandPresets: Type.Optional(TerminalCommandPresetsSchema),
   },
   { additionalProperties: false, minProperties: 1 },

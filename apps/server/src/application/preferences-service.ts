@@ -3,8 +3,10 @@ import {
   DEFAULT_RECENT_DAYS,
   DEFAULT_TASK_BUDGET,
   RECENT_DAY_OPTIONS,
+  SessionSummaryModelProfileIdSchema,
   TaskBudgetMillisSchema,
   TerminalCommandPresetsSchema,
+  type SessionSummaryModelProfileId,
   type TerminalCommandPresets,
   TempRetentionDaysSchema,
   type Preferences,
@@ -26,6 +28,7 @@ const TEMP_RETENTION_KEY = 'tempRetentionDays';
 const TASK_BUDGET_MILLIS_KEY = 'taskBudgetMillis';
 const EXECUTION_DIAGNOSTICS_KEY = 'executionDiagnosticsEnabled';
 const DAILY_QUOTE_KEY = 'showDailyQuote';
+const SESSION_SUMMARY_MODEL_KEY = 'sessionSummaryModelProfileId';
 const TERMINAL_PRESETS_KEY = 'terminalCommandPresets';
 
 /**
@@ -39,9 +42,15 @@ export class PreferencesService {
 
   get(): Preferences {
     const days = this.repository.get('recentDays');
-    return { tempRetentionDays: this.tempRetentionDays(), recentDays: RECENT_DAY_OPTIONS.find((value) => value === days) ?? DEFAULT_RECENT_DAYS,
-      taskBudgetMillis: this.taskBudgetMillis(), executionDiagnosticsEnabled: this.executionDiagnosticsEnabled(), showDailyQuote: this.showDailyQuote(),
-      terminalCommandPresets: this.terminalCommandPresets() };
+    return {
+      tempRetentionDays: this.tempRetentionDays(),
+      recentDays: RECENT_DAY_OPTIONS.find((value) => value === days) ?? DEFAULT_RECENT_DAYS,
+      taskBudgetMillis: this.taskBudgetMillis(),
+      executionDiagnosticsEnabled: this.executionDiagnosticsEnabled(),
+      showDailyQuote: this.showDailyQuote(),
+      sessionSummaryModelProfileId: this.sessionSummaryModelProfileId(),
+      terminalCommandPresets: this.terminalCommandPresets(),
+    };
   }
 
   tempRetentionDays(): TempRetentionDays {
@@ -57,6 +66,14 @@ export class PreferencesService {
   showDailyQuote(): boolean {
     const stored = this.repository.get(DAILY_QUOTE_KEY);
     return typeof stored === 'boolean' ? stored : DEFAULT_PREFERENCES.showDailyQuote!;
+  }
+
+  /** 会话进展摘要所用的模型配置 ID；未配置或损坏时回退为 null（跟随当前会话模型）。 */
+  sessionSummaryModelProfileId(): SessionSummaryModelProfileId {
+    const stored = this.repository.get(SESSION_SUMMARY_MODEL_KEY);
+    return Check(SessionSummaryModelProfileIdSchema, stored)
+      ? stored
+      : DEFAULT_PREFERENCES.sessionSummaryModelProfileId!;
   }
 
   terminalCommandPresets(): TerminalCommandPresets {
@@ -90,6 +107,7 @@ export class PreferencesService {
     if (patch.taskBudgetMillis !== undefined) this.repository.set(TASK_BUDGET_MILLIS_KEY, patch.taskBudgetMillis);
     if (patch.executionDiagnosticsEnabled !== undefined) this.repository.set(EXECUTION_DIAGNOSTICS_KEY, patch.executionDiagnosticsEnabled);
     if (patch.showDailyQuote !== undefined) this.repository.set(DAILY_QUOTE_KEY, patch.showDailyQuote);
+    if (patch.sessionSummaryModelProfileId !== undefined) this.repository.set(SESSION_SUMMARY_MODEL_KEY, patch.sessionSummaryModelProfileId);
     if (patch.terminalCommandPresets !== undefined) this.repository.set(TERMINAL_PRESETS_KEY, patch.terminalCommandPresets);
     const preferences = this.get();
     for (const listener of this.listeners) listener(preferences);

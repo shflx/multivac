@@ -1,10 +1,21 @@
-import { AlertCircle, History, LoaderCircle, RefreshCw, Timer, Trash2 } from 'lucide-react';
+import { AlertCircle, History, LoaderCircle, RefreshCw, Sparkles, Timer, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { RECENT_DAY_OPTIONS, DEFAULT_RECENT_DAYS, DEFAULT_TASK_BUDGET_MILLIS, DEFAULT_PREFERENCES, type TempDirectoryUsage, type TempRetentionDays, type TaskBudgetMillis } from '@multivac/contracts';
+import {
+  RECENT_DAY_OPTIONS,
+  DEFAULT_RECENT_DAYS,
+  DEFAULT_TASK_BUDGET_MILLIS,
+  DEFAULT_PREFERENCES,
+  type ModelSettingsSnapshot,
+  type SessionSummaryModelProfileId,
+  type TempDirectoryUsage,
+  type TempRetentionDays,
+  type TaskBudgetMillis,
+} from '@multivac/contracts';
 import { usePreferences } from './use-preferences.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
 import { SettingsCard, SettingsRow } from '../../components/settings-card.js';
 import { NotePasswordCard } from '../notes/note-password-card.js';
+import { getModelSettings } from '../../data/model-settings-api.js';
 import { getPreferences, getTempDirectoryUsage, updatePreferences } from '../../data/preferences-api.js';
 import {
   formatBytes,
@@ -14,6 +25,8 @@ import {
 } from '../workspace/temp-retention.js';
 import { TaskFilter } from '../tasks/task-filter.js';
 import { TASK_BUDGET_MILLIS_CHOICES, taskBudgetDetails, taskBudgetHint, taskBudgetMillisFromOption } from '../tasks/task-budget.js';
+import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
+import { buildSessionSummaryModelView, sessionSummaryModelFromOption } from './session-summary-model.js';
 
 interface PreferencesPageProps {
   /** 页面可见；每次变为可见时重新读取偏好与临时目录占用。 */
@@ -36,16 +49,23 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [recentSaveError, setRecentSaveError] = useState('');
+  const [summaryModelSaveError, setSummaryModelSaveError] = useState('');
   const [budgetSaveError, setBudgetSaveError] = useState('');
   const [diagnosticsSaveError, setDiagnosticsSaveError] = useState('');
   const [quoteSaveError, setQuoteSaveError] = useState('');
-  const saved = useSavedFlash<'retention' | 'recent' | 'budget' | 'diagnostics' | 'quote'>();
+  const saved = useSavedFlash<'retention' | 'recent' | 'summaryModel' | 'budget' | 'diagnostics' | 'quote'>();
+  const [modelSnapshot, setModelSnapshot] = useState<ModelSettingsSnapshot | null>(null);
+  const [modelLoadError, setModelLoadError] = useState('');
+  const modelRequest = useRef(0);
   const [usage, setUsage] = useState<TempDirectoryUsage | null>(null);
   const [usageState, setUsageState] = useState<'idle' | 'measuring' | 'error'>('idle');
   const usageRequest = useRef(0);
   const retentionLabelId = useId();
   const retentionHintId = useId();
   const retentionErrorId = useId();
+  const summaryModelLabelId = useId();
+  const summaryModelHintId = useId();
+  const summaryModelErrorId = useId();
   const budgetLabelId = useId();
   const budgetHintId = useId();
   const budgetErrorId = useId();
@@ -55,6 +75,20 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
   const quoteLabelId = useId();
   const quoteHintId = useId();
   const quoteErrorId = useId();
+
+  /** 读取已配置的模型列表；只采用最近一次请求的结果，失败不阻塞其他偏好项。 */
+  const loadModels = useCallback(async () => {
+    const request = ++modelRequest.current;
+    try {
+      const snapshot = await getModelSettings();
+      if (request !== modelRequest.current) return;
+      setModelSnapshot(snapshot);
+      setModelLoadError('');
+    } catch (error) {
+      if (request !== modelRequest.current) return;
+      setModelLoadError(errorText(error, '模型列表读取失败，暂无法选择特定模型。'));
+    }
+  }, []);
 
   /** 统计临时目录占用；只采用最近一次请求的结果。 */
   const measure = useCallback(async () => {
@@ -74,20 +108,28 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     setLoadError('');
     setSaveError('');
     setRecentSaveError('');
+    setSummaryModelSaveError('');
     setBudgetSaveError('');
     setDiagnosticsSaveError('');
     setQuoteSaveError('');
     void measure();
+    void loadModels();
     try {
       setPreferences(await getPreferences());
     } catch (error) {
       setLoadError(errorText(error, '偏好读取失败。'));
     }
-  }, [measure]);
+  }, [loadModels, measure, setPreferences]);
 
   useEffect(() => {
     if (active) void load();
   }, [active, load]);
+
+  useWorkbenchEvents((event) => {
+    if (active && (event.type === 'model-selection.changed' || event.type === 'workbench.connected')) {
+      void loadModels();
+    }
+  });
 
   async function changeRetention(days: TempRetentionDays): Promise<void> {
     setSaving(true);
@@ -129,6 +171,19 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     } finally { setSaving(false); }
   }
 
+  async function changeSummaryModel(profileId: SessionSummaryModelProfileId): Promise<void> {
+    setSaving(true);
+    setSummaryModelSaveError('');
+    try {
+      setPreferences(await updatePreferences({ sessionSummaryModelProfileId: profileId }));
+      saved.flash('summaryModel');
+    } catch (error) {
+      setSummaryModelSaveError(errorText(error, '偏好保存失败，请重试。'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function changeDailyQuote(enabled: boolean): Promise<void> {
     setSaving(true); setQuoteSaveError('');
     try {
@@ -161,6 +216,12 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
       </div>
     );
   }
+
+  const summaryModelView = buildSessionSummaryModelView(
+    preferences.sessionSummaryModelProfileId ?? DEFAULT_PREFERENCES.sessionSummaryModelProfileId ?? null,
+    modelSnapshot,
+  );
+  const summaryModelMessage = summaryModelSaveError || summaryModelView.warning || modelLoadError;
 
   return (
     <div className="preferences-page" data-management-page="preferences">
@@ -196,6 +257,31 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
               catch (cause) { setRecentSaveError(errorText(cause, '偏好保存失败，请重试。')); }
               finally { setSaving(false); }
             }} />
+        </SettingsRow>
+        <SettingsRow
+          label="会话摘要模型"
+          labelId={summaryModelLabelId}
+          hint="用于生成会话进展摘要，建议选择速度快、成本低的模型。"
+          details="选择“跟随当前会话模型”或所选模型不可用时，会自动回退到当前会话所用的模型，不影响主对话。"
+          hintId={summaryModelHintId}
+          error={summaryModelMessage}
+          errorId={summaryModelErrorId}
+        >
+          <SavedMark saved={saved} target="summaryModel" />
+          <TaskFilter
+            label="会话摘要模型"
+            name="会话摘要模型"
+            icon={Sparkles}
+            appearance="field"
+            className="compact-select summary-model-select"
+            portal
+            disabled={saving || (!modelSnapshot && !modelLoadError)}
+            describedBy={summaryModelMessage ? `${summaryModelHintId} ${summaryModelErrorId}` : summaryModelHintId}
+            invalid={Boolean(summaryModelSaveError || summaryModelView.warning)}
+            value={summaryModelView.value}
+            options={summaryModelView.options}
+            onChange={(id) => void changeSummaryModel(sessionSummaryModelFromOption(id))}
+          />
         </SettingsRow>
         <SettingsRow
           label="临时目录清理"

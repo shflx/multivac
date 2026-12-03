@@ -14,7 +14,13 @@ import {
 const temp = { kind: 'session-temp', path: '/Users/me/Multivac/sessions/2026-09-28-调研-abcd1234' };
 
 test('偏好：临时目录保留 7 / 30 / 90 天或从不，默认 30 天；更新只接受已知字段且至少一项', () => {
-  assert.deepEqual(DEFAULT_PREFERENCES, { tempRetentionDays: 30, taskBudgetMillis: 6 * 3_600_000, executionDiagnosticsEnabled: true, showDailyQuote: false });
+  assert.deepEqual(DEFAULT_PREFERENCES, {
+    tempRetentionDays: 30,
+    taskBudgetMillis: 6 * 3_600_000,
+    executionDiagnosticsEnabled: true,
+    showDailyQuote: false,
+    sessionSummaryModelProfileId: null,
+  });
   for (const days of [7, 30, 90, null]) {
     assert.equal(Check(PreferencesSchema, { tempRetentionDays: days }), true);
     assert.equal(Check(UpdatePreferencesSchema, { tempRetentionDays: days }), true);
@@ -39,6 +45,17 @@ test('每日一句开关只接受布尔值，兼容未带该字段的旧偏好',
     assert.equal(Check(PreferencesSchema, { tempRetentionDays: 30, showDailyQuote: enabled }), true);
   }
   for (const value of ['true', 'false', 0, 1, null]) assert.equal(Check(UpdatePreferencesSchema, { showDailyQuote: value }), false);
+  assert.equal(Check(PreferencesSchema, { tempRetentionDays: 30 }), true);
+});
+
+test('会话摘要模型接受合法配置 ID 或 null，兼容未带该字段的旧偏好', () => {
+  for (const profileId of [null, 'fast-mini', 'openai.gpt-4.1:mini_1']) {
+    assert.equal(Check(UpdatePreferencesSchema, { sessionSummaryModelProfileId: profileId }), true);
+    assert.equal(Check(PreferencesSchema, { tempRetentionDays: 30, sessionSummaryModelProfileId: profileId }), true);
+  }
+  for (const invalid of ['', ' fast', '-bad', 'openai/gpt-4.1', 'a'.repeat(129), 123, true]) {
+    assert.equal(Check(UpdatePreferencesSchema, { sessionSummaryModelProfileId: invalid }), false);
+  }
   assert.equal(Check(PreferencesSchema, { tempRetentionDays: 30 }), true);
 });
 

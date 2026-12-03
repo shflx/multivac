@@ -3145,6 +3145,11 @@ svg {
   width: 160px;
 }
 
+/* 模型名与“跟随当前会话模型”比其他档位长，放宽以免默认值被截断。 */
+.settings-row-control .summary-model-select {
+  width: 200px;
+}
+
 .preference-switch {
   display: inline-flex;
   align-items: center;

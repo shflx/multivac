@@ -66,7 +66,7 @@ export function createPreferencesRequestHandler(options: PreferencesRoutesOption
       }
       const patch = await readJsonBody(request, PREFERENCES_BODY_LIMIT_BYTES);
       if (!Check(UpdatePreferencesSchema, patch)) {
-        writeError(response, 400, 'INVALID_REQUEST', '偏好请求体无效：临时目录保留时长只能是 7、30、90 天或从不（null），任务执行时长只能是 30 分钟、2、6 或 24 小时，执行诊断开关只能是布尔值。');
+        writeError(response, 400, 'INVALID_REQUEST', '偏好请求体无效：临时目录保留时长只能是 7、30、90 天或从不（null），任务执行时长只能是 30 分钟、2、6 或 24 小时，执行诊断开关只能是布尔值，会话摘要模型只能是有效的模型配置 ID 或跟随当前会话（null）。');
         return true;
       }
       const body: PreferencesResponse = { preferences: options.preferences.update(patch) };

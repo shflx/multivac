@@ -160,7 +160,7 @@ import {
 } from '../application/proposals/project-proposals.js';
 import { PreferencesService } from '../application/preferences-service.js';
 import { setImmediate as nextTick } from 'node:timers/promises';
-import { SessionProgress, sessionProgressLine } from '../application/session-progress.js';
+import { createSessionSummaryModelResolver, SessionProgress, sessionProgressLine } from '../application/session-progress.js';
 import { SessionTranscriptReader, SessionTranscriptUnavailableError } from '../application/session-transcripts.js';
 import { TerminalTranscriptReader } from '../application/terminal-transcripts.js';
 import { TempDirectoryRemovalPolicy } from '../application/temp-directory-removal.js';
@@ -721,6 +721,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return snapshot.ok ? snapshot.value : undefined;
     },
     changed: publishSessionProgress,
+    resolveSummaryModel: createSessionSummaryModelResolver(
+      () => preferencesService.sessionSummaryModelProfileId(),
+      (profileId, opts) => modelSettingsService.getModelProfileRuntimeConfig(profileId, opts),
+    ),
     ...(!options.coordinatorAdapter && harness.summarizeSessionProgress ? { summarize: harness.summarizeSessionProgress } : {}),
   });
   // Multivac 读取其他会话的最近内容：只读，打开中的读内存，未打开或已归档的读 Pi session 文件，不建立运行时。
