@@ -82,7 +82,7 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
 
   return <section className="projects-page mcp-page" data-management-page="skills" aria-label="MCP 服务与工具管理">
     {active && <ManagementPageActions>
-      <button type="button" className="secondary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加或导入 MCP</button>
+      <button type="button" className="secondary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加 MCP</button>
     </ManagementPageActions>}
     {error && <p role="alert" className="mcp-alert"><CircleAlert aria-hidden="true" /><span>{error}</span><button type="button" className="inline-link" disabled={disabled} onClick={() => void load()}>只读核对</button></p>}
     {!loaded ? <div className="management-page-state loading-reveal" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" /><p role="status">正在读取 MCP 服务…</p></div> :
@@ -131,7 +131,7 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
         })}
       </section> : detail ? <McpDetail key={detail.service.serviceId} detail={detail} refresh={load} onBusy={setDetailBusy} onDirty={setDetailDirty} {...(onOpenSession ? { onOpenSession } : {})} />
       : services.length ? <div className="management-page-state mcp-detail-state loading-reveal" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" /><p role="status">正在读取服务详情…</p></div>
-      : <div className="management-page-state mcp-detail-state"><Plug aria-hidden="true" /><h2>接入第一个 MCP 服务</h2><p>粘贴 Claude Code、Cursor 等使用的 mcpServers 配置，预览后登记。</p><button type="button" className="primary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加或导入 MCP</button></div>}
+      : <div className="management-page-state mcp-detail-state"><Plug aria-hidden="true" /><h2>接入第一个 MCP 服务</h2><p>粘贴 Claude Code、Cursor 等使用的 mcpServers 配置，预览后登记。</p><button type="button" className="primary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加 MCP</button></div>}
     </div>}
   </section>;
 }

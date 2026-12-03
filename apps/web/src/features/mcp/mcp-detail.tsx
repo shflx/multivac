@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronRight, CircleAlert, Globe, KeyRound, Link2, LoaderCircle, Plus, Power, Search, SquareTerminal, Trash2, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Globe, KeyRound, Link2, LoaderCircle, MessageSquare, Plus, Power, Search, ShieldCheck, SquareTerminal, Trash2, UserRound, X } from 'lucide-react';
 import { TaskFilter } from '../tasks/task-filter.js';
-import { GLOBAL_ASSISTANT_SESSION_ID, type McpAccount, type McpCall, type McpCallPolicy, type McpCatalog, type McpEffect, type McpConnectionPreview, type McpManagementDetail, type WorkspaceSession } from '@multivac/contracts';
+import { GLOBAL_ASSISTANT_SESSION_ID, type McpAccount, type McpCall, type McpCallPolicy, type McpCatalog, type McpConnectionPreview, type McpManagementDetail, type WorkspaceSession } from '@multivac/contracts';
 import { useConfirm } from '../../components/confirm-card.js';
 import { Disclosure } from '../../components/disclosure.js';
 import { DetailTabPanel, DetailTabs } from '../../components/detail-tabs.js';
@@ -9,7 +9,7 @@ import { InfoTip } from '../../components/info-tip.js';
 import { listWorkspaceSessions } from '../../data/workspace-api.js';
 import { McpAccountEditor } from './mcp-account.js';
 import { McpConfigCard } from './mcp-config-card.js';
-import { MCP_EFFECTS, MCP_EFFECT_LABELS, MCP_POLICY_LABELS, mcpApi, mcpErrorLabel, mcpCommand, mcpStateLabel, mcpTransportLabel } from './mcp-api.js';
+import { MCP_EFFECT_LABELS, MCP_POLICY_LABELS, mcpApi, mcpErrorLabel, mcpCommand, mcpStateLabel, mcpTransportLabel } from './mcp-api.js';
 import './mcp-session-tools.css';
 
 type McpTab = 'overview' | 'tools' | 'calls';
@@ -90,24 +90,26 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
     const closed = connection.state === 'closed';
     const failed = connection.state === 'failed';
     const unknownClose = closed && connection.errorCode === 'result-unknown';
+    const unconfirmedStop = !usable && !connection.localStopConfirmedAt && !closed;
     const dotTone = connection.state === 'connected' ? 'on' : failed ? 'warn' : 'off';
     const tagTone = connection.state === 'connected' && usable ? 'success' : closed ? 'muted' : 'warn';
+    const tagLabel = unconfirmedStop ? '未确认关闭' : failed ? '连接失败' : mcpStateLabel(connection.state);
     const accountLabel = showAccounts ? detail.accounts.find(value => value.accountId === connection.accountId)?.label : undefined;
+    const hideErrorCode = unknownClose || (unconfirmedStop && connection.errorCode === 'result-unknown');
     const subParts = [
       accountLabel,
       !closed && connection.state === 'connected' && !usable ? '目录不可用' : undefined,
-      connection.errorCode && !unknownClose ? mcpErrorLabel(connection.errorCode) : undefined,
+      connection.errorCode && !hideErrorCode ? mcpErrorLabel(connection.errorCode) : undefined,
     ].filter(Boolean);
+    const tagTitle = unconfirmedStop ? '上次关闭时未能确认进程已退出。' : unknownClose ? '本地连接已结束，远程会话状态未知。' : undefined;
     return <li key={connection.connectionId} className="mcp-row mcp-record">
       <span className={`mcp-status-dot ${dotTone}`} aria-hidden="true" />
       <span className="mcp-record-copy">
         <span className="mcp-record-head">
           <strong>{sessionTitle(connection.sessionId)}</strong>
-          <span className={`mcp-tag ${tagTone}`}>{mcpStateLabel(connection.state)}</span>
+          <span className={`mcp-tag ${tagTone}`} title={tagTitle}>{tagLabel}</span>
         </span>
         {subParts.length > 0 && <small>{subParts.join(' · ')}</small>}
-        {unknownClose && <small className="warn">本地连接已结束，远程会话状态未知。</small>}
-        {!usable && !connection.localStopConfirmedAt && !closed && <small className="warn">旧进程停止结果未知，已保留原占用。</small>}
       </span>
       <span className="mcp-record-actions">
         {connection.state === 'connected' && <button type="button" className="inline-link" disabled={disabled} onClick={() => void run(() => mcpApi('/refresh', { commandId: mcpCommand(), connectionId: connection.connectionId }))}>重新发现目录</button>}
@@ -117,6 +119,7 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
     </li>;
   };
   const toolCount = detail.catalogs.reduce((sum, value) => sum + value.catalog.tools.length, 0);
+  const hasResources = detail.catalogs.some(({ catalog }) => catalog.resources.length > 0 || catalog.resourceTemplates.length > 0);
   const matchesTool = (tool: { name: string; description?: string | undefined }) => !toolQuery.trim() || `${tool.name}\n${tool.description ?? ''}`.toLowerCase().includes(toolQuery.trim().toLowerCase());
   const status = service.removed ? { label: '已移除', tone: 'muted' } : service.enabled ? { label: '已启用', tone: 'success' } : { label: '已停用', tone: 'muted' };
   return <section className="session-detail project-detail mcp-detail-pane mcp-detail" aria-label={`MCP 服务 ${service.name}`}>
@@ -132,22 +135,33 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
         </div>}
       </div>
     </div>
-    <div className="mcp-service-settings">
-      <label>默认策略<select value={service.defaultPolicy} disabled={disabled} onChange={event => {
-        const policy = event.currentTarget.value as McpCallPolicy;
-        void run(() => mcpApi('/policy', { commandId: mcpCommand(), serviceId: service.serviceId, toolId: null, revision: service.policyRevision, policy }));
-      }}>{Object.entries(MCP_POLICY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      <label>默认账号<select value={service.defaultAccountId ?? ''} disabled={disabled || !readyAccounts.length} onChange={event => {
-        const accountId = event.currentTarget.value || null;
-        void run(() => mcpApi('/default-account', { commandId: mcpCommand(), serviceId: service.serviceId, revision: service.revision, accountId }));
-      }}>
-        <option value="">{readyAccounts.length === 1 ? `自动 · ${readyAccounts[0]!.label}` : readyAccounts.length ? '选择默认账号' : '没有就绪账号'}</option>
-        {service.defaultAccountId && !readyAccounts.some(account => account.accountId === service.defaultAccountId) && <option value={service.defaultAccountId} disabled>原账号不可用</option>}
-        {readyAccounts.map(account => <option key={account.accountId} value={account.accountId}>{account.label}</option>)}
-      </select></label>
-    </div>
+    {showAccounts && <div className="mcp-service-settings">
+      <div className="mcp-setting-field">
+        <span className="mcp-setting-label">默认账号</span>
+        <TaskFilter
+          label="默认账号"
+          name="默认账号"
+          icon={UserRound}
+          appearance="field"
+          className="compact-select"
+          portal
+          disabled={disabled || !readyAccounts.length}
+          value={service.defaultAccountId ?? ''}
+          options={[
+            { id: '', label: readyAccounts.length === 1 ? `自动 · ${readyAccounts[0]!.label}` : readyAccounts.length ? '选择默认账号' : '没有就绪账号' },
+            ...(service.defaultAccountId && !readyAccounts.some(account => account.accountId === service.defaultAccountId)
+              ? [{ id: service.defaultAccountId, label: '原账号不可用', disabled: true }] : []),
+            ...readyAccounts.map(account => ({ id: account.accountId, label: account.label })),
+          ]}
+          onChange={value => {
+            const accountId = value || null;
+            void run(() => mcpApi('/default-account', { commandId: mcpCommand(), serviceId: service.serviceId, revision: service.revision, accountId }));
+          }}
+        />
+      </div>
+    </div>}
     {readyAccounts.length > 1 && !detail.effectiveDefaultAccountId && <p className="section-hint">请选择默认账号，供未选择账号的会话使用。</p>}
-    {error && <p role="alert" className="mcp-alert"><CircleAlert aria-hidden="true" /><span>{error} 已保留输入；请核对最新状态。</span></p>}
+    {error && <p role="alert" className="mcp-alert"><CircleAlert aria-hidden="true" /><span>{error}</span><button type="button" className="mcp-probe-dismiss" aria-label="关闭提示" onClick={() => setError('')}><X aria-hidden="true" /></button></p>}
 
     {/* 概览按服务信息到运行状态排列：配置、账号、连接、会话规则；工具与调用记录各自一页。 */}
     <DetailTabs label="服务详情" value={tab} onChange={setTab} tabs={[{ id: 'overview', label: '概览' }, { id: 'tools', label: '工具', count: toolCount }, { id: 'calls', label: '调用记录', count: detail.calls.length }]} />
@@ -193,11 +207,25 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
           <span>{probeResult.text}</span>
           <button type="button" className="mcp-probe-dismiss" aria-label="关闭提示" onClick={() => setProbeResult(null)}><X aria-hidden="true" /></button>
         </p>}
-        {service.enabled && !service.removed && connectAccount && sessions.some(session => session.kind === 'work') && <div className="mcp-service-settings">
-          <label>资源读取会话<select disabled={working} value={resourceSessionId} onChange={event => setResourceSessionId(event.target.value)}>
-            <option value="">选择工作会话</option>
-            {sessions.filter(session => session.kind === 'work').map(session => <option key={session.sessionId} value={session.sessionId}>{session.title}</option>)}
-          </select></label>
+        {service.enabled && !service.removed && connectAccount && hasResources && sessions.some(session => session.kind === 'work') && <div className="mcp-service-settings mcp-resource-connect">
+          <div className="mcp-setting-field">
+            <span className="mcp-setting-label">资源读取会话</span>
+            <TaskFilter
+              label="资源读取会话"
+              name="资源读取会话"
+              icon={MessageSquare}
+              appearance="field"
+              className="compact-select"
+              portal
+              disabled={working}
+              value={resourceSessionId}
+              options={[
+                { id: '', label: '选择工作会话' },
+                ...sessions.filter(session => session.kind === 'work').map(session => ({ id: session.sessionId, label: session.title })),
+              ]}
+              onChange={setResourceSessionId}
+            />
+          </div>
           <button type="button" className="secondary-button compact" disabled={working || !resourceSessionId} onClick={() => void connectResources()}>连接以读取资源</button>
         </div>}
         {shownConnections.length > 0
@@ -210,11 +238,38 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
 
     <DetailTabPanel label="工具" hidden={tab !== 'tools'}>
       <McpSection title="工具与资源" info="工具可以沿用服务默认策略。只有询问策略会请求 Inbox 决定。效果提示只用于显示。"
-          action={toolCount > 8 && <label className="mcp-tool-search"><Search aria-hidden="true" /><input type="search" aria-label="筛选工具" placeholder="筛选工具" value={toolQuery} onChange={event => setToolQuery(event.target.value)} /></label>}>
+          action={<>
+            {toolCount > 8 && <label className="mcp-tool-search"><Search aria-hidden="true" /><input type="search" aria-label="筛选工具" placeholder="筛选工具" value={toolQuery} onChange={event => setToolQuery(event.target.value)} /></label>}
+            <div className="mcp-setting-field mcp-default-policy">
+              <span className="mcp-setting-label">默认策略</span>
+              <TaskFilter
+                label="默认策略"
+                name="默认策略"
+                icon={ShieldCheck}
+                appearance="field"
+                className="compact-select"
+                portal
+                disabled={disabled}
+                value={service.defaultPolicy}
+                options={Object.entries(MCP_POLICY_LABELS).map(([value, label]) => ({ id: value, label }))}
+                onChange={value => {
+                  const policy = value as McpCallPolicy;
+                  void run(() => mcpApi('/policy', { commandId: mcpCommand(), serviceId: service.serviceId, toolId: null, revision: service.policyRevision, policy }));
+                }}
+              />
+            </div>
+          </>}>
         {!detail.catalogs.length && <p className="mcp-empty-note">账号和服务就绪后自动发现工具。也可使用「测试连接」手动刷新。</p>}
         {detail.catalogs.map(({ catalog, current }) => {
+          const accountLabel = showAccounts ? detail.accounts.find(value => value.accountId === catalog.accountId)?.label : null;
           return <div key={catalog.catalogId} className="mcp-catalog">
-            <p className="mcp-meta">{showAccounts && <span>账号 {detail.accounts.find(value => value.accountId === catalog.accountId)?.label}</span>}<span className={current ? undefined : 'warn'}>{current ? '与当前配置匹配' : '旧目录，需重新测试或连接'}</span><span>{new Date(catalog.discoveredAt).toLocaleString('zh-CN', { hour12: false })}</span></p>
+            {(accountLabel || !current) && (
+              <p className="mcp-meta">
+                {accountLabel && <span>账号 {accountLabel}</span>}
+                {!current && <span className="warn">旧目录，需重新测试或连接</span>}
+                {!current && <span>{new Date(catalog.discoveredAt).toLocaleString('zh-CN', { hour12: false })}</span>}
+              </p>
+            )}
             <div className="mcp-tools">{catalog.tools.filter(matchesTool).map(tool => <McpToolRow key={`${catalog.catalogId}:${tool.toolId}`} detail={detail} catalogId={catalog.catalogId} toolId={tool.toolId} disabled={disabled} run={run} />)}{!catalog.tools.some(matchesTool) && <p className="mcp-empty-note">没有匹配的工具。</p>}</div>
             {(catalog.resources.length > 0 || catalog.resourceTemplates.length > 0) && <Disclosure summary="资源与模板" meta={`${catalog.resources.length} 个资源 · ${catalog.resourceTemplates.length} 个模板`} className="mcp-fold">
               <ul className="mcp-resources">{[...catalog.resources.map(value => ({ ...value, uri: value.uri })), ...catalog.resourceTemplates.map(value => ({ ...value, uri: value.uriTemplate }))].map((value, index) => <li key={index}><strong>{value.name}</strong><code>{value.uri}</code>{value.description && <small>{value.description}</small>}</li>)}</ul>
@@ -251,9 +306,7 @@ export function McpToolRow({ detail, catalogId, toolId, disabled, run }: { detai
   const tool = catalog.tools.find(value => value.toolId === toolId)!;
   const setting = detail.toolPolicies.find(value => value.toolId === toolId);
   const shownEffects = detail.toolEffects[toolId];
-  const [editedEffects, setEditedEffects] = useState<McpEffect[] | null>(null);
-  const effects = editedEffects ?? shownEffects ?? [];
-  const save = (patch: { policy?: McpCallPolicy | null; effects?: McpEffect[] | null }) => mcpApi('/policy', {
+  const save = (patch: { policy?: McpCallPolicy | null }) => mcpApi('/policy', {
     commandId: mcpCommand(), serviceId: detail.service.serviceId, toolId, revision: setting?.revision ?? 0, ...patch,
   });
 
@@ -262,13 +315,24 @@ export function McpToolRow({ detail, catalogId, toolId, disabled, run }: { detai
       <span className="mcp-tool-copy" title={tool.description}><strong>{tool.name}</strong>
         <small title="效果提示">{shownEffects?.map(effect => MCP_EFFECT_LABELS[effect]).join('、') || '无效果提示'}</small>
       </span>
-      <select aria-label={`${tool.name} 调用策略`} value={setting?.policy ?? ''} disabled={disabled} onChange={event => {
-        const policy = event.currentTarget.value as McpCallPolicy | '';
-        void run(() => save({ policy: policy || null }));
-      }}>
-        <option value="">沿用默认 · {MCP_POLICY_LABELS[detail.service.defaultPolicy]}</option>
-        {Object.entries(MCP_POLICY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select>
+      <TaskFilter
+        label={`${tool.name} 调用策略`}
+        name={`${tool.name} 调用策略`}
+        icon={ShieldCheck}
+        appearance="field"
+        className="compact-select"
+        portal
+        disabled={disabled}
+        value={setting?.policy ?? ''}
+        options={[
+          { id: '', label: `沿用默认 · ${MCP_POLICY_LABELS[detail.service.defaultPolicy]}` },
+          ...Object.entries(MCP_POLICY_LABELS).map(([value, label]) => ({ id: value, label })),
+        ]}
+        onChange={value => {
+          const policy = value as McpCallPolicy | '';
+          void run(() => save({ policy: policy || null }));
+        }}
+      />
     </div>
     <details className="mcp-tool-details">
       <summary><ChevronRight aria-hidden="true" />工具详情</summary>
@@ -278,12 +342,6 @@ export function McpToolRow({ detail, catalogId, toolId, disabled, run }: { detai
           <p className="mcp-meta"><span>参数 Schema</span><span>定义版本 <code>{tool.definitionVersion.slice(0, 12)}</code></span></p>
           <pre className="mcp-json">{JSON.stringify({ input: tool.inputSchema, ...(tool.outputSchema ? { output: tool.outputSchema } : {}), ...(Object.keys(tool.annotations).length ? { annotations: tool.annotations } : {}) }, null, 2)}</pre>
         </div>
-        <fieldset className="mcp-effects" disabled={disabled}>
-          <legend>效果提示</legend>
-          <div className="mcp-effect-options">{MCP_EFFECTS.map(effect => <label key={effect} className={effects.includes(effect) ? 'checked' : ''}><input type="checkbox" checked={effects.includes(effect)} onChange={event => setEditedEffects(event.target.checked ? [...effects, effect] : effects.filter(value => value !== effect))} />{MCP_EFFECT_LABELS[effect]}</label>)}</div>
-          <button type="button" className="secondary-button compact" disabled={!editedEffects} onClick={() => void run(async () => { await save({ effects }); setEditedEffects(null); })}>保存提示</button>
-          <button type="button" className="inline-link" onClick={() => void run(async () => { await save({ effects: null }); setEditedEffects(null); })}>使用服务注解</button>
-        </fieldset>
       </div>
     </details>
   </div>;

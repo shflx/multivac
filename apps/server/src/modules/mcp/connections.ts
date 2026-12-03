@@ -181,7 +181,7 @@ export class McpConnections {
     for (const [id, value] of this.attempts) if (value.serviceId === serviceId) ids.add(id);
     for (const value of this.unconfirmed()) if (value.serviceId === serviceId) ids.add(value.connectionId);
     const results = await Promise.allSettled([...ids].map(id => this.close(id)));
-    if (results.some(value => value.status === 'rejected')) throw new McpError('result-unknown', '服务已停用，但部分连接尚未证明停止，请核对原记录。');
+    if (results.some(value => value.status === 'rejected')) throw new McpError('result-unknown', '服务已停用，但部分旧连接未能确认关闭，可在「连接」中查看。');
   }
   active(sessionId: string): McpConnection[] { return [...this.live.values()].filter(live => live.record.sessionId === sessionId && live.record.state === 'connected').map(live => ({ ...live.record })); }
   sessions(): string[] { return [...new Set([...this.live.values()].map(value => value.record.sessionId).concat([...this.attempts.values()].map(value => value.sessionId), this.unconfirmed().map(value => value.sessionId)))]; }
