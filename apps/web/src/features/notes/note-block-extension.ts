@@ -174,26 +174,31 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
                     child.type.name !== 'noteImageUpload' && child.type.name !== 'hardBreak'));
                 let copying = false;
                 let timer: number | undefined;
+                const clearCopyFeedback = () => {
+                  window.clearTimeout(timer);
+                  feedback.textContent = '';
+                  delete feedback.dataset.state;
+                };
                 for (const [action, label] of actions) {
-                  const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+                  const button = document.createElement('button');
+                  button.type = 'button';
+                  button.textContent = label;
+                  button.dataset.action = action;
                   button.addEventListener('mousedown', event => event.preventDefault());
                   if (action === 'copy-rich' || action === 'copy-text') {
                     button.disabled = !hasContent;
                     button.addEventListener('click', async () => {
                       if (copying) return;
                       copying = true;
-                      window.clearTimeout(timer);
-                      feedback.textContent = '';
-                      feedback.textContent = await copyBlockContent(source(), block.index, action === 'copy-text', button);
+                      clearCopyFeedback();
+                      const result = await copyBlockContent(source(), block.index, action === 'copy-text', button);
+                      const ok = result === '已复制';
                       copying = false;
-                      if (!menu.open || !menu.isConnected) return;
-                      fitNotePopover(trigger, items);
-                      // 矮视口下菜单会限高滚动，反馈位于末尾，需滚入可见区。
-                      feedback.scrollIntoView({ block: 'nearest' });
-                      timer = window.setTimeout(() => {
-                        feedback.textContent = '';
-                        if (menu.open && menu.isConnected) fitNotePopover(trigger, items);
-                      }, 2000);
+                      menu.open = false;
+                      if (!chrome.isConnected) return;
+                      feedback.textContent = result;
+                      feedback.dataset.state = ok ? 'success' : 'error';
+                      timer = window.setTimeout(clearCopyFeedback, ok ? 1600 : 3000);
                     });
                   } else {
                     button.disabled = !view.editable || blocked() || (action === 'merge' || action === 'up') && block.index === 0 || action === 'down' && block.index === blocks.length - 1 || action === 'split' && (state.selection.from < block.from || state.selection.to > block.to || !state.selection.empty);
@@ -201,8 +206,12 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
                   }
                   items.append(button);
                 }
-                items.append(feedback);
-                menu.addEventListener('toggle', () => { if (menu.open) fitNotePopover(trigger, items); });
+                menu.addEventListener('toggle', () => {
+                  if (menu.open) {
+                    clearCopyFeedback();
+                    fitNotePopover(trigger, items);
+                  }
+                });
                 menu.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); menu.open = false; trigger.focus(); } });
                 const handle = document.createElement('button'); handle.type = 'button'; handle.className = 'note-block-drag'; handle.textContent = '⠿'; handle.setAttribute('aria-label', `拖动块 ${block.index + 1}`); handle.title = '拖动排序；也可用菜单上移、下移'; handle.draggable = true; handle.disabled = !view.editable || blocked();
                 handle.addEventListener('dragstart', event => drag.start(view, block.index, event));
@@ -210,7 +219,7 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
                 const fold = document.createElement('button'); fold.type = 'button'; fold.className = 'note-block-fold'; fold.textContent = folded ? '›' : '⌄'; fold.setAttribute('aria-label', `${folded ? '展开' : '折叠'}块 ${block.index + 1}`); fold.setAttribute('aria-expanded', String(!folded)); fold.title = folded ? '展开块' : '折叠块'; fold.disabled = !block.nodes.length;
                 fold.addEventListener('mousedown', event => event.preventDefault());
                 fold.addEventListener('click', () => { view.dispatch(view.state.tr.setMeta('note-block-fold', preview.key).setMeta('addToHistory', false)); });
-                menu.append(trigger, items); chrome.append(handle, fold, menu); return chrome;
+                menu.append(trigger, items); chrome.append(handle, fold, feedback, menu); return chrome;
               }, { side: -1, stopEvent: stopBlockControlEvent }));
               if (block.index < blocks.length - 1) decorations.push(Decoration.widget(block.to, view => {
                 const gap = document.createElement('span'); gap.className = 'note-block-insert'; gap.contentEditable = 'false';

@@ -441,15 +441,24 @@
 .note-rich-editor:has(.note-block-node)::before, .note-rich-editor:has(.note-block-node)::after { display: none; }
 
 .note-block-chrome { display: block; height: 0; position: relative; z-index: 2; white-space: normal; user-select: none; }
+.note-block-chrome:has(.note-block-menu[open]) { z-index: 20; }
 .note-block-menu { position: absolute; top: 10px; right: 10px; font-size: 13px; line-height: 1.4; }
 .note-block-menu > summary { width: 26px; height: 26px; display: grid; place-items: center; list-style: none; border-radius: 6px; cursor: pointer; color: var(--muted); background: var(--surface); opacity: 0; }
 .note-block-menu > summary::-webkit-details-marker { display: none; }
 .note-block-chrome:has(+ .note-block-node:hover) summary, .note-block-chrome:has(+ .note-block-focused) summary, .note-block-chrome:hover summary, .note-block-chrome:focus-within summary, .note-block-menu[open] summary { opacity: 1; }
-.note-block-menu-items { display: flex; flex-direction: column; position: absolute; top: 30px; right: 0; width: 180px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 12%); }
-.note-block-menu-items button { padding: 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.note-block-menu-items { display: flex; flex-direction: column; gap: 1px; position: absolute; top: 30px; right: 0; width: 184px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-menu); }
+.note-block-menu-items button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; font: inherit; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
 .note-block-menu-items button:hover { background: var(--surface-subtle); }
 .note-block-menu-items button:disabled { opacity: .4; cursor: default; }
-.note-block-copy-status:not(:empty) { padding: 6px 8px; color: var(--muted); }
+.note-block-menu-items button[data-action='copy-rich'],
+.note-block-menu-items button[data-action='delete'] { position: relative; margin-top: 7px; }
+.note-block-menu-items button[data-action='copy-rich']::before,
+.note-block-menu-items button[data-action='delete']::before { content: ''; position: absolute; top: -4px; left: 6px; right: 6px; height: 1px; background: var(--line); pointer-events: none; }
+.note-block-menu-items button[data-action='delete']:not(:disabled):hover { background: var(--danger-soft); color: var(--danger); }
+.note-block-copy-status:not(:empty) { position: absolute; top: 10px; right: 42px; z-index: 12; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-subtle); color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 6%); pointer-events: none; animation: toolbar-pop 140ms ease-out; }
+.note-block-copy-status[data-state='success']:not(:empty)::before { content: '✓'; font-size: 11px; font-weight: 700; }
+.note-block-copy-status[data-state='error']:not(:empty) { border: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--danger); box-shadow: 0 4px 12px rgb(0 0 0 / 8%); }
+.note-block-copy-status[data-state='error']:not(:empty)::before { content: '!'; font-size: 11px; font-weight: 700; }
 .note-block-insert { display: block; height: 0; position: relative; text-align: center; user-select: none; }
 .note-block-insert button { position: absolute; top: 0; left: 50%; transform: translateX(-50%); height: 22px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface); color: var(--muted); font-size: 12px; white-space: nowrap; opacity: 0; cursor: pointer; z-index: 1; }
 .note-block-insert:hover button, .note-block-insert:focus-within button, .note-block-insert button:hover { opacity: 1; }

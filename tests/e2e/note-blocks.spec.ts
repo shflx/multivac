@@ -112,8 +112,8 @@ test('折叠块可复制 Markdown、富文本或纯文字，粘贴到另一篇�
   await current(page).getByRole('button', { name: '分块模式' }).click();
   await current(page).getByRole('button', { name: '折叠块 2', exact: true }).click();
   await menu(page, 1, '复制内容');
-  const opened = current(page).locator('.note-block-menu[open]');
-  await expect(opened.getByRole('status')).toHaveText('已复制');
+  await expect(current(page).locator('.note-block-menu[open]')).toHaveCount(0);
+  await expect(current(page).locator('.note-block-chrome').nth(1).getByRole('status')).toHaveText('已复制');
   const readClipboard = () => page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     return {
@@ -124,11 +124,13 @@ test('折叠块可复制 Markdown、富文本或纯文字，粘贴到另一篇�
   const rich = await readClipboard();
   expect(rich.text).toBe(block);
   expect(rich.html).toMatch(/<h1>标题<\/h1>[\s\S]*<strong>重点<\/strong>[\s\S]*<ul>[\s\S]*<li><p>第一项<\/p><\/li>/);
-  await opened.getByRole('button', { name: '复制为纯文本', exact: true }).click();
-  await expect(opened.getByRole('status')).toHaveText('已复制');
+  await menu(page, 1, '复制为纯文本');
+  await expect(current(page).locator('.note-block-menu[open]')).toHaveCount(0);
+  await expect(current(page).locator('.note-block-chrome').nth(1).getByRole('status')).toHaveText('已复制');
   expect(await readClipboard()).toEqual({ text: '标题\n\n重点\n换行\n\n第一项\n\n第二项', html: null });
-  await opened.getByRole('button', { name: '复制内容', exact: true }).click();
-  await expect(opened.getByRole('status')).toHaveText('已复制');
+  await menu(page, 1, '复制内容');
+  await expect(current(page).locator('.note-block-menu[open]')).toHaveCount(0);
+  await expect(current(page).locator('.note-block-chrome').nth(1).getByRole('status')).toHaveText('已复制');
   await expect(current(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
   await expect(current(page).getByRole('button', { name: '撤销正文修改', exact: true })).toBeDisabled();
   await expect(current(page).locator('.note-block-folded')).toHaveCount(1);
@@ -153,7 +155,8 @@ test('Clipboard API 不可用时通过选区复制写入纯文本和富文本', 
   expect(await page.evaluate(() => navigator.clipboard)).toBeUndefined();
   await current(page).getByRole('button', { name: '分块模式' }).click();
   await menu(page, 0, '复制内容');
-  await expect(current(page).locator('.note-block-menu[open]').getByRole('status')).toHaveText('已复制');
+  await expect(current(page).locator('.note-block-menu[open]')).toHaveCount(0);
+  await expect(current(page).locator('.note-block-chrome').nth(0).getByRole('status')).toHaveText('已复制');
   await page.evaluate(() => {
     const field = document.createElement('textarea');
     field.setAttribute('aria-label', '剪贴板验证');
