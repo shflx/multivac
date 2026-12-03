@@ -136,9 +136,10 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   }, [receipt]);
   const position = item ? list.findIndex(value => value.id === item.id) : -1;
   return <div className={`inbox-view${compact ? ' compact' : ''}${mobile ? ' mobile' : ''}`}>
-    {compact && <header className="inbox-header">
+    {compact && <header className={`inbox-header${mobile && !detailOpen ? ' mobile-list-header' : ''}`}>
       {detailOpen && <button className="icon-button" aria-label="返回 Inbox 列表" onClick={returnToList}><ArrowLeft /></button>}
-      <h2>Inbox</h2><span>{state.pendingCount} 项待处理</span>
+      {mobile && !detailOpen ? <h1 className="inbox-mobile-heading">Inbox</h1> : <h2>Inbox</h2>}
+      <span className={mobile && !detailOpen ? 'inbox-mobile-badge' : undefined}>{state.pendingCount} 项待处理</span>
       {onExpand && <button className="icon-button" aria-label="展开到管理" onClick={onExpand}><Maximize2 /></button>}
       {!mobile && <button className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>}
     </header>}
@@ -149,10 +150,26 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
       <section className="inbox-list" aria-label="待处理事项" hidden={compact && detailOpen}>
         <div ref={listRef} className="inbox-list-scroll" onScroll={event => { if (active && (!compact || !detailOpen)) scroll.current.list = event.currentTarget.scrollTop; }}>
           {list.map(value => {
-            const impactText = value.status === 'unknown' || (mobile && state.uncertainDecisions.has(value.id))
-              ? '结果待核对'
-              : value.blocksWork ? '等待决定' : '';
-            return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} aria-expanded={mobile ? detailOpen && value.id === item?.id : undefined} onClick={() => { if (mobile) setReceipt(''); select(value.id); }}>
+            const uncertain = value.status === 'unknown' || (mobile && state.uncertainDecisions.has(value.id));
+            const impactText = uncertain ? '结果待核对' : value.blocksWork ? '等待决定' : '';
+            if (mobile) {
+              return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} aria-expanded={detailOpen && value.id === item?.id} onClick={() => { setReceipt(''); select(value.id); }}>
+                <span className="inbox-mobile-top">
+                  <span className={`inbox-mobile-kind${value.blocksWork ? ' blocking' : ''}`}>
+                    <span className="inbox-mobile-kind-dot" aria-hidden="true" />
+                    {INBOX_LABELS[value.kind]}
+                    {uncertain && <em className="inbox-mobile-uncertain"> · 结果待核对</em>}
+                  </span>
+                  <time dateTime={value.createdAt} title={new Date(value.createdAt).toLocaleString()}>{age(value.createdAt)}</time>
+                </span>
+                <span className="inbox-item-title"><strong>{formatInboxTitle(value)}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
+                <span className="inbox-mobile-footer">
+                  <SourceLabel className="inbox-source" name={source.name(value)} />
+                  <ChevronRight className="inbox-mobile-chevron" aria-hidden="true" />
+                </span>
+              </button>;
+            }
+            return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} onClick={() => select(value.id)}>
               <span className="inbox-item-title"><strong>{formatInboxTitle(value)}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
               <SourceLabel className="inbox-source" name={source.name(value)} />
               <span className="inbox-meta">

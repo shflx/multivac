@@ -71,7 +71,8 @@ test('Inbox 抽屉共享持久草稿、保留待处理计数，窄屏回应后�
   expect(updated.task.pauseSource).toBe('user'); expect(updated.task.currentRunId).toBe(null);
   await mobileNavigation.getByRole('button', { name: '对话', exact: true }).click();
   await mobileNavigation.getByRole('button', { name: 'Inbox', exact: true }).click();
-  await expect(mobileInbox.getByRole('button', { name: /^采用哪份资料？/u })).toHaveCount(0);
+  // 手机列表项先显示类型与时间，按标题文字定位。
+  await expect(mobileInbox.locator('.inbox-item').filter({ hasText: '采用哪份资料？' })).toHaveCount(0);
 });
 
 test('Inbox 验收绑定工作会话完成说明并保留修改回执', async ({ page, request }) => {
@@ -191,7 +192,7 @@ test('Inbox 长正文独立滚动，展开保留草稿，处理后自动顺延',
   await page.goto('/');
   await page.getByRole('button', { name: 'Inbox 2', exact: true }).click();
   const mobile = page.getByRole('region', { name: 'Inbox', exact: true });
-  await mobile.getByRole('button', { name: /^核对资料引用范围/u }).click();
+  await mobile.locator('.inbox-item').filter({ hasText: firstTitle }).click();
   const detail = mobile.getByRole('region', { name: '请求详情' });
   const submit = detail.getByRole('button', { name: '提交回应', exact: true });
   await expect(submit).toBeDisabled();
