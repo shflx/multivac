@@ -1,18 +1,25 @@
-/* ---------- 管理 · 设置 · 能力：通栏顶条 + 全高贴边分栏 ---------- */
+/* ---------- 管理 · 设置 · 能力：左栏内置切换器 + 全高贴边分栏 ---------- */
 .capabilities-page { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .capabilities-page > div { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .capabilities-page > [hidden] { display: none; }
 .capabilities-page .projects-page { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: 0; }
-.capabilities-page .web-settings-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 32px 40px; }
+.capabilities-page .web-settings-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 36px 40px; }
 .capability-tabs { margin: 0; }
-.segmented.capability-tabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px; font-size: var(--t-sm); }
-.segmented.capability-tabs button svg { width: 14px; height: 14px; }
+.segmented.capability-rail-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; margin-bottom: 10px; }
+.segmented.capability-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 28px; padding: 0 6px; font-size: var(--t-xs); white-space: nowrap; }
+.segmented.capability-tabs button svg { width: 13px; height: 13px; flex: 0 0 auto; }
 
 .mcp-page { container-type: inline-size; min-width: 0; }
 
 /* 选择器多带一层 .projects-layout，确保不受 base.css 中列表样式加载顺序的影响。 */
 .mcp-page > .projects-layout.mcp-layout { flex: 1; grid-template-columns: minmax(236px, 276px) minmax(0, 1fr); gap: 0; min-height: 0; overflow: hidden; border: 0; background: var(--surface); }
-.mcp-page .project-list-pane { min-height: 0; padding: 14px 10px 24px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: var(--surface-subtle); overflow-y: auto; overscroll-behavior: contain; }
+.mcp-page .project-list-pane { min-height: 0; padding: 12px 10px 24px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: var(--surface-subtle); overflow-y: auto; overscroll-behavior: contain; }
+.mcp-list-add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 34px; margin-bottom: 10px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--muted); font: inherit; font-size: var(--t-xs); font-weight: 550; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
+.mcp-list-add svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.mcp-list-add:hover:not(:disabled),
+.mcp-list-add.active { border-color: var(--line-strong); color: var(--ink); }
+.mcp-list-add.active { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.mcp-list-add:disabled { opacity: 0.45; cursor: default; }
 .mcp-page .projects-layout .project-list { display: grid; align-content: start; gap: 4px; max-height: none; border: 0; }
 
 .mcp-page .projects-layout .project-list button {
@@ -362,13 +369,15 @@
 .mcp-preview > .section-hint { margin: 12px 0; }
 
 /* 行列表：账号、连接、调用共用，每行“图标 · 名称 · 说明 · 状态/操作”，细线分行。 */
-.mcp-rows { display: grid; margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
-.mcp-row { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.mcp-rows { display: grid; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); list-style: none; overflow: hidden; }
+.mcp-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.mcp-row:last-child { border-bottom: 0; }
 .mcp-row > svg { flex-shrink: 0; width: 15px; height: 15px; color: var(--muted); }
 .mcp-row > span:not(.mcp-tag):not(.mcp-status-dot):not(.mcp-record-copy):not(.mcp-record-actions):not(.mcp-account-ready) { flex: 1; min-width: 0; font-size: var(--t-sm); }
 .mcp-row > small { color: var(--faint); font-size: var(--t-xs); white-space: nowrap; }
 
-.mcp-account-row { width: 100%; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.mcp-account-row { width: 100%; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.mcp-account-row:last-child { border-bottom: 0; }
 .mcp-account-main { display: inline-flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
 .mcp-account-name { font-size: var(--t-sm); }
 .mcp-account-main small { color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
@@ -382,9 +391,9 @@
 .mcp-page .mcp-add-row .compact-select { flex: 0 0 160px; width: 160px; }
 .mcp-page .mcp-add-row .compact-select .task-filter-trigger { height: 32px; }
 
-.mcp-record { align-items: flex-start; padding: 10px 0; }
-.mcp-record > .mcp-status-dot { margin-top: 7px; }
-.mcp-record > .mcp-tag { margin-top: 2px; }
+.mcp-record { align-items: center; padding: 11px 14px; }
+.mcp-record > .mcp-status-dot { margin-top: 0; }
+.mcp-record > .mcp-tag { margin-top: 0; }
 .mcp-record-copy { display: grid; flex: 1; gap: 3px; min-width: 0; }
 .mcp-record-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mcp-record-copy strong { font-size: var(--t-sm); font-weight: 550; }
@@ -392,6 +401,10 @@
 .mcp-record-copy small.warn { color: var(--warn); }
 .mcp-record-actions { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 4px 12px; }
 .mcp-record-actions .inline-link { font-size: var(--t-xs); }
+.mcp-call-result { margin-top: 12px; }
+.mcp-call-result-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.mcp-call-result-head .mcp-meta { margin: 0; }
+.mcp-call-result .mcp-json { margin: 0; }
 
 .mcp-connect { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .mcp-connect > .primary-button { height: 38px; }

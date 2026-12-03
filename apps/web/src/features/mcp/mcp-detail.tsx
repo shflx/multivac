@@ -78,8 +78,8 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
   const sessionTitle = (id: string) => id === GLOBAL_ASSISTANT_SESSION_ID ? 'Multivac 对话' : sessions.find(value => value.sessionId === id)?.title ?? '工作会话';
   const authLabel = (value: McpAccount['auth']) => value === 'none' ? '无需认证' : value === 'oauth' ? 'OAuth' : service.transport.kind === 'stdio' ? '私有环境变量' : 'Bearer 令牌';
   const TransportIcon = service.transport.kind === 'stdio' ? SquareTerminal : Globe;
-  // 仅展示未关闭的连接，以及远程关闭结果未知的异常记录；正常已关闭的历史连接不占屏。
-  const shownConnections = detail.connections.filter(value => value.connection.state !== 'closed' || value.connection.errorCode === 'result-unknown');
+  // 仅展示当前未关闭的会话连接；已关闭的历史连接不占屏。
+  const shownConnections = detail.connections.filter(value => value.connection.state !== 'closed');
   // 无私有环境变量的本地 stdio 服务，若仅有默认“无需认证且就绪”占位账号，则不展示账号分区。
   const showAccounts = !(service.transport.kind === 'stdio'
     && service.transport.environmentKeys.length === 0
@@ -281,12 +281,24 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
 
     <DetailTabPanel label="调用记录" hidden={tab !== 'calls'}>
       <McpSection title="最近调用">
-        {detail.calls.length ? <ul className="mcp-rows mcp-records">{detail.calls.map(value => <li key={value.callId} className="mcp-row mcp-record">
-          <span className={`mcp-tag ${value.state === 'succeeded' ? 'success' : ['failed', 'unknown'].includes(value.state) ? 'warn' : 'muted'}`}>{mcpStateLabel(value.state)}</span>
-          <span className="mcp-record-copy"><small>{sessionTitle(value.identity.sessionId)}{value.errorCode ? ` · ${mcpErrorLabel(value.errorCode)}` : ''}</small></span>
-          <span className="mcp-record-actions"><button type="button" className="inline-link" disabled={working} onClick={() => void run(async () => setCall(await mcpApi(`/call?callId=${value.callId}`)))}>查看结果</button></span>
-        </li>)}</ul> : <p className="mcp-empty-note">还没有调用记录。</p>}
-        {call && <div className="mcp-card"><p className="mcp-meta"><span>调用 {call.callId.slice(0, 8)}</span><span>{mcpStateLabel(call.state)}</span></p><pre className="mcp-json">{call.resultText ?? '没有已核对的结果正文。'}</pre><button type="button" className="inline-link" onClick={() => setCall(null)}>关闭结果</button></div>}
+        {detail.calls.length ? <ul className="mcp-rows mcp-records">{detail.calls.map(value => {
+          const opened = call?.callId === value.callId;
+          return <li key={value.callId} className="mcp-row mcp-record">
+            <span className={`mcp-tag ${value.state === 'succeeded' ? 'success' : ['failed', 'unknown'].includes(value.state) ? 'warn' : 'muted'}`}>{mcpStateLabel(value.state)}</span>
+            <span className="mcp-record-copy"><small>{sessionTitle(value.identity.sessionId)}{value.errorCode ? ` · ${mcpErrorLabel(value.errorCode)}` : ''}</small></span>
+            <span className="mcp-record-actions">
+              <button type="button" className="inline-link" disabled={working} onClick={() => opened ? setCall(null) : void run(async () => setCall(await mcpApi(`/call?callId=${value.callId}`)))}>
+                {opened ? '收起结果' : '查看结果'}
+              </button>
+            </span>
+          </li>;
+        })}</ul> : <p className="mcp-empty-note">还没有调用记录。</p>}
+        {call && <div className="mcp-card mcp-call-result">
+          <div className="mcp-call-result-head">
+            <p className="mcp-meta"><span>调用 {call.callId.slice(0, 8)}</span><span>{mcpStateLabel(call.state)}</span></p>
+          </div>
+          <pre className="mcp-json">{call.resultText ?? '没有已核对的结果正文。'}</pre>
+        </div>}
       </McpSection>
     </DetailTabPanel>
   </section>;

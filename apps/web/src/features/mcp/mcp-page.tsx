@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, FileJson, Globe, LoaderCircle, Plug, Plus, SquareTerminal } from 'lucide-react';
 import { splitMcpClientConfig, type McpImportPreview, type McpManagementDetail, type McpService, type McpStaticCredentials } from '@multivac/contracts';
-import { ManagementPageActions } from '../../app/management-layout.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { McpDetail } from './mcp-detail.js';
@@ -10,8 +9,8 @@ import { MCP_LOCAL_PROCESS_NOTICE, listMcpServices, mcpApi, mcpCommand, mcpTrans
 import { McpTransportFacts } from './mcp-transport.js';
 import './mcp.css';
 
-export interface McpPageProps { active: boolean; onDirtyChange: (value: boolean) => void; onBusyChange: (value: boolean) => void; discardSignal: number; onOpenSession?: (id: string) => void }
-export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, onOpenSession }: McpPageProps) {
+export interface McpPageProps { active: boolean; onDirtyChange: (value: boolean) => void; onBusyChange: (value: boolean) => void; discardSignal: number; onOpenSession?: (id: string) => void; railHeader?: ReactNode }
+export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, onOpenSession, railHeader }: McpPageProps) {
   const confirm = useConfirm();
   const [services, setServices] = useState<McpService[]>([]), [selected, setSelected] = useState(''), [detail, setDetail] = useState<McpManagementDetail | null>(null);
   const [loaded, setLoaded] = useState(false), [busy, setBusy] = useState(false), [detailBusy, setDetailBusy] = useState(false), [detailDirty, setDetailDirty] = useState(false), [error, setError] = useState('');
@@ -81,13 +80,15 @@ export function McpPage({ active, onDirtyChange, onBusyChange, discardSignal, on
   }, [active, loaded, selected, importing, services]);
 
   return <section className="projects-page mcp-page" data-management-page="skills" aria-label="MCP 服务与工具管理">
-    {active && <ManagementPageActions>
-      <button type="button" className="secondary-button" disabled={disabled} onClick={() => void startImport()}><Plus aria-hidden="true" />添加 MCP</button>
-    </ManagementPageActions>}
     {error && <p role="alert" className="mcp-alert"><CircleAlert aria-hidden="true" /><span>{error}</span><button type="button" className="inline-link" disabled={disabled} onClick={() => void load()}>只读核对</button></p>}
     {!loaded ? <div className="management-page-state loading-reveal" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" /><p role="status">正在读取 MCP 服务…</p></div> :
     <div className="sessions-layout projects-layout mcp-layout">
       <div className="project-list-pane">
+        {railHeader}
+        <button type="button" className={`mcp-list-add${importing ? ' active' : ''}`} disabled={disabled} onClick={() => void startImport()}>
+          <Plus aria-hidden="true" />
+          <span>添加 MCP</span>
+        </button>
         {services.length ? <div className="session-list project-list" role="list" aria-label="已登记 MCP 服务">{services.map(service => {
           const current = service.serviceId === selected && !importing;
           const TransportIcon = service.transport.kind === 'stdio' ? SquareTerminal : Globe;

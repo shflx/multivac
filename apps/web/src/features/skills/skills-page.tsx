@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
 import {
   CircleAlert,
   Download,
@@ -34,7 +34,6 @@ import {
   type SkillUseView,
   type Workspace,
 } from '@multivac/contracts';
-import { ManagementPageActions } from '../../app/management-layout.js';
 import { ConfirmCard, useConfirm } from '../../components/confirm-card.js';
 import { listWorkspaces } from '../../data/workspace-api.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -49,6 +48,8 @@ interface Props {
   discardSignal: number;
   /** 从使用记录打开对应会话；未提供时只展示会话名称。 */
   onOpenSession?: (sessionId: string) => void;
+  /** 左栏顶部的能力类型切换器。 */
+  railHeader?: ReactNode;
 }
 
 interface SkillDetailData {
@@ -115,7 +116,7 @@ function declaredTools(manifest: SkillManifest): string {
  * 管理 · 设置 · 能力：列表 + 详情，“导入 Skill”在页头。
  * 右侧在导入面板与 Skill 详情之间切换；没有 Skill 时直接显示导入面板。
  */
-export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal, onOpenSession }: Props) {
+export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal, onOpenSession, railHeader }: Props) {
   const state = useSyncExternalStore(skillsStore.subscribe, skillsStore.snapshot),
     confirm = useConfirm();
   const [selected, setSelected] = useState<string | null>(null),
@@ -280,12 +281,6 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
 
   return (
     <section className="projects-page skills-page" data-management-page="skills" aria-label="Skill 管理">
-      {active && <ManagementPageActions>
-        <button type="button" className="secondary-button" disabled={busy || showImport} onClick={() => void startImport()}>
-          <Plus aria-hidden="true" />
-          导入 Skill
-        </button>
-      </ManagementPageActions>}
       {(error || state.error) && !preview && (
         <p className="skills-alert" role="alert">
           <CircleAlert aria-hidden="true" />
@@ -294,6 +289,11 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
       )}
       <div className="sessions-layout projects-layout skills-layout">
         <div className="project-list-pane">
+          {railHeader}
+          <button type="button" className={`mcp-list-add${showImport ? ' active' : ''}`} disabled={busy || showImport} onClick={() => void startImport()}>
+            <Plus aria-hidden="true" />
+            <span>导入 Skill</span>
+          </button>
           {empty ? (
             <div className="skills-list-empty">
               <Layers aria-hidden="true" />

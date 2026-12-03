@@ -6377,7 +6377,6 @@ svg {
   scrollbar-gutter: auto;
 }
 
-.management-page[data-page="skills"] > .management-page-header,
 .management-page[data-page="schedules"] > .management-page-header,
 .management-page[data-page="usage"] > .management-page-header {
   flex: 0 0 auto;
