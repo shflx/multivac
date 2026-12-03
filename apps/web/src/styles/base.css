@@ -2705,10 +2705,16 @@ svg {
   cursor: pointer;
 }
 
-.multivac-sidebar-tool:hover {
+.multivac-sidebar-tool:hover:not([aria-disabled="true"]) {
   border-color: var(--line);
   background: var(--surface-strong);
   color: var(--ink);
+}
+
+/* 窗口过窄强制浮层时停靠切换不可用，保留提示说明原因。 */
+.multivac-sidebar-tool[aria-disabled="true"] {
+  opacity: .45;
+  cursor: not-allowed;
 }
 
 .multivac-sidebar-tool svg {

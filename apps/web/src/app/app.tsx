@@ -32,6 +32,7 @@ import {
 import {
   MULTIVAC_SIDEBAR_SHORTCUT,
   MultivacSidebar,
+  SIDEBAR_FORCE_OVERLAY_QUERY,
   forgetLegacySidebarState,
   rememberSidebarDock,
   rememberedSidebarDock,
@@ -62,7 +63,7 @@ import { DEFAULT_MANAGEMENT_PAGE, MANAGEMENT_PAGES, recordManagementPageVisit, r
 import { TaskPanel } from '../features/tasks/task-panel.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useWorkspaceStores } from '../features/workspace/workspace-sessions-provider.js';
-import { useNarrowViewport } from './narrow-viewport.js';
+import { useMediaQuery, useNarrowViewport } from './narrow-viewport.js';
 import { MobileNavigation, useMobileKeyboard, type MobileTab } from './mobile-navigation.js';
 import { MobileSettingsView } from './mobile-settings.js';
 import { QuickSwitcher } from './quick-switcher.js';
@@ -141,6 +142,7 @@ export function App() {
   // 窄屏只保留 Multivac 首页：工作区与管理改为“请在桌面使用”的提示，外壳快捷键不响应。
   // 提示只替换呈现，工作区、管理页与侧栏仍保持挂载（隐藏），回到宽屏时现场原样。
   const narrow = useNarrowViewport();
+  const sidebarMustFloat = useMediaQuery(SIDEBAR_FORCE_OVERLAY_QUERY);
   const shellRef = useRef<HTMLDivElement>(null);
   useMobileKeyboard(shellRef, narrow);
   const mobileSettings = narrow && mobileSettingsOpen;
@@ -166,8 +168,10 @@ export function App() {
   // Multivac 侧栏能在工作区与管理中叫出；首页本身就是 Multivac 对话，窄屏只保留首页。
   const canToggleSidebar = !narrow && (managementMode || workSurface === 'workspace');
   const sidebarVisible = !narrow && sidebarOpen && (workspaceVisible || showManagement);
-  // 并排时挤压当前页面（管理页随之收窄内边距），浮层时覆盖在页面右侧、页面排版不变。
-  const sidebarPushes = sidebarVisible && sidebarDock === 'push';
+  // 并排时挤压当前页面（管理页随之收窄内边距），浮层时覆盖在页面右侧、页面排版不变；
+  // 窗口放不下并排时一律浮层，记住的选择保持不变。
+  const effectiveSidebarDock: SidebarDock = sidebarMustFloat ? 'overlay' : sidebarDock;
+  const sidebarPushes = sidebarVisible && effectiveSidebarDock === 'push';
   // 侧栏收起时 Multivac 在等授权：顶栏给出提示，点它叫出侧栏就地处理（首页本身就显示授权卡）。
   const awaitingAuthorization = global !== undefined && pendingAuthorizations(global.authorizations).length > 0;
   const showAuthorizationAttention = awaitingAuthorization && canToggleSidebar && !sidebarVisible;
@@ -692,7 +696,8 @@ export function App() {
               {sidebarMounted && (
                 <MultivacSidebar
                   visible={sidebarVisible}
-                  dock={sidebarDock}
+                  dock={effectiveSidebarDock}
+                  dockLocked={sidebarMustFloat}
                   onDockChange={changeSidebarDock}
                   onCollapse={collapseSidebar}
                   onManageModels={() => openManagementPage('models')}
