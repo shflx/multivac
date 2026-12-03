@@ -51,7 +51,12 @@ test('390px手机精简入口：错误token、历史、发送流式、停止、�
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await expect(page.getByRole('button', { name: '选择 Skill', exact: true })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: '管理导航' })).toHaveCount(0);
-  await expect(page.locator('.workspace-page')).toHaveCount(0); await expect(page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: /^Inbox/ })).toBeVisible();
+  await expect(page.locator('.workspace-page')).toHaveCount(0);
+  const mobileNav = page.getByRole('navigation', { name: '手机导航' });
+  await expect(mobileNav.getByRole('button')).toHaveCount(3);
+  await expect(mobileNav.getByRole('button', { name: '日常', exact: true })).toHaveCount(0);
+  await expect(mobileNav.getByRole('button', { name: /^Inbox/ })).toBeVisible();
+  await expect(page.locator('.remote-header')).toHaveCount(0);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm-streaming`, { data: { terminalHistory: 'persist' } })).ok()).toBe(true);
   try {
     await page.getByLabel('Multivac 草稿').fill('手机远程流式停止'); await page.getByLabel('发送消息').click();
@@ -62,33 +67,31 @@ test('390px手机精简入口：错误token、历史、发送流式、停止、�
     await page.getByRole('button', { name: '取消当前处理' }).click();
     await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
     await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
+    await mobileNav.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('button', { name: '退出登录' }).click(); await expect(page.getByLabel('访问 token')).toBeVisible();
     expect(paths.filter(path => !allowedClientPath(path))).toEqual([]); expect(errors).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   } finally { await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`); }
 });
 
-test.describe('手机顶栏退出图标', () => {
+test.describe('手机设置页退出远程访问', () => {
   test.use({ hasTouch: true });
 
   for (const width of [320, 390]) {
     test(`${width}px下触控退出并重登，保留未发送草稿`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await remoteIdentity(page); await page.goto('/'); await login(page);
-      const logout = page.getByRole('button', { name: '退出登录', exact: true });
-      await expect(logout).toHaveAttribute('title', '退出登录');
-      await expect(logout).toHaveText('');
-      await expect(logout.locator('svg')).toHaveAttribute('aria-hidden', 'true');
-      const buttonBox = await logout.boundingBox();
-      const brandBox = await page.locator('.remote-header > span').boundingBox();
-      expect(buttonBox).not.toBeNull(); expect(brandBox).not.toBeNull();
-      expect(buttonBox!.width).toBeGreaterThanOrEqual(44);
-      expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
-      expect(buttonBox!.x).toBeGreaterThanOrEqual(brandBox!.x + brandBox!.width + 12);
-      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(width - 12);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await expect(page.locator('.remote-header')).toHaveCount(0);
       await page.getByLabel('Multivac 草稿').fill('退出后保留的草稿');
       await expect.poll(() => page.evaluate(() => sessionStorage.getItem('multivac.remote.unsent-draft'))).toBe('退出后保留的草稿');
+      await page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '设置', exact: true }).tap();
+      const logout = page.getByRole('button', { name: '退出登录', exact: true });
+      await expect(logout).toHaveAttribute('title', '退出登录');
+      const buttonBox = await logout.boundingBox();
+      expect(buttonBox).not.toBeNull();
+      expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
+      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(width - 12);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       const response = page.waitForResponse(res => res.url().endsWith('/api/access/logout') && res.request().method() === 'POST');
       await logout.tap(); expect((await response).ok()).toBe(true);
       await expect(page.getByRole('heading', { name: '连接 Multivac' })).toBeVisible();
@@ -96,14 +99,16 @@ test.describe('手机顶栏退出图标', () => {
       await expect(page.getByLabel('Multivac 草稿')).toHaveCount(0);
       await login(page);
       await expect(page.getByLabel('Multivac 草稿')).toHaveValue('退出后保留的草稿');
+      await page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '设置', exact: true }).tap();
       await expect(logout).toBeEnabled();
     });
   }
 });
 
-test('退出图标支持键盘操作，等待时禁用，失败后可重试', async ({ page }) => {
+test('退出按钮支持键盘操作，等待时禁用，失败后可重试', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await remoteIdentity(page); await page.goto('/'); await login(page);
+  await page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '设置', exact: true }).click();
   let releaseLogout!: () => void;
   const pending = new Promise<void>(resolve => { releaseLogout = resolve; });
   await page.route('**/api/access/logout', async route => {
@@ -116,7 +121,6 @@ test('退出图标支持键盘操作，等待时禁用，失败后可重试', as
     await expect(logout).toBeDisabled();
   } finally { releaseLogout(); }
   await expect(page.getByRole('alert')).toContainText('退出结果尚未确认，请重试');
-  await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await expect(logout).toBeEnabled();
   await logout.click();
   await expect(page.getByLabel('访问 token')).toBeVisible();

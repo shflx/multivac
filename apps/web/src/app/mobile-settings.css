@@ -1,0 +1,184 @@
+.mobile-settings-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.mobile-settings-header {
+  flex: none;
+  padding: 20px 16px 8px;
+}
+
+.mobile-settings-header h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.mobile-settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 16px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.mobile-settings-error {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--danger-line);
+  border-radius: 12px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+
+.mobile-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-settings-group-title {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.mobile-settings-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(27 32 35 / 4%);
+  overflow: hidden;
+}
+
+.mobile-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+}
+
+.mobile-settings-row + .mobile-settings-row {
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.mobile-settings-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  color: var(--n-700);
+}
+
+.mobile-settings-icon.danger {
+  background: var(--danger-soft);
+  color: var(--danger-bright);
+}
+
+.mobile-settings-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mobile-settings-copy strong {
+  font-size: 14.5px;
+  font-weight: 580;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.mobile-settings-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.mobile-settings-switch {
+  flex: none;
+}
+
+.mobile-connection-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.mobile-connection-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--n-400);
+}
+
+.mobile-connection-badge.connected {
+  color: var(--success);
+}
+
+.mobile-connection-badge.connected .mobile-connection-dot {
+  background: var(--success-bright);
+}
+
+.mobile-connection-badge.error {
+  color: var(--danger);
+}
+
+.mobile-connection-badge.error .mobile-connection-dot {
+  background: var(--danger-bright);
+}
+
+.mobile-settings-action {
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.mobile-settings-action:hover:not(:disabled),
+.mobile-settings-action:active:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+.mobile-settings-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.mobile-settings-action.danger .mobile-settings-copy strong {
+  color: var(--danger-bright);
+}

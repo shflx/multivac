@@ -16,6 +16,7 @@ import { RemoteTaskRequestsProvider, useTaskRequests } from '../features/tasks/t
 
 import { useNarrowViewport } from './narrow-viewport.js';
 import { MobileNavigation, useMobileKeyboard } from './mobile-navigation.js';
+import { MobileSettingsView } from './mobile-settings.js';
 
 const DRAFT_KEY = 'multivac.remote.unsent-draft';
 
@@ -89,6 +90,7 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
   useMobileKeyboard(root, narrow);
   const { items } = useTaskRequests();
   const [open, setOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const scroll = useRef<Record<string, number>>({});
@@ -97,24 +99,33 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
     // 新一次进入时收起已处理回执；待处理和结果待核对的现场继续保留。
     const item = items.find(value => value.id === selected);
     if (!item || item.status !== 'pending' && item.status !== 'unknown') { setSelected(null); setDetailOpen(false); }
+    setSettingsOpen(false);
     setOpen(true);
   }
+  const mobileSettings = narrow && settingsOpen;
+  const mobileInbox = narrow && open && !mobileSettings;
   const inbox = { selected, onSelect: setSelected, detailOpen, onDetail: setDetailOpen, scroll, choices, onClose: () => setOpen(false) };
   return <div ref={root} className={`remote-entry${narrow ? ' mobile-shell' : ''}`}>
-    <header className="remote-header">
+    {!narrow && <header className="remote-header">
       <span><MultivacIcon />Multivac</span>
       <div className="remote-header-actions">
-        {!narrow && <InboxButton open={open} inboxVisible={open} visibleSessionIds={REMOTE_VISIBLE_SESSIONS} onClick={show} />}
+        <InboxButton open={open} inboxVisible={open} visibleSessionIds={REMOTE_VISIBLE_SESSIONS} onClick={show} />
         <button className="icon-button remote-logout-button" type="button" aria-label="退出登录" title="退出登录" disabled={busy} onClick={onLogout}>
           <LogOut aria-hidden="true" />
         </button>
       </div>
-    </header>
-    {error && <p role="alert" className="remote-error">{error}</p>}
-    <RemoteConversation active={!narrow || !open} narrow={narrow} />
+    </header>}
+    {error && !mobileSettings && <p role="alert" className="remote-error">{error}</p>}
+    <RemoteConversation active={!narrow || (!open && !settingsOpen)} narrow={narrow} />
     {narrow ? <>
-      {open && <MobileInboxView {...inbox} active />}
-      <MobileNavigation current={open ? 'inbox' : 'conversation'} onConversation={inbox.onClose} onInbox={() => { if (!open) show(); }} />
+      {mobileInbox && <MobileInboxView {...inbox} active />}
+      {mobileSettings && <MobileSettingsView remote logoutBusy={busy} error={error} onLogout={onLogout} />}
+      <MobileNavigation
+        current={mobileSettings ? 'settings' : mobileInbox ? 'inbox' : 'conversation'}
+        onConversation={() => { setSettingsOpen(false); inbox.onClose(); }}
+        onInbox={() => { if (!mobileInbox) show(); }}
+        onSettings={() => { setOpen(false); setSettingsOpen(true); }}
+      />
     </> : <InboxDrawer {...inbox} open={open} active={open} />}
   </div>;
 }

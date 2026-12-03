@@ -10,7 +10,6 @@ import { RunIndicator } from '../features/runs/run-indicator.js';
 import { RunsPage } from '../features/runs/runs-page.js';
 import { CapabilitiesPage } from '../features/mcp/capabilities-page.js';
 import { MultivacIcon } from '../components/multivac-icon.js';
-import { BookOpen } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'typebox/value';
 import {
@@ -64,7 +63,8 @@ import { TaskPanel } from '../features/tasks/task-panel.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useWorkspaceStores } from '../features/workspace/workspace-sessions-provider.js';
 import { useNarrowViewport } from './narrow-viewport.js';
-import { MobileNavigation, useMobileKeyboard } from './mobile-navigation.js';
+import { MobileNavigation, useMobileKeyboard, type MobileTab } from './mobile-navigation.js';
+import { MobileSettingsView } from './mobile-settings.js';
 import { QuickSwitcher } from './quick-switcher.js';
 import { PanelSwitcher } from './panel-switcher.js';
 import { shellOwnsEscape, shellShortcut, type ShellPanel, type ShellShortcut } from './shell-shortcuts.js';
@@ -83,6 +83,7 @@ export function App() {
   const taskState = useTasks();
   const inbox = useTaskRequests();
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [inboxSelected, setInboxSelected] = useState<string | null>(null);
   const [inboxDetail, setInboxDetail] = useState(false);
   const inboxScroll = useRef<Record<string, number>>({});
@@ -142,11 +143,22 @@ export function App() {
   const narrow = useNarrowViewport();
   const shellRef = useRef<HTMLDivElement>(null);
   useMobileKeyboard(shellRef, narrow);
-  const mobileInbox = narrow && inboxOpen;
+  const mobileSettings = narrow && mobileSettingsOpen;
+  const mobileInbox = narrow && inboxOpen && !mobileSettings;
+  const narrowDaily = managementMode && currentPage === 'daily';
   const narrowReading = managementMode && currentPage === 'reading';
-  const showManagement = managementMode && (!narrow || narrowReading);
-  const desktopOnly = narrow && (managementMode || workSurface === 'workspace') && !narrowReading;
+  const showManagement = managementMode && (!narrow || narrowDaily || narrowReading);
+  const desktopOnly = narrow && (managementMode || workSurface === 'workspace') && !narrowDaily && !narrowReading;
   const assistantVisible = !managementMode && workSurface === 'assistant';
+  const mobileTab: MobileTab | null = mobileSettings
+    ? 'settings'
+    : mobileInbox
+      ? 'inbox'
+      : narrowDaily
+        ? 'daily'
+        : assistantVisible
+          ? 'conversation'
+          : null;
   const workspaceVisible = !managementMode && workSurface === 'workspace' && !narrow;
   const viewingTask = workspaceVisible && !!workspaceStores.sessions.snapshot()?.find(session => session.sessionId === workspaceFocus?.sessionId)?.taskId;
   /** 当前所在的面板：管理叠在进入前的面板之上时算“管理”。 */
@@ -328,6 +340,7 @@ export function App() {
     clearResolvedInboxSelection();
     setQuickSwitcherOpen(false);
     setPanelSwitcherOpen(false);
+    setMobileSettingsOpen(false);
     setInboxOpen(true);
   }
 
@@ -349,6 +362,10 @@ export function App() {
     setOpenedPages((current) => current.has(page) ? current : new Set(current).add(page));
     setCurrentPage(page);
     setMode('management');
+    if (narrow) {
+      setInboxOpen(false);
+      setMobileSettingsOpen(false);
+    }
   }
 
   /** 打开设置 · 项目并选中指定项目（默认工作区不属于项目时为 null，保留页面上的选择）。 */
@@ -387,7 +404,10 @@ export function App() {
   async function goHome(): Promise<boolean> {
     if (managementMode && !await leaveManagement()) return false;
     switchWorkSurface('assistant');
-    if (narrow) setInboxOpen(false);
+    if (narrow) {
+      setInboxOpen(false);
+      setMobileSettingsOpen(false);
+    }
     return true;
   }
 
@@ -490,7 +510,7 @@ export function App() {
    * 归档页与项目页把选中的对象报告给外壳，作为发送时的当前视图。
    */
   const managementPageContent: Record<ManagementPageId, ReactNode> = {
-    daily: <DailyApp active={showManagement && currentPage === 'daily'} onOpenTask={id => void openTask(id)}
+    daily: <DailyApp active={showManagement && currentPage === 'daily' && !mobileInbox && !mobileSettings} onOpenTask={id => void openTask(id)}
       onOpenSession={session => {
         workspaceStores.sessions.upsert(session);
         return enterWorkspace({ workspaceId: session.workspaceId, sessionId: session.sessionId, layout: 'focus', draftCursorAtEnd: true });
@@ -550,49 +570,47 @@ export function App() {
         openBook={(bookId, reference) => { setReadingRequest(r => ({ id: (r?.id ?? 0) + 1, bookId, ...(reference ? { position: bookLocation(reference).position, version: reference.version } : {}) })); void openManagementPage('reading'); }}
       >
         <div ref={shellRef} className={`app-shell ${showManagement ? 'management-mode' : 'work-mode'}${narrow ? ' narrow' : ''}`}>
-          {/* 顶栏：Logo 单独一列（与管理导航同宽），管理中左侧是当前页面名，右侧是操作。 */}
-          <header className="shell-header">
-            <button
-              type="button"
-              className="logo-area"
-              data-shell-navigation
-              onClick={() => void goHome()}
-              aria-label="回到 Multivac"
-              title="回到 Multivac"
-              disabled={managementMode && modelSettingsBusy}
-            >
-              <MultivacIcon aria-hidden="true" />
-              <span className="logo-copy">
-                <strong>Multivac</strong>
-                {showManagement && <small>管理</small>}
-              </span>
-            </button>
+          {/* 顶栏：桌面端保留 Logo、每日一句与操作；窄屏隐藏全局顶栏，直接呈现内容。 */}
+          {!narrow && (
+            <header className="shell-header">
+              <button
+                type="button"
+                className="logo-area"
+                data-shell-navigation
+                onClick={() => void goHome()}
+                aria-label="回到 Multivac"
+                title="回到 Multivac"
+                disabled={managementMode && modelSettingsBusy}
+              >
+                <MultivacIcon aria-hidden="true" />
+                <span className="logo-copy">
+                  <strong>Multivac</strong>
+                  {showManagement && <small>管理</small>}
+                </span>
+              </button>
 
-            <DailyQuote />
+              <DailyQuote />
 
-            {/* 右侧各层一致：面板跳转（⌘G）与侧栏（⌘J）靠快捷键，“?”里列出并可直接点。窄屏没有快捷键，不放“?”。 */}
-            <div className="shell-actions">
-              {narrow && !showManagement && <button className="reading-command" title="读书" aria-label="读书" onClick={() => void openManagementPage('reading')}><BookOpen size={18} /></button>}
-              {!narrow && <RunIndicator onViewRuns={() => void openManagementPage('runs')} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} />}
-              {!narrow && <InboxButton open={inboxOpen} inboxVisible={inboxOpen || (showManagement && currentPage === 'inbox')} visibleSessionIds={visibleSessionIds} onClick={openInboxDrawer} />}
-              {navigationError && <span role="alert" className="shell-navigation-error">{navigationError}</span>}
-              {showAuthorizationAttention && (
-                <>
-                  <button
-                    type="button"
-                    className="shell-attention"
-                    aria-label="Multivac 等待你的授权，打开侧栏处理"
-                    title={`Multivac 等待你的授权：打开侧栏处理（${MULTIVAC_SIDEBAR_SHORTCUT.hint}）`}
-                    onClick={summonSidebar}
-                  >
-                    <span className="shell-attention-dot" aria-hidden="true" />
-                    <span>等待你的授权</span>
-                  </button>
-                  <span className="shell-divider" aria-hidden="true" />
-                </>
-              )}
-              {!narrow && !showAuthorizationAttention && <span className="shell-divider" aria-hidden="true" />}
-              {!narrow && (
+              <div className="shell-actions">
+                <RunIndicator onViewRuns={() => void openManagementPage('runs')} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} />
+                <InboxButton open={inboxOpen} inboxVisible={inboxOpen || (showManagement && currentPage === 'inbox')} visibleSessionIds={visibleSessionIds} onClick={openInboxDrawer} />
+                {navigationError && <span role="alert" className="shell-navigation-error">{navigationError}</span>}
+                {showAuthorizationAttention && (
+                  <>
+                    <button
+                      type="button"
+                      className="shell-attention"
+                      aria-label="Multivac 等待你的授权，打开侧栏处理"
+                      title={`Multivac 等待你的授权：打开侧栏处理（${MULTIVAC_SIDEBAR_SHORTCUT.hint}）`}
+                      onClick={summonSidebar}
+                    >
+                      <span className="shell-attention-dot" aria-hidden="true" />
+                      <span>等待你的授权</span>
+                    </button>
+                    <span className="shell-divider" aria-hidden="true" />
+                  </>
+                )}
+                {!showAuthorizationAttention && <span className="shell-divider" aria-hidden="true" />}
                 <ShortcutHelp
                   sidebarOpen={sidebarVisible}
                   canToggleSidebar={canToggleSidebar}
@@ -601,11 +619,11 @@ export function App() {
                   canQuickJump onQuickJump={() => shortcutRef.current('quick-switcher')}
                   canToggleRail={workspaceVisible && !viewingTask} railVisible={railVisible} onToggleRail={() => railToggleRef.current?.()}
                 />
-              )}
-            </div>
-          </header>
+              </div>
+            </header>
+          )}
 
-          <div className="shell-body" style={mobileInbox ? { display: 'none' } : undefined}>
+          <div className="shell-body" style={mobileInbox || mobileSettings ? { display: 'none' } : undefined}>
             {showManagement && !narrow && <ManagementNav current={currentPage} onNavigate={openManagementPage} />}
 
             <div className="shell-content">
@@ -621,7 +639,7 @@ export function App() {
                 <AssistantView
                   incomingQuote={narrow ? handoff : null}
                   onIncomingQuoteHandled={() => setHandoff(null)}
-                  active={assistantVisible && !mobileInbox}
+                  active={assistantVisible && !mobileInbox && !mobileSettings}
                   focusOnActivate={!narrow}
                   mobileTaskPrompts={narrow}
                   onManageModels={() => openManagementPage('models')}
@@ -691,7 +709,28 @@ export function App() {
           {mobileInbox && <MobileInboxView active selected={inboxSelected} onSelect={setInboxSelected} detailOpen={inboxDetail} onDetail={setInboxDetail}
             scroll={inboxScroll} choices={inboxChoices} onClose={() => setInboxOpen(false)}
             onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />}
-          {narrow && <MobileNavigation current={mobileInbox ? 'inbox' : assistantVisible ? 'conversation' : null} onConversation={() => { if (mobileInbox && assistantVisible) setInboxOpen(false); else void goHome(); }} onInbox={() => { if (!mobileInbox) openInboxDrawer(); }} />}
+          {mobileSettings && <MobileSettingsView />}
+          {narrow && (
+            <MobileNavigation
+              current={mobileTab}
+              onConversation={() => {
+                setMobileSettingsOpen(false);
+                if (mobileInbox && assistantVisible) setInboxOpen(false);
+                else void goHome();
+              }}
+              onDaily={() => {
+                void openManagementPage('daily');
+              }}
+              onInbox={() => {
+                setMobileSettingsOpen(false);
+                if (!mobileInbox) openInboxDrawer();
+              }}
+              onSettings={() => {
+                setInboxOpen(false);
+                setMobileSettingsOpen(true);
+              }}
+            />
+          )}
           {!narrow && <InboxDrawer onExpand={() => { setInboxOpen(false); void openManagementPage('inbox'); }} open={inboxOpen} active={inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={inboxDetail} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => setInboxOpen(false)} onSource={(item) => { setInboxOpen(false); if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />}
           {quickSwitcherOpen && !narrow && (
             <QuickSwitcher panel={currentPanel} page={currentPage} view={workspaceView}

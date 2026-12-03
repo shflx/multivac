@@ -1,51 +1,318 @@
-.app-shell.narrow, .remote-entry.mobile-shell {
+.app-shell.narrow,
+.remote-entry.mobile-shell {
   position: relative;
   top: var(--mobile-top, 0px);
   height: var(--mobile-height, 100dvh);
   padding-top: env(safe-area-inset-top);
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
-.app-shell.narrow:has(> .mobile-navigation) { grid-template-rows: 56px minmax(0, 1fr) auto; }
+
+/* 窄屏去掉全局顶栏，直接呈现内容区与底部导航。 */
+.app-shell.narrow {
+  grid-template-rows: minmax(0, 1fr);
+}
+.app-shell.narrow:has(> .mobile-navigation) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
 .mobile-navigation {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   flex: none;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 4px 4px max(6px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
-[data-mobile-keyboard] > .mobile-navigation { display: none; }
+
+[data-mobile-keyboard] > .mobile-navigation {
+  display: none;
+}
+
 .mobile-navigation button {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 52px;
+  gap: 2px;
+  min-height: 50px;
+  padding: 2px 0;
   border: 0;
-  background: var(--surface);
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
+  transition: color 150ms ease;
 }
-.mobile-navigation button[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
-.mobile-navigation svg { width: 18px; height: 18px; }
+
+.mobile-navigation button[aria-current="page"] {
+  color: var(--accent);
+}
+
+.mobile-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.mobile-navigation button[aria-current="page"] .mobile-nav-icon {
+  background: var(--accent-soft);
+}
+
+.mobile-nav-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.mobile-nav-label {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.mobile-navigation button[aria-current="page"] .mobile-nav-label {
+  font-weight: 600;
+}
+
 .mobile-pending-count {
-  min-width: 20px;
-  padding: 0 5px;
-  border-radius: var(--r-lg);
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 6px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
   background: var(--danger-bright);
   color: var(--n-0);
-  font-size: var(--t-xs);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
   font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1.5px var(--surface);
 }
-.mobile-inbox-surface { min-height: 0; flex: 1; }
-.app-shell.narrow .shell-actions .reading-command { min-width: 44px; min-height: 44px; }
-:is(.app-shell.narrow, .remote-entry.mobile-shell) .assistant-conversation { width: 100%; }
-:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.assistant-composer textarea, .inbox-answer textarea) { font-size: 16px; }
-:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.assistant-composer button, .inbox-view button, .conversation-confirmations button, .authorization-actions button, .load-earlier button) { min-height: 44px; min-width: 44px; }
-:is(.app-shell.narrow, .remote-entry.mobile-shell) .assistant-composer { margin-bottom: 8px; }
+
+.mobile-inbox-surface {
+  min-height: 0;
+  flex: 1;
+}
+
+/* 手机端对话页：顶部柔和渐隐、正文全宽排版，取消桌面端左侧头像缩进列。 */
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .assistant-conversation {
+  position: relative;
+  width: 100%;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .assistant-conversation::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 20px;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--surface) 0%, transparent 100%);
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .message-stream {
+  width: 100%;
+  padding: 16px 16px 20px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .chat-row {
+  gap: 0;
+  margin-bottom: 18px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .chat-row.assistant > .avatar {
+  display: none;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .chat-row.assistant .chat-content {
+  width: 100%;
+  max-width: 100%;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .chat-row.user .chat-content {
+  max-width: 86%;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .chat-row.user p {
+  padding: 9px 14px;
+  border-radius: 16px 16px 4px 16px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.run-trace, .authorization-card, .proposal-card, .tool-receipts, .task-request-card) {
+  max-width: 100%;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* 手机端输入框防 iOS 聚焦缩放。 */
+:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.assistant-composer textarea, .inbox-answer textarea) {
+  font-size: 16px;
+}
+
+/* 非工具栏按钮保持 44px 触控热区；输入区底栏单独收敛为单行紧凑布局。 */
+:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.inbox-view button, .conversation-confirmations button, .authorization-actions button, .load-earlier button) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* 手机端输入区停靠容器：上方外置快捷任务胶囊，下方圆角输入卡片。 */
+.assistant-composer-dock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .assistant-composer {
+  width: calc(100% - 24px);
+  margin: 0 auto 10px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgb(27 32 35 / 5%);
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .assistant-composer textarea {
+  min-height: 40px;
+  max-height: 120px;
+  padding: 4px 2px;
+  line-height: 1.5;
+}
+
+/* 手机端工具栏强制单行不换行：左（+ / Skill / 精简模型胶囊）右（MCP 图标 / 上下文圆环 / 圆形发送钮）。 */
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+  gap: 4px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar :is(.composer-image-add, .skill-invoke-button, .mcp-session-trigger) {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta > .model-selector {
+  min-width: 0;
+  flex: 0 1 136px;
+  max-width: 136px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta .model-selector-trigger {
+  height: 30px;
+  min-height: 30px;
+  min-width: 0;
+  padding: 0 10px;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta .model-selector-trigger > svg:first-child {
+  display: none;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-submit-actions {
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .context-panel > summary {
+  height: 32px;
+  padding: 0 6px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-send-button {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-send-button.stop::after {
+  border-radius: 50%;
+}
+
 @media (hover: none) {
-  :is(.app-shell.narrow, .remote-entry.mobile-shell) .message-actions { height: 44px; }
-  :is(.app-shell.narrow, .remote-entry.mobile-shell) .message-actions button { width: 44px; height: 44px; }
+  :is(.app-shell.narrow, .remote-entry.mobile-shell) .message-actions {
+    height: 40px;
+  }
+  :is(.app-shell.narrow, .remote-entry.mobile-shell) .message-actions button {
+    width: 36px;
+    height: 36px;
+  }
 }
-.mobile-task-prompts { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
-.mobile-task-prompts > button { flex: 1; padding: 4px 8px; white-space: nowrap; }
+
+/* 外置快捷任务提示胶囊：单行轻滑，不塞在输入框内部。 */
+.mobile-task-prompts {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 12px 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mobile-task-prompts::-webkit-scrollbar {
+  display: none;
+}
+
+.mobile-task-prompts > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 32px;
+  min-height: 32px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--n-700);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(27 32 35 / 4%);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.mobile-task-prompts > button:hover:not(:disabled),
+.mobile-task-prompts > button:active:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.mobile-task-prompts > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mobile-task-prompts > button svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}

@@ -36,7 +36,7 @@ async function expectNotice(page: Page, surface: '管理' | '工作区'): Promis
   const region = notice(page, surface);
   await expect(region).toBeVisible();
   await expect(region.getByRole('heading', { level: 2 })).toHaveText(`${surface}请在桌面使用`);
-  await expect(region).toContainText('窄屏可以和 Multivac 对话、处理 Inbox 和读书。并排、栈式深入和批量管理需要更宽的屏幕。');
+  await expect(region).toContainText('窄屏可以和 Multivac 对话、管理日常和处理 Inbox。并排、栈式深入和批量管理需要更宽的屏幕。');
   // 只写窄屏已开放的能力：查看成果尚未开放。
   await expect(region).not.toContainText('成果');
   await expect(noticeHome(page, surface)).toBeVisible();
@@ -53,17 +53,41 @@ test.beforeEach(async ({ page, request }) => {
   await expect(homeDraft(page)).toBeEditable();
 });
 
-test('700px 下首页照常可用：顶栏保留 Logo 和读书，底栏切换 Inbox，不放“?”，⌘G 不打开面板跳转', async ({ page }) => {
+test('700px 下隐藏全局顶栏，四栏底栏切换对话/日常/Inbox/设置，⌘G 不打开面板跳转', async ({ page }) => {
   await resize(page, NARROW);
-  expect((await header(page).boundingBox())!.height).toBe(56);
-  await expect(header(page).getByRole('button')).toHaveCount(2);
-  await expect(header(page).getByRole('button', { name: '读书', exact: true })).toBeVisible();
+  await expect(header(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '读书', exact: true })).toHaveCount(0);
   const navigation = page.getByRole('navigation', { name: '手机导航' });
+  await expect(navigation.getByRole('button')).toHaveCount(4);
+
+  // 切到日常页：单栏四项分段（含开发），无桌面提示。
+  await navigation.getByRole('button', { name: '日常', exact: true }).click();
+  const dailyTabs = page.getByRole('navigation', { name: '日常视图' });
+  await expect(dailyTabs.getByRole('button', { name: /^今天/ })).toBeVisible();
+  await expect(dailyTabs.getByRole('button', { name: /^之后/ })).toBeVisible();
+  await expect(dailyTabs.getByRole('button', { name: /^开发/ })).toBeVisible();
+  await expect(dailyTabs.getByRole('button', { name: '已完成', exact: true })).toBeVisible();
+  await dailyTabs.getByRole('button', { name: /^开发/ }).click();
+  await expect(page.getByRole('complementary', { name: '开发事项' })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  // 切到 Inbox。
   await navigation.getByRole('button', { name: /^Inbox/ }).click();
   await expect(page.getByRole('region', { name: 'Inbox', exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  // 切到设置：关闭快捷任务提示后回到对话页生效。
+  await navigation.getByRole('button', { name: '设置', exact: true }).click();
+  const settingsRegion = page.getByRole('region', { name: '设置', exact: true });
+  await expect(settingsRegion).toBeVisible();
+  const promptSwitch = settingsRegion.getByRole('switch', { name: '快捷任务提示' });
+  await expect(promptSwitch).toHaveAttribute('aria-checked', 'true');
+  await promptSwitch.click();
+  await expect(promptSwitch).toHaveAttribute('aria-checked', 'false');
+  await expectNoHorizontalOverflow(page);
+
   await navigation.getByRole('button', { name: '对话', exact: true }).click();
-  await expect(header(page).getByRole('button', { name: '回到 Multivac', exact: true })).toBeVisible();
-  await expect(header(page).getByRole('button', { name: '快捷键' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '任务提示语' })).toHaveCount(0);
 
   await homeDraft(page).fill('窄屏也能写');
   await page.keyboard.press('ControlOrMeta+G');

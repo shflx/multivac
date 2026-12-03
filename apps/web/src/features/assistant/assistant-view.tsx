@@ -13,6 +13,7 @@ import { ComposerAddMenu } from './composer-add-menu.js';
 import { useSkillPicker } from '../skills/skill-picker.js';
 import {
   ArrowRight,
+  ArrowUp,
   ArrowUpRight,
   CircleCheck,
   ChevronRight,
@@ -24,6 +25,8 @@ import {
   Layers,
   Layers3,
   LoaderCircle,
+  Play,
+  Plus,
   Quote,
   RefreshCw,
   RotateCw,
@@ -75,6 +78,7 @@ import { SESSION_REQUEST_KINDS, TaskRequestReply, TaskSessionNotice, TaskSystemC
 import { ConversationConfirmations } from './conversation-confirmations.js';
 import { useProposals } from '../proposals/proposals-provider.js';
 import { BookReferenceLink, useQuoteLocation, type MessageQuote } from './object-links.js';
+import { useShowMobileTaskPrompts } from '../../app/mobile-preferences.js';
 
 /** 距底部多少像素以内视为“贴近底部”，此时新内容会继续跟随。 */
 const FOLLOW_THRESHOLD_PX = 24;
@@ -223,6 +227,7 @@ function AssistantSessionView({
     hasMore, loadingEarlier, historyError, model: modelState,
   } = session;
   const remote = useRemoteConversation();
+  const showMobileTaskPrompts = useShowMobileTaskPrompts();
   const { requests: taskRequests } = useTaskRequests();
   const taskReplies = taskId
     ? placeRequestReplies(timeline, taskRequests.filter((request) => request.sessionId === session.sessionId && SESSION_REQUEST_KINDS.includes(request.kind)), hasMore)
@@ -1157,7 +1162,24 @@ function AssistantSessionView({
               {runStatusBar}
             </div>
           ) : (
-            <div className="assistant-composer"
+            <div className="assistant-composer-dock">
+              {mobileTaskPrompts && isCoordinator && showMobileTaskPrompts && !pageState.draft.trim() && (
+                <div className="mobile-task-prompts" aria-label="任务提示语" role="group">
+                  {MOBILE_TASK_PROMPTS.map(([label, prompt]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={!modelState.loaded || submitting || Boolean(session.pendingSubmission?.unknown)}
+                      onClick={() => { skillPicker.update(prompt); composerRef.current?.focus({ preventScroll: true }); }}
+                    >
+                      {label === '新建任务' && <Plus aria-hidden="true" />}
+                      {label === '启动任务' && <Play aria-hidden="true" />}
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="assistant-composer"
               onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
               onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); if (isCoordinator) { if (!submitting && !session.pendingSubmission?.unknown) session.fileDraft.add(Array.from(event.dataTransfer.files)); } else session.imageDraft.add(Array.from(event.dataTransfer.files)); } }}>
               {runStatusBar}
@@ -1217,11 +1239,6 @@ function AssistantSessionView({
               )}
               {isCoordinator && <FileDraftPreview draft={session.fileDraft} disabled={submitting || Boolean(session.pendingSubmission?.unknown)} />}
               <ImageDraftPreview draft={session.imageDraft} sessionId={session.sessionId} />
-              {mobileTaskPrompts && isCoordinator && <div className="mobile-task-prompts" aria-label="任务提示语" role="group">
-                {MOBILE_TASK_PROMPTS.map(([label, prompt]) => <button key={label} type="button" className="secondary-button"
-                  disabled={Boolean(pageState.draft.trim()) || !modelState.loaded || submitting || Boolean(session.pendingSubmission?.unknown)}
-                  onClick={() => { skillPicker.update(prompt); composerRef.current?.focus({ preventScroll: true }); }}>{label}</button>)}
-              </div>}
               <div className="composer-inline-input">
               {allowAgentSelection && !isCoordinator && !remote && <div className="composer-agent-slot" ref={setAgentMentionTarget} />}
               <textarea
@@ -1301,7 +1318,7 @@ function AssistantSessionView({
                     active={active}
                     running={runBusy || submitting}
                     onManage={onManageModels}
-                    compact={variant !== 'page'}
+                    compact={variant !== 'page' || mobileTaskPrompts}
                     menuId={variant === 'page' ? 'assistant-model-menu'
                       : variant === 'sidebar' ? 'assistant-sidebar-model-menu' : `assistant-panel-model-menu-${panelMenuId}`}
                   />}
@@ -1328,10 +1345,11 @@ function AssistantSessionView({
                       disabled={!canSubmit}
                       onClick={() => void submitDraft()}
                     >
-                      {submitting ? <LoaderCircle className="spin" aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+                      {submitting ? <LoaderCircle className="spin" aria-hidden="true" /> : mobileTaskPrompts ? <ArrowUp aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
                     </button>
                   )}
                 </div>
+              </div>
               </div>
             </div>
           )}
