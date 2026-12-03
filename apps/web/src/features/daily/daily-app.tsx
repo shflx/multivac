@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { dailyDate, type DailyItem, type DailyView, type WorkspaceSession } from '@multivac/contracts';
+import { useNarrowViewport } from '../../app/narrow-viewport.js';
 import { projectsOf } from '../projects/project-directories.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { dailyCommand, dailyPage, openDailySession } from './daily-api.js';
@@ -11,7 +12,20 @@ import { DailyRow, type DailyMutate } from './daily-row.js';
 import { dayLabel, groupDaily, sortDaily } from './daily-view.js';
 import './daily.css';
 
-const tabs = { today: '今天', later: '之后', done: '已完成' } as const;
+const desktopTabs = [
+  ['today', '今天'],
+  ['later', '之后'],
+  ['done', '已完成'],
+] as const;
+
+const mobileTabs = [
+  ['today', '今天'],
+  ['later', '之后'],
+  ['dev', '开发'],
+  ['done', '已完成'],
+] as const;
+
+type DailyTabId = (typeof mobileTabs)[number][0];
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const clockNow = () => ({ now: new Date(), zone: zoneNow() });
@@ -31,7 +45,8 @@ async function readView(view: DailyView, zone: string, signal: AbortSignal, done
 export function DailyApp({ active, onOpenTask, onOpenSession }: {
   active: boolean; onOpenTask: (id: string) => void; onOpenSession: (session: WorkspaceSession) => Promise<boolean>;
 }) {
-  const [view, setView] = useState<keyof typeof tabs>('today');
+  const narrow = useNarrowViewport();
+  const [view, setView] = useState<DailyTabId>('today');
   const [clock, setClock] = useState(clockNow);
   const [pages, setPages] = useState({ today: empty, later: empty, done: null as Page | null, 'done-today': empty, bugs: empty });
   const [doneLimit, setDoneLimit] = useState(1);
@@ -50,6 +65,10 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
   const [, month, day] = today.split('-');
   const weekday = new Intl.DateTimeFormat('zh-CN', { timeZone: zone, weekday: 'short' }).format(now);
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+
+  useEffect(() => {
+    if (!narrow && view === 'dev') setView('today');
+  }, [narrow, view]);
 
   useEffect(() => {
     if (!active) return;
@@ -132,13 +151,50 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
   const done = pages.done;
   const later = groupDaily(pages.later.items, item => item.date);
 
-  return <div className="daily-layout">
+  const visibleTabs = narrow ? mobileTabs : desktopTabs;
+  const tabCount = (id: DailyTabId): number | null => {
+    if (id === 'today') return pages.today.total;
+    if (id === 'later') return pages.later.total;
+    if (id === 'dev') return pages.bugs.total;
+    return null;
+  };
+  const developmentPanel = (
+    <DailyDevelopment
+      loaded={loaded}
+      items={pages.bugs.items}
+      projects={projects}
+      today={today}
+      zone={zone}
+      active={active && (!narrow || view === 'dev')}
+      mutate={mutate}
+      onOpenSession={openSession}
+      onOpenTask={onOpenTask}
+      openingSession={openingSession}
+      onChange={() => setRefresh(value => value + 1)}
+    />
+  );
+
+  return <div className={`daily-layout${narrow ? ' mobile' : ''}`}>
     <section className="daily-main">
       <header className="daily-heading">
-        <h2><time dateTime={today}>{Number(month)} 月 {Number(day)} 日 <span>· {weekday}</span></time></h2>
+        {narrow ? (
+          <div className="daily-mobile-title-row">
+            <h1>日常</h1>
+            <time dateTime={today}>{Number(month)}月{Number(day)}日 · {weekday}</time>
+          </div>
+        ) : (
+          <h2><time dateTime={today}>{Number(month)} 月 {Number(day)} 日 <span>· {weekday}</span></time></h2>
+        )}
         <nav aria-label="日常视图">
-          {Object.entries(tabs).map(([id, label]) => <button type="button" key={id} aria-pressed={view === id}
-            onClick={() => setView(id as typeof view)}>{label}{id !== 'done' && <b>{pages[id as 'today' | 'later'].total}</b>}</button>)}
+          {visibleTabs.map(([id, label]) => {
+            const count = tabCount(id);
+            return (
+              <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>
+                {label}
+                {count !== null && <b>{count}</b>}
+              </button>
+            );
+          })}
         </nav>
       </header>
       <div className="daily-list">
@@ -179,6 +235,11 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
               {items.map(item => row(item, { draggable: true }))}
             </section>;
           }))}
+        {narrow && view === 'dev' && (
+          <div className="daily-mobile-dev-panel">
+            {developmentPanel}
+          </div>
+        )}
         {view === 'done' && done && <>
           {!done.total && <p className="daily-empty">还没有已完成的事项</p>}
           {[...groupDaily(done.items, item => dailyDate(new Date(item.completedAt!), zone))].map(([date, items]) => <section className="daily-section" key={date}>
@@ -189,7 +250,6 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
         </>}
       </div>
     </section>
-    <DailyDevelopment loaded={loaded} items={pages.bugs.items} projects={projects} today={today} zone={zone} active={active}
-      mutate={mutate} onOpenSession={openSession} onOpenTask={onOpenTask} openingSession={openingSession} onChange={() => setRefresh(value => value + 1)} />
+    {!narrow && developmentPanel}
   </div>;
 }

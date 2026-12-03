@@ -234,9 +234,178 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 
 @container daily-body (max-width: 680px) {
   .daily-analyze-prefix { display: none; }
-  .daily-layout { display: block; overflow: auto; }
+  .daily-layout:not(.mobile) { display: block; overflow: auto; }
   .daily-heading { padding-inline: 16px; }
-  .daily-list { overflow: visible; padding-inline: 16px; }
+  .daily-list { padding-inline: 16px; }
+  .daily-layout:not(.mobile) .daily-list { overflow: visible; }
   .daily-developments { width: auto; border: 0; border-top: 1px solid var(--line); }
   .daily-developments > header, .daily-development-list { padding-inline: 16px; }
+}
+
+/* 手机端日常单栏：大标题 + 日期、四项分段切换、圆角轻卡片与触控友好行操作。 */
+.daily-layout.mobile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg);
+}
+
+.daily-layout.mobile .daily-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.daily-layout.mobile .daily-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 20px 16px 8px;
+}
+
+.daily-mobile-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.daily-mobile-title-row h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.daily-mobile-title-row time {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.daily-layout.mobile .daily-heading nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-inline-start: 0;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-strong);
+}
+
+.daily-layout.mobile .daily-heading nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 6px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.daily-layout.mobile .daily-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 16px 24px;
+}
+
+.daily-layout.mobile .daily-entry {
+  border-radius: 14px;
+  border-color: color-mix(in srgb, var(--line) 85%, transparent);
+  padding: 11px 12px;
+  box-shadow: 0 2px 8px rgb(27 32 35 / 4%);
+}
+
+.daily-layout.mobile .daily-entry-text textarea {
+  font-size: 16px;
+}
+
+.daily-layout.mobile .daily-row {
+  padding: 10px 12px;
+  min-height: 46px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgb(27 32 35 / 3%);
+}
+
+.daily-layout.mobile .daily-row + .daily-row,
+.daily-layout.mobile .daily-section > div + div {
+  margin-top: 8px;
+}
+
+.daily-layout.mobile .daily-row .daily-check {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+}
+
+.daily-layout.mobile .daily-title {
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.daily-layout.mobile .daily-row-actions button:not(:disabled) {
+  width: 30px;
+  height: 30px;
+  opacity: 0.72;
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel {
+  margin-top: 14px;
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel .daily-developments {
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel .daily-developments > header {
+  display: none;
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel .daily-development-list {
+  padding: 0;
+  overflow: visible;
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel .daily-development {
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(27 32 35 / 4%);
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel .daily-development-title {
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel .daily-development-actions {
+  opacity: 1;
+  gap: 4px;
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel .daily-development-convert {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.daily-layout.mobile .daily-mobile-dev-panel .daily-development-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
 }
