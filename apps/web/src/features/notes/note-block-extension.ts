@@ -188,6 +188,8 @@ export function noteBlockExtension(noteId: string, run: (action: NoteBlockAction
                       copying = false;
                       if (!menu.open || !menu.isConnected) return;
                       fitNotePopover(trigger, items);
+                      // 矮视口下菜单会限高滚动，反馈位于末尾，需滚入可见区。
+                      feedback.scrollIntoView({ block: 'nearest' });
                       timer = window.setTimeout(() => {
                         feedback.textContent = '';
                         if (menu.open && menu.isConnected) fitNotePopover(trigger, items);
