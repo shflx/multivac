@@ -173,7 +173,9 @@
 .task-filter-trigger:hover:not(:disabled) { border-color: var(--n-400); background: var(--surface-subtle); }
 .task-panel-filter.active .task-filter-trigger { border-color: var(--accent-muted); background: var(--accent-soft); }
 .task-panel-filter.active .task-filter-value, .task-panel-filter.active .task-filter-trigger > svg { color: var(--accent); }
-.task-filter-trigger:focus-visible, .task-panel-filter.open .task-filter-trigger { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* 展开时深色边框加浅色光晕；键盘焦点沿用全局按钮的 2px 描边，与边框隔开，浅色背景下也看得清。 */
+.task-panel-filter.open .task-filter-trigger { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.task-filter-trigger:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; border-color: var(--accent); box-shadow: none; }
 .task-panel-filter.open { z-index: 20; }
 .task-panel-filter.open .task-filter-chevron { transform: rotate(180deg); }
 .task-filter-menu {
