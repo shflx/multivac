@@ -94,7 +94,40 @@ test('依据渲染拒绝未读行、未知编号和模型伪造的链接', () =>
   const trace = new AnalysisReadTrace();
   trace.reference('entry.txt', { kind: 'code', projectId: 'alpha', path: 'entry.txt', line: 2, sha: 'a'.repeat(40) }, 4);
   assert.throws(() => trace.render('[[ref:1:5]]'), /未读取的代码行/u);
+  assert.throws(() => trace.render('[[ref:1:2-5]]'), /未读取的代码行/u);
   assert.throws(() => trace.render('[[ref:2]]'), /本轮未读取/u);
   assert.throws(() => trace.render('[链接](&#35;analysis-evidence/example)'), /非本轮生成/u);
   assert.match(trace.render('推断 [[ref:1:3]]'), /entry.txt:3/u);
+  assert.match(trace.render('整文件 [[ref:1]]'), /entry.txt:2/u);
+  assert.match(trace.render('行范围 [[ref:1:2-4]]'), /entry.txt:2/u);
+});
+
+test('同目录并发 read_git 依次排队完成，不触发互斥报错', { skip: process.platform !== 'darwin', timeout: 20_000 }, async () => {
+  const root = realpathSync(mkdtempSync(join(process.cwd(), '.analysis-git-queue-')));
+  const store = new AnalysisStore(join(root, 'analysis'));
+  const channel = new ControlledGitChannel([store.root]);
+  const repo = join(root, 'repo');
+  mkdirSync(repo);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  git('init', '--quiet');
+  writeFileSync(join(repo, 'a.txt'), 'alpha\n');
+  writeFileSync(join(repo, 'b.txt'), 'beta\n');
+  writeFileSync(join(repo, 'c.txt'), 'gamma\n');
+  git('add', 'a.txt', 'b.txt', 'c.txt');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '--quiet', '-m', 'Fixture');
+  const project = { projectId: 'repo', name: 'repo', directories: [{ kind: 'mounted', path: repo }] } as Project;
+  const projects = new AnalysisProjects(store, { getProject: () => project, listProjects: () => ({ projects: [project] }) }, {
+    list: () => ({ resources: [], pinnedChars: 0, pinnedLimit: 0 }), readBytes: () => { throw new Error('无二进制资料'); }, read: () => { throw new Error('无项目资料'); },
+  }, channel, [store.root]);
+  try {
+    const book = store.create('并发队列');
+    projects.link(book.id, ['repo']);
+    const signal = new AbortController().signal;
+    const results = await Promise.all(['a.txt', 'b.txt', 'c.txt'].map(path => projects.git(book.id, 'repo', repo, { operation: 'file', path, offset: 0, limit: 10 }, signal)));
+    assert.deepEqual(results.map(raw => (JSON.parse(raw) as { content: string }).content.trim()), ['alpha', 'beta', 'gamma']);
+  } finally {
+    await channel.dispose();
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

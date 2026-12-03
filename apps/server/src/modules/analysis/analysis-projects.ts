@@ -12,6 +12,9 @@ import { AnalysisError, type AnalysisStore } from './analysis-store.js';
 export const ANALYSIS_IMAGE_TYPES: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
 export class AnalysisProjects {
+  // 同目录并发只读 read_git 排队执行，避免触发底层通道互斥报错导致模型多轮重试。
+  private readonly gitQueues = new Map<string, Promise<void>>();
+
   constructor(
     private readonly store: AnalysisStore,
     private readonly projects: Pick<ProjectService, 'listProjects' | 'getProject'>,
@@ -119,6 +122,28 @@ export class AnalysisProjects {
     return { entries, limited: pending.length > 0 || entries.length === 150 || scanned === 8000 };
   }
 
+  private async enqueueGit<T>(key: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted();
+    const previous = this.gitQueues.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>(resolve => { release = resolve; });
+    const tail = previous.then(() => current);
+    this.gitQueues.set(key, tail);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => reject(signal.reason ?? new DOMException('已取消。', 'AbortError'));
+        if (signal.aborted) { onAbort(); return; }
+        signal.addEventListener('abort', onAbort, { once: true });
+        previous.then(() => { signal.removeEventListener('abort', onAbort); resolve(); }, () => { signal.removeEventListener('abort', onAbort); resolve(); });
+      });
+      signal.throwIfAborted();
+      return await run();
+    } finally {
+      release();
+      if (this.gitQueues.get(key) === tail) this.gitQueues.delete(key);
+    }
+  }
+
   git(bookId: string, projectId: string, root: string, input: GitReadInput, signal: AbortSignal) {
     const service = new GitReadService({
       channel: this.channel, lease: () => 1024 * 1024,
@@ -132,7 +157,7 @@ export class AnalysisProjects {
         return { ...boundary, identity: `${bookId}:${projectId}:${root}` };
       },
     });
-    return service.read(bookId, input, signal);
+    return this.enqueueGit(root, signal, () => service.read(bookId, input, signal));
   }
 
   listResources(bookId: string) {

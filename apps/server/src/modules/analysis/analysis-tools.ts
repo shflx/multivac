@@ -41,13 +41,17 @@ export class AnalysisReadTrace {
     // 模型只选本轮生成的短标记。最终链接由服务端根据真实读取结果生成。
     if (/#analysis-evidence\//u.test(JSON.stringify(fromMarkdown(answer)))) throw new AnalysisError('回答使用了非本轮生成的依据。');
     return answer.replace(/\[\[ref:([^\]\n]*)\]\]/gu, (_, token: string) => {
-      const match = /^([1-9]\d*)(?::([1-9]\d*))?$/u.exec(token);
+      const match = /^([1-9]\d*)(?::L?([1-9]\d*)(?:-L?([1-9]\d*))?)?$/u.exec(token.trim());
       const reference = match && this.references[Number(match[1]) - 1];
       if (!reference) throw new AnalysisError('回答引用了本轮未读取的依据。');
       let evidence = reference.evidence;
       if (evidence.kind === 'code') {
-        const line = Number(match[2]);
-        if (!Number.isSafeInteger(line) || line < evidence.line || line > reference.endLine!) throw new AnalysisError('回答引用了未读取的代码行。');
+        // 模型概括整段或整文件时可能省略行号或给出行范围；省略时默认落到本次读取起始行，仍严格校验不越界。
+        const line = match[2] ? Number(match[2]) : evidence.line;
+        const endLine = match[3] ? Number(match[3]) : line;
+        if (!Number.isSafeInteger(line) || !Number.isSafeInteger(endLine) || line < evidence.line || endLine < line || endLine > reference.endLine!) {
+          throw new AnalysisError('回答引用了未读取的代码行。');
+        }
         evidence = { ...evidence, line };
       } else if (match[2]) throw new AnalysisError('资料页码由本轮读取记录确定。');
       const label = analysisEvidenceLabel(evidence).replace(/[\\[\]*_`|<>]/gu, '\\$&').replace(/[\r\n]/gu, ' ');
