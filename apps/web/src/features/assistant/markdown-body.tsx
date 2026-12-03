@@ -1,5 +1,4 @@
-import { Copy } from 'lucide-react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -7,6 +6,8 @@ import 'highlight.js/styles/github.css';
 import { parseMultivacObjectLink, type SessionFileReference } from '@multivac/contracts';
 import { ObjectLink } from './object-links.js';
 import { imageContentUrl, type MessageImageReference } from '@multivac/contracts';
+import { CodeBlock } from './code-block.js';
+import { MermaidBlock } from './mermaid-block.js';
 import { ImageGallery } from './image-gallery.js';
 import { fileReferenceHrefMatches, fileReferencePositions, fileReferenceTitle } from './file-reference-positions.js';
 
@@ -100,49 +101,6 @@ function linkAttributes(url: string) {
     : {};
 }
 
-function CodeBlock({ code, language, children }: {
-  code: string;
-  language: string;
-  children: React.ReactNode;
-}) {
-  const [feedback, setFeedback] = useState('');
-  const [copying, setCopying] = useState(false);
-  const version = useRef(0);
-  useEffect(() => {
-    version.current += 1;
-    setFeedback('');
-    setCopying(false);
-    return () => { version.current += 1; };
-  }, [code]);
-
-  const copy = async () => {
-    const current = version.current;
-    setCopying(true);
-    setFeedback('');
-    try {
-      await navigator.clipboard.writeText(code);
-      if (current === version.current) setFeedback('已复制');
-    } catch {
-      if (current === version.current) setFeedback('复制失败，请重试');
-    } finally {
-      if (current === version.current) setCopying(false);
-    }
-  };
-
-  return (
-    <div className="markdown-code-block">
-      <div className="markdown-code-toolbar">
-        <span title={language || '纯文本'}>{language || '纯文本'}</span>
-        <span className="markdown-copy-feedback" role="status" aria-live="polite">{feedback}</span>
-        <button type="button" aria-label="复制代码" title="复制代码" disabled={copying} onClick={() => void copy()}>
-          <Copy aria-hidden="true" />
-        </button>
-      </div>
-      <pre tabIndex={0} aria-label={`${language || '纯文本'}代码`}>{children}</pre>
-    </div>
-  );
-}
-
 function MarkdownLink({ href, children, ...properties }: React.ComponentProps<'a'>) {
     if (!href) return <span>{children}</span>;
     const object = parseMultivacObjectLink(href);
@@ -183,19 +141,28 @@ function MarkdownTable({ children }: { children: React.ReactNode }) {
   );
 }
 
+const MermaidMessageIdentity = createContext<string | undefined>(undefined);
+
+const MarkdownPre: NonNullable<Components['pre']> = ({ node, children }) => {
+  const identity = useContext(MermaidMessageIdentity);
+  const codeNode = node?.children.find((child) => child.type === 'element' && child.tagName === 'code');
+  const properties = codeNode?.type === 'element' ? codeNode.properties : {};
+  const classNames = String(properties.className ?? '');
+  const language = /language-([^\s,]+)/.exec(classNames)?.[1] ?? '';
+  const code = String(properties['data-raw-code'] ?? '');
+  if (identity !== undefined && language.toLowerCase() === 'mermaid') {
+    return <MermaidBlock key={JSON.stringify([identity, code])} code={code}>{children}</MermaidBlock>;
+  }
+  return <CodeBlock code={code} language={language}>{children}</CodeBlock>;
+};
+
 const components: Components = {
   a: ({ node: _node, ...properties }) => <MarkdownLink {...properties} />,
   img: ({ src, alt }) => src && !parseMultivacObjectLink(src)
     ? <a href={src} {...linkAttributes(src)}>{alt || '图片链接'}</a>
     : <span>{alt || '图片链接不可用'}</span>,
   code: ({ className, children }) => <code className={className}>{children}</code>,
-  pre: ({ node, children }) => {
-    const code = node?.children.find((child) => child.type === 'element' && child.tagName === 'code');
-    const properties = code?.type === 'element' ? code.properties : {};
-    const classNames = String(properties.className ?? '');
-    const language = /language-([^\s,]+)/.exec(classNames)?.[1] ?? '';
-    return <CodeBlock code={String(properties['data-raw-code'] ?? '')} language={language}>{children}</CodeBlock>;
-  },
+  pre: MarkdownPre,
   table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
 };
 
@@ -209,6 +176,8 @@ interface MarkdownBodyProps {
   imageReferences?: MessageImageReference[];
   text: string;
   identity: string;
+  /** 由完成的会话助手正文显式启用。 */
+  renderMermaid?: boolean;
   /** 引用来源标记按标量传入，memo 的浅比较才不会因每次新建对象而失效。 */
   quoteSessionId?: string;
   quoteEntryId?: string;
@@ -219,7 +188,7 @@ interface MarkdownBodyProps {
 }
 
 export const MarkdownBody = memo(function MarkdownBody({
-  text, identity, quoteSessionId, quoteEntryId, quoteRole, sourceLines = false, fileReferences, onOpenFileReference, imageSessionId, imageReferences,
+  text, identity, renderMermaid = false, quoteSessionId, quoteEntryId, quoteRole, sourceLines = false, fileReferences, onOpenFileReference, imageSessionId, imageReferences,
 }: MarkdownBodyProps) {
   // 编码为无碰撞的 ASCII id，运行时消息身份在 stream 到 history 校准时保持不变。
   const prefix = `markdown-${Array.from(identity, (character) => character.codePointAt(0)!.toString(16)).join('-')}-`;
@@ -257,9 +226,9 @@ export const MarkdownBody = memo(function MarkdownBody({
   const bodyRemarkPlugins: NonNullable<React.ComponentProps<typeof Markdown>['remarkPlugins']> = [...remarkPlugins];
   if (fileReferences && onOpenFileReference) bodyRemarkPlugins.push([fileReferencePositions, { references: fileReferences }]);
   const imageComponents: Components = { ...(fileReferences ? fileComponents : components), img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} sessionId={imageSessionId} references={imageReferences} /> };
-  return <div className="markdown-body" {...quoteSource}><Markdown skipHtml urlTransform={(url) => (onOpenFileReference && fileReferences?.some((reference) => fileReferenceHrefMatches(reference, url))) || imageReferences?.some(reference => reference.href === url) ? url : safeUrl(url)} remarkPlugins={bodyRemarkPlugins}
+  return <div className="markdown-body" {...quoteSource}><MermaidMessageIdentity.Provider value={renderMermaid ? identity : undefined}><Markdown skipHtml urlTransform={(url) => (onOpenFileReference && fileReferences?.some((reference) => fileReferenceHrefMatches(reference, url))) || imageReferences?.some(reference => reference.href === url) ? url : safeUrl(url)} remarkPlugins={bodyRemarkPlugins}
     remarkRehypeOptions={{ clobberPrefix: prefix }}
-    rehypePlugins={[...rehypePlugins, [scopeFootnoteLabel, { prefix }], ...(sourceLines ? [sourceLinePositions] : [])]} components={imageComponents}>{text}</Markdown></div>;
+    rehypePlugins={[...rehypePlugins, [scopeFootnoteLabel, { prefix }], ...(sourceLines ? [sourceLinePositions] : [])]} components={imageComponents}>{text}</Markdown></MermaidMessageIdentity.Provider></div>;
 });
 
 function MarkdownImage({ src, alt, sessionId, references }: { src: string | Blob | undefined; alt: string | undefined; sessionId: string | undefined; references: MessageImageReference[] | undefined }) {

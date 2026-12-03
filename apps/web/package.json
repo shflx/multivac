@@ -32,6 +32,7 @@
     "lucide-react": "0.541.0",
     "mdast-util-from-markdown": "2.0.3",
     "mdast-util-gfm": "3.1.0",
+    "mermaid": "12.4.1",
     "micromark-extension-gfm": "3.0.0",
     "micromark-util-decode-string": "2.0.1",
     "pdfjs-dist": "6.4.299",

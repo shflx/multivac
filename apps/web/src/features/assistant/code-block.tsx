@@ -1,0 +1,48 @@
+import { Copy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+export function CodeBlock({ code, language, children, preview, showCode = true }: {
+  code: string;
+  language: string;
+  children: React.ReactNode;
+  preview?: React.ReactNode;
+  showCode?: boolean;
+}) {
+  const [feedback, setFeedback] = useState('');
+  const [copying, setCopying] = useState(false);
+  const version = useRef(0);
+  useEffect(() => {
+    version.current += 1;
+    setFeedback('');
+    setCopying(false);
+    return () => { version.current += 1; };
+  }, [code]);
+
+  const copy = async () => {
+    const current = version.current;
+    setCopying(true);
+    setFeedback('');
+    try {
+      await navigator.clipboard.writeText(code);
+      if (current === version.current) setFeedback('已复制');
+    } catch {
+      if (current === version.current) setFeedback('复制失败，请重试');
+    } finally {
+      if (current === version.current) setCopying(false);
+    }
+  };
+
+  return (
+    <div className="markdown-code-block">
+      <div className="markdown-code-toolbar">
+        <span title={language || '纯文本'}>{language || '纯文本'}</span>
+        <span className="markdown-copy-feedback" role="status" aria-live="polite">{feedback}</span>
+        <button type="button" aria-label="复制代码" title="复制代码" disabled={copying} onClick={() => void copy()}>
+          <Copy aria-hidden="true" />
+        </button>
+      </div>
+      {preview}
+      {showCode && <pre tabIndex={0} aria-label={`${language || '纯文本'}代码`}>{children}</pre>}
+    </div>
+  );
+}

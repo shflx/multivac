@@ -1403,6 +1403,20 @@ svg {
 .markdown-code-toolbar button svg { width: 15px; height: 15px; }
 .markdown-body pre { max-width: 100%; margin: 0; padding: 12px; overflow-x: auto; white-space: pre; overflow-wrap: normal; line-height: 1.6; }
 .markdown-body pre code.hljs { padding: 0; overflow: visible; background: transparent; }
+.markdown-mermaid-notice { padding: 8px 12px 0; color: var(--muted); font-size: var(--t-sm); }
+.markdown-mermaid-toggle {
+  margin: 8px 12px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: var(--t-sm);
+}
+.markdown-mermaid-toggle:hover { background: var(--accent-soft); color: var(--accent); }
+.markdown-mermaid-scroll { max-width: 100%; overflow-x: auto; padding: 12px; background: #fff; }
+.markdown-mermaid-scroll img { display: block; max-width: none; }
 .markdown-table { position: relative; min-width: 0; max-width: 100%; }
 .markdown-table-scroll { max-width: 100%; overflow-x: auto; }
 .markdown-table-fade {

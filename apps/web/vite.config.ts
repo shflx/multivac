@@ -36,5 +36,9 @@ function developmentServer(): ServerOptions {
 // 构建静态页面不解析运行实例配置；生产构建环境无需改成开发模式。
 export default defineConfig(({ command }) => ({
   plugins: [react()],
+  build: { rollupOptions: { output: {
+    // 静态资源路由要求文件主名不含点号。
+    assetFileNames: ({ names }) => names.includes('mermaid.min.js') ? 'assets/mermaid-bundle-[hash][extname]' : 'assets/[name]-[hash][extname]',
+  } } },
   ...(command === 'serve' ? { server: developmentServer() } : {}),
 }));
