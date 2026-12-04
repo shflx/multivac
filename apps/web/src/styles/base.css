@@ -245,9 +245,9 @@ body > .task-filter-menu { z-index: 1000; }
   .task-panel-search { min-width: 120px; }
 }
 .task-panel-layout { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; container-type: inline-size; container-name: task-panel; overflow: hidden; }
-.task-panel-main { flex: 1; min-width: 0; overflow: auto; padding: 18px 0 24px; }
+.task-panel-main { flex: 1; min-width: 0; overflow: auto; padding: 18px 20px 24px; }
 .board-mode .task-panel-layout { background: var(--n-50); }
-.board-mode .task-panel-main { padding: 18px 4px 24px; }
+.board-mode .task-panel-main { padding: 18px 20px 24px; }
 .task-panel-list section + section { margin-top: 20px; }
 .task-panel-list section > h2 { display: flex; align-items: center; gap: 7px; padding: 0 12px; font-size: var(--t-xs); color: var(--muted); margin: 0 0 6px; font-weight: 600; }
 .task-panel-list section > h2 svg { width: 14px; height: 14px; color: var(--faint); }
@@ -369,17 +369,14 @@ body > .task-filter-menu { z-index: 1000; }
 .task-actions .inline-link { font-size: var(--t-sm); }
 .task-actions .task-cancel-action { color: var(--danger); }
 .task-status { color: var(--muted); }
-/* 列表末尾：较早完成入口与看板列一致；加载更多与数量居中。 */
-.task-list-older { margin-top: 12px; }
-.task-list-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; margin: 16px 0 24px; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+/* 列表末尾：仅在还有未加载分页时居中展示加载更多。 */
+.task-list-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; margin: 18px 0 24px; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
 .task-list-footer:not(:has(.task-list-footer-actions)) { margin: 0; }
 .task-list-footer-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.task-list-older { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--surface-subtle); color: var(--muted); font: inherit; font-size: var(--t-xs); font-weight: 500; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
-.task-list-older:hover { background: var(--n-100); color: var(--ink); }
 .task-list-footer > p { margin: 0; }
-.task-list-footer .secondary-button { display: inline-flex; align-items: center; gap: 6px; }
+.task-list-footer .secondary-button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: var(--t-xs); font-weight: 500; }
 .task-list-footer svg { width: 14px; height: 14px; }
-.task-panel-error { color: var(--danger); font-size: var(--t-sm); }
+.task-panel-error { padding: 8px 24px 0; color: var(--danger); font-size: var(--t-sm); }
 .task-board-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .task-list-row > button { color: var(--ink); }
 .task-output-link { color: var(--ink); }
@@ -670,6 +667,7 @@ svg {
   color: var(--muted);
   font-size: var(--t-xs);
   line-height: 16px;
+  white-space: nowrap;
 }
 
 .shell-actions {
@@ -849,6 +847,144 @@ svg {
 
 .management-mode .shell-body {
   grid-template-columns: 196px minmax(0, 1fr);
+}
+
+.management-mode.management-nav-collapsed .shell-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 侧栏外层承载底部固定按钮、隐形分隔线热区与收起后的浮层呼出，常驻与浮层几何完全一致。 */
+.management-sidebar-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.management-sidebar-wrap > .management-sidebar {
+  flex: 1;
+  border-right: 0;
+  background: transparent;
+}
+
+.management-sidebar-divider {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 6;
+  width: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.management-sidebar-divider::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.management-sidebar-divider:hover::after,
+.management-sidebar-divider:focus-visible::after {
+  background: var(--accent-line);
+}
+
+.management-sidebar-divider:focus-visible {
+  outline: none;
+}
+
+.management-nav-edge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 38;
+  width: 10px;
+}
+
+/* 贴紧左边框 0px 的极细提示条：不侵入内容区，扫一眼即可察觉左侧可呼出导航。 */
+.management-nav-edge::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 3px;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 0 3px 3px 0;
+  background: var(--n-300);
+  opacity: 0.65;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+
+.management-nav-edge:hover::before {
+  opacity: 1;
+  background: var(--accent-line);
+}
+
+.management-sidebar-wrap.overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 42;
+  width: 196px;
+  height: auto;
+  box-shadow: 8px 0 28px rgb(27 32 35 / 8%);
+  animation: management-nav-peek 140ms ease-out;
+}
+
+.management-sidebar-footer {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  padding: 6px 10px 8px;
+}
+
+.management-sidebar-pin {
+  width: 28px;
+  height: 28px;
+  color: var(--faint);
+  transition: color 120ms ease, background-color 120ms ease, opacity 140ms ease;
+}
+
+.management-sidebar-pin.pinned {
+  opacity: 0.45;
+}
+
+.management-sidebar-wrap:hover .management-sidebar-pin.pinned,
+.management-sidebar-pin.pinned:focus-visible {
+  opacity: 1;
+}
+
+.management-sidebar-pin svg {
+  width: 14px;
+  height: 14px;
+}
+
+.management-sidebar-pin.pinned svg {
+  fill: currentColor;
+}
+
+.management-sidebar-pin:hover {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+@keyframes management-nav-peek {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
 }
 
 /* 矮屏或分屏窗口放不下全部导航项时，侧栏自身滚动，保证每一项都可达。 */
@@ -7354,9 +7490,9 @@ svg {
 .management-page:has(> .management-page-body > .task-panel):not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
 /* 待办采用通栏顶栏工具条，下方看板左右留白与工具条对齐。 */
 .management-page:has(> .management-page-body > .task-panel) { padding: 0; scrollbar-gutter: auto; }
-.management-page:has(> .management-page-body > .task-panel) > .management-page-header { flex: 0 0 auto; align-items: center; gap: 12px; min-height: 52px; padding: 8px 20px; background: var(--surface); }
+.management-page:has(> .management-page-body > .task-panel) > .management-page-header { flex: 0 0 auto; align-items: center; gap: 12px; min-height: 52px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .management-page:has(> .management-page-body > .task-panel) .management-page-actions { flex: 1; min-width: 0; margin-left: 0; }
-.management-page:has(> .management-page-body > .task-panel) > .management-page-body { flex: 1; min-height: 0; padding: 0 16px; }
+.management-page:has(> .management-page-body > .task-panel) > .management-page-body { flex: 1; min-height: 0; padding: 0; }
 .task-inspector .task-request-card { max-width: 100%; margin: 12px 0; padding: 16px; box-shadow: none; }
 
 /* 任务图标提示与原型保持相同的延迟和浮层样式。 */

@@ -9,6 +9,7 @@ import { ProcessesSection } from '../features/runs/processes-section.js';
 import { RunIndicator } from '../features/runs/run-indicator.js';
 import { RunsPage } from '../features/runs/runs-page.js';
 import { CapabilitiesPage } from '../features/mcp/capabilities-page.js';
+import { Pin } from 'lucide-react';
 import { MultivacIcon } from '../components/multivac-icon.js';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'typebox/value';
@@ -69,7 +70,7 @@ import { MobileSettingsView } from './mobile-settings.js';
 import { QuickSwitcher } from './quick-switcher.js';
 import { PanelSwitcher } from './panel-switcher.js';
 import { shellOwnsEscape, shellShortcut, type ShellPanel, type ShellShortcut } from './shell-shortcuts.js';
-import { ShortcutHelp } from './shortcut-help.js';
+import { MOD_KEY, ShortcutHelp } from './shortcut-help.js';
 import { useWorkStarted } from './work-started.js';
 import { rememberedTaskSessionId } from '../features/tasks/task-session-view.js';
 import { DailyApp } from '../features/daily/daily-app.js';
@@ -79,6 +80,13 @@ import { NotesApp } from '../features/notes/notes-app.js';
 type AppMode = 'work' | 'management';
 /** 管理之外的两个工作面：Multivac 首页与工作区，二者都保持挂载。 */
 type WorkSurface = 'assistant' | 'workspace';
+
+const MANAGEMENT_NAV_STORAGE_KEY = 'multivac.management-nav.open.v1';
+
+function rememberedManagementNavOpen(): boolean {
+  try { return localStorage.getItem(MANAGEMENT_NAV_STORAGE_KEY) !== 'closed'; }
+  catch { return true; }
+}
 
 export function App() {
   const taskState = useTasks();
@@ -127,6 +135,9 @@ export function App() {
   const [workspaceView, setWorkspaceView] = useState<WorkspaceViewReport | null>(null);
   const railToggleRef = useRef<(() => void) | null>(null);
   const [railVisible, setRailVisible] = useState(false);
+  const [managementNavOpen, setManagementNavOpen] = useState(rememberedManagementNavOpen);
+  const [managementNavPeek, setManagementNavPeek] = useState(false);
+  const peekCloseTimer = useRef<number | null>(null);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const terminals = useTerminals();
   const [panelSwitcherOpen, setPanelSwitcherOpen] = useState(false);
@@ -150,6 +161,58 @@ export function App() {
   const narrowDaily = managementMode && currentPage === 'daily';
   const narrowReading = managementMode && currentPage === 'reading';
   const showManagement = managementMode && (!narrow || narrowDaily || narrowReading);
+  const managementNavVisible = showManagement && !narrow && managementNavOpen;
+  const managementNavPeeking = showManagement && !narrow && !managementNavOpen && managementNavPeek;
+  const clearPeekClose = useCallback(() => {
+    if (peekCloseTimer.current !== null) {
+      window.clearTimeout(peekCloseTimer.current);
+      peekCloseTimer.current = null;
+    }
+  }, []);
+  const openPeek = useCallback(() => {
+    clearPeekClose();
+    setManagementNavPeek(true);
+  }, [clearPeekClose]);
+  const scheduleClosePeek = useCallback(() => {
+    clearPeekClose();
+    peekCloseTimer.current = window.setTimeout(() => {
+      peekCloseTimer.current = null;
+      setManagementNavPeek(false);
+    }, 160);
+  }, [clearPeekClose]);
+  const toggleManagementNav = useCallback(() => {
+    clearPeekClose();
+    setManagementNavPeek(false);
+    setManagementNavOpen((value) => !value);
+  }, [clearPeekClose]);
+  const unpinManagementNav = useCallback(() => {
+    clearPeekClose();
+    setManagementNavOpen(false);
+    setManagementNavPeek(true);
+  }, [clearPeekClose]);
+  useEffect(() => clearPeekClose, [clearPeekClose]);
+  useEffect(() => {
+    if (!showManagement || narrow || managementNavOpen) {
+      clearPeekClose();
+      setManagementNavPeek(false);
+    }
+  }, [showManagement, narrow, managementNavOpen, clearPeekClose]);
+  useEffect(() => {
+    try { localStorage.setItem(MANAGEMENT_NAV_STORAGE_KEY, managementNavOpen ? 'open' : 'closed'); }
+    catch { /* 本机存储禁用时仍可使用。 */ }
+  }, [managementNavOpen]);
+  useEffect(() => {
+    if (!showManagement || narrow) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || [...document.querySelectorAll('[aria-modal="true"]')].some((node) => node.checkVisibility())) return;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        toggleManagementNav();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showManagement, narrow, toggleManagementNav]);
   const desktopOnly = narrow && (managementMode || workSurface === 'workspace') && !narrowDaily && !narrowReading;
   const assistantVisible = !managementMode && workSurface === 'assistant';
   const mobileTab: MobileTab | null = mobileSettings
@@ -573,7 +636,7 @@ export function App() {
         openTask={openTask}
         openBook={(bookId, reference) => { setReadingRequest(r => ({ id: (r?.id ?? 0) + 1, bookId, ...(reference ? { position: bookLocation(reference).position, version: reference.version } : {}) })); void openManagementPage('reading'); }}
       >
-        <div ref={shellRef} className={`app-shell ${showManagement ? 'management-mode' : 'work-mode'}${narrow ? ' narrow' : ''}`}>
+        <div ref={shellRef} className={`app-shell ${showManagement ? 'management-mode' : 'work-mode'}${showManagement && !managementNavVisible ? ' management-nav-collapsed' : ''}${narrow ? ' narrow' : ''}`}>
           {/* 顶栏：桌面端保留 Logo、每日一句与操作；窄屏隐藏全局顶栏，直接呈现内容。 */}
           {!narrow && (
             <header className="shell-header">
@@ -621,16 +684,82 @@ export function App() {
                   onToggleSidebar={toggleSidebar}
                   onOpenPanelSwitcher={() => shortcutRef.current('panel-switcher')}
                   canQuickJump onQuickJump={() => shortcutRef.current('quick-switcher')}
-                  canToggleRail={workspaceVisible && !viewingTask} railVisible={railVisible} onToggleRail={() => railToggleRef.current?.()}
+                  canToggleRail={(workspaceVisible && !viewingTask) || (showManagement && !narrow)}
+                  railVisible={showManagement ? managementNavVisible : railVisible}
+                  railKind={showManagement ? 'management' : 'workspace'}
+                  onToggleRail={() => { if (showManagement) toggleManagementNav(); else railToggleRef.current?.(); }}
                 />
               </div>
             </header>
           )}
 
           <div className="shell-body" style={mobileInbox || mobileSettings ? { display: 'none' } : undefined}>
-            {showManagement && !narrow && <ManagementNav current={currentPage} onNavigate={openManagementPage} />}
+            {managementNavVisible && (
+              <div className="management-sidebar-wrap">
+                <ManagementNav current={currentPage} onNavigate={openManagementPage} />
+                <div className="management-sidebar-footer">
+                  <button
+                    type="button"
+                    className="icon-button management-sidebar-pin pinned"
+                    aria-label="收起管理侧栏"
+                    aria-pressed="true"
+                    title={`取消固定管理侧栏（${MOD_KEY}B）`}
+                    onClick={unpinManagementNav}
+                  >
+                    <Pin aria-hidden="true" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="management-sidebar-divider"
+                  aria-label="收起管理侧栏"
+                  title={`点击收起管理侧栏（${MOD_KEY}B）`}
+                  onClick={toggleManagementNav}
+                />
+              </div>
+            )}
 
             <div className="shell-content">
+              {showManagement && !narrow && !managementNavVisible && (
+                <>
+                  <div className="management-nav-edge" aria-hidden="true" onMouseEnter={openPeek} />
+                  {managementNavPeeking && (
+                    <div
+                      className="management-sidebar-wrap overlay"
+                      onMouseEnter={clearPeekClose}
+                      onMouseLeave={scheduleClosePeek}
+                    >
+                      <ManagementNav
+                        current={currentPage}
+                        onNavigate={(page) => {
+                          clearPeekClose();
+                          setManagementNavPeek(false);
+                          void openManagementPage(page);
+                        }}
+                      />
+                      <div className="management-sidebar-footer">
+                        <button
+                          type="button"
+                          className="icon-button management-sidebar-pin"
+                          aria-label="固定管理侧栏"
+                          aria-pressed="false"
+                          title={`固定管理侧栏（${MOD_KEY}B）`}
+                          onClick={toggleManagementNav}
+                        >
+                          <Pin aria-hidden="true" />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        className="management-sidebar-divider"
+                        aria-label="固定管理侧栏"
+                        title={`点击固定管理侧栏（${MOD_KEY}B）`}
+                        onClick={toggleManagementNav}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
               {desktopOnly && (
                 <DesktopOnlyNotice
                   surface={managementMode ? '管理' : '工作区'}

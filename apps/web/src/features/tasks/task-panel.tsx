@@ -101,8 +101,9 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
   const rank = new Map(order.map((id, index) => [id, index]));
   const matching = tasks.filter((task) => (opening || handling === 'all' || !!task.humanOnly === (handling === 'human')) && matchesTask(task, opening ? '' : query, opening ? 'all' : project, opening ? 'all' : status, requests)).sort((a, b) => (rank.get(a.taskId) ?? Infinity) - (rank.get(b.taskId) ?? Infinity));
   const completed = splitCompleted(matching);
-  const visible = !opening && !history && !query.trim() ? matching.filter((task) => !completed.older.includes(task)) : matching;
-  const olderToggle = !query.trim() && completed.older.length > 0;
+  // 看板“已完成”列按时间折叠较早完成项；列表视图已有顶部状态筛选，不再做二次折叠。
+  const visible = mode === 'board' && !opening && !history && !query.trim() ? matching.filter((task) => !completed.older.includes(task)) : matching;
+  const olderToggle = mode === 'board' && !query.trim() && completed.older.length > 0;
   useEffect(() => { if (!openVersion) return; setQuery(''); setProject('all'); setHandling('all'); if (mode === 'list') setListStatus('all'); setHistory(true); setSeenOpen(openVersion); }, [openVersion]);
   const visibleSelected = selected && visible.some((task) => task.taskId === selected) ? selected : null;
   useEffect(() => { if (selected && !visibleSelected) store?.select(null); }, [selected, visibleSelected, store]);
@@ -350,13 +351,10 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
         </div> : <TaskTreeList visible={visible} selected={selected} projectName={projectName} summary={summary} actions={(task) => actions(task, 'list')} onOpen={openListTask} status={(task) => <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>} />}
 
         {!loading && !visible.length && <p className="task-empty"><Search />没有符合筛选条件的任务</p>}
-        {/* 列表末尾：只展示可操作入口（更早完成 / 加载更多），任务总数仅保留给辅助技术，不在视觉上额外报数。 */}
+        {/* 列表末尾：仅在还有未加载分页时展示加载更多，任务总数保留给辅助技术。 */}
         {mode === 'list' && <footer className="task-list-footer">
-          {(olderToggle || nextOffset !== null) && <div className="task-list-footer-actions">
-            {olderToggle && <button type="button" className="task-list-older" aria-expanded={history} onClick={() => setHistory(!history)}>
-              {history ? <><ChevronUp aria-hidden="true" />收起更早完成的任务</> : <><ChevronDown aria-hidden="true" />显示更早完成的 {completed.older.length} 个任务</>}
-            </button>}
-            {nextOffset !== null && <button type="button" className="secondary-button compact" disabled={loading} onClick={() => void loadMore()}>{loading && <LoaderCircle className="spin" aria-hidden="true" />}加载更多任务</button>}
+          {nextOffset !== null && <div className="task-list-footer-actions">
+            <button type="button" className="secondary-button compact" disabled={loading} onClick={() => void loadMore()}>{loading && <LoaderCircle className="spin" aria-hidden="true" />}加载更多任务</button>
           </div>}
           <p className="sr-only"><span aria-label="任务数量">当前显示 {visible.length} / {total} 个任务</span>{nextOffset !== null && total > nextOffset && <span>，还有 {total - nextOffset} 个未加载</span>}</p>
         </footer>}

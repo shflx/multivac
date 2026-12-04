@@ -21,6 +21,7 @@ interface ShortcutHelpProps {
   onQuickJump: () => void;
   canToggleRail: boolean;
   railVisible: boolean;
+  railKind?: 'workspace' | 'management';
   onToggleRail: () => void;
 }
 
@@ -30,7 +31,7 @@ interface ShortcutHelpProps {
  *
  * 点别处、按 Esc、焦点离开或按下任何 ⌘ / Ctrl 组合键（正在用快捷键）时收起。
  */
-export function ShortcutHelp({ sidebarOpen, canToggleSidebar, onToggleSidebar, onOpenPanelSwitcher, canQuickJump, onQuickJump, canToggleRail, railVisible, onToggleRail }: ShortcutHelpProps) {
+export function ShortcutHelp({ sidebarOpen, canToggleSidebar, onToggleSidebar, onOpenPanelSwitcher, canQuickJump, onQuickJump, canToggleRail, railVisible, railKind = 'workspace', onToggleRail }: ShortcutHelpProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -113,7 +114,7 @@ export function ShortcutHelp({ sidebarOpen, canToggleSidebar, onToggleSidebar, o
             </span>
           </button>
           <button type="button" aria-keyshortcuts={MOD_KEY === '⌘' ? 'Meta+B' : 'Control+B'} disabled={!canToggleRail} onClick={run(onToggleRail)}>
-            <Keys keys={[MOD_KEY, 'B']} /><span><strong>工作区侧栏</strong><small>{canToggleRail ? `${railVisible ? '收起' : '展开'}左侧工作区、会话与布局` : '在工作区里可用'}</small></span>
+            <Keys keys={[MOD_KEY, 'B']} /><span><strong>{railKind === 'management' ? '管理侧栏' : '工作区侧栏'}</strong><small>{canToggleRail ? `${railVisible ? '收起' : '展开'}${railKind === 'management' ? '左侧管理导航' : '左侧工作区、会话与布局'}` : '在工作区或管理里可用'}</small></span>
           </button>
           <p className="shortcut-help-note">在管理中按 Esc 回到原来的面板；会话运行中在输入框按 Esc 停止当前处理</p>
         </div>
