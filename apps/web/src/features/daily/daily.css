@@ -129,7 +129,7 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 .daily-item-image img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: calc(var(--r-md) - 2px); background: var(--surface-subtle); }
 .daily-entry-help-trigger:hover, .daily-entry-help-trigger[aria-expanded="true"] { color: var(--ink); }
 .daily-entry-help-trigger:focus-visible { outline: none; box-shadow: var(--focus-halo); }
-.daily-entry-help-popup { position: absolute; z-index: 30; inset-block-start: calc(100% + 8px); inset-inline-end: 0; width: min(296px, calc(100vw - 48px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: 0 8px 28px rgb(27 32 35 / 12%); color: var(--ink); font-size: var(--t-xs); line-height: 1.65; }
+.daily-entry-help-popup { position: fixed; z-index: 1000; width: min(296px, calc(100vw - 24px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: 0 8px 28px rgb(27 32 35 / 12%); color: var(--ink); font-size: var(--t-xs); line-height: 1.65; }
 .daily-entry-help-popup dl { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: baseline; gap: 7px 10px; margin: 0; }
 .daily-entry-help-popup dt { color: var(--muted); font-weight: 550; }
 .daily-entry-help-popup dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }

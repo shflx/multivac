@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { Pencil, Plus, Star } from 'lucide-react';
 import { IMAGE_LIMITS, type DailyCommand, type DailyDraft, type DailyImage } from '@multivac/contracts';
 import { ImagePreview } from '../assistant/image-gallery.js';
@@ -24,9 +25,11 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
   const [patch, setPatch] = useState<Partial<DailyDraft>>({});
   const [editTags, setEditTags] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [helpStyle, setHelpStyle] = useState<CSSProperties>();
   const helpId = useId();
   const help = useRef<HTMLDivElement>(null);
   const helpTrigger = useRef<HTMLButtonElement>(null);
+  const helpPopup = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef<Extract<DailyCommand, { kind: 'create' }> | null>(null);
@@ -90,10 +93,38 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
   useEffect(() => {
     if (!helpOpen) return;
     const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !help.current?.contains(event.target)) setHelpOpen(false);
+      if (event.target instanceof Node && !help.current?.contains(event.target) && !helpPopup.current?.contains(event.target)) setHelpOpen(false);
     };
     document.addEventListener('pointerdown', closeOutside);
     return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [helpOpen]);
+
+  useLayoutEffect(() => {
+    if (!helpOpen) return;
+    // 用 fixed portal 贴靠 ? 按钮并自适应上下翻转，避免被列表滚动区或底部导航遮挡。
+    const place = () => {
+      const trigger = helpTrigger.current;
+      const popup = helpPopup.current;
+      if (!trigger || !popup) return;
+      const rect = trigger.getBoundingClientRect();
+      const width = popup.offsetWidth || Math.min(296, window.innerWidth - 24);
+      const height = popup.offsetHeight || 220;
+      const margin = 12;
+      const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin));
+      const spaceBelow = window.innerHeight - rect.bottom - margin;
+      const spaceAbove = rect.top - margin;
+      const top = spaceBelow >= height + 8 || spaceBelow >= spaceAbove
+        ? Math.min(rect.bottom + 8, window.innerHeight - height - margin)
+        : Math.max(margin, rect.top - height - 8);
+      setHelpStyle({ top, left });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
   }, [helpOpen]);
 
   function updateCaret(input: HTMLTextAreaElement) {
@@ -306,7 +337,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
         <div ref={help} className="daily-entry-help">
           <button ref={helpTrigger} type="button" className="daily-entry-help-trigger" aria-label="输入用法"
             aria-expanded={helpOpen} aria-controls={helpOpen ? helpId : undefined} onClick={() => setHelpOpen(open => !open)}>?</button>
-          {helpOpen && <section id={helpId} className="daily-entry-help-popup" aria-label="输入语法">
+          {helpOpen && createPortal(<section ref={helpPopup} id={helpId} className="daily-entry-help-popup" style={helpStyle} aria-label="输入语法">
             <dl>
               <dt>时间</dt><dd><mark className="time">明天 10:30</mark> 开评审会</dd>
               <dt>重点</dt><dd>交水费 <mark className="important">!</mark></dd>
@@ -318,7 +349,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
               <li><kbd>Ctrl+↵</kbd><span>智能分析并整理</span></li>
               <li><kbd>粘贴 / ＋</kbd><span>导入长文本或图片</span></li>
             </ul>
-          </section>}
+          </section>, document.body)}
         </div>
         {analyzeButton}
       </div>
