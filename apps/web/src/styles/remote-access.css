@@ -38,6 +38,9 @@
 .remote-header .remote-logout-button { width: 44px; height: 44px; }
 .remote-header .remote-logout-button svg { width: 20px; height: 20px; }
 .remote-entry > .remote-conversation { min-height: 0; flex: 1; width: 100%; }
+.remote-entry > .remote-daily { display: flex; flex-direction: column; min-height: 0; flex: 1; width: 100%; overflow: hidden; }
+.remote-entry > .remote-conversation[hidden],
+.remote-entry > .remote-daily[hidden] { display: none; }
 .remote-entry:not(.mobile-shell) .assistant-composer { margin-bottom: max(12px, env(safe-area-inset-bottom)); }
 .remote-entry:not(.mobile-shell) .composer-send-button { width: 44px; height: 44px; }
 .remote-entry .run-status button, .remote-entry .authorization-actions button { min-height: 44px; }

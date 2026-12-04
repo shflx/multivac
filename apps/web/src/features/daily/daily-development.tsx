@@ -91,7 +91,7 @@ function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask }: {
 
 function DevelopmentCard({ item, day, timeText, openingSession, mutate, onOpenSession, onConvert }: {
   item: DailyItem; day: string; timeText: string; openingSession: boolean;
-  mutate: DailyMutate; onOpenSession: (item: DailyItem) => void; onConvert: (item: DailyItem) => void;
+  mutate: DailyMutate; onOpenSession?: (item: DailyItem) => void; onConvert?: (item: DailyItem) => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -149,14 +149,14 @@ function DevelopmentCard({ item, day, timeText, openingSession, mutate, onOpenSe
         <button type="button" className="daily-delete-cancel" disabled={busy} autoFocus onClick={() => cancelDelete(true)}>取消</button>
         <button type="button" className="daily-delete-submit" disabled={busy} onClick={() => void confirmDelete()}>{busy ? '删除中…' : '确认删除'}</button>
       </div> : <div className="daily-development-actions">
-        <button type="button" className="daily-development-convert" title="转成任务" disabled={busy} onClick={() => onConvert(item)}>转任务</button>
+        {onConvert && <button type="button" className="daily-development-convert" title="转成任务" disabled={busy} onClick={() => onConvert(item)}>转任务</button>}
         <button type="button" className="daily-development-icon" title="完成事项" aria-label={`完成 ${item.title}`} disabled={busy} onClick={() => void complete()}>
           <Check size={13} strokeWidth={2} aria-hidden="true" />
         </button>
-        <button type="button" className={`daily-development-icon${item.sessionId ? ' linked' : ''}`} title={sessionLabel} aria-label={`${sessionLabel} ${item.title}`}
+        {onOpenSession && <button type="button" className={`daily-development-icon${item.sessionId ? ' linked' : ''}`} title={sessionLabel} aria-label={`${sessionLabel} ${item.title}`}
           disabled={openingSession || busy} onClick={() => onOpenSession(item)}>
           <MessageCircle size={13} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </button>}
         <button ref={deleteButton} type="button" className="daily-development-icon daily-row-delete" title="删除事项" aria-label={`删除事项 ${item.title}`}
           disabled={busy} onClick={() => setConfirmingDelete(true)}>
           <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -169,7 +169,7 @@ function DevelopmentCard({ item, day, timeText, openingSession, mutate, onOpenSe
 export function DailyDevelopment({ loaded, items, projects, today, zone, active, mutate, onOpenSession, onOpenTask, openingSession, onChange }: {
   loaded: boolean; items: DailyItem[]; projects: readonly DailyProject[]; today: string; zone: string; active: boolean;
   mutate: DailyMutate; onChange: () => void;
-  onOpenSession: (item: DailyItem) => void; onOpenTask: (id: string) => void; openingSession: boolean;
+  onOpenSession?: (item: DailyItem) => void; onOpenTask?: (id: string) => void; openingSession: boolean;
 }) {
   const [selected, setSelected] = useState<DailyItem | null>(null);
   const groups = groupDaily([...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), item =>
@@ -191,12 +191,14 @@ export function DailyDevelopment({ loaded, items, projects, today, zone, active,
             const at = new Date(item.createdAt);
             const day = dayLabel(dailyDate(at, zone), today, false).split(' · ')[0]!;
             return <DevelopmentCard key={item.id} item={item} day={day} timeText={formatTime.format(at)}
-              openingSession={openingSession} mutate={mutate} onOpenSession={onOpenSession} onConvert={setSelected} />;
+              openingSession={openingSession} mutate={mutate}
+              {...(onOpenSession ? { onOpenSession } : {})}
+              {...(onOpenTask ? { onConvert: setSelected } : {})} />;
           })}
         </section>;
       })}
     </div>
-    {active && selected && <ConvertPanel key={selected.id} item={selected} projects={projects} onClose={() => setSelected(null)} onOpenTask={onOpenTask}
+    {active && selected && onOpenTask && <ConvertPanel key={selected.id} item={selected} projects={projects} onClose={() => setSelected(null)} onOpenTask={onOpenTask}
       onConverted={() => { setSelected(null); onChange(); }} />}
   </aside>;
 }

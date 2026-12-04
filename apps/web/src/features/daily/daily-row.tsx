@@ -8,8 +8,8 @@ import { dailyDraft, type DailyProject } from './daily-view.js';
 export type DailyMutate = (command: DailyCommand) => Promise<boolean>;
 
 export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSession, openingSession, soon, overdue, onDrag, onDrop }: {
-  item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onOpenTask: (id: string) => void;
-  onOpenSession: (item: DailyItem) => void; openingSession: boolean;
+  item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onOpenTask?: (id: string) => void;
+  onOpenSession?: (item: DailyItem) => void; openingSession: boolean;
   soon?: boolean; overdue?: boolean;
   onDrag?: (event: DragEvent, item: DailyItem) => void;
   onDrop?: (event: DragEvent, item: DailyItem) => void;
@@ -84,7 +84,9 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
           {project && <button type="button" className="daily-tag project" onClick={openTags} disabled={!!item.taskId}>{project.name}</button>}
           {item.deadline && <button type="button" className="daily-tag" onClick={openTags} disabled={!!item.taskId}
             title={`${item.deadline.date} ${item.deadline.time}`}>{item.deadline.date !== (item.date ?? today) && `${item.deadline.date.slice(5)} `}{item.deadline.time} 前</button>}
-          {item.taskId && <button type="button" className="daily-tag" onClick={() => onOpenTask(item.taskId!)}>已转任务 ↗</button>}
+          {item.taskId && (onOpenTask
+            ? <button type="button" className="daily-tag" onClick={() => onOpenTask(item.taskId!)}>已转任务 ↗</button>
+            : <span className="daily-tag">已转任务</span>)}
         </div>}
       </div>
       {confirmingDelete ? <div key="confirm-delete" ref={deleteArea} className="daily-delete-confirm" role="group" aria-label={`确认删除 ${item.title}`}>
@@ -101,10 +103,10 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
         {!item.taskId && <button type="button" title="编辑详情" aria-label={`编辑详情 ${item.title}`} aria-expanded={tags} onClick={openTags}>
           <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
         </button>}
-        <button type="button" title={sessionLabel} aria-label={`${sessionLabel} ${item.title}`}
+        {onOpenSession && <button type="button" title={sessionLabel} aria-label={`${sessionLabel} ${item.title}`}
           disabled={openingSession} onClick={() => onOpenSession(item)}>
           <MessageCircle aria-hidden="true" />
-        </button>
+        </button>}
         <button ref={deleteButton} type="button" className="daily-row-delete" title="删除事项" aria-label={`删除事项 ${item.title}`} onClick={() => setConfirmingDelete(true)}>
           <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
         </button>

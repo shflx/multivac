@@ -10,13 +10,16 @@ function validRequestId(encoded: string): boolean {
 }
 
 /**
- * 默认拒绝；匹配方法与完整路径，图片仅允许准确的全局会话 ID。
+ * 默认拒绝；匹配方法与完整路径，图片仅允许准确的全局会话 ID 或日常图片 ID。
  * Inbox 只开放请求自身事实、绑定成果与原业务决定，不开放来源会话、任务或任意成果读取。
+ * 日常只开放事项读写、预览与图片，不开放打开工作区会话（/api/daily/session）或转成任务（/api/daily/convert）。
  */
 export function remoteRouteAllowed(method: string, path: string): boolean {
   if (method === 'GET' && ['/api/assistant/session', '/api/assistant/page-state', '/api/assistant/tools',
     '/api/assistant/model-selection', '/api/assistant/events', '/api/assistant/authorizations',
-    '/api/assistant/proposals', '/api/assistant/confirmations', '/api/events', '/api/inbox'].includes(path)) return true;
+    '/api/assistant/proposals', '/api/assistant/confirmations', '/api/events', '/api/inbox', '/api/daily', '/api/daily/projects'].includes(path)) return true;
+  if (method === 'POST' && ['/api/daily', '/api/daily/preview', '/api/daily/images'].includes(path)) return true;
+  if (method === 'GET' && /^\/api\/daily\/images\/[a-f0-9]{64}$/u.test(path)) return true;
   const confirmation = /^\/api\/assistant\/confirmations\/([^/]+)(?:\/(decision|reconcile))?$/u.exec(path);
   if (confirmation) {
     if (!validRequestId(confirmation[1]!)) return false;

@@ -42,7 +42,7 @@ test('预览接口只返回建议，确认选中项后才创建', async () => {
     assert.equal((await post('', { kind: 'create', commandId: 'confirmed', items: [items[0].draft] })).status, 200);
     assert.equal(repo.list('bugs', input.zone, 0, 50).total, 1);
     assert.equal(repo.list('later', input.zone, 0, 50).total, 0);
-    assert.equal(remoteRouteAllowed('POST', '/api/daily/preview'), false);
+    assert.equal(remoteRouteAllowed('POST', '/api/daily/preview'), true);
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 });
 

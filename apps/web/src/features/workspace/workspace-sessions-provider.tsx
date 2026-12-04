@@ -56,10 +56,21 @@ export interface WorkspacesHandle extends Pick<Workspaces, 'ensureLoaded' | 'ups
   workspaces: readonly Workspace[] | null;
 }
 
+const NOOP_SUBSCRIBE = () => () => undefined;
+const EMPTY_WORKSPACES = () => null;
+const NOOP_ENSURE_WORKSPACES = async (): Promise<readonly Workspace[]> => [];
+
 /** 订阅共享的工作区列表（含项目与目录）。 */
 export function useWorkspaces(): WorkspacesHandle {
   const store = useWorkspaceStores().workspaces;
   const workspaces = useSyncExternalStore(store.subscribe, store.snapshot);
   const { ensureLoaded, upsert } = store;
   return { workspaces, ensureLoaded, upsert };
+}
+
+/** 可选订阅工作区列表：远程入口不挂载 WorkspaceSessionsProvider 时返回空只读占位。 */
+export function useOptionalWorkspaces(): Pick<WorkspacesHandle, 'workspaces' | 'ensureLoaded'> {
+  const store = useContext(WorkspaceSessionsContext)?.workspaces ?? null;
+  const workspaces = useSyncExternalStore(store?.subscribe ?? NOOP_SUBSCRIBE, store?.snapshot ?? EMPTY_WORKSPACES);
+  return { workspaces, ensureLoaded: store?.ensureLoaded ?? NOOP_ENSURE_WORKSPACES };
 }

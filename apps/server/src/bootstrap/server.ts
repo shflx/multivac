@@ -201,7 +201,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const webSettingsRoutes = options.webSettings ? createWebSettingsRequestHandler(options.webSettings) : undefined;
   const scheduleRoutes = options.schedules ? createScheduleRequestHandler(options.schedules) : undefined;
   const notificationRoutes = options.notificationChannels ? createNotificationChannelRequestHandler(options.notificationChannels) : undefined;
-  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily, options.dailyPreview, options.tasks, options.workspaceSessionService, options.dailyImages, options.taskAttachments, options.images, options.dailySessions) : undefined;
+  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily, options.dailyPreview, options.tasks, options.workspaceSessionService, options.dailyImages, options.taskAttachments, options.images, options.dailySessions, options.projectService) : undefined;
   const noteSuggestionRoutes = options.noteSuggestions ? createNoteSuggestionsRequestHandler(options.noteSuggestions) : undefined;
   const noteAssistantRoutes = options.noteAssistant ? createNoteAssistantRequestHandler(options.noteAssistant) : undefined;
   const noteImageRoutes = options.noteImages ? createNoteImagesRequestHandler(options.noteImages) : undefined;
@@ -293,7 +293,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
       if (remote && access) {
         if (!access.authenticated) { accessError(response, 401, 'LOGIN_REQUIRED', '请使用访问 token 登录。'); return; }
         const path = new URL(request.url ?? '/', 'http://localhost').pathname;
-        if (!remoteRouteAllowed(request.method ?? '', path)) { accessError(response, 403, 'ACCESS_DENIED', '远程入口只开放全局 Multivac 对话与 Inbox。'); return; }
+        if (!remoteRouteAllowed(request.method ?? '', path)) { accessError(response, 403, 'ACCESS_DENIED', '远程入口只开放全局 Multivac 对话、日常与 Inbox。'); return; }
         markRemoteRequest(request);
       }
       if (options.testRequestHandler && await options.testRequestHandler(request, response, testControls)) return;

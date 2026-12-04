@@ -1,5 +1,10 @@
+import { Type } from 'typebox';
 import { DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
+
+const DailyProjectsResponseSchema = Type.Object({
+  projects: Type.Array(Type.Object({ projectId: Type.String(), name: Type.String() })),
+});
 
 const errors: JsonRequestErrors = {
   unreadable: () => new Error('无法读取日常服务的响应。'),
@@ -13,6 +18,12 @@ const errors: JsonRequestErrors = {
 export function dailyPage(view: DailyView, zone: string, offset = 0, signal?: AbortSignal) {
   return requestJson(`/api/daily?${new URLSearchParams({ view, zone, offset: String(offset) })}`, DailyPageSchema,
     signal ? { signal } : undefined, errors);
+}
+
+export async function dailyProjects(signal?: AbortSignal) {
+  const response = await requestJson('/api/daily/projects', DailyProjectsResponseSchema,
+    signal ? { signal } : undefined, errors);
+  return response.projects;
 }
 
 export function dailyCommand(command: DailyCommand) {

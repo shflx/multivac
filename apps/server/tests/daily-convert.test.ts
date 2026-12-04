@@ -81,8 +81,8 @@ test('日常与开发事项均可附带图片，上传去重且编辑时保留�
     assert.deepEqual(created[0]?.images, [first]);
     assert.deepEqual(created[1]?.images, [first]);
 
-    assert.equal(remoteRouteAllowed('POST', '/api/daily/images'), false);
-    assert.equal(remoteRouteAllowed('GET', `/api/daily/images/${first.id}`), false);
+    assert.equal(remoteRouteAllowed('POST', '/api/daily/images'), true);
+    assert.equal(remoteRouteAllowed('GET', `/api/daily/images/${first.id}`), true);
   } finally {
     store.close();
     await rm(root, { recursive: true, force: true });

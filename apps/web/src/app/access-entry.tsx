@@ -13,6 +13,7 @@ import { ProposalsProvider, useProposalsStore } from '../features/proposals/prop
 import { InboxButton } from '../features/tasks/inbox-button.js';
 import { InboxDrawer, MobileInboxView } from '../features/tasks/inbox-view.js';
 import { RemoteTaskRequestsProvider, useTaskRequests } from '../features/tasks/task-requests-provider.js';
+import { DailyApp } from '../features/daily/daily-app.js';
 
 import { useNarrowViewport } from './narrow-viewport.js';
 import { MobileNavigation, useMobileKeyboard } from './mobile-navigation.js';
@@ -90,6 +91,7 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
   useMobileKeyboard(root, narrow);
   const { items } = useTaskRequests();
   const [open, setOpen] = useState(false);
+  const [dailyOpen, setDailyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -99,11 +101,13 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
     // 新一次进入时收起已处理回执；待处理和结果待核对的现场继续保留。
     const item = items.find(value => value.id === selected);
     if (!item || item.status !== 'pending' && item.status !== 'unknown') { setSelected(null); setDetailOpen(false); }
+    setDailyOpen(false);
     setSettingsOpen(false);
     setOpen(true);
   }
   const mobileSettings = narrow && settingsOpen;
   const mobileInbox = narrow && open && !mobileSettings;
+  const mobileDaily = narrow && dailyOpen && !mobileInbox && !mobileSettings;
   const inbox = { selected, onSelect: setSelected, detailOpen, onDetail: setDetailOpen, scroll, choices, onClose: () => setOpen(false) };
   return <div ref={root} className={`remote-entry${narrow ? ' mobile-shell' : ''}`}>
     {!narrow && <header className="remote-header">
@@ -116,15 +120,17 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
       </div>
     </header>}
     {error && !mobileSettings && <p role="alert" className="remote-error">{error}</p>}
-    <RemoteConversation active={!narrow || (!open && !settingsOpen)} narrow={narrow} />
+    <RemoteConversation active={!narrow || (!open && !dailyOpen && !settingsOpen)} narrow={narrow} />
     {narrow ? <>
+      <div className="remote-daily" hidden={!mobileDaily}><DailyApp active={mobileDaily} /></div>
       {mobileInbox && <MobileInboxView {...inbox} active />}
       {mobileSettings && <MobileSettingsView remote logoutBusy={busy} error={error} onLogout={onLogout} />}
       <MobileNavigation
-        current={mobileSettings ? 'settings' : mobileInbox ? 'inbox' : 'conversation'}
-        onConversation={() => { setSettingsOpen(false); inbox.onClose(); }}
+        current={mobileSettings ? 'settings' : mobileInbox ? 'inbox' : mobileDaily ? 'daily' : 'conversation'}
+        onConversation={() => { setDailyOpen(false); setSettingsOpen(false); inbox.onClose(); }}
+        onDaily={() => { setOpen(false); setSettingsOpen(false); setDailyOpen(true); }}
         onInbox={() => { if (!mobileInbox) show(); }}
-        onSettings={() => { setOpen(false); setSettingsOpen(true); }}
+        onSettings={() => { setOpen(false); setDailyOpen(false); setSettingsOpen(true); }}
       />
     </> : <InboxDrawer {...inbox} open={open} active={open} />}
   </div>;

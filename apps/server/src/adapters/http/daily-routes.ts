@@ -11,6 +11,7 @@ import type { TaskService } from '../../application/task-service.js';
 import type { TaskAttachmentService } from '../../application/task-attachment-service.js';
 import { ImageError, type ImageService } from '../../application/image-service.js';
 import { TaskServiceError } from '../../modules/tasks/task-error.js';
+import type { ProjectService } from '../../application/project-service.js';
 import { ProjectServiceError } from '../../application/project-service.js';
 import type { DailyPreview } from '../../modules/daily/preview.js';
 import { WorkspaceSessionServiceError, type WorkspaceSessionService } from '../../application/workspace-session-service.js';
@@ -29,11 +30,12 @@ export function createDailyRequestHandler(
   taskAttachments?: TaskAttachmentService,
   sessionImages?: Pick<ImageService, 'upload'>,
   dailySessions?: DailySessionLifecycle,
+  projects?: Pick<ProjectService, 'listProjects'>,
 ) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const imageMatch = /^\/api\/daily\/images\/([^/]+)$/u.exec(url.pathname);
-    if (!imageMatch && !['/api/daily', '/api/daily/preview', '/api/daily/convert', '/api/daily/session', '/api/daily/images'].includes(url.pathname)) return false;
+    if (!imageMatch && !['/api/daily', '/api/daily/projects', '/api/daily/preview', '/api/daily/convert', '/api/daily/session', '/api/daily/images'].includes(url.pathname)) return false;
     const send = (status: number, data: unknown) => {
       response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       response.end(JSON.stringify(data));
@@ -51,6 +53,11 @@ export function createDailyRequestHandler(
         });
         response.end(data);
         return true;
+      } else if (url.pathname === '/api/daily/projects') {
+        if (request.method !== 'GET') throw new DailyError('不支持的项目列表操作。', 405);
+        // 仅返回日常归属所需的稳定项目 ID 与名称，不暴露目录路径或工作区配置。
+        const list = projects?.listProjects().projects.map(({ projectId, name }) => ({ projectId, name })) ?? [];
+        send(200, { projects: list });
       } else if (url.pathname === '/api/daily/images') {
         if (request.method !== 'POST') throw new DailyError('不支持的图片操作。', 405);
         if (!dailyImages) throw new DailyError('图片服务不可用。', 503);

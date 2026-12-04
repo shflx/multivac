@@ -2,14 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 're
 import { ChevronRight } from 'lucide-react';
 import { dailyDate, type DailyItem, type DailyView, type WorkspaceSession } from '@multivac/contracts';
 import { useNarrowViewport } from '../../app/narrow-viewport.js';
+import { useRemoteConversation } from '../assistant/remote-context.js';
 import { projectsOf } from '../projects/project-directories.js';
-import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
-import { dailyCommand, dailyPage, openDailySession } from './daily-api.js';
+import { useOptionalWorkspaces } from '../workspace/workspace-sessions-provider.js';
+import { dailyCommand, dailyPage, dailyProjects, openDailySession } from './daily-api.js';
 import { seedImageDraft } from '../assistant/image-draft.js';
 import { DailyDevelopment } from './daily-development.js';
 import { DailyEntry } from './daily-entry.js';
 import { DailyRow, type DailyMutate } from './daily-row.js';
-import { dayLabel, groupDaily, sortDaily } from './daily-view.js';
+import { dayLabel, groupDaily, sortDaily, type DailyProject } from './daily-view.js';
 import './daily.css';
 
 const desktopTabs = [
@@ -43,9 +44,10 @@ async function readView(view: DailyView, zone: string, signal: AbortSignal, done
 }
 
 export function DailyApp({ active, onOpenTask, onOpenSession }: {
-  active: boolean; onOpenTask: (id: string) => void; onOpenSession: (session: WorkspaceSession) => Promise<boolean>;
+  active: boolean; onOpenTask?: (id: string) => void; onOpenSession?: (session: WorkspaceSession) => Promise<boolean>;
 }) {
   const narrow = useNarrowViewport();
+  const remote = useRemoteConversation();
   const [view, setView] = useState<DailyTabId>('today');
   const [clock, setClock] = useState(clockNow);
   const [pages, setPages] = useState({ today: empty, later: empty, done: null as Page | null, 'done-today': empty, bugs: empty });
@@ -58,8 +60,9 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
   const navigationVersion = useRef(0);
   useLayoutEffect(() => () => { navigationVersion.current++; }, [active]);
   const drag = useRef<DailyItem | null>(null);
-  const { workspaces, ensureLoaded } = useWorkspaces();
-  const projects = projectsOf(workspaces);
+  const { workspaces, ensureLoaded } = useOptionalWorkspaces();
+  const [remoteProjects, setRemoteProjects] = useState<readonly DailyProject[]>([]);
+  const projects = remote ? remoteProjects : projectsOf(workspaces);
   const { now, zone } = clock;
   const today = dailyDate(now, zone);
   const [, month, day] = today.split('-');
@@ -78,12 +81,22 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
     window.addEventListener('focus', tick);
     document.addEventListener('visibilitychange', tick);
     void ensureLoaded().catch(() => {});
-    return () => {
+    if (!remote) return () => {
       window.clearInterval(interval);
       window.removeEventListener('focus', tick);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [active, ensureLoaded]);
+    const controller = new AbortController();
+    void dailyProjects(controller.signal).then(items => {
+      if (!controller.signal.aborted) setRemoteProjects(items);
+    }, () => {});
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [active, ensureLoaded, remote]);
 
   useEffect(() => {
     if (!active) return;
@@ -108,7 +121,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
   };
 
   async function openSession(item: DailyItem) {
-    if (openingSession) return;
+    if (openingSession || !onOpenSession) return;
     const version = navigationVersion.current;
     setOpeningSession(true);
     setError('');
@@ -140,8 +153,10 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
   }
 
   const row = (item: DailyItem, options: { draggable?: boolean; soon?: boolean; overdue?: boolean } = {}) => <DailyRow
-    key={item.id} item={item} today={today} projects={projects} mutate={mutate} onOpenTask={onOpenTask}
-    onOpenSession={openSession} openingSession={openingSession} {...options}
+    key={item.id} item={item} today={today} projects={projects} mutate={mutate}
+    {...(!remote && onOpenTask ? { onOpenTask } : {})}
+    {...(!remote && onOpenSession ? { onOpenSession: openSession } : {})}
+    openingSession={openingSession} {...options}
     {...(options.draggable ? { onDrag: startDrag, onDrop: (event: DragEvent, target: DailyItem) => drop(event, view === 'today' ? undefined : target.date, target.id) } : {})} />;
   const sorted = [...pages.today.items].sort(sortDaily);
   const timed = sorted.filter(item => item.time !== null);
@@ -167,8 +182,8 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
       zone={zone}
       active={active && (!narrow || view === 'dev')}
       mutate={mutate}
-      onOpenSession={openSession}
-      onOpenTask={onOpenTask}
+      {...(!remote && onOpenSession ? { onOpenSession: openSession } : {})}
+      {...(!remote && onOpenTask ? { onOpenTask } : {})}
       openingSession={openingSession}
       onChange={() => setRefresh(value => value + 1)}
     />
