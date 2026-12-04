@@ -22,9 +22,19 @@
       }
       const { svg } = await window.mermaid.render('message-diagram', source);
       if (svg.length > 512_000) throw new Error('Diagram output too large');
-      const diagram = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+      // 用惰性模板恢复 SVG 的命名空间。Mermaid 的输出可能省略 xlink 声明。
+      const template = document.createElement('template');
+      template.innerHTML = svg;
+      const diagram = template.content.firstElementChild;
+      if (diagram?.namespaceURI !== 'http://www.w3.org/2000/svg' || diagram.localName !== 'svg') {
+        throw new Error('Invalid diagram output');
+      }
+      for (const link of diagram.querySelectorAll('a')) {
+        link.removeAttribute('href');
+        link.removeAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      }
       const [,, width, height] = (diagram.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
-      if (diagram.localName !== 'svg' || !width || !height || width <= 0 || height <= 0 || width > 16_384 || height > 16_384) {
+      if (!width || !height || width <= 0 || height <= 0 || width > 16_384 || height > 16_384) {
         throw new Error('Invalid diagram dimensions');
       }
       const alt = diagram.querySelector('title')?.textContent?.trim() || 'Mermaid 图表';

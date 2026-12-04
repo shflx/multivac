@@ -1,9 +1,9 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { escapeFromManagement, expectTurnSettled, fakeApiRoot, resetE2eState } from './test-state.js';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { escapeFromManagement, expandTaskDetail, expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
-async function publish(request: APIRequestContext, delta: string, completed = false, messageId = 'assistant:markdown') {
+async function publish(request: APIRequestContext, delta: string, completed = false, messageId = 'assistant:markdown', sessionId?: string) {
   const response = await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, {
-    data: { messageId, delta, completed },
+    data: { messageId, delta, completed, sessionId },
   });
   expect(response.ok()).toBe(true);
 }
@@ -525,4 +525,193 @@ test('Markdown 高度变化保持底部跟随、上翻暂停和工作面隐藏�
   await escapeFromManagement(page);
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeCloseTo(readingTop, 0);
   await expect(markdownRow(page)).toHaveCount(1);
+});
+
+const mermaidFence = (source: string) => `\`\`\`mermaid\n${source}\`\`\``;
+const namedFlow = (title: string) => `flowchart LR\naccTitle: ${title}\nA[开始] --> B[结束]\n`;
+const mermaidAsset = /\/(?:mermaid-bundle-[^/]+|mermaid\.min)\.js(?:\?.*)?$/;
+
+async function expectDiagram(scope: Locator, name: string) {
+  const image = scope.getByRole('img', { name, exact: true });
+  await expect(image).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+  return image;
+}
+
+test('Mermaid 在回复完成后渲染，宽图局部横滚，源码复制和刷新恢复', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.addInitScript(() => {
+    const values: string[] = [];
+    Object.assign(window, { __markdownCopiedValues: values });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (value: string) => { values.push(value); },
+    } });
+  });
+  const engineRequests: string[] = [];
+  page.on('request', (event) => { if (mermaidAsset.test(event.url())) engineRequests.push(event.url()); });
+  await page.goto('/');
+  const source = 'flowchart LR\r\naccTitle: 宽流程图\r\nA[Start of a deliberately wide flow] --> B[Middle of the process] --> C[Another important step] --> D[End of the process]\r\n';
+  const sequence = 'sequenceDiagram\naccTitle: 会话时序\nAlice->>Bob: 收到确认了吗？\nBob-->>Alice: 已确认\n';
+  const head = '# Markdown 验证\n\n';
+  await publish(request, `${head}\`\`\`mermaid\n${source}`);
+  const row = markdownRow(page);
+  await expect(row.getByLabel('mermaid代码')).toContainText('flowchart LR');
+  await publish(request, '```\n\n**围栏已闭合**');
+  await expect(row.getByText('围栏已闭合')).toBeVisible();
+  await expect(row.getByLabel('mermaid代码')).toBeVisible();
+  expect(engineRequests).toEqual([]);
+
+  const js = 'const answer = 42;\n';
+  await publish(request, `${head}${mermaidFence(source)}\n\n${mermaidFence(sequence)}\n\n\`\`\`js\n${js}\`\`\``, true);
+  const flowImage = await expectDiagram(row, '宽流程图');
+  const sequenceImage = await expectDiagram(row, '会话时序');
+  expect(await flowImage.getAttribute('src')).not.toBe(await sequenceImage.getAttribute('src'));
+  const wide = row.getByRole('region', { name: 'Mermaid 图表' }).first();
+  expect(await wide.evaluate((element) => { element.scrollLeft = 100; return element.scrollLeft; })).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const flow = row.locator('.markdown-code-block').first();
+  await flow.getByRole('button', { name: '查看源码' }).click();
+  await expect(flow.getByLabel('mermaid代码')).toContainText('deliberately wide flow');
+  await flow.getByRole('button', { name: '复制代码' }).click();
+  await expect(flow.getByRole('status')).toHaveText('已复制');
+  await flow.getByRole('button', { name: '查看图表' }).click();
+  await expect(flowImage).toBeVisible();
+  const code = row.locator('.markdown-code-block').last();
+  await expect(code.locator('.hljs-keyword')).toHaveText('const');
+  await code.getByRole('button', { name: '复制代码' }).click();
+  await expect(code.getByRole('status')).toHaveText('已复制');
+  expect(await page.evaluate(() => (window as Window & { __markdownCopiedValues: string[] }).__markdownCopiedValues))
+    .toEqual([source, js]);
+
+  await page.reload();
+  await expectDiagram(row, '宽流程图');
+  await expectDiagram(row, '会话时序');
+
+  const userText = `用户图表源码\n\n${mermaidFence(namedFlow('用户的图表'))}`;
+  await page.getByLabel('Multivac 草稿').fill(userText);
+  await page.getByLabel('发送消息').click();
+  const user = page.locator('.chat-row.user').filter({ hasText: '用户图表源码' });
+  await expect(user.locator('p')).toHaveText(userText);
+  await expect(user.locator('pre, img')).toHaveCount(0);
+});
+
+test('Mermaid 语法无效、超限或加载失败时保留源码和其他正文', async ({ page, request }) => {
+  await page.route(mermaidAsset, (route) => route.abort());
+  const tooLong = `flowchart LR\nA[${'a'.repeat(12_001)}]\n`;
+  const failedSource = namedFlow('加载失败');
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (value: string) => { Object.assign(window, { __mermaidCopied: value }); },
+    } });
+  });
+  await publish(request, `# Markdown 验证\n\n${mermaidFence(failedSource)}\n\n${mermaidFence(tooLong)}\n\n**其余正文**`, true);
+  await page.goto('/');
+  const row = markdownRow(page);
+  await expect(row.getByText('无法渲染 Mermaid 图表，已显示源码。')).toBeVisible({ timeout: 10_000 });
+  await expect(row.getByText('Mermaid 源码过长，已显示源码。')).toBeVisible();
+  const copy = row.getByRole('button', { name: '复制代码' });
+  await expect(copy).toHaveCount(2);
+  await copy.first().click();
+  expect(await page.evaluate(() => (window as Window & { __mermaidCopied: string }).__mermaidCopied)).toBe(failedSource);
+  await expect(row.getByText('其余正文')).toBeVisible();
+
+  await page.unroute(mermaidAsset);
+  await publish(request, `${mermaidFence('flowchart LR\nA -->\n')}\n\n${mermaidFence(namedFlow('可用的图表'))}`, true, 'assistant:mermaid:mixed');
+  await page.reload();
+  const mixed = page.locator('.chat-row.assistant').filter({ has: page.getByRole('img', { name: '可用的图表' }) });
+  await expectDiagram(mixed, '可用的图表');
+  await expect(mixed.getByText('无法渲染 Mermaid 图表，已显示源码。')).toBeVisible();
+  await expect(mixed.getByLabel('mermaid代码')).toContainText('A -->');
+});
+
+test('Mermaid 图表使用静态图片，图内链接和外部资源不会打开', async ({ page, request }) => {
+  const requests: string[] = [];
+  await page.route('https://example.com/**', (route) => { requests.push(route.request().url()); return route.abort(); });
+  const linked = `${namedFlow('静态图表')}click B "https://example.com/diagram-link"\n`;
+  const remoteImage = 'flowchart LR\nA@{ img: "https://example.com/diagram.png", h: 48, w: 48 }\n';
+  await publish(request, `# Markdown 验证\n\n${mermaidFence(linked)}\n\n${mermaidFence(remoteImage)}`, true);
+  await page.goto('/');
+  const row = markdownRow(page);
+  const image = await expectDiagram(row, '静态图表');
+  await image.click();
+  await expect(row.getByRole('link')).toHaveCount(0);
+  const resourceBlock = row.locator('.markdown-code-block').last();
+  await expect(resourceBlock.getByRole('img').or(resourceBlock.getByText('无法渲染 Mermaid 图表，已显示源码。'))).toBeVisible();
+  await expect(page.locator('iframe[title="Mermaid 渲染器"]')).toHaveAttribute('sandbox', 'allow-scripts');
+  expect(requests).toEqual([]);
+});
+
+test('工作区切换会话后隔离迟到图表，任务会话独立渲染并支持刷新', async ({ page, request }) => {
+  for (const [sessionId, title] of [['mermaid-old', '图表工作会话甲'], ['mermaid-new', '图表工作会话乙']]) {
+    expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title } })).ok()).toBe(true);
+  }
+  expect((await request.put(`${fakeApiRoot}/api/workspaces/default/scene`, { data: {
+    parallelCount: 2, slots: ['mermaid-old', 'mermaid-new'], focusedSessionId: 'mermaid-old', viewMode: 'focus', widths: { 2: [0.5, 0.5] }, barVisible: true,
+  } })).ok()).toBe(true);
+  const title = '图表任务会话';
+  const created = await request.post(`${fakeApiRoot}/api/tasks`, { data: {
+    commandId: crypto.randomUUID(), title, goal: mermaidFence(namedFlow('任务目标中的源码')),
+  } });
+  expect(created.ok()).toBe(true);
+  const { task } = await created.json();
+  expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: {
+    commandId: crypto.randomUUID(), revision: task.revision, action: 'start',
+  } })).ok()).toBe(true);
+  let taskSessionId: string;
+  await expect.poll(async () => {
+    const current = (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).task;
+    taskSessionId = current.sessionId;
+    return current.status;
+  }).toBe('waiting');
+  const messageId = 'assistant:mermaid:reused';
+  await publish(request, mermaidFence(namedFlow('甲的图表')), true, messageId, 'mermaid-old');
+  await publish(request, mermaidFence(namedFlow('乙的图表')), true, messageId, 'mermaid-new');
+  await publish(request, mermaidFence(namedFlow('任务的图表')), true, messageId, taskSessionId!);
+
+  await page.addInitScript(() => {
+    // 暂存首张图表真正返回的结果，等界面切到乙再交给原处理函数。
+    if (window !== window.top || sessionStorage.getItem('mermaid-result-released')) return;
+    const descriptor = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage')!;
+    let held = false;
+    Object.defineProperty(MessagePort.prototype, 'onmessage', { ...descriptor, set(handler: MessagePort['onmessage']) {
+      descriptor.set!.call(this, handler && function (this: MessagePort, event: MessageEvent) {
+        if (!held && typeof event.data?.src === 'string' && event.data.src.startsWith('data:image/svg+xml,')) {
+          held = true;
+          Object.assign(window, { __releaseMermaidResult: () => {
+            sessionStorage.setItem('mermaid-result-released', '1');
+            handler.call(this, event);
+          } });
+        } else {
+          handler.call(this, event);
+        }
+      });
+    } });
+  });
+  await page.goto('/');
+  await openPanel(page, 'workspace');
+  const old = page.locator('.conversation-panel[data-session-id="mermaid-old"]');
+  const current = page.locator('.conversation-panel[data-session-id="mermaid-new"]');
+  await expect(old.getByLabel('mermaid代码')).toContainText('甲的图表');
+  await page.waitForFunction(() => '__releaseMermaidResult' in window);
+  await page.keyboard.press('ControlOrMeta+K');
+  const palette = page.getByRole('dialog', { name: '快速跳转' });
+  await palette.getByRole('combobox').fill('图表工作会话乙');
+  await expect(palette.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(current.getByLabel('mermaid代码')).toContainText('乙的图表');
+  await page.evaluate(() => (window as Window & { __releaseMermaidResult: () => void }).__releaseMermaidResult());
+  await expectDiagram(current, '乙的图表');
+  await expect(current.getByRole('img', { name: '甲的图表' })).toHaveCount(0);
+
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  await page.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
+  await expandTaskDetail(page);
+  const inspector = page.getByRole('complementary', { name: '任务详情' });
+  await expect(inspector.getByLabel('mermaid代码')).toContainText('任务目标中的源码');
+  await inspector.getByRole('button', { name: `打开任务会话：${title}`, exact: true }).click();
+  const taskPanel = page.getByRole('region', { name: '任务会话视图' });
+  await expectDiagram(taskPanel, '任务的图表');
+  await page.reload();
+  await expectDiagram(taskPanel, '任务的图表');
 });

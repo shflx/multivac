@@ -1051,6 +1051,7 @@ function AssistantSessionView({
                         )}
                         {item.message.role === 'assistant'
                           ? <MarkdownBody text={item.message.text}
+                            renderMermaid={item.message.streamCursor === undefined && !item.message.toolName}
                             imageSessionId={session.sessionId}
                             {...(item.message.imageReferences ? { imageReferences: item.message.imageReferences } : {})}
                             {...(onOpenFileReference && item.message.fileReferences ? { fileReferences: item.message.fileReferences, onOpenFileReference } : {})}
