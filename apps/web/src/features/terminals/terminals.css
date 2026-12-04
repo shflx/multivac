@@ -63,7 +63,6 @@
 .rail-terminal-dot { width: 5px; height: 5px; flex-shrink: 0; margin: 0 3px; border-radius: 50%; background: var(--accent); }
 .rail-terminal-bell { color: var(--warn); }
 .rail-terminal-bell svg { width: 13px !important; height: 13px !important; }
-.rail-item.ended .nav-label { color: var(--muted); }
 
 .rail-create-menu { position: fixed; z-index: 80; display: grid; gap: 1px; width: 248px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface); box-shadow: var(--shadow-menu); }
 .rail-create-menu h4 { margin: 6px 8px 4px; color: var(--faint); font-size: var(--t-xs); font-weight: 500; }
@@ -91,13 +90,11 @@
 .terminal-save { display: inline-flex; align-items: center; justify-self: start; gap: 6px; color: var(--muted); font-size: var(--t-xs); cursor: pointer; }
 .confirm-card-fields .terminal-save input { flex: 0 0 14px; width: 14px; height: 14px; min-width: 0; margin: 0; padding: 0; accent-color: var(--accent); }
 
-/* 侧栏中会话与终端按活动时间混排，左侧都不放图标：终端标题用等宽字体，并在右侧附预设徽标（Claude Code、Codex、空白终端）。 */
-.workspace-rail .rail-terminal-title { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-/* 活动图标与徽标不收缩；保留标题最小宽度，空间不足时先压缩项目名。 */
-.workspace-rail .rail-session-open .rail-terminal-title { min-width: 6ch; }
-.workspace-rail .rail-item .terminal-badge { width: 18px; height: 16px; flex: 0 0 18px; font-size: 9px; }
+/* 侧栏中会话与终端按活动时间混排：标题统一使用会话主色与字号，通过右侧轻盈预设徽标区分终端。 */
+.workspace-rail .rail-session-open .rail-terminal-title { min-width: 4ch; }
+.workspace-rail .rail-item .terminal-badge { width: auto; min-width: 18px; height: 16px; flex: 0 0 auto; padding: 0 4px; border-radius: 4px; font-size: 9.5px; font-weight: 550; }
 .workspace-rail .rail-item .terminal-badge svg { width: 11px !important; height: 11px !important; }
-.workspace-rail .rail-item.ended .terminal-badge { opacity: .6; }
+.workspace-rail .rail-item.ended .terminal-badge { opacity: 0.55; }
 
 /* coding agent 终端活动图标：仅活动中显示，与普通会话状态图标尺寸、动效对齐，避免被侧栏通用 16px 图标规则放大。 */
 .terminal-activity { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 14px; flex: 0 0 12px; color: var(--n-500); }

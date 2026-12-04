@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ChevronRight } from 'lucide-react';
 import type { AssistantQuote, WorkspaceScene } from '@multivac/contracts';
 import { windowId } from '../../data/window-id.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -66,21 +65,80 @@ function WorkspaceShellContent({
   const [width, setWidth] = useState(window.innerWidth);
   const [columns, setColumns] = useState(1);
   const [railOpen, setRailOpen] = useState(rememberedRailOpen);
-  const [railOverlay, setRailOverlay] = useState(false);
+  // 浮层展开来源：边缘悬停播放轻滑入场；点击取消固定则原地转为浮层，不重播入场动画避免闪烁。
+  const [railPeek, setRailPeek] = useState<'closed' | 'hover' | 'unpinned'>('closed');
+  const peekCloseTimer = useRef<number | null>(null);
   const crowded = railIsCrowded(width, columns);
-  const railVisible = crowded ? railOverlay : railOpen;
-  function toggleRail() {
-    if (crowded) setRailOverlay((value) => !value);
-    else setRailOpen((value) => !value);
-  }
+  const railPinned = !crowded && railOpen;
+  const railPeeking = !railPinned && railPeek !== 'closed';
+  const railVisible = railPinned || railPeeking;
+
+  const clearPeekClose = useCallback(() => {
+    if (peekCloseTimer.current !== null) {
+      window.clearTimeout(peekCloseTimer.current);
+      peekCloseTimer.current = null;
+    }
+  }, []);
+
+  const openPeek = useCallback(() => {
+    clearPeekClose();
+    setRailPeek('hover');
+  }, [clearPeekClose]);
+
+  const closePeek = useCallback(() => {
+    clearPeekClose();
+    setRailPeek('closed');
+  }, [clearPeekClose]);
+
+  const scheduleClosePeek = useCallback(() => {
+    clearPeekClose();
+    peekCloseTimer.current = window.setTimeout(() => {
+      peekCloseTimer.current = null;
+      // 浮层中打开了侧栏菜单或弹窗时暂不收起，避免鼠标移到浮层菜单后侧栏消失。
+      if (document.querySelector('.rail-menu, .rail-create-menu, [aria-modal="true"]')) return;
+      setRailPeek('closed');
+    }, 160);
+  }, [clearPeekClose]);
+
+  const toggleRail = useCallback(() => {
+    clearPeekClose();
+    if (crowded) {
+      setRailPeek((value) => (value === 'closed' ? 'hover' : 'closed'));
+      return;
+    }
+    setRailPeek('closed');
+    setRailOpen((value) => !value);
+  }, [clearPeekClose, crowded]);
+
+  const toggleRailPin = useCallback(() => {
+    clearPeekClose();
+    if (crowded) {
+      setRailPeek('closed');
+      return;
+    }
+    if (railOpen) {
+      setRailOpen(false);
+      setRailPeek('unpinned');
+    } else {
+      setRailOpen(true);
+      setRailPeek('closed');
+    }
+  }, [clearPeekClose, crowded, railOpen]);
+
+  useEffect(() => clearPeekClose, [clearPeekClose]);
   useEffect(() => {
     if (railToggleRef) railToggleRef.current = taskSessionId ? null : toggleRail;
     onRailVisibleChange?.(!taskSessionId && railVisible);
-  }, [crowded, railVisible, railToggleRef, onRailVisibleChange, taskSessionId]);
+  }, [railVisible, railToggleRef, onRailVisibleChange, taskSessionId, toggleRail]);
   useEffect(() => {
     try { localStorage.setItem(RAIL_STORAGE_KEY, railOpen ? 'open' : 'closed'); } catch { /* 本机存储禁用时仍可使用。 */ }
   }, [railOpen]);
-  useEffect(() => { if (!crowded || !active) setRailOverlay(false); }, [crowded, active]);
+  useEffect(() => {
+    if (!active || railPinned) {
+      clearPeekClose();
+      setRailPeek('closed');
+    }
+  }, [active, railPinned, clearPeekClose]);
   useEffect(() => {
     const node = rootRef.current;
     if (!node) return;
@@ -91,24 +149,25 @@ function WorkspaceShellContent({
   useEffect(() => {
     if (!active || taskSessionId) return;
     const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || [...document.querySelectorAll('[aria-modal="true"], .rail-menu')].some((node) => node.checkVisibility())) return;
+      if (event.defaultPrevented || [...document.querySelectorAll('[aria-modal="true"], .rail-menu, .rail-create-menu')].some((node) => node.checkVisibility())) return;
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') {
         event.preventDefault(); toggleRail();
-      } else if (crowded && railOverlay && event.key === 'Escape'
+      } else if (railPeeking && event.key === 'Escape'
         && !(event.target instanceof Element && event.target.closest('.workspace-rail input, .workspace-rail textarea'))
         && ![...document.querySelectorAll('[role="menu"], [role="dialog"]')].some((node) => node.checkVisibility())) {
-        event.preventDefault(); event.stopPropagation(); setRailOverlay(false);
+        event.preventDefault(); event.stopPropagation(); closePeek();
       }
     };
     const dismiss = (event: PointerEvent) => {
+      if (!railPeeking) return;
       const target = event.target;
-      if (!(target instanceof Element) || target.closest('.workspace-rail-wrap, .rail-menu, [role="dialog"], .rail-handle')) return;
-      setRailOverlay(false);
+      if (!(target instanceof Element) || target.closest('.workspace-rail-wrap, .rail-menu, .rail-create-menu, [role="dialog"], .workspace-rail-edge')) return;
+      closePeek();
     };
     window.addEventListener('keydown', keydown, true);
     document.addEventListener('pointerdown', dismiss);
     return () => { window.removeEventListener('keydown', keydown, true); document.removeEventListener('pointerdown', dismiss); };
-  }, [active, crowded, railOverlay, taskSessionId]);
+  }, [active, railPeeking, taskSessionId, toggleRail, closePeek]);
   const [workspaceId, setWorkspaceId] = useState(rememberedWorkspaceId);
   // 本页各工作区的最新现场（带服务端版本）：切回来时直接恢复，不必等离开时的保存与重新读取往返。
   const [sceneCache] = useState(() => new Map<string, WorkspaceScene>());
@@ -195,10 +254,18 @@ function WorkspaceShellContent({
   return (
     <div className="workspace-shell" ref={rootRef}>
       <div className="workspace-page" hidden={!!taskSessionId}>
-        <div className={`workspace-rail-wrap${crowded && railOverlay ? ' overlay' : ''}`} ref={railRef} hidden={!railVisible}>
+        <div
+          className={`workspace-rail-wrap${railPeeking ? ' overlay' : ''}${railPeeking && railPeek === 'hover' ? ' animated' : ''}`}
+          ref={railRef}
+          hidden={!railVisible}
+          onMouseEnter={railPeeking ? clearPeekClose : undefined}
+          onMouseLeave={railPeeking ? scheduleClosePeek : undefined}
+        >
           <WorkspaceRailHost controllerRef={railControllerRef} />
         </div>
-        {!railVisible && <button type="button" className="rail-handle" aria-label="展开工作区侧栏" title="展开工作区侧栏" onClick={toggleRail}><span className="rail-handle-grip" /><span className="rail-handle-button"><ChevronRight /></span></button>}
+        {!railVisible && (
+          <div className="workspace-rail-edge" onMouseEnter={openPeek} onClick={openPeek} aria-hidden="true" />
+        )}
         <WorkspaceView
           key={workspaceId}
           workspaceId={workspaceId}
@@ -206,9 +273,11 @@ function WorkspaceShellContent({
           sceneCache={sceneCache}
           active={active && !taskSessionId}
           railRef={railRef} railControllerRef={railControllerRef}
-          onToggleRail={toggleRail}
-          onCloseOverlay={() => setRailOverlay(false)}
-          onChooseLayout={(count) => { if (railIsCrowded(width, count) && railVisible) setRailOverlay(true); }}
+          railPinned={railPinned}
+          railCrowded={crowded}
+          onToggleRailPin={toggleRailPin}
+          onCloseOverlay={closePeek}
+          onChooseLayout={(count) => { if (railIsCrowded(width, count) && railVisible) setRailPeek('unpinned'); }}
           onManageModels={onManageModels}
           openRequest={pendingOpen?.workspaceId === workspaceId ? pendingOpen : null}
           onOpenHandled={() => setPendingOpen(null)}

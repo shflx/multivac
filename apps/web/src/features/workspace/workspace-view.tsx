@@ -9,7 +9,7 @@ import {
   LoaderCircle,
   Maximize2,
   MessageSquare,
-  PanelLeftClose,
+  Pin,
   Plus,
   RefreshCw,
   X,
@@ -60,6 +60,7 @@ import { rebaseSceneChanges, sceneEventAction } from '../workbench/workbench-syn
 import { useWorkspaces, useWorkspaceSessions } from './workspace-sessions-provider.js';
 import { workspaceName } from './workspaces.js';
 import { usePreferences } from '../preferences/use-preferences.js';
+import { MOD_KEY } from '../../app/shortcut-help.js';
 import type { WorkspaceRailController } from './workspace-rail.js';
 
 /** 现场变化后延迟保存，拖动分隔线等连续操作只写一次。 */
@@ -81,7 +82,9 @@ interface WorkspaceViewProps {
   active: boolean;
   railRef: RefObject<HTMLDivElement | null>;
   railControllerRef: RefObject<WorkspaceRailController | null>;
-  onToggleRail: () => void;
+  railPinned: boolean;
+  railCrowded: boolean;
+  onToggleRailPin: () => void;
   onCloseOverlay: () => void;
   onChooseLayout: (columns: number) => void;
   onManageModels: () => void;
@@ -116,7 +119,7 @@ interface WorkspaceNotice {
  */
 export function WorkspaceView({
   workspaceId, onSwitchWorkspace, sceneCache, active, onManageModels, openRequest = null, onOpenHandled,
-  onFocusChange, onHandToMultivac, onOpenSession, onViewChange, railRef: pickerRef, railControllerRef, onToggleRail, onCloseOverlay, onChooseLayout,
+  onFocusChange, onHandToMultivac, onOpenSession, onViewChange, railRef: pickerRef, railControllerRef, railPinned, railCrowded, onToggleRailPin, onCloseOverlay, onChooseLayout,
 }: WorkspaceViewProps) {
   // 工作区与工作会话列表在应用内只有一份，其他界面的改名、归档、恢复在这里即时可见。
   const terminals = useTerminals();
@@ -667,7 +670,16 @@ export function WorkspaceView({
       onAssign: assignSlot, onAssignTerminal: assignTerminal, onMove: setMoving,
       children: (
         <div className="rail-view" role="group" aria-label="布局">
-          <button type="button" className="icon-button rail-collapse-button" aria-label="收起工作区侧栏" title="收起工作区侧栏" onClick={onToggleRail}><PanelLeftClose /></button>
+          <button
+            type="button"
+            className={`icon-button rail-pin-button${railPinned ? ' pinned' : ''}`}
+            aria-label={railPinned ? '收起工作区侧栏' : railCrowded ? '收起工作区侧栏' : '固定工作区侧栏'}
+            aria-pressed={railPinned}
+            title={railPinned ? `取消固定工作区侧栏（${MOD_KEY}B）` : railCrowded ? '收起工作区侧栏' : `固定工作区侧栏（${MOD_KEY}B）`}
+            onClick={onToggleRailPin}
+          >
+            <Pin aria-hidden="true" />
+          </button>
           <div className="rail-layout" role="radiogroup" aria-label="工作区布局">
             <button type="button" role="radio" title={focusLabel} aria-label={focusLabel} aria-checked={viewMode === 'focus' || terminalFocused} disabled={!currentId && !currentTerminalId} onClick={() => switchViewMode('focus')}><Maximize2 /></button>
             {WORKSPACE_PARALLEL_OPTIONS.map((count) => {

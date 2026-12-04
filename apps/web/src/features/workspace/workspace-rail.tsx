@@ -195,7 +195,7 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
               <span className="rail-folder-icon">{logical ? <Clock3 aria-hidden="true" /> : open ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />}</span>
               <span className="nav-label">{workspace.name}</span>{logical && <small>{props.recentDays} 天</small>}
             </button>
-            {!logical && <button type="button" className="icon-button" aria-label={terminals.available ? `在「${workspace.name}」新建会话或终端` : `在「${workspace.name}」新建会话`} title={terminals.available ? '新建会话或终端' : '新建会话'} aria-haspopup={terminals.available ? 'menu' : undefined} aria-expanded={terminals.available ? createMenu?.workspaceId === id : undefined} onClick={(event) => {
+            {!logical && <button type="button" className="icon-button rail-folder-add" aria-label={terminals.available ? `在「${workspace.name}」新建会话或终端` : `在「${workspace.name}」新建会话`} title={terminals.available ? '新建会话或终端' : '新建会话'} aria-haspopup={terminals.available ? 'menu' : undefined} aria-expanded={terminals.available ? createMenu?.workspaceId === id : undefined} onClick={(event) => {
               if (!terminals.available) { expandWorkspace(id); props.onCreate(id); return; }
               const trigger = event.currentTarget;
               setCreateMenu(createMenu?.workspaceId === id ? null : { workspaceId: id, trigger, ...anchored(trigger, 300) });

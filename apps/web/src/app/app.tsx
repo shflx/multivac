@@ -136,7 +136,7 @@ export function App() {
   const railToggleRef = useRef<(() => void) | null>(null);
   const [railVisible, setRailVisible] = useState(false);
   const [managementNavOpen, setManagementNavOpen] = useState(rememberedManagementNavOpen);
-  const [managementNavPeek, setManagementNavPeek] = useState(false);
+  const [managementNavPeek, setManagementNavPeek] = useState<'closed' | 'hover' | 'unpinned'>('closed');
   const peekCloseTimer = useRef<number | null>(null);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const terminals = useTerminals();
@@ -162,7 +162,7 @@ export function App() {
   const narrowReading = managementMode && currentPage === 'reading';
   const showManagement = managementMode && (!narrow || narrowDaily || narrowReading);
   const managementNavVisible = showManagement && !narrow && managementNavOpen;
-  const managementNavPeeking = showManagement && !narrow && !managementNavOpen && managementNavPeek;
+  const managementNavPeeking = showManagement && !narrow && !managementNavOpen && managementNavPeek !== 'closed';
   const clearPeekClose = useCallback(() => {
     if (peekCloseTimer.current !== null) {
       window.clearTimeout(peekCloseTimer.current);
@@ -171,30 +171,30 @@ export function App() {
   }, []);
   const openPeek = useCallback(() => {
     clearPeekClose();
-    setManagementNavPeek(true);
+    setManagementNavPeek('hover');
   }, [clearPeekClose]);
   const scheduleClosePeek = useCallback(() => {
     clearPeekClose();
     peekCloseTimer.current = window.setTimeout(() => {
       peekCloseTimer.current = null;
-      setManagementNavPeek(false);
+      setManagementNavPeek('closed');
     }, 160);
   }, [clearPeekClose]);
   const toggleManagementNav = useCallback(() => {
     clearPeekClose();
-    setManagementNavPeek(false);
+    setManagementNavPeek('closed');
     setManagementNavOpen((value) => !value);
   }, [clearPeekClose]);
   const unpinManagementNav = useCallback(() => {
     clearPeekClose();
     setManagementNavOpen(false);
-    setManagementNavPeek(true);
+    setManagementNavPeek('unpinned');
   }, [clearPeekClose]);
   useEffect(() => clearPeekClose, [clearPeekClose]);
   useEffect(() => {
     if (!showManagement || narrow || managementNavOpen) {
       clearPeekClose();
-      setManagementNavPeek(false);
+      setManagementNavPeek('closed');
     }
   }, [showManagement, narrow, managementNavOpen, clearPeekClose]);
   useEffect(() => {
@@ -652,7 +652,6 @@ export function App() {
                 <MultivacIcon aria-hidden="true" />
                 <span className="logo-copy">
                   <strong>Multivac</strong>
-                  {showManagement && <small>管理</small>}
                 </span>
               </button>
 
@@ -725,7 +724,7 @@ export function App() {
                   <div className="management-nav-edge" aria-hidden="true" onMouseEnter={openPeek} />
                   {managementNavPeeking && (
                     <div
-                      className="management-sidebar-wrap overlay"
+                      className={`management-sidebar-wrap overlay${managementNavPeek === 'hover' ? ' animated' : ''}`}
                       onMouseEnter={clearPeekClose}
                       onMouseLeave={scheduleClosePeek}
                     >
@@ -733,7 +732,7 @@ export function App() {
                         current={currentPage}
                         onNavigate={(page) => {
                           clearPeekClose();
-                          setManagementNavPeek(false);
+                          setManagementNavPeek('closed');
                           void openManagementPage(page);
                         }}
                       />

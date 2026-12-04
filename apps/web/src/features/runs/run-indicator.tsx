@@ -3,7 +3,6 @@ import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { useProcesses, useRuns } from './runs-provider.js';
 import { activeRunStates, runSummary, RunStateBadge } from './run-presentation.js';
 import { runIndicatorView } from './run-indicator-state.js';
-import { TaskIconButton } from '../tasks/task-icon-button.js';
 
 type Navigation = {
   onViewRuns?: (() => void) | undefined; onOpenSession: (id: string) => void; onOpenTask: (id: string) => void;
@@ -33,10 +32,10 @@ export function RunIndicator({ onViewRuns, onOpenSession, onOpenTask }: Navigati
   return <div className="run-indicator-root" ref={root} onBlur={(event) => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
-    <TaskIconButton className={`run-indicator ${error || checking ? 'unknown' : state}`} label={`${label}：${summary}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={id} onClick={() => { if (open) close(); else { setOpen(true); void runs.store.refresh(); void processes.store.refresh(); } }}>
+    <button type="button" className={`icon-button run-indicator ${error || checking ? 'unknown' : state}`} aria-label={`${label}：${summary}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={id} onClick={() => { if (open) close(); else { setOpen(true); void runs.store.refresh(); void processes.store.refresh(); } }}>
       <span className="run-indicator-dot" aria-hidden="true" /><span>{label}</span>
-    </TaskIconButton>
-    {open && <div id={id} ref={popover} className="run-popover" role="dialog" aria-label="运行状态" aria-busy={runs.loading || processes.loading} onKeyDown={(event) => {
+    </button>
+    {open && <div id={id} ref={popover} className={`run-popover${runIndicatorView(runs, processes).empty ? ' empty' : ''}`} role="dialog" aria-label="运行状态" aria-busy={runs.loading || processes.loading} onKeyDown={(event) => {
       if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
       event.preventDefault();
       const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
@@ -83,7 +82,13 @@ export function RunIndicatorContent({ runs, processes, onClose, onViewRuns, onOp
     if (processes.error) void processes.store.refresh();
   };
   return <>
-    <header><strong>{label}</strong>{(state !== 'idle' || checking || statusError) && <span>{headerSummary}</span>}</header>
+    <header>
+      <div className="run-popover-title">
+        <strong>{label}</strong>
+        {(state !== 'idle' || checking || statusError) && <span>{headerSummary}</span>}
+      </div>
+      {onViewRuns && <button type="button" className="run-popover-all" onClick={() => { onClose(); onViewRuns(); }}>查看全部<ArrowRight aria-hidden="true" /></button>}
+    </header>
     {!error && !processes.error && (runsInitial || processesInitial) && (
       <div className="run-popover-notice checking" role="status">
         <LoaderCircle className="spin" aria-hidden="true" />
@@ -127,6 +132,5 @@ export function RunIndicatorContent({ runs, processes, onClose, onViewRuns, onOp
     {!!counts.processesRecovery && <p role="status">{counts.processesRecovery} 个进程正在恢复核对，停止状态尚未确认。</p>}
     {empty && <p className="run-popover-empty">没有运行中的任务会话或进程。</p>}
     {data && data.total > data.highlights.length && <p className="run-popover-empty">更多运行项可在运行页查看。</p>}
-    {onViewRuns && <footer><button className="inline-link" onClick={() => { onClose(); onViewRuns(); }}>在管理中查看<ArrowRight aria-hidden="true" /></button></footer>}
   </>;
 }
