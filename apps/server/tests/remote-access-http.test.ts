@@ -94,7 +94,10 @@ test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒�
     }
     assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, { ...headers, origin: 'https://evil.example' })).status, 403);
     assert.equal((await http(f.port, '/api/access/login?token=forbidden', 'POST', { token }, headers)).status, 400);
-    assert.equal((await http(f.port, '/api/daily', 'GET', undefined, headers)).status, 403);
+    // 日常事项读写对远程开放，打开工作区会话与转成任务仍拒绝。
+    assert.equal((await http(f.port, '/api/daily', 'GET', undefined, headers)).status, 200);
+    assert.equal((await http(f.port, '/api/daily/session', 'POST', {}, headers)).status, 403);
+    assert.equal((await http(f.port, '/api/daily/convert', 'POST', {}, headers)).status, 403);
     const daily = await http(f.port, '/api/assistant/turns', 'POST', {
       commandId: 'remote-daily-query', assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID,
       text: '内部工具：list_daily_items', contextRefs: [],
