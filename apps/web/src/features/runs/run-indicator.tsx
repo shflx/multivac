@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { useProcesses, useRuns } from './runs-provider.js';
-import { activeRunStates, runSummary, RunStateBadge } from './run-presentation.js';
+import { activeRunStates, runStateLabel, runSummary } from './run-presentation.js';
 import { runIndicatorView } from './run-indicator-state.js';
 
 type Navigation = {
@@ -12,10 +12,14 @@ export function RunIndicator({ onViewRuns, onOpenSession, onOpenTask }: Navigati
   const runs = useRuns();
   const processes = useProcesses();
   const { state, label, summary, error, checking } = runIndicatorView(runs, processes);
+  const idleStatic = state === 'idle' && !error && !checking;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null), popover = useRef<HTMLDivElement>(null);
   const id = useId();
   function close(restore = true) { setOpen(false); if (restore) root.current?.querySelector<HTMLButtonElement>('.run-indicator')?.focus(); }
+  useEffect(() => {
+    if (idleStatic) setOpen(false);
+  }, [idleStatic]);
   useEffect(() => {
     if (!open) return;
     popover.current?.querySelector<HTMLButtonElement>('button')?.focus();
@@ -32,10 +36,16 @@ export function RunIndicator({ onViewRuns, onOpenSession, onOpenTask }: Navigati
   return <div className="run-indicator-root" ref={root} onBlur={(event) => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
-    <button type="button" className={`icon-button run-indicator ${error || checking ? 'unknown' : state}`} aria-label={`${label}：${summary}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={id} onClick={() => { if (open) close(); else { setOpen(true); void runs.store.refresh(); void processes.store.refresh(); } }}>
-      <span className="run-indicator-dot" aria-hidden="true" /><span>{label}</span>
-    </button>
-    {open && <div id={id} ref={popover} className={`run-popover${runIndicatorView(runs, processes).empty ? ' empty' : ''}`} role="dialog" aria-label="运行状态" aria-busy={runs.loading || processes.loading} onKeyDown={(event) => {
+    {idleStatic ? (
+      <span className="run-indicator idle" role="status" aria-label={`${label}：${summary}`}>
+        <span className="run-indicator-dot" aria-hidden="true" /><span>{label}</span>
+      </span>
+    ) : (
+      <button type="button" className={`icon-button run-indicator ${error || checking ? 'unknown' : state}`} aria-label={`${label}：${summary}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={id} onClick={() => { if (open) close(); else { setOpen(true); void runs.store.refresh(); void processes.store.refresh(); } }}>
+        <span className="run-indicator-dot" aria-hidden="true" /><span>{label}</span>
+      </button>
+    )}
+    {open && !idleStatic && <div id={id} ref={popover} className={`run-popover${runIndicatorView(runs, processes).empty ? ' empty' : ''}`} role="dialog" aria-label="运行状态" aria-busy={runs.loading || processes.loading} onKeyDown={(event) => {
       if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
       event.preventDefault();
       const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
@@ -73,10 +83,12 @@ export function RunIndicatorContent({ runs, processes, onClose, onViewRuns, onOp
   const retrying = runsRetrying || processesRetrying;
   const hasSnapshot = !!data || !!processes.overview;
   const headerSummary = confirmed ? runSummary(counts) : statusError ? '暂时无法核对最新运行状态' : '正在读取运行事实';
+  const normalRunningCount = Math.max(0, counts.running - counts.anomalies);
   const groups = [
-    { title: '异常', items: data?.highlights.filter((item) => item.anomaly && activeRunStates.has(item.state)) ?? [] },
-    { title: '执行中', items: data?.highlights.filter((item) => !item.anomaly && activeRunStates.has(item.state)) ?? [] },
-  ];
+    { title: '异常', attention: true, count: counts.anomalies || 0, items: data?.highlights.filter((item) => item.anomaly && activeRunStates.has(item.state)) ?? [] },
+    { title: '任务', attention: false, count: normalRunningCount, items: data?.highlights.filter((item) => !item.anomaly && activeRunStates.has(item.state)) ?? [] },
+  ].filter((group) => group.items.length > 0);
+  const hasBody = groups.length > 0 || activeProcesses.length > 0 || !!counts.processesRecovery || empty || (!!data && data.total > data.highlights.length);
   const retryFailed = () => {
     if (error) void store.refresh();
     if (processes.error) void processes.store.refresh();
@@ -85,7 +97,7 @@ export function RunIndicatorContent({ runs, processes, onClose, onViewRuns, onOp
     <header>
       <div className="run-popover-title">
         <strong>{label}</strong>
-        {(state !== 'idle' || checking || statusError) && <span>{headerSummary}</span>}
+        {(checking || statusError) && <span>{headerSummary}</span>}
       </div>
       {onViewRuns && <button type="button" className="run-popover-all" onClick={() => { onClose(); onViewRuns(); }}>查看全部<ArrowRight aria-hidden="true" /></button>}
     </header>
@@ -111,26 +123,50 @@ export function RunIndicatorContent({ runs, processes, onClose, onViewRuns, onOp
         <button type="button" className="run-popover-retry" onClick={retryFailed}>重试</button>
       </div>
     )}
-    {groups.filter((group) => group.items.length).map((group) => <section key={group.title} aria-label={group.title}><h3>{group.title}</h3>
-      {group.items.slice(0, 5).map((item) => <button className="run-popover-row" key={item.taskId} onClick={() => {
-        onClose(); if (item.sessionAvailable && item.sessionId) onOpenSession(item.sessionId); else onOpenTask(item.taskId);
-      }}><RunStateBadge item={item} /><span className="run-popover-text"><strong title={item.title}>{item.title}</strong><small title={item.reason}>{item.reason}</small></span><ArrowRight aria-hidden="true" /></button>)}
-    </section>)}
-    {processes.overview && !empty && <section aria-label="进程"><h3>进程（{counts.processesRunning}）</h3>
-      {activeProcesses.slice(0, 5).map(item => <button className="run-popover-row" key={item.processId} onClick={() => {
-        onClose();
-        if (item.taskAvailable && item.taskId) onOpenTask(item.taskId);
-        else if (item.sessionAvailable) onOpenSession(item.sessionId);
-        else onViewRuns?.();
-      }} disabled={!item.taskAvailable && !item.sessionAvailable && !onViewRuns}>
-        <span className="run-state-badge running"><LoaderCircle className="spin" aria-hidden="true" />{item.state === 'starting' ? '启动中' : item.state === 'stopping' ? '停止中' : '运行中'}</span>
-        <span className="run-popover-text"><strong title={item.name}>{item.name}</strong><small>{[item.mode === 'foreground' ? '前台执行' : '', item.taskTitle ?? item.sessionTitle ?? '工作会话', item.port ? `端口 ${item.port}` : ''].filter(Boolean).join(' · ')}</small></span><ArrowRight aria-hidden="true" />
-      </button>)}
-      {!counts.processesRunning && <p className="run-popover-empty">{processes.error ? '上次确认时没有活跃进程。' : '没有活跃进程。'}</p>}
-      {counts.processesRunning > 5 && <p className="run-popover-empty">显示前 5 个活跃进程，共 {counts.processesRunning} 个；完整列表可在运行页查看。</p>}
-    </section>}
-    {!!counts.processesRecovery && <p role="status">{counts.processesRecovery} 个进程正在恢复核对，停止状态尚未确认。</p>}
-    {empty && <p className="run-popover-empty">没有运行中的任务会话或进程。</p>}
-    {data && data.total > data.highlights.length && <p className="run-popover-empty">更多运行项可在运行页查看。</p>}
+    {hasBody && <div className="run-popover-body">
+      {groups.map((group) => <section key={group.title} aria-label={group.title}>
+        <h3><span>{group.title}</span><span className={`run-popover-count${group.attention ? ' attention' : ''}`}>{group.count || group.items.length}</span></h3>
+        {group.items.slice(0, 5).map((item) => {
+          const badge = item.anomaly || item.state !== 'running' ? runStateLabel(item) : '';
+          const detail = [badge, item.reason].filter(Boolean).join(' · ');
+          return <button type="button" className="run-popover-row" key={item.taskId} onClick={() => {
+            onClose(); if (item.sessionAvailable && item.sessionId) onOpenSession(item.sessionId); else onOpenTask(item.taskId);
+          }}>
+            <span className={`run-popover-icon ${item.anomaly ? 'attention' : 'running'}`} aria-hidden="true">
+              {item.anomaly ? <CircleAlert /> : <LoaderCircle className="spin" />}
+            </span>
+            <span className="run-popover-text">
+              <strong title={item.title}>{item.title}</strong>
+              {detail && <small title={detail}>{detail}</small>}
+            </span>
+            <ArrowRight aria-hidden="true" />
+          </button>;
+        })}
+      </section>)}
+      {activeProcesses.length > 0 && <section aria-label="进程">
+        <h3><span>进程</span><span className="run-popover-count">{counts.processesRunning}</span></h3>
+        {activeProcesses.slice(0, 5).map((item) => {
+          const stateText = item.state === 'starting' ? '启动中' : item.state === 'stopping' ? '停止中' : '';
+          const detail = [stateText, item.mode === 'foreground' ? '前台执行' : '', item.taskTitle ?? item.sessionTitle ?? '工作会话', item.port ? `端口 ${item.port}` : ''].filter(Boolean).join(' · ');
+          return <button type="button" className="run-popover-row" key={item.processId} onClick={() => {
+            onClose();
+            if (item.taskAvailable && item.taskId) onOpenTask(item.taskId);
+            else if (item.sessionAvailable) onOpenSession(item.sessionId);
+            else onViewRuns?.();
+          }} disabled={!item.taskAvailable && !item.sessionAvailable && !onViewRuns}>
+            <span className="run-popover-icon running" aria-hidden="true"><LoaderCircle className="spin" /></span>
+            <span className="run-popover-text">
+              <strong title={item.name}>{item.name}</strong>
+              {detail && <small title={detail}>{detail}</small>}
+            </span>
+            <ArrowRight aria-hidden="true" />
+          </button>;
+        })}
+        {counts.processesRunning > 5 && <p className="run-popover-empty">显示前 5 个活跃进程，共 {counts.processesRunning} 个；完整列表可在运行页查看。</p>}
+      </section>}
+      {!!counts.processesRecovery && <p className="run-popover-empty" role="status">{counts.processesRecovery} 个进程正在恢复核对，停止状态尚未确认。</p>}
+      {empty && <p className="run-popover-empty">没有运行中的任务会话或进程。</p>}
+      {data && data.total > data.highlights.length && <p className="run-popover-empty">更多运行项可在运行页查看。</p>}
+    </div>}
   </>;
 }
