@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { UsageRepository } from '../modules/usage/model-usage.js';
+import type { UsagePurpose, UsageRepository } from '../modules/usage/model-usage.js';
 import { isObject, measuredUsage, type ModelUsageRecorder, type UsageIdentity, type UsageRecord } from '../modules/usage/model-usage.js';
 
 export class ModelUsageService implements ModelUsageRecorder {
@@ -20,12 +20,12 @@ export class ModelUsageService implements ModelUsageRecorder {
       console.warn('模型用量账本写入失败，当前仅显示已记录用量。');
     }
   }
-  begin(sessionId: string, runtimeSessionId: string, model: unknown): (message?: unknown, error?: unknown) => void {
+  begin(sessionId: string, runtimeSessionId: string, model: unknown, purpose: UsagePurpose = 'conversation'): (message?: unknown, error?: unknown) => void {
     if (!this.enabled) return () => {};
     let identity: Omit<UsageIdentity, 'runtimeSessionId' | 'provider' | 'modelId'> = { sessionId, sessionTitle: '未知会话', projectId: null,
       projectKnown: false, projectName: null, source: 'unknown' };
     this.protect(() => { identity = this.identity(sessionId); });
-    const record: UsageRecord = { ...identity, runtimeSessionId,
+    const record: UsageRecord = { ...identity, runtimeSessionId, purpose,
       provider: isObject(model) && typeof model.provider === 'string' ? model.provider : null,
       modelId: isObject(model) && typeof model.id === 'string' ? model.id : null,
       requestId: randomUUID(), startedAt: this.now(), outcome: 'pending', tokens: null, raw: null,

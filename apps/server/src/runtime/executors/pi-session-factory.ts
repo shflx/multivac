@@ -567,6 +567,8 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
       const modelRuntime = usageModelRuntime(
         observedModelRuntime(() => delegatedRuntime, input.assistantSessionId ?? sessionManager.getSessionId(), input.executionDiagnostics),
         input.assistantSessionId ?? sessionManager.getSessionId(), sessionManager.getSessionId(), input.usageRecorder,
+        // 手动压缩、自动压缩及分支摘要共用 Pi 的状态；按请求开始时的状态记账。
+        () => createdAgentSession?.isCompacting ? 'compaction' : 'conversation',
       );
       const model = modelRuntime.getModel(input.config.model.provider, input.config.model.modelId);
 

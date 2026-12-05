@@ -25,7 +25,9 @@ export async function completePiText(selected: CoordinatorModelConfig, systemPro
     { type: 'text' as const, text },
     ...images.map(({ data, mimeType }) => ({ type: 'image' as const, data, mimeType })),
   ] : text;
-  const completion = options ? usageModelRuntime(runtime, options.usage.sessionId, options.usage.runtimeSessionId, options.usage.recorder) : runtime;
+  const completion = options
+    ? usageModelRuntime(runtime, options.usage.sessionId, options.usage.runtimeSessionId, options.usage.recorder, () => 'progress_summary')
+    : runtime;
   const result = await completion.completeSimple(model, { systemPrompt, messages: [{ role: 'user', content, timestamp: Date.now() }] }, {
     signal, timeoutMs: 30_000, maxRetries: 0, maxTokens: options?.maxTokens ?? 5000,
     ...(selected.thinkingLevel && selected.thinkingLevel !== 'off' ? { reasoning: selected.thinkingLevel } : {}),

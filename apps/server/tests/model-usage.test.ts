@@ -22,6 +22,16 @@ test('权威 usage 不依赖费用，缓存写入并入输入，推理不重复�
   }
 });
 
+test('1 小时缓存写入只保存有效子集，缺失或异常不影响总量', () => {
+  for (const [cacheWrite1h, expected] of [
+    [0, 0], [8, 8], [20, 20], [undefined, undefined], [-1, undefined], [21, undefined], [0.5, undefined], [NaN, undefined],
+  ]) {
+    const measured = measuredUsage(response({ usage: { ...response().usage, cacheWrite1h } }));
+    assert.deepEqual(measured.tokens, { input: 120, cacheRead: 80, output: 40, total: 240 });
+    assert.equal(measured.raw?.cacheWrite1h, expected);
+  }
+});
+
 test('失败取消的正数 usage 计入，全零对象不能当作真实零的证据', () => {
   assert.equal(measuredUsage(response({ stopReason: 'aborted' })).tokens?.total, 240);
   assert.equal(measuredUsage(response({ stopReason: 'error' })).tokens?.total, 240);
@@ -84,6 +94,33 @@ test('运行时只调用一次原实现，complete 与 stream 终态均采集且
     assert.deepEqual(complete, response());
     assert.equal(calls, 2);
     assert.equal(service.repository.records().length, 2);
+  } finally { db.close(); }
+});
+
+test('同一会话的并发请求按开始时的用途记账，保留时长明细和未知用途的旧记录', async () => {
+  const db = new DatabaseSync(':memory:');
+  const repo = new SqliteUsageRepository(db);
+  const service = new ModelUsageService(repo, identity);
+  const runtime = { completeSimple: async () => response({ usage: { ...response().usage, cacheWrite1h: 8 } }) } as unknown as ModelRuntime;
+  let compacting = true;
+  const session = usageModelRuntime(runtime, 'work', 'pi-work', service, () => compacting ? 'compaction' : 'conversation');
+  const progress = usageModelRuntime(runtime, 'work', 'pi-work', service, () => 'progress_summary');
+  const call = (model: ModelRuntime) => model.completeSimple({ id: 'm', provider: 'p' } as never, { messages: [] });
+  try {
+    const summary = call(session);
+    assert.equal(repo.records()[0]!.purpose, 'compaction');
+    compacting = false;
+    await Promise.all([summary, call(session), call(progress)]);
+    const records = repo.records();
+    assert.deepEqual(records.map(r => r.purpose).sort(), ['compaction', 'conversation', 'progress_summary']);
+    assert.ok(records.every(r => r.raw?.cacheWrite1h === 8 && r.tokens?.total === 240));
+
+    const { purpose, ...legacy } = records[0]!;
+    repo.put({ ...legacy, requestId: 'legacy', ...measuredUsage(response()) });
+    const saved = repo.records().find(r => r.requestId === 'legacy')!;
+    assert.equal(saved.purpose, undefined);
+    assert.equal(saved.raw?.cacheWrite1h, undefined);
+    assert.equal(saved.tokens?.total, 240);
   } finally { db.close(); }
 });
 
