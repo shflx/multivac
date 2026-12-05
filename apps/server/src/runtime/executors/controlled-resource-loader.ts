@@ -11,6 +11,7 @@ import {
   type ResourceLoader,
   type SettingsManager,
   type ContextEvent,
+  type SessionBeforeCompactEvent,
 } from '@earendil-works/pi-coding-agent';
 import {
   renderInternalToolsPrompt,
@@ -26,6 +27,7 @@ export interface ControlledResourceLoaderInput {
   systemPrompt: string;
   /** 在 Pi 请求前合并本轮冻结指令，避免 SDK 重建基础提示时覆盖内存设置。 */
   getTurnInstructions?: () => string | undefined;
+  beforeCompact?: (event: SessionBeforeCompactEvent) => void;
   authorizedContext: readonly CoordinatorAuthorizedContext[];
   retry: CoordinatorRetryConfig;
   compaction: CoordinatorCompactionConfig;
@@ -88,6 +90,9 @@ class ControlledResourceLoader implements ResourceLoader {
 
   constructor(private readonly input: ControlledResourceLoaderInput) {
     const boundary = createToolBoundaryExtension(input.toolBoundary);
+    if (input.beforeCompact) {
+      boundary.handlers.set('session_before_compact', [async event => input.beforeCompact?.(event as SessionBeforeCompactEvent)]);
+    }
     if (input.getTurnInstructions) {
       const appendTurnInstructions = (async (event: { systemPrompt: string }) => {
         const instructions = input.getTurnInstructions?.();

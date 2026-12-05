@@ -1,6 +1,7 @@
 import { createPiModelRuntime } from './pi-model-runtime.js';
 import { protectedPiSession } from './pi-protected-session.js';
 import type { ProtectedTranscriptStore } from '../../modules/notes/protected-transcript.js';
+import { claudeCompactionPrefix } from './claude-compaction-prefix.js';
 import { compactPiContext } from './pi-context-compaction.js';
 import type { ContextCompactionOperation } from '@multivac/contracts';
 import { ANALYSIS_TOOL_NAMES, READING_PAGE_TOOL_NAMES } from '@multivac/contracts';
@@ -564,12 +565,16 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
       }
       let delegatedRuntime = await this.createRuntimeForConfig(input);
       // SDK stream 与 setter 共用同一代理；切换运行配置不重建会话或触碰消息。
-      const modelRuntime = usageModelRuntime(
+      const recordedRuntime = usageModelRuntime(
         observedModelRuntime(() => delegatedRuntime, input.assistantSessionId ?? sessionManager.getSessionId(), input.executionDiagnostics),
         input.assistantSessionId ?? sessionManager.getSessionId(), sessionManager.getSessionId(), input.usageRecorder,
         // 手动压缩、自动压缩及分支摘要共用 Pi 的状态；按请求开始时的状态记账。
         () => createdAgentSession?.isCompacting ? 'compaction' : 'conversation',
       );
+      const prefix = input.config.readingOnly ? undefined : claudeCompactionPrefix(
+        recordedRuntime, sessionManager.getSessionId(), () => JSON.stringify(input.projectDirectories?.() ?? []),
+      );
+      const modelRuntime = prefix?.runtime ?? recordedRuntime;
       const model = modelRuntime.getModel(input.config.model.provider, input.config.model.modelId);
 
       if (!model) {
@@ -663,6 +668,7 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
         ...(input.skills ? { skills: input.skills } : {}),
         settingsManager,
         getTurnInstructions: () => turnInstructions,
+        ...(prefix ? { beforeCompact: prefix.beforeCompact } : {}),
         systemPrompt: input.config.systemPrompt,
         authorizedContext: input.config.authorizedContext,
         retry: input.config.retry,
@@ -869,8 +875,8 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
           return {
             model: next,
             config: { ...config, protocol: next.api, resolvedEndpoint: resolved.endpoint },
-            activate: () => { delegatedRuntime = candidate; },
-            rollback: () => { delegatedRuntime = previous; },
+            activate: () => { prefix?.reset(); delegatedRuntime = candidate; },
+            rollback: () => { prefix?.reset(); delegatedRuntime = previous; },
           };
         },
       };
