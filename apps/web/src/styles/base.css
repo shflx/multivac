@@ -1416,6 +1416,8 @@ svg {
 }
 .markdown-mermaid-toggle:hover { background: var(--accent-soft); color: var(--accent); }
 .markdown-mermaid-scroll { max-width: 100%; overflow-x: auto; padding: 12px; background: #fff; }
+/* 代码块外框裁切溢出内容，焦点环向内绘制才能完整可见。 */
+.markdown-mermaid-scroll:focus-visible { outline-offset: -2px; }
 .markdown-mermaid-scroll img { display: block; max-width: none; }
 .markdown-table { position: relative; min-width: 0; max-width: 100%; }
 .markdown-table-scroll { max-width: 100%; overflow-x: auto; }
