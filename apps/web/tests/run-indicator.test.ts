@@ -48,7 +48,7 @@ test('计数为 1 而明细延迟：显示读取提示，不把 runs 的旧进�
   assert.doesNotMatch(html(runs, processes), /1 个进程|没有运行中的任务会话或进程/);
   pending.resolve(list(process())); await reading;
   assert.equal(view(runs, processes).counts.processesRunning, 1);
-  assert.match(html(runs, processes), /1 个进程/);
+  assert.match(html(runs, processes), /<span>进程<\/span><span class="run-popover-count">1<\/span>/);
   assert.match(html(runs, processes), /foreground 命令/);
 });
 
@@ -59,7 +59,7 @@ test('明细先返回空列表、两来源乱序及短命进程退出：成功�
   const processes = new ProcessesStore(async () => current);
   const reading = runs.refresh(); await processes.refresh();
   assert.match(html(runs, processes), /正在读取任务运行状态/);
-  assert.match(html(runs, processes), /没有活跃进程/);
+  assert.doesNotMatch(html(runs, processes), /aria-label="进程"/);
   assert.equal(view(runs, processes).empty, false);
   pending.resolve(snapshot()); await reading;
   assert.equal(view(runs, processes).label, '空闲');
@@ -192,7 +192,7 @@ test("runs 进程数为零也保留真实前后台进程，启动与停止中的
   assert.equal(view(runs, processes).counts.processesRunning, 2);
   assert.equal(view(runs, processes).state, "ok");
   const content = html(runs, processes);
-  for (const text of ["foreground 命令", "background 命令", "启动中", "停止中", "2 个进程"]) assert.ok(content.includes(text));
+  for (const text of ["foreground 命令", "background 命令", "启动中", "停止中", '<span>进程</span><span class="run-popover-count">2</span>']) assert.ok(content.includes(text));
 });
 
 test("分页读取失败时不发布部分首页结果，保留旧快照并终止同轮其他读取", async () => {
