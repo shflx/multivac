@@ -113,6 +113,33 @@ test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒�
   } finally { await f.close(); }
 });
 
+test('语音设置限本机，远程登录后只开放状态和转写', async () => {
+  const f = await fixture();
+  try {
+    const status = '/api/speech/status';
+    const settings = '/api/speech-settings';
+    assert.equal((await http(f.port, status, 'GET', undefined, f.remote())).status, 401);
+    const headers = f.remote((await f.login()).cookie);
+    assert.equal((await http(f.port, status, 'GET', undefined, headers)).body.available, false);
+    assert.equal((await http(f.port, '/api/speech/transcriptions', 'POST', {}, headers)).status, 415);
+    assert.equal((await http(f.port, settings, 'GET', undefined, headers)).status, 403);
+    assert.equal((await http(f.port, settings, 'PUT', {}, headers)).status, 403);
+    const input = { revision: 0, provider: 'deepseek', enabled: true, apiKey: 'fixture-speech-key' };
+    const saved = await http(f.port, settings, 'PUT', input);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.configured, true);
+    assert.doesNotMatch(JSON.stringify(saved.body), /fixture-speech-key/u);
+    assert.equal((await http(f.port, status, 'GET', undefined, headers)).body.available, true);
+    assert.equal((await http(f.port, settings, 'PUT', input)).status, 409);
+    const disabled = await http(f.port, settings, 'PUT', { revision: 1, provider: 'deepseek', enabled: false });
+    assert.equal(disabled.body.configured, true);
+    assert.equal((await http(f.port, status)).body.available, false);
+    const cleared = await http(f.port, settings, 'PUT', { revision: 2, provider: 'deepseek', enabled: false, clearKey: true });
+    assert.equal(cleared.body.configured, false);
+    assert.equal((await http(f.port, status)).body.available, false);
+  } finally { await f.close(); }
+});
+
 test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改意见', { skip: process.platform !== 'darwin' }, async () => {
   const f = await fixture();
   try {

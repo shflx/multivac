@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { SpeechSettingsService } from '../src/application/speech-settings-service.js';
+import { createNamedSpeechProvider, createSpeechProvider, speechProviders } from '../src/bootstrap/speech-provider.js';
+import { SpeechError } from '../src/modules/speech/transcription-service.js';
+import { SpeechSettingsStore } from '../src/storage/speech-settings-store.js';
+
+test('语音密钥独立保存、只公开状态，环境配置优先', t => {
+  mkdirSync('.tmp', { recursive: true });
+  const dir = mkdtempSync('.tmp/speech-settings-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const web = join(dir, 'web', 'auth.json');
+  mkdirSync(join(dir, 'web'));
+  writeFileSync(web, '{"fixture":"web-key"}');
+  const speech = join(dir, 'speech', 'auth.json');
+  const store = new SpeechSettingsStore(speech);
+  let changes = 0;
+  const settings = new SpeechSettingsService(store, speechProviders, createNamedSpeechProvider, undefined, () => { changes++; });
+  assert.equal(settings.resolve(), undefined);
+  const input = { revision: 0, provider: 'deepseek', enabled: true, apiKey: 'fixture-speech-key' };
+  assert.equal(settings.update(input).configured, true);
+  assert.equal(changes, 1);
+  assert.equal(statSync(speech).mode & 0o777, 0o600);
+  assert.equal(readFileSync(web, 'utf8'), '{"fixture":"web-key"}');
+  assert.doesNotMatch(JSON.stringify(settings.get()), /fixture-speech-key/u);
+  const provider = createSpeechProvider({ MULTIVAC_SPEECH_API_KEY: 'environment-speech-key' });
+  const locked = new SpeechSettingsService(store, speechProviders, createNamedSpeechProvider, { name: 'deepseek', provider }, () => {});
+  assert.equal(locked.resolve(), provider);
+  assert.equal(locked.get().source, 'environment');
+  assert.throws(() => locked.update({ ...input, revision: 1 }), (error: unknown) => error instanceof SpeechError && error.code === 'ENVIRONMENT_LOCKED');
+});

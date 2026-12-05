@@ -19,6 +19,8 @@ import type { NoteSecurityService } from '../application/note-security-service.j
 import { createTerminalRoutes, attachTerminalWebSockets } from '../adapters/http/terminal-routes.js';
 import type { TerminalService } from '../application/terminal-service.js';
 import type { SessionContextManagementService } from '../application/session-context-management-service.js';
+import { createSpeechSettingsRequestHandler } from '../adapters/http/speech-settings-routes.js';
+import type { SpeechSettingsService } from '../application/speech-settings-service.js';
 import { createSpeechRequestHandler } from '../adapters/http/speech-routes.js';
 import type { TranscriptionService } from '../modules/speech/transcription-service.js';
 import { createWebSettingsRequestHandler } from '../adapters/http/web-settings-routes.js';
@@ -158,6 +160,7 @@ export interface MultivacHttpServerOptions {
   subagentQueries?: SubagentQueries;
   terminals?: TerminalService;
   speech?: TranscriptionService;
+  speechSettings?: SpeechSettingsService;
   webSettings?: WebSettingsService;
   schedules?: ScheduleService;
   notificationChannels?: NotificationChannelManagementService;
@@ -235,6 +238,7 @@ export interface MultivacHttpServerOptions {
 /** 原生 HTTP factory 保持依赖可注入，测试不会触碰真实 Pi 或用户数据。 */
 export function createMultivacHttpServer(options: MultivacHttpServerOptions): Server {
   const terminalRoutes = options.terminals ? createTerminalRoutes(options.terminals) : undefined;
+  const speechSettingsRoutes = options.speechSettings ? createSpeechSettingsRequestHandler(options.speechSettings) : undefined;
   const speechRoutes = options.speech ? createSpeechRequestHandler(options.speech) : undefined;
   const webSettingsRoutes = options.webSettings ? createWebSettingsRequestHandler(options.webSettings) : undefined;
   const scheduleRoutes = options.schedules ? createScheduleRequestHandler(options.schedules) : undefined;
@@ -338,6 +342,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   register('model-settings', wrap(modelSettingsRoutes));
   register('authorization-grants', wrap(toolAuthorizationRoutes));
   register('authorization-requests', wrap(toolAuthorizationRoutes));
+  register('speech-settings', wrap(speechSettingsRoutes));
   register('speech', wrap(speechRoutes));
   register('web-settings', wrap(webSettingsRoutes));
   register('schedules', wrap(scheduleRoutes));

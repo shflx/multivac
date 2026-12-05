@@ -38,7 +38,9 @@ import { sessionBashExecution } from '../application/session-bash-execution.js';
 import { TerminalService } from '../application/terminal-service.js';
 import { WebSettingsService } from '../application/web-settings-service.js';
 import { TranscriptionService } from '../modules/speech/transcription-service.js';
-import { createSpeechProvider } from './speech-provider.js';
+import { SpeechSettingsService } from '../application/speech-settings-service.js';
+import { SpeechSettingsStore } from '../storage/speech-settings-store.js';
+import { createNamedSpeechProvider, createSpeechProvider, speechProviders } from './speech-provider.js';
 import { createNamedWebProvider, createWebProvider } from './web-provider.js';
 import { WebAccessService } from '../application/web-access-service.js';
 import { WEB_TOOLS } from '../application/internal-tools/web-tools.js';
@@ -254,7 +256,6 @@ export interface MultivacApplicationOptions {
   toolAuthorizationTimeoutMs?: number;
 }
 export function createMultivacApplication(environment: NodeJS.ProcessEnv = process.env, options: MultivacApplicationOptions = {}) {
-  const environmentSpeechProvider = createSpeechProvider(environment);
   const environmentWebProvider = createWebProvider(environment);
   const webTools = WEB_TOOLS;
   const instance = resolveRuntimeConfig(environment);
@@ -471,6 +472,12 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   adapter.bindToolGuard?.(writeCoordinator);
   // 内部工具共用的服务能力：按会话注册工具集合，调用走与界面相同的服务。
   // 服务在下方创建，工具只在调用时才用到它们。
+  const speechName = environment.MULTIVAC_SPEECH_PROVIDER?.trim();
+  const speechEnvironment = speechName || environment.MULTIVAC_SPEECH_API_KEY?.trim()
+    ? { name: speechName && /^[a-z0-9-]{1,64}$/u.test(speechName) ? speechName : 'deepseek', provider: createSpeechProvider(environment) }
+    : undefined;
+  const speechSettings = new SpeechSettingsService(new SpeechSettingsStore(join(paths.dataDir, 'speech', 'auth.json')),
+    speechProviders, createNamedSpeechProvider, speechEnvironment, () => workbenchEvents.publish({ type: 'speech-settings.changed' }));
   const webSettingsStore = harness.createWebSettingsStore();
   const webSettings = new WebSettingsService(webSettingsStore, environmentWebProvider, createNamedWebProvider,
     () => workbenchEvents.publish({ type: 'web-settings.changed' }));
@@ -1656,7 +1663,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     notificationChannels,
     skills,
     webSettings,
-    speech: new TranscriptionService(() => environmentSpeechProvider),
+    speech: new TranscriptionService(() => speechSettings.resolve()),
+    speechSettings,
     usage: usageStatistics,
     subagentQueries,
     remoteAccess,
