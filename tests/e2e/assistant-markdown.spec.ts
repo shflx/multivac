@@ -225,7 +225,8 @@ test('脚注前缀在累计流式、工作面隐藏和历史校准后保持稳�
   expect(await reference.getAttribute('id')).toBe(before.id);
 });
 
-test('复制使用未高亮原文并保留 CRLF 和末尾空行，失败可访问且可重试', async ({ page, request }) => {
+test('复制保留原文换行，失败可重试，成功提示自动消失且再次复制重新计时', async ({ page, request }) => {
+  await page.clock.install();
   await page.addInitScript(() => {
     const state = { fail: true, values: [] as string[] };
     Object.assign(window, { __markdownClipboard: state });
@@ -239,18 +240,25 @@ test('复制使用未高亮原文并保留 CRLF 和末尾空行，失败可访�
   const code = 'const value = "<div>&";\r\n  console.log(value);\r\n\r\n';
   await publish(request, `# Markdown 验证\r\n\r\n\`\`\`js\r\n${code}\`\`\``, true);
   await page.goto('/');
-  const row = markdownRow(page);
-  const copy = row.getByRole('button', { name: '复制代码' });
+  const toolbar = markdownRow(page).locator('.markdown-code-toolbar');
+  const copy = toolbar.getByRole('button', { name: '复制代码' });
+  const feedback = toolbar.getByRole('status');
   await expect(copy).toHaveAttribute('title', '复制代码');
   await copy.click();
-  await expect(row.getByRole('status')).toHaveText('复制失败，请重试');
+  await expect(feedback).toHaveText('复制失败，请重试');
   await page.evaluate(() => {
     (window as Window & { __markdownClipboard: { fail: boolean } }).__markdownClipboard.fail = false;
   });
   await copy.click();
-  await expect(row.getByRole('status')).toHaveText('已复制');
+  await expect(feedback).toHaveText('已复制');
+  await page.clock.runFor(850);
+  await copy.click();
+  await page.clock.runFor(850);
+  await expect(feedback).toHaveText('已复制');
+  await page.clock.runFor(650);
+  await expect(feedback).toBeEmpty();
   expect(await page.evaluate(() => (window as Window & { __markdownClipboard: { values: string[] } }).__markdownClipboard.values))
-    .toEqual([code, code]);
+    .toEqual([code, code, code]);
 });
 
 for (const width of [320, 390, 1440]) {

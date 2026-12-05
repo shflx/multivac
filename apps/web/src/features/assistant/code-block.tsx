@@ -1,6 +1,8 @@
 import { Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+const COPIED_MS = 1500;
+
 export function CodeBlock({ code, language, children, preview, showCode = true }: {
   code: string;
   language: string;
@@ -11,20 +13,28 @@ export function CodeBlock({ code, language, children, preview, showCode = true }
   const [feedback, setFeedback] = useState('');
   const [copying, setCopying] = useState(false);
   const version = useRef(0);
+  const feedbackTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
     version.current += 1;
     setFeedback('');
     setCopying(false);
-    return () => { version.current += 1; };
+    return () => {
+      version.current += 1;
+      window.clearTimeout(feedbackTimer.current);
+    };
   }, [code]);
 
   const copy = async () => {
     const current = version.current;
+    window.clearTimeout(feedbackTimer.current);
     setCopying(true);
     setFeedback('');
     try {
       await navigator.clipboard.writeText(code);
-      if (current === version.current) setFeedback('已复制');
+      if (current === version.current) {
+        setFeedback('已复制');
+        feedbackTimer.current = window.setTimeout(() => setFeedback(''), COPIED_MS);
+      }
     } catch {
       if (current === version.current) setFeedback('复制失败，请重试');
     } finally {
