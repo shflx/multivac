@@ -1,0 +1,141 @@
+import { useEffect, useRef, useState } from 'react';
+import { LoaderCircle, Mic, Square, X } from 'lucide-react';
+import { SPEECH_MAX_SECONDS } from '@multivac/contracts';
+import { getSpeechStatus, transcribeSpeech } from '../../data/speech-api.js';
+import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
+import { recordSpeech } from './record-speech.js';
+import './speech-input.css';
+
+interface RecordingRun { controller: AbortController; stop?: () => void }
+
+type Phase = 'idle' | 'requesting' | 'recording' | 'finishing' | 'transcribing';
+
+function browserRestriction(): string {
+  const { protocol, hostname } = window.location;
+  if (!window.isSecureContext || (protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname))) {
+    return '远程语音输入需要 HTTPS。';
+  }
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode || !window.AudioContext) return '此浏览器不支持麦克风录音。';
+  return '';
+}
+
+export function SpeechInputButton({ disabled, onText }: { disabled: boolean; onText: (text: string) => void }) {
+  const restriction = browserRestriction();
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof getSpeechStatus>> | null>(null);
+  const [statusError, setStatusError] = useState(false);
+  const [permission, setPermission] = useState<PermissionState>('prompt');
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [error, setError] = useState('');
+  const [elapsed, setElapsed] = useState(0);
+  const active = useRef<RecordingRun | null>(null);
+  const statusRequest = useRef<AbortController | null>(null);
+  const onTextRef = useRef(onText);
+  onTextRef.current = onText;
+
+  function refresh() {
+    if (restriction) return;
+    statusRequest.current?.abort();
+    const controller = new AbortController();
+    statusRequest.current = controller;
+    void getSpeechStatus(controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      setStatus(value);
+      setStatusError(false);
+    }, () => {
+      if (controller.signal.aborted) return;
+      setStatus(null);
+      setStatusError(true);
+    });
+  }
+
+  function cancel() {
+    active.current?.controller.abort();
+    active.current = null;
+    setPhase('idle');
+  }
+
+  useEffect(() => {
+    refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pagehide', cancel);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pagehide', cancel);
+      statusRequest.current?.abort();
+      active.current?.controller.abort();
+    };
+  }, [restriction]);
+  useOptionalWorkbenchEvents(event => {
+    if (event.type === 'speech-settings.changed' || event.type === 'workbench.connected') refresh();
+  });
+  useEffect(() => {
+    if (restriction) return;
+    let closed = false;
+    let state: PermissionStatus | undefined;
+    const update = () => { if (state) setPermission(state.state); };
+    void navigator.permissions?.query({ name: 'microphone' as PermissionName }).then(value => {
+      if (closed) return;
+      state = value;
+      update();
+      state.addEventListener('change', update);
+    }).catch(() => {});
+    return () => { closed = true; state?.removeEventListener('change', update); };
+  }, [restriction]);
+  useEffect(() => {
+    if (phase !== 'recording') return;
+    const start = performance.now();
+    const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 200);
+    return () => window.clearInterval(timer);
+  }, [phase]);
+
+  const blocked = restriction || (permission === 'denied' ? '请在浏览器设置中允许访问麦克风。' : '') ||
+    (statusError ? '无法读取语音状态。' : status === null ? '正在读取语音状态。' : !status.available ? '语音输入未启用。' : '') ||
+    (disabled ? '输入框尚未就绪。' : '');
+
+  async function start() {
+    if (blocked || active.current || !status) return;
+    const controller = new AbortController();
+    const run: RecordingRun = { controller };
+    active.current = run;
+    setError('');
+    setElapsed(0);
+    setPhase('requesting');
+    try {
+      const maxSeconds = Math.max(1, Math.min(SPEECH_MAX_SECONDS, status.maxSeconds));
+      const recording = recordSpeech(maxSeconds, controller.signal, () => setPhase('recording'));
+      run.stop = recording.stop;
+      const wav = await recording.result;
+      if (controller.signal.aborted) return;
+      setPhase('transcribing');
+      const { text } = await transcribeSpeech(wav, controller.signal);
+      if (controller.signal.aborted) return;
+      if (text.trim()) onTextRef.current(text);
+      else setError('未识别到文字，请重试。');
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      if (cause instanceof DOMException && (cause.name === 'NotAllowedError' || cause.name === 'SecurityError')) {
+        setPermission('denied');
+      } else if (cause instanceof DOMException && ['NotFoundError', 'NotReadableError'].includes(cause.name)) {
+        setError('无法访问麦克风，请检查设备。');
+      } else setError(cause instanceof Error ? cause.message : '语音输入失败，请重试。');
+    } finally {
+      if (active.current === run) { active.current = null; setPhase('idle'); }
+    }
+  }
+
+  const time = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
+  return <div className="speech-input">
+    {phase === 'idle' ? <span title={blocked || '开始录音'}>
+      <button type="button" className="speech-input-action" aria-label={blocked ? `开始录音（${blocked}）` : '开始录音'} disabled={!!blocked}
+        onClick={() => void start()}><Mic aria-hidden="true" /></button>
+    </span> : <>
+      {phase === 'recording' ? <button type="button" className="speech-input-action recording" aria-label="停止录音并转写"
+        onClick={() => { setPhase('finishing'); active.current?.stop?.(); }}><Square aria-hidden="true" /><span>{time}</span></button>
+        : <span className="speech-input-progress" role="status"><LoaderCircle className="spin" aria-hidden="true" />
+          {phase === 'requesting' ? '等待麦克风' : phase === 'finishing' ? '结束录音' : '正在转写'}</span>}
+      <button type="button" className="speech-input-action" aria-label={phase === 'transcribing' ? '取消转写' : '取消录音'}
+        onClick={cancel}><X aria-hidden="true" /></button>
+    </>}
+    {error && <span role="alert" className="speech-input-error" title={error}>{error}</span>}
+  </div>;
+}

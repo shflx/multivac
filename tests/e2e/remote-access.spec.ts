@@ -20,7 +20,7 @@ async function login(page: Page) {
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
 }
 function allowedClientPath(path: string): boolean {
-  return path === '/api/access' || path.startsWith('/api/access/') || path === '/api/events' || path === '/api/inbox' || path.startsWith('/api/inbox/') || path.startsWith('/api/assistant/') || path.startsWith('/api/sessions/global-coordinator/images');
+  return path === '/api/speech/status' || path === '/api/access' || path.startsWith('/api/access/') || path === '/api/events' || path === '/api/inbox' || path.startsWith('/api/inbox/') || path.startsWith('/api/assistant/') || path.startsWith('/api/sessions/global-coordinator/images');
 }
 
 test.beforeEach(async ({ request }) => {

@@ -1,0 +1,23 @@
+.speech-input, .speech-input-progress, .speech-input-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.speech-input-action {
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 5px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  font: inherit;
+  cursor: pointer;
+}
+.speech-input-action:hover:not(:disabled) { color: var(--ink); background: var(--surface-subtle); }
+.speech-input-action:disabled { opacity: .45; cursor: default; }
+.speech-input-action svg, .speech-input-progress svg { width: 15px; height: 15px; }
+.speech-input-action.recording { color: var(--danger); font-variant-numeric: tabular-nums; }
+.speech-input-error, .speech-input-progress { font-size: var(--t-xs); }
+.speech-input-error { color: var(--danger); }

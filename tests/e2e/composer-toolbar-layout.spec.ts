@@ -110,13 +110,14 @@ async function measure(composer: Locator) {
   });
 }
 
-async function assertLayout(composer: Locator, width: number, hasAgent: boolean, hasMcp: boolean) {
+async function assertLayout(composer: Locator, width: number, hasAgent: boolean, hasMcp: boolean, hasSpeech = true) {
   const value = await measure(composer);
   expect(Math.round(value.card.width)).toBe(width);
   expect(value.left.left).toBeGreaterThanOrEqual(value.bar.left - 1);
   expect(value.right.right).toBeLessThanOrEqual(value.bar.right + 1);
   expect(value.right.right).toBeCloseTo(value.bar.right, 0);
-  expect(value.controls).toHaveLength(hasAgent ? 4 : 3);
+  expect(value.controls).toHaveLength((hasAgent ? 4 : 3) + (hasSpeech ? 1 : 0));
+  expect(value.controls.some(control => control.name === 'speech-input')).toBe(hasSpeech);
   for (const [index, control] of value.controls.entries()) {
     expect(control.left).toBeGreaterThanOrEqual(value.left.left - 1);
     expect(control.right).toBeLessThanOrEqual(value.left.right + 1);
@@ -261,7 +262,7 @@ test.describe('输入工具栏按容器宽度分组', () => {
         for (const width of widths) {
           await setCardWidth(composer, width);
           await checkMcp(composer, view === 'restricted' ? 'hidden' : state);
-          measurements.push({ view, width, ...await assertLayout(composer, width, false, view !== 'restricted' && state !== 'hidden') });
+          measurements.push({ view, width, ...await assertLayout(composer, width, false, view !== 'restricted' && state !== 'hidden', view !== 'restricted') });
         }
       }
       await attachEvidence(testInfo, 'shared', measurements);

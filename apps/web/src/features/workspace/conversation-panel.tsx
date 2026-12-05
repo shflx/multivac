@@ -238,6 +238,7 @@ export function ConversationPanel({
       <div className="conversation-discussion" hidden={discussionHidden}>
       <AssistantView
         allowAgentSelection={!taskView}
+        allowSpeechInput={!taskView}
         taskId={taskId}
         sessionId={sessionId}
         variant="panel"

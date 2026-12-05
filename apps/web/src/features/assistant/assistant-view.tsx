@@ -1,3 +1,4 @@
+import { SpeechInputButton } from '../speech/speech-input-button.js';
 import { useSubagents } from '../subagents/subagent-activity.js';
 import { SubagentSessionView } from '../subagents/subagent-session-view.js';
 import { SUBAGENT_STATES, formatElapsed } from '../subagents/subagent-labels.js';
@@ -110,6 +111,8 @@ interface AssistantViewProps {
   sessionId?: string;
   /** 仅普通工作会话的宿主显式开放，默认关闭。 */
   allowAgentSelection?: boolean;
+  /** 普通工作会话由宿主开放语音输入。 */
+  allowSpeechInput?: boolean;
   active?: boolean;
   /**
    * 呈现形态。首页（page）与工作区会话面板（panel）是各自会话的主呈现实例，
@@ -211,7 +214,7 @@ export function AssistantView({ sessionId = GLOBAL_ASSISTANT_SESSION_ID, ...prop
  */
 function AssistantSessionView({
   session, active = true, variant = 'page', focusOnActivate = variant === 'page',
-  mobileTaskPrompts = false, collapseComposer = false, composerLabel = 'Multivac', context = null, allowAgentSelection = false, taskId = null,
+  mobileTaskPrompts = false, collapseComposer = false, composerLabel = 'Multivac', context = null, allowAgentSelection = false, allowSpeechInput = false, taskId = null,
   onHandToMultivac, onDrillDown, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, draftCursorAtEnd = false, onManageModels,
   readCurrentView, sessionContext,
 }: Omit<AssistantViewProps, 'sessionId'> & {
@@ -1313,6 +1316,20 @@ function AssistantSessionView({
                     onQuote: (quote: AssistantMcpQuote) => { session.setQuote(quote); composerRef.current?.focus(); },
                   } } : {})} />
                   {/* 添加、Skill、智能体都是往本轮输入里插入内容，排在一起；模型是会话设置，放在最后。 */}
+                  {active && !taskId && (isCoordinator || allowSpeechInput) && <SpeechInputButton key={session.sessionId}
+                    disabled={status !== 'ready' || !modelState.loaded || submitting}
+                    onText={text => {
+                      const input = composerRef.current;
+                      if (!input || input.disabled) return;
+                      const offset = input.selectionStart;
+                      const before = input.value.slice(0, offset);
+                      skillPicker.update(before + text + input.value.slice(offset));
+                      requestAnimationFrame(() => {
+                        if (composerRef.current !== input) return;
+                        input.focus({ preventScroll: true });
+                        input.setSelectionRange(offset + text.length, offset + text.length);
+                      });
+                    }} />}
                   {skillPicker.trigger}
                   {allowAgentSelection && !isCoordinator && !remote && <WorkSessionAgentPicker session={session} request={agentPickerRequest} mentionTarget={agentMentionTarget} focusComposer={() => composerRef.current?.focus()} />}
                   {!remote && <ModelSelector
