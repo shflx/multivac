@@ -104,16 +104,14 @@ test('raw HTML、危险协议和远程图片均不执行或加载，图片提供
   await page.goto('/');
   const row = markdownRow(page);
   await expect(row.locator('script, img, iframe')).toHaveCount(0);
-  await expect(row.getByRole('link')).toHaveCount(4);
+  await expect(row.getByRole('link')).toHaveCount(2);
   await expect(row.getByRole('link', { name: '图像说明' })).toHaveAttribute('href', 'https://example.com/image.png');
   await expect(row.getByRole('link', { name: '图像说明' })).toHaveAttribute('rel', 'noopener noreferrer');
-  await expect(row.getByText('不安全图片', { exact: true })).toBeVisible();
-  expect(await row.getByRole('link', { name: '站内', exact: true }).getAttribute('target')).toBeNull();
-  expect(await row.locator('a').evaluateAll((links) => links.map((link) => link.getAttribute('href'))))
-    .toEqual(['java%09script:alert%281%29', 'https://example.com/image.png', '/safe', 'mailto:test@example.com']);
-  // 实体还原的 javascript 已被移除；编码的控制符也不能成为浏览器可执行协议。
-  const protocols = await row.locator('a').evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).protocol));
-  for (const protocol of protocols) expect(protocol).not.toMatch(/^(?:javascript|data|vbscript|file):$/i);
+  await expect(row.getByRole('link', { name: '邮件', exact: true })).toHaveAttribute('href', 'mailto:test@example.com');
+  // 危险链接和缺少冻结来源的站内路径都保留为可读文本。
+  for (const label of ['脚本', '数据', '文件', 'VB', '实体混淆', '控制混淆', '不安全图片', '站内']) {
+    await expect(row.getByText(label, { exact: true })).toBeVisible();
+  }
   expect(await page.evaluate(() => '__markdownExecuted' in window)).toBe(false);
   expect(imageRequests).toEqual([]);
 });
