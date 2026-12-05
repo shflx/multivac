@@ -15,6 +15,7 @@ function validRequestId(encoded: string): boolean {
  * 日常只开放事项读写、预览与图片，不开放打开工作区会话（/api/daily/session）或转成任务（/api/daily/convert）。
  */
 export function remoteRouteAllowed(method: string, path: string): boolean {
+  if (method === 'GET' && path === '/api/speech/status' || method === 'POST' && path === '/api/speech/transcriptions') return true;
   if (method === 'GET' && ['/api/assistant/session', '/api/assistant/page-state', '/api/assistant/tools',
     '/api/assistant/model-selection', '/api/assistant/events', '/api/assistant/authorizations',
     '/api/assistant/proposals', '/api/assistant/confirmations', '/api/events', '/api/inbox', '/api/daily', '/api/daily/projects'].includes(path)) return true;

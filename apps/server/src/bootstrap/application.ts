@@ -37,6 +37,8 @@ import { projectFileScope } from '../application/project-file-scope.js';
 import { sessionBashExecution } from '../application/session-bash-execution.js';
 import { TerminalService } from '../application/terminal-service.js';
 import { WebSettingsService } from '../application/web-settings-service.js';
+import { TranscriptionService } from '../modules/speech/transcription-service.js';
+import { createSpeechProvider } from './speech-provider.js';
 import { createNamedWebProvider, createWebProvider } from './web-provider.js';
 import { WebAccessService } from '../application/web-access-service.js';
 import { WEB_TOOLS } from '../application/internal-tools/web-tools.js';
@@ -252,6 +254,7 @@ export interface MultivacApplicationOptions {
   toolAuthorizationTimeoutMs?: number;
 }
 export function createMultivacApplication(environment: NodeJS.ProcessEnv = process.env, options: MultivacApplicationOptions = {}) {
+  const environmentSpeechProvider = createSpeechProvider(environment);
   const environmentWebProvider = createWebProvider(environment);
   const webTools = WEB_TOOLS;
   const instance = resolveRuntimeConfig(environment);
@@ -1653,6 +1656,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     notificationChannels,
     skills,
     webSettings,
+    speech: new TranscriptionService(() => environmentSpeechProvider),
     usage: usageStatistics,
     subagentQueries,
     remoteAccess,
