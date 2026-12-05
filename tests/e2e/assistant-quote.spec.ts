@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { AssistantSessionPageResponse } from '@multivac/contracts';
-import { fakeApiRoot, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, resetE2eState } from './test-state.js';
 
 const assistantEntry = 'entry-072';
 const quoted = '消息仍从 Pi active branch 读取';
@@ -77,7 +77,7 @@ test('引用助手正文后追问：模型收到引用，用户消息展示引�
 
   await draft.fill('这一步具体怎么校准？');
   await page.getByLabel('发送消息').click();
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 
   const snapshot = await sessionPage(request);
   const submitted = snapshot.messages.find((message) => message.text === '这一步具体怎么校准？');

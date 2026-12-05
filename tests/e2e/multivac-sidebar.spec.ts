@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
 
 const sidebar = (page: Page) => page.locator('.multivac-sidebar');
 const home = (page: Page) => page.locator('.work-surface');
@@ -81,7 +81,7 @@ test('侧栏与首页是同一会话：发送、草稿、引用与停止运行�
   // 在侧栏发送的消息回到首页可见。
   await sidebarDraft.fill('从侧栏发出的消息');
   await sidebar(page).getByLabel('发送消息').click();
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
   await expect(sidebar(page).locator('article.chat-row.user').filter({ hasText: '从侧栏发出的消息' }))
     .toHaveCount(1);
 
@@ -255,7 +255,7 @@ test('工作区与管理共用一个侧栏：切换面板时侧栏不跳、不�
   expect(await sidebar(page).boundingBox()).toEqual(box);
   await expect(sidebar(page).getByRole('button', { name: '取消当前处理' })).toBeVisible();
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
 
   // 草稿与阅读位置随侧栏走：回到工作区原样。
   await draft.fill('切换面板前写的草稿');
@@ -370,7 +370,7 @@ test('管理中会话页、项目页选中的对象作为侧栏上下文，发�
   await sidebar(page).getByLabel('Multivac 草稿').fill('这个项目还缺什么？');
   await sidebar(page).getByLabel('发送消息').click();
   expect((await projectTurn).postDataJSON().contextRefs).toEqual([{ kind: 'project', projectId: project.projectId }]);
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
 
   // 没有选中对象的页面不提示。
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '模型' }).click();

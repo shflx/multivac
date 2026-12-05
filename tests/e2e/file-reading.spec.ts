@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
 
 test('阅读历史与纵横滚动、查找、目录展开在关闭、刷新及并排切换后恢复', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -64,7 +64,7 @@ test('最近与真实工作区隔离；损坏记录与归入项目后的同名�
   await page.goto('/'); await openPanel(page, 'workspace');
   const panel = page.locator(`.conversation-panel[data-session-id="${sessionId}"]`);
   await panel.getByLabel('Multivac 草稿').fill('记录真实活动'); await panel.getByLabel('发送消息').click();
-  await expect(panel.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(panel);
   await panel.getByRole('button', { name: '查看文件', exact: true }).click();
   const browser = panel.getByRole('region', { name: '工作目录文件浏览' });
   await browser.getByRole('button', { name: 'notes.txt', exact: true }).click();

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 test('任务与已有会话互跳保留请求草稿，成果取消后仍可读取，不显示未接入的独立页面', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -35,7 +35,7 @@ test('任务与已有会话互跳保留请求草稿，成果取消后仍可读�
   const payload = (await sent).postDataJSON();
   expect(payload.view.management.selection).toEqual({ kind: 'task', taskId: task.taskId });
   expect(payload.contextRefs).toEqual([{ kind: 'task', taskId: task.taskId }]);
-  await expect(sidebar.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar);
   await page.keyboard.press('ControlOrMeta+J');
   await page.screenshot({ path: testInfo.outputPath('task-request-1440.png'), fullPage: true, animations: 'disabled' });
   await page.setViewportSize({ width: 1120, height: 820 });

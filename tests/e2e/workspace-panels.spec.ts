@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, selectWorkspaceLayout } from './test-state.js';
+import { currentWorkspaceGroup, ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, selectWorkspaceLayout, setWorkspaceMode, workspaceRail } from './test-state.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 
@@ -55,7 +55,7 @@ test('并排两个会话各自发送、补充指令与停止，互不影响', as
   await expect(second.getByRole('button', { name: '取消当前处理' })).toBeVisible();
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(second.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(second);
   await expect(first.getByRole('status').getByText('处理已取消', { exact: true })).toBeVisible();
   await expect(second.locator('article.chat-row.user').filter({ hasText: '乙的长任务' })).toHaveCount(0);
 });

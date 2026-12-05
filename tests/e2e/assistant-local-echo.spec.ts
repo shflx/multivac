@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fakeApiRoot, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, resetE2eState } from './test-state.js';
 
 test.beforeEach(async ({ page, request }) => {
   await resetE2eState(request);
@@ -32,7 +32,7 @@ test('发送后立即回显自己的消息，回读到历史时不留重复', as
   expect(await page.locator('article.chat-row.pending [data-quote-entry-id]').count()).toBe(0);
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 
   // 历史回读之后仍然只有一条，且已经变成可引用的持久化消息。
   await expect(rows).toHaveCount(1);
@@ -47,7 +47,7 @@ test('连续发送同一段正文时两条都回显，不会被首条吞掉', as
 
   await draft.fill(submitted);
   await page.getByLabel('发送消息').click();
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(rows).toHaveCount(1);
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBe(true);
@@ -57,7 +57,7 @@ test('连续发送同一段正文时两条都回显，不会被首条吞掉', as
   await expect(rows).toHaveCount(2);
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(rows).toHaveCount(2);
   await expect(page.locator('article.chat-row.pending')).toHaveCount(0);
 });

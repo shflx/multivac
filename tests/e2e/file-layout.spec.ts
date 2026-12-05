@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
 
 test('原文并排、放大和受限区域切换保留草稿、运行及并排栏位', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -58,5 +58,5 @@ test('原文并排、放大和受限区域切换保留草稿、运行及并排�
   if (await collapse.isVisible()) await collapse.click();
   await expect.poll(() => page.locator('.workspace-panels').evaluate((element) => getComputedStyle(element).gridTemplateColumns)).toBe(widths);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBeTruthy();
-  await expect(panel.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(panel);
 });

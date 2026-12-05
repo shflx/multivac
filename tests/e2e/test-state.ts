@@ -33,9 +33,14 @@ export async function openPanel(page: Page, panel: keyof typeof PANEL_KEYS): Pro
  * 等这一轮处理结束：输入区展开时例行完成不再占状态条，
  * 改看用户可见的结果——最后一条消息是助手回复，且「取消当前处理」已收起。
  */
-export async function expectTurnSettled(scope: Locator): Promise<void> {
+export async function expectTurnSettled(scope: Page | Locator): Promise<void> {
   await expect(scope.locator('article.chat-row').last()).toHaveClass(/\bassistant\b/u);
   await expect(scope.getByRole('button', { name: '取消当前处理', exact: true })).toHaveCount(0);
+}
+
+/** 这一轮仍在处理：展开的输入区不再显示处理中状态条，以「取消当前处理」出现为准。 */
+export async function expectTurnRunning(scope: Page | Locator): Promise<void> {
+  await expect(scope.getByRole('button', { name: '取消当前处理', exact: true })).toBeVisible();
 }
 
 /** 先把焦点交给管理导航的当前页（离开输入框，页头大标题仅供无障碍读取），再按 Esc 返回。 */

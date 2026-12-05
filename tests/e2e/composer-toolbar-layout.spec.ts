@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import type { McpManagementDetail, McpScopeEntry, McpService } from '@multivac/contracts';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode } from './test-state.js';
 
 const widths = [540, 460, 430, 400, 360, 320];
 const longName = '用于验证窄容器的超长模型名称 GPT Fixture Extended Reasoning';
@@ -234,7 +234,7 @@ test.describe('输入工具栏按容器宽度分组', () => {
       await composer.getByRole('button', { name: '发送消息', exact: true }).click();
       await expect(panel.locator('article.chat-row.user').filter({ hasText: '窄容器发送回归' })).toHaveCount(1);
       await expect(draft).toHaveValue('');
-      await expect(panel.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+      await expectTurnSettled(panel);
       await checkMcp(composer, state);
       await attachEvidence(testInfo, 'work', measurements);
     });
@@ -340,7 +340,7 @@ test('真实侧栏模型菜单保持在视口内，选模与发送沿用共享�
   await expect(trigger).toBeFocused();
   await composer.getByLabel('Multivac 草稿').fill('侧栏输入发送回归');
   await composer.getByRole('button', { name: '发送消息', exact: true }).click();
-  await expect(sidebar.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar);
   await expect(composer.getByLabel('Multivac 草稿')).toHaveValue('');
   await testInfo.attach('sidebar-sent.png', { body: await page.screenshot(), contentType: 'image/png' });
   expect(errors).toEqual([]);

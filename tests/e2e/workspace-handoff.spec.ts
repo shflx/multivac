@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openCreationDialog, openPanel, resetE2eState } from './test-state.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 const sidebar = (page: Page) => page.locator('.multivac-sidebar');
@@ -42,7 +42,7 @@ test.beforeEach(async ({ page, request }) => {
   const panel = page.locator('.conversation-panel');
   await panel.getByLabel('Multivac 草稿').fill('顶栏怎么设计？');
   await panel.getByLabel('发送消息').click();
-  await expect(panel.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(panel);
 });
 
 test('选中工作会话内容交给 Multivac：侧栏出现带来源的引用，发送后模型收到，刷新后仍在', async ({ page }) => {
@@ -63,7 +63,7 @@ test('选中工作会话内容交给 Multivac：侧栏出现带来源的引用�
 
   await sidebar(page).getByLabel('Multivac 草稿').fill('这个怎么落地？');
   await sidebar(page).getByLabel('发送消息').click();
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
   const sent = sidebar(page).locator('article.chat-row.user').filter({ hasText: '这个怎么落地？' });
   await expect(sent.locator('.message-quote cite')).toHaveText('来自「导航结构」');
 
@@ -100,7 +100,7 @@ test('开始干活即收起：交给 Multivac 后带着引用、仍在处理或�
   await workDraft.click();
   await expect(sidebar(page)).toBeVisible();
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
   await expect(sidebar(page)).toBeVisible();
   const sent = sidebar(page).locator('article.chat-row.user').filter({ hasText: '把这个整理成文档' });
   await expect(sent.locator('.message-quote cite')).toHaveText('来自「导航结构」');
@@ -125,7 +125,7 @@ test('开始干活即收起：交给 Multivac 后带着引用、仍在处理或�
 
   // 收起不影响会话：再次叫出能看到这一轮的结果与带来源的引用。
   await page.keyboard.press('ControlOrMeta+J');
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
   await expect(sent.locator('.message-quote cite')).toHaveText('来自「导航结构」');
 });
 

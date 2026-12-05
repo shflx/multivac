@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openPanel, fakeApiRoot } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel } from './test-state.js';
 
 test('真实书籍从文件导入，切换与刷新读取持久书架', async ({ page, request }, testInfo) => {
   await page.goto('/');
@@ -232,7 +232,7 @@ test('阅读仅提供读书入口，原文可交接到 Multivac 引用草稿', a
   await expect(sidebar).toBeVisible(); await expect(sidebar.locator('.composer-quote')).toContainText('值得收集和交接的原文。');
   await sidebar.getByLabel('Multivac 草稿').fill('围绕这段原文安排下一步');
   await sidebar.getByLabel('发送消息').click();
-  await expect(sidebar.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar);
   const history = await (await request.get(`${fakeApiRoot}/api/assistant/session`)).json();
   const user = history.messages.filter((m: { role: string }) => m.role === 'user').at(-1);
   expect(user.quote.sourceKind).toBe('book'); expect(user.quote.sourceBook.bookId).toBe(book.id);

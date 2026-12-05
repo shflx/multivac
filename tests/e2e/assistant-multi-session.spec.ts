@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, resetE2eState } from './test-state.js';
 
 interface HarnessView {
   key: string;
@@ -56,7 +56,7 @@ test('多个会话同时打开时整个窗口只有一条事件流，最后一�
 
   // 在工作会话发送消息：两个呈现实例同时看到，全局会话不受影响。
   await workPage.getByLabel('发送消息').click();
-  await expect(workSidebar.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(workSidebar);
   await expect(workSidebar.locator('article.chat-row.user').filter({ hasText: '工作会话里的草稿' })).toHaveCount(1);
   await expect(globalView.locator('article.chat-row.user').filter({ hasText: '工作会话里的草稿' })).toHaveCount(0);
   expect(await page.evaluate((id) => sessionStorage.getItem(`multivac.assistant.command-generation:${id}`), sessionId))

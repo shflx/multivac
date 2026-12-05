@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 async function publishDelta(request: APIRequestContext, messageId: string, delta: string): Promise<void> {
   const response = await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, {
@@ -37,7 +37,7 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 for (const width of [1280, 900] as const) {
-  test(`${width}px 会话页：助手无气泡、用户靠右气泡、引用紧凑、状态条收在输入区卡片内`, async ({ page, request }) => {
+  test(`${width}px 会话页：助手无气泡、用户靠右气泡、引用紧凑、停止按钮在输入区卡片内`, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 860 });
     await page.goto('/');
     const draft = page.getByLabel('Multivac 草稿');
@@ -59,14 +59,13 @@ for (const width of [1280, 900] as const) {
     await expect(preview.locator('span')).toHaveCSS('clip-path', 'inset(50%)');
     await expect(preview.getByRole('button', { name: '移除引用' })).toBeVisible();
 
-    // 运行中：状态条与停止按钮都在输入区卡片内。
+    // 运行中：例行进度不再占状态条，停止按钮替换发送按钮留在输入区卡片内。
     expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBe(true);
     await draft.fill('确认状态条的位置');
     await page.getByLabel('发送消息').click();
     const composer = page.locator('.assistant-composer');
-    const status = composer.getByRole('status');
-    await expect(status).toBeVisible();
-    await expect(status.getByRole('button', { name: '取消当前处理' })).toContainText('停止');
+    await expect(composer.getByRole('button', { name: '取消当前处理' })).toHaveClass(/composer-send-button stop/u);
+    await expect(composer.getByRole('status')).toHaveCount(0);
 
     // 发送后的用户消息：引用块与气泡等宽、无缝相接。
     const sent = page.locator('article.chat-row.user').filter({ hasText: '确认状态条的位置' });
@@ -83,8 +82,8 @@ for (const width of [1280, 900] as const) {
       .toBe(false);
 
     expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-    await expect(status.getByText('处理完成', { exact: true })).toBeVisible();
-    await expect(status.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
+    await expectTurnSettled(page);
+    await expect(composer.getByRole('button', { name: '发送消息' })).toBeVisible();
   });
 }
 
@@ -244,7 +243,7 @@ for (const panel of ['workspace', 'management'] as const) {
     await expect(draft).toBeEditable();
     await draft.fill('长消息正文'.repeat(150) + 'https://example.com/' + 'a'.repeat(300));
     await sidebar.getByLabel('发送消息').click();
-    await expect(sidebar.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+    await expectTurnSettled(sidebar);
     await publishDelta(request, 'assistant:sidebar-width', '# 长回复\n\n' + '不可断开的标识'.repeat(60) +
       '\n\n```text\n' + 'long_code_'.repeat(100) + '\n```\n\n| 第一列 | 第二列 | 第三列 |\n| --- | --- | --- |\n| ' + 'long_cell_'.repeat(50) + ' | b | c |');
     await expect(sidebar.locator('.markdown-table-scroll')).toHaveCount(1);

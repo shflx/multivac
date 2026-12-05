@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 const sidebar = (page: Page) => page.locator('.multivac-sidebar');
@@ -60,7 +60,7 @@ test('收起时不留窄轨，旧版记住的展开状态不再生效；叫出�
   const draft = sidebar(page).getByLabel('Multivac 草稿');
   await draft.fill('这个会话下一步做什么？');
   await sidebar(page).getByLabel('发送消息').click();
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
   await expect(sidebar(page)).toBeVisible();
   await openPanel(page, 'home');
   await expect(sidebar(page)).toBeHidden();
@@ -131,7 +131,7 @@ test('开始干活即收起：点进或 Tab 进工作区的输入区时收起；
   await workDraft.click();
   await expect(sidebar(page)).toBeVisible();
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
   await expect(sidebar(page)).toBeVisible();
   await sidebar(page).locator('.message-scroll').click({ position: { x: 20, y: 20 } });
   await workDraft.click();
@@ -227,7 +227,7 @@ test('侧栏内容按侧栏宽度排版：长会话名不把消息和输入区�
   await expect(sidebar(page).locator('.composer-context')).toHaveAttribute('title', `正在看「${title}」`);
   await sidebar(page).getByLabel('Multivac 草稿').fill('这个会话里 SSE 是什么意思？');
   await sidebar(page).getByLabel('发送消息').click();
-  await expect(sidebar(page).getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar(page));
 
   const bounds = await sidebar(page).boundingBox();
   const right = bounds!.x + bounds!.width;

@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 async function selectText(host: Locator, text: string) {
   await host.evaluate((element, needle) => {
@@ -48,7 +48,7 @@ test('四类原文选区先进入草稿，明确发送后准确恢复文件来�
     expect(sent).toHaveLength(index);
     await panel.getByLabel('Multivac 草稿').fill(`讨论${path}`);
     await panel.getByLabel('发送消息').click();
-    await expect(panel.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+    await expectTurnSettled(panel);
     const snapshot = await (await request.get(`${fakeApiRoot}/api/sessions/${sessionId}/session`)).json();
     const message = snapshot.messages.find((item: { text: string }) => item.text === `讨论${path}`);
     expect(message.quote.sourceKind).toBe('file'); expect(message.quote.sourceFile.path).toBe(path); expect(message.quote.sourceFile.root).toBe(root); expect(message.quote.text).toBe(text); expect(message.quote.sourceRuntimeEntryId).toBeUndefined();
@@ -76,7 +76,7 @@ test('文件选区深入、交给 Multivac 和超限提示保留原会话现场'
   const child = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '文件深入片段', exact: true }) });
   await expect(child.locator('.composer-quote')).toContainText('notes.txt');
   await child.getByLabel('Multivac 草稿').fill('深入讨论文件'); await child.getByLabel('发送消息').click();
-  await expect(child.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(child);
   await child.getByRole('button', { name: '返回父会话' }).click();
   await expect(panel.getByLabel('Multivac 草稿')).toHaveValue('父会话保留草稿');
   await expect(browser.getByRole('article')).toContainText('文件深入片段');
@@ -88,7 +88,7 @@ test('文件选区深入、交给 Multivac 和超限提示保留原会话现场'
   const sending = page.waitForRequest((call) => call.method() === 'POST' && call.url().includes('/api/assistant/turns'));
   await sidebar.getByLabel('发送消息').click();
   expect((await sending).postDataJSON().view.workspace.reading.path).toBe('notes.txt');
-  await expect(sidebar.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(sidebar);
   const snapshot = await (await request.get(`${fakeApiRoot}/api/assistant/session`)).json();
   expect(snapshot.messages.find((item: { text: string }) => item.text === '处理这段文件').quote.sourceFile.path).toBe('notes.txt');
   await page.keyboard.press('ControlOrMeta+J');

@@ -1,7 +1,7 @@
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 test('真实历史文件链接刷新后保留来源，打开行号/章节并保存草稿与阅读历史', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -13,7 +13,7 @@ test('真实历史文件链接刷新后保留来源，打开行号/章节并保�
   await page.goto('/'); await openPanel(page, 'workspace');
   const panel = page.locator(`.conversation-panel[data-session-id="${sessionId}"]`);
   await panel.getByLabel('Multivac 草稿').fill('阅读源码'); await panel.getByLabel('发送消息').click();
-  await expect(panel.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(panel);
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data: { sessionId, messageId: 'file-reply', delta: '[实现代码](source.ts#L80) 和 [阅读现场](readme.md#阅读现场)。正文路径也可打开。', completed: false } });
   await expect(panel.getByRole('button', { name: '打开原文 source.ts' })).toHaveCount(0);
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data: { sessionId, messageId: 'file-reply', delta: '[实现代码](source.ts#L80) 和 [阅读现场](readme.md#阅读现场)。正文路径也可打开。', completed: true } });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { resetE2eState } from './test-state.js';
+import { expectTurnSettled, resetE2eState } from './test-state.js';
 
 test.beforeEach(async ({ page, request }) => {
   await resetE2eState(request);
@@ -58,7 +58,7 @@ test('运行中立即调整：调整前后的工具各自跟在所属消息之�
   await page.screenshot({ path: testInfo.outputPath('steer-trace-running.png'), animations: 'disabled' });
 
   const reply = `已按调整处理：${steering}`;
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   const settled = [`user:${opening}`, 'trace:steer-first', `user:${steering}`, 'trace:steer-second', `reply:${reply}`];
   await expect.poll(() => turnItems(page, opening)).toEqual(settled);
   await page.screenshot({ path: testInfo.outputPath('steer-trace-settled.png'), animations: 'disabled' });

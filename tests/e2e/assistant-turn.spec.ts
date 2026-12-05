@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { AssistantPublicEvent, AssistantSessionPageResponse } from '@multivac/contracts';
-import { escapeFromManagement, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { escapeFromManagement, expectTurnRunning, expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 /** 首页发送时带上的当前视图：工作区还没打开过，当前工作区是默认工作区，现场留给服务端补充。 */
 const HOME_VIEW = { panel: 'home', narrow: false, workspace: { workspaceId: 'default', scene: null }, management: null };
@@ -130,7 +130,7 @@ test('已显示首条stream后实际followUp产生第二条正文，身份独立
   expect(bodies[0]?.streamingBehavior).toBeUndefined();
   expect(bodies[1]).toMatchObject({ text: '真正执行的后续问题', streamingBehavior: 'followUp' });
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect.poll(async () => {
     const state = await (await request.get(`${fakeApiRoot}/api/assistant/session`)).json() as AssistantSessionPageResponse;
     return state.messages.filter((message) => message.runtimeMessageId?.startsWith('assistant:prompt-1')).length;
@@ -330,7 +330,7 @@ test('迟到 expired 恢复快照不覆盖普通刷新完成正文，也不回�
   expect(resumedCursors[0]).toBeGreaterThanOrEqual(appliedCursor);
   await expect(row).toHaveCount(1);
   await expect(row.locator('p')).toHaveText('Fake Multivac 已处理当前消息。');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
 });
 
@@ -420,7 +420,7 @@ test('成功结算时只滚动阅读区仍清空草稿并保留会话消息', as
   expect((await request.get(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/entered`)).ok()).toBe(true);
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue('');
   await expect.poll(async () => {
     const response = await request.get(`${fakeApiRoot}/api/assistant/page-state`);
@@ -440,7 +440,7 @@ test('发送后跳到最新消息，主动上翻后不再自动跟随', async ({
   await expect.poll(() => scroll.evaluate((element) =>
     element.scrollHeight - element.clientHeight - element.scrollTop
   )).toBeLessThanOrEqual(2);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(page.locator('article.chat-row.user').filter({ hasText: '滚动到新发送的消息' })).toHaveCount(1);
   await expect.poll(() => scroll.evaluate((element) =>
     element.scrollHeight - element.clientHeight - element.scrollTop
@@ -456,7 +456,7 @@ test('发送后跳到最新消息，主动上翻后不再自动跟随', async ({
   await page.mouse.wheel(0, -5000);
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(2);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(page.locator('article.chat-row.user').filter({ hasText: '主动上翻后收到的消息' })).toHaveCount(1);
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(2);
 });
@@ -482,7 +482,7 @@ test('提交期间实际编辑的新草稿在成功终态后仍保留', async ({
   }).toBe('');
   await draft.fill(newerDraft);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue(newerDraft);
   await expect.poll(async () => {
     const response = await request.get(`${fakeApiRoot}/api/assistant/page-state`);
@@ -582,7 +582,7 @@ test('composer 支持 Enter、Shift+Enter、IME 229 且提交中防重复', asyn
     button.click();
     button.click();
   });
-  await expect(page.locator('.run-status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   expect(sends).toBe(1);
   await expect(draft).toHaveValue('');
 });
@@ -600,7 +600,7 @@ test('已知失败保留草稿，显式重试使用新 commandId 并成功清空
   await expect(page.locator('.run-trace.failed').last().locator('summary > span')).toBeVisible();
   await expect(draft).toHaveValue('失败场景：保留草稿并重试');
   await page.getByRole('button', { name: '发送消息' }).click();
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue('');
   expect(commandIds).toHaveLength(2);
   expect(commandIds[0]).not.toBe(commandIds[1]);
@@ -663,18 +663,18 @@ test('POST 响应丢失后按原 commandId 展示五态并跨离页恢复，最�
   await expect(page.getByLabel('Multivac 草稿')).toHaveValue(submittedText);
   await expect(page.getByText('消息已交给模型')).toBeVisible();
   reconciliationStatus = 'running';
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expectTurnRunning(page);
   await page.getByLabel('Multivac 草稿').fill('用户在对账期间输入的新草稿');
   await page.goto('about:blank');
   await page.goBack();
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expectTurnRunning(page);
   expect(submittedBody).toBeDefined();
   serverRequest = request.post(`${fakeApiRoot}/api/assistant/turns`, {
     data: submittedBody!,
   });
   reconciliationStatus = 'terminal';
   expect((await serverRequest).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(page.getByLabel('Multivac 草稿')).toHaveValue('用户在对账期间输入的新草稿');
 
   expect(browserPosts).toBe(1);
@@ -733,7 +733,7 @@ test('持续 unknown 不占用 active prompt，reload 后按原 commandId 和 pa
 
   allowDispatch = true;
   await page.getByRole('button', { name: '按原命令重试' }).click();
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue('');
   expect(browserBodies).toHaveLength(2);
   expect(browserBodies[1]).toEqual(browserBodies[0]);
@@ -798,7 +798,7 @@ test('legacy pending 对象按原 ID 重试后经 revision conflict 清空远端
 
   allowDispatch = true;
   await page.getByRole('button', { name: '按原命令重试' }).click();
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue('');
   await expect.poll(async () => {
     const response = await request.get(`${fakeApiRoot}/api/assistant/page-state`);
@@ -855,9 +855,9 @@ test('legacy pending 裸 ID 从远端草稿恢复 payload，成功前编辑不�
 
   allowDispatch = true;
   await page.getByRole('button', { name: '按原命令重试' }).click();
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expectTurnRunning(page);
   await draft.fill(editedText);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue(editedText);
   await expect.poll(async () => {
     const response = await request.get(`${fakeApiRoot}/api/assistant/page-state`);
@@ -950,7 +950,7 @@ test('运行中清空遇到 page-state conflict 时命令成功不覆盖远端�
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`,
   )).ok()).toBe(true);
 
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue('');
   expect(emptySaveAttempts).toBe(1);
   expect(turnPosts).toBe(1);
@@ -1030,7 +1030,7 @@ test('结算清空首次 409 补读到不同远端草稿时禁止重试覆盖', 
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`,
   )).ok()).toBe(true);
 
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   expect(emptySaveAttempts).toBe(1);
   expect(turnPosts).toBe(1);
   expect(await page.evaluate(() => sessionStorage.getItem('multivac.assistant.pending-command'))).toBeNull();
@@ -1069,7 +1069,7 @@ test('迟到旧 POST terminal 回执不覆盖较新 active prompt、pending 草�
   const draft = page.getByLabel('Multivac 草稿');
   await draft.fill('迟到 POST 的旧命令 A');
   await draft.press('Enter');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 
   expect((await request.post(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`,
@@ -1079,7 +1079,7 @@ test('迟到旧 POST terminal 回执不覆盖较新 active prompt、pending 草�
   expect((await request.get(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/entered`,
   )).ok()).toBe(true);
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expectTurnRunning(page);
   await expect.poll(() => page.evaluate(() => {
     const value = sessionStorage.getItem('multivac.assistant.active-prompt-command');
     return value ? (JSON.parse(value) as { commandId: string }).commandId : null;
@@ -1106,7 +1106,7 @@ test('迟到旧 POST terminal 回执不覆盖较新 active prompt、pending 草�
   expect((await request.post(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`,
   )).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 });
 
 test('迟到旧 GET failed 回执不清除较新 active prompt 或写入旧错误', async ({ page, request }) => {
@@ -1158,7 +1158,7 @@ test('迟到旧 GET failed 回执不清除较新 active prompt 或写入旧错�
   const draft = page.getByLabel('Multivac 草稿');
   await draft.fill('迟到 GET 的旧命令 A');
   await draft.press('Enter');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 
   expect((await request.post(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`,
@@ -1168,7 +1168,7 @@ test('迟到旧 GET failed 回执不清除较新 active prompt 或写入旧错�
   expect((await request.get(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/entered`,
   )).ok()).toBe(true);
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expectTurnRunning(page);
   await expect.poll(() => page.evaluate(() => {
     const value = sessionStorage.getItem('multivac.assistant.active-prompt-command');
     return value ? (JSON.parse(value) as { commandId: string }).commandId : null;
@@ -1194,7 +1194,7 @@ test('迟到旧 GET failed 回执不清除较新 active prompt 或写入旧错�
   expect((await request.post(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`,
   )).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 });
 
 test('运行中必须明确选择 steer 或 followUp，且 terminal 后取消保持原终态', async ({ page, request }) => {
@@ -1207,7 +1207,7 @@ test('运行中必须明确选择 steer 或 followUp，且 terminal 后取消保
   expect((await request.get(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/entered`,
   )).ok()).toBe(true);
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expectTurnRunning(page);
 
   await draft.fill('立即改变当前关注点');
   await expect(page.getByLabel('发送消息')).toBeDisabled();
@@ -1237,12 +1237,12 @@ test('运行中必须明确选择 steer 或 followUp，且 terminal 后取消保
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/entered`,
   );
   expect(enteredBarrier.ok()).toBe(true);
-  await expect(page.getByText('Multivac 正在处理', { exact: true })).toBeVisible();
+  await expectTurnRunning(page);
   const releaseBarrier = await request.post(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`,
   );
   expect(releaseBarrier.ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   const lateCancel = await request.post(
     `${fakeApiRoot}/api/assistant/turns/current/cancel`,
     {
@@ -1254,7 +1254,7 @@ test('运行中必须明确选择 steer 或 followUp，且 terminal 后取消保
   );
   expect(lateCancel.status()).toBe(422);
   expect((await lateCancel.json()).error.code).toBe('COMMAND_STATE_MISMATCH');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(page.getByText('处理已取消')).toHaveCount(0);
 });
 
@@ -1269,7 +1269,7 @@ test('旧 SSE terminal 不清除较新 generation，且仍刷新消息 snapshot'
   const draft = page.getByLabel('Multivac 草稿');
   await draft.fill('旧 SSE terminal 的命令 A');
   await draft.press('Enter');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   const oldGeneration = Number(await page.evaluate(() =>
     sessionStorage.getItem('multivac.assistant.command-generation'),
   ));
@@ -1282,7 +1282,7 @@ test('旧 SSE terminal 不清除较新 generation，且仍刷新消息 snapshot'
   expect((await request.get(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/entered`,
   )).ok()).toBe(true);
-  await expect(page.getByText('Multivac 正在处理', { exact: true })).toBeVisible();
+  await expectTurnRunning(page);
   await draft.fill('B 运行期间输入的新草稿 C');
 
   const before = await page.evaluate(() => ({
@@ -1313,7 +1313,7 @@ test('旧 SSE terminal 不清除较新 generation，且仍刷新消息 snapshot'
   expect(lateTerminal.ok()).toBe(true);
 
   await expect(page.getByText(snapshotMessage, { exact: true })).toBeVisible();
-  await expect(page.getByText('Multivac 正在处理', { exact: true })).toBeVisible();
+  await expectTurnRunning(page);
   await expect(page.getByRole('button', { name: '取消当前处理' })).toBeVisible();
   await expect(page.getByText('运行中发送方式')).toBeVisible();
   await expect(page.getByRole('button', { name: '立即调整' })).toHaveAttribute('aria-pressed', 'true');
@@ -1327,7 +1327,7 @@ test('旧 SSE terminal 不清除较新 generation，且仍刷新消息 snapshot'
   expect((await request.post(
     `${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`,
   )).ok()).toBe(true);
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue('B 运行期间输入的新草稿 C');
 });
 
@@ -1374,7 +1374,7 @@ test('thinking、工具、retry、compaction 使用显式投影且不包含 SDK 
   expect(payloads).not.toContain('"partialResult"');
   expect(payloads).not.toContain('"outputText"');
   expect(payloads).not.toContain('展示安全状态');
-  await expect(page.locator('.run-status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 });
 
 test('提交后 Trace 自动展开，实际回复出现后自动收起并可重新展开', async ({ page, request }) => {
@@ -1555,7 +1555,7 @@ test('工具失败只显示中间错误，原 prompt 保持可控制并由最终
   await expect(draft).toHaveValue('');
   const successResponse = await successResponsePromise;
   expect((await successResponse.json()).terminalOutcome).toBe('succeeded');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 
   const failureResponsePromise = page.waitForResponse((response) => {
     if (!response.url().endsWith('/api/assistant/turns')) return false;
@@ -1584,7 +1584,7 @@ test('压缩失败只显示中间状态，后续 terminal 决定命令成功或�
   await expect(page.getByText('运行中发送方式')).toBeVisible();
   const successResponse = await successResponsePromise;
   expect((await successResponse.json()).terminalOutcome).toBe('succeeded');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 
   const failureResponsePromise = page.waitForResponse((response) => {
     if (!response.url().endsWith('/api/assistant/turns')) return false;
@@ -1605,13 +1605,13 @@ test('SSE 断线重连会 replay 终态且消息按稳定 ID 去重', async ({ p
   const draft = page.getByLabel('Multivac 草稿');
   await draft.fill(text);
   await draft.press('Enter');
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expectTurnRunning(page);
 
   await context.setOffline(true);
   await page.waitForTimeout(800);
   await context.setOffline(false);
 
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(page.getByText(text, { exact: true })).toHaveCount(1);
   const currentMessage = page.locator('article.chat-row.user').filter({ hasText: text });
   await expect(currentMessage).toHaveCount(1);
@@ -1689,7 +1689,7 @@ test('SSE 断线期间完成且重连 cursor expired 时以 snapshot 和回执�
   const draft = page.getByLabel('Multivac 草稿');
   await draft.fill(text);
   await draft.press('Enter');
-  await expect(page.getByText('Multivac 正在处理')).toBeVisible();
+  await expectTurnRunning(page);
 
   await context.setOffline(true);
   await page.waitForTimeout(800);
@@ -1698,7 +1698,7 @@ test('SSE 断线期间完成且重连 cursor expired 时以 snapshot 和回执�
   await context.setOffline(false);
   await page.goBack();
 
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue('');
   await expect(page.getByText(text, { exact: true })).toHaveCount(1);
   await expect(page.locator('article.chat-row.user').filter({ hasText: text })).toHaveCount(1);
@@ -1738,7 +1738,7 @@ test('POST 断线对账成功并保存空草稿后清除陈旧保存错误', asy
   await draft.fill(text);
   await expect(page.getByText('草稿保存失败：网络连接不可用，请重试。')).toBeVisible();
   await draft.press('Enter');
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(draft).toHaveValue('');
   await expect(page.locator('.save-error')).toHaveCount(0);
   expect((await serverRequest)?.ok()).toBe(true);
@@ -1765,7 +1765,7 @@ test('移动端运行状态、行为选择和 composer 不重叠', async ({ page
   expect(overlap.behaviorTextarea).toBeLessThanOrEqual(1);
   expect(overlap.horizontal).toBeLessThanOrEqual(0);
   await page.screenshot({ path: `${reportRoot}/qa-assistant-turn-mobile.png`, fullPage: true });
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
 });
 
 test('历史回读延迟时，仅靠实时事件仍合并过程说明并保留思考与工具顺序', async ({ page, request }) => {
@@ -1824,7 +1824,7 @@ test('历史回读延迟时，仅靠实时事件仍合并过程说明并保留�
     releaseHistory();
     await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
   }
-  await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(page);
   await expect(page.locator('.message-stream > .chat-row.assistant').filter({ hasText: 'Fake Multivac 已处理当前消息。' })).toHaveCount(1);
   await page.reload();
   await openSession();
@@ -1893,7 +1893,7 @@ for (const missing of ['用户消息', '工具摘要'] as const) {
   test(`历史窗口缺少${missing}时，过程说明仍在轨迹中而不混入最终回复`, async ({ page }) => {
     await page.getByLabel('Multivac 草稿').fill('多步工具场景：检查历史窗口中的过程说明');
     await page.getByLabel('Multivac 草稿').press('Enter');
-    await expect(page.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+    await expectTurnSettled(page);
     // 服务端正文和工具摘要各自分页；模拟窗口截断，保留真实的消息身份与轨迹水位。
     await page.route('**/api/assistant/session?*', async route => {
       const response = await route.fetch();

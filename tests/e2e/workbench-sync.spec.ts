@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { ToolAuthorizationRequest, WorkspaceScene, WorkspaceSceneState } from '@multivac/contracts';
-import { fakeApiRoot, openPanel, resetE2eState, currentWorkspaceGroup, ensureWorkspaceRail, selectWorkspaceLayout, railSessionAction, workspaceRail, setWorkspaceMode } from './test-state.js';
+import { currentWorkspaceGroup, ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openPanel, railSessionAction, resetE2eState, selectWorkspaceLayout, setWorkspaceMode, workspaceRail } from './test-state.js';
 
 /**
  * 工作台变更推送：两个窗口（同一浏览器上下文中的两个页面）之间的改名、归档、恢复、记住的授权与工作区现场
@@ -141,7 +141,7 @@ test('两个窗口之间：一个窗口在授权卡上记住的授权，另一�
     return (await response.json() as { requests: ToolAuthorizationRequest[] }).requests.length;
   }).toBe(1);
   await scope.getByRole('region', { name: /^工具授权：/u }).getByRole('button', { name: '本会话内允许' }).click();
-  await expect(scope.getByRole('status').getByText('处理完成', { exact: true })).toBeVisible();
+  await expectTurnSettled(scope);
   await expect(grants.getByRole('listitem')).toHaveCount(1);
 
   // A 打开标题栏的工作目录说明并展开授权列表，保持打开。
