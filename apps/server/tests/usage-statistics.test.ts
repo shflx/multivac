@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { UsageDays } from '@multivac/contracts';
+import { UsageStatisticsSchema, type UsageDays } from '@multivac/contracts';
+import { Check } from 'typebox/value';
 import { aggregateUsage, shiftUsageDate, usageCalendar, type AggregateUsageOptions } from '../src/modules/usage/aggregate-usage.js';
 import { measuredUsage, type UsageRecord } from '../src/modules/usage/model-usage.js';
 import { usageQuery } from '../src/adapters/http/usage-routes.js';
@@ -12,10 +13,11 @@ const record = (requestId: string, startedAt: string, total = 60): UsageRecord =
 const options = (days: UsageDays, overrides: Partial<AggregateUsageOptions> = {}): AggregateUsageOptions => ({ days, timeZone: 'UTC', now: '2026-10-13T23:59:59.999Z',
   collectionStartedAt: '2026-01-01T00:00:00.000Z', collectionReliable: true, ...overrides });
 
-for (const days of [7, 30, 90] as const) test(`${days}天当前/上期不重叠，每日与所有分布同口径`, () => {
+for (const days of [1, 7, 30] as const) test(`${days}天当前/上期不重叠，每日与所有分布同口径`, () => {
   const records = Array.from({ length: days * 2 + 1 }, (_, index) => record(`r${index}`, `${shiftUsageDate('2026-10-13', -index)}T12:00:00.000Z`));
   records.push(record('future', '2026-10-14T00:00:00.000Z'));
   const result = aggregateUsage(records, options(days));
+  assert.equal(Check(UsageStatisticsSchema, result), true);
   assert.equal(result.daily.length, days);
   assert.equal(result.summary.requests, days);
   assert.equal(result.previous.requests, days);
@@ -37,8 +39,13 @@ test('用户时区跨UTC午夜，DST日历日有23/25小时', () => {
   const ny = usageCalendar('America/New_York');
   assert.equal((ny.midnight('2026-03-09') - ny.midnight('2026-03-08')) / 3600000, 23);
   assert.equal((ny.midnight('2026-11-02') - ny.midnight('2026-11-01')) / 3600000, 25);
-  const result = aggregateUsage([record('midnight', '2026-10-12T16:00:00.000Z')], options(7, { timeZone: 'Asia/Shanghai', now: '2026-10-13T01:00:00.000Z' }));
-  assert.equal(result.daily.at(-1)!.requests, 1);
+  const result = aggregateUsage([
+    record('yesterday', '2026-10-12T15:59:59.999Z'),
+    record('midnight', '2026-10-12T16:00:00.000Z'),
+  ], options(1, { timeZone: 'Asia/Shanghai', now: '2026-10-13T01:00:00.000Z' }));
+  assert.deepEqual(result.daily.map(day => day.date), ['2026-10-13']);
+  assert.equal(result.summary.requests, 1);
+  assert.equal(result.previous.requests, 1);
 });
 
 test('空账本正常显示零，新请求缺少用量时保留请求数与提示', () => {
@@ -58,7 +65,7 @@ test('空账本正常显示零，新请求缺少用量时保留请求数与提�
 
 test('只统计启用后的新调用，日均按实际日历天数，上一周期不足时不比较', () => {
   const records = [record('before', '2026-10-12T23:59:59.999Z'), record('today', '2026-10-13T12:00:00.000Z')];
-  for (const days of [7, 30, 90] as const) {
+  for (const days of [1, 7, 30] as const) {
     const result = aggregateUsage(records, options(days, { collectionStartedAt: '2026-10-13T08:00:00.000Z' }));
     assert.equal(result.summary.total, 60);
     assert.equal(result.summary.requests, 1);
@@ -105,7 +112,7 @@ const unmeasured = (id: string, outcome: UsageRecord['outcome'], startedAt = '20
   ...record(id, startedAt), sessionId: 'shared', outcome, tokens: null, missingReason: '历史保留的缺失原因',
 });
 
-for (const days of [7, 30, 90] as const) test(`${days}天失败、取消和所有pending只保留请求，不阻止日均及满足条件的环比`, () => {
+for (const days of [1, 7, 30] as const) test(`${days}天失败、取消和所有pending只保留请求，不阻止日均及满足条件的环比`, () => {
   const exempt = ['failed', 'cancelled', 'pending', 'pending'].map((outcome, index) => unmeasured(`exempt-${index}`, outcome as UsageRecord['outcome']));
   const only = aggregateUsage(exempt, options(days));
   assert.deepEqual(only.summary, { input: 0, cacheRead: 0, output: 0, total: 0, requests: 4, measuredRequests: 0, missingRequests: 0, cacheHitRate: null });
@@ -181,10 +188,12 @@ test('终态用量有效性与结果组合：失败取消正数照常累计，�
   }
 });
 
-test('查询默认30天，只允许7/30/90和IANA时区，拒绝项目筛选与重复参数', () => {
-  assert.deepEqual(usageQuery(new URLSearchParams()), { days: 30, timeZone: 'UTC' });
+test('查询默认1天，只允许1/7/30和IANA时区，拒绝项目筛选与重复参数', () => {
+  assert.deepEqual(usageQuery(new URLSearchParams()), { days: 1, timeZone: 'UTC' });
+  assert.deepEqual(usageQuery(new URLSearchParams('days=1')), { days: 1, timeZone: 'UTC' });
+  assert.deepEqual(usageQuery(new URLSearchParams('days=30')), { days: 30, timeZone: 'UTC' });
   assert.deepEqual(usageQuery(new URLSearchParams('days=7&timeZone=Asia%2FShanghai')), { days: 7, timeZone: 'Asia/Shanghai' });
-  for (const query of ['days=0', 'days=7&days=30', 'projectId=all', 'timeZone=invalid', 'days=7.0', 'days=NaN', 'timeZone=']) {
+  for (const query of ['days=0', 'days=90', 'days=7&days=30', 'projectId=all', 'timeZone=invalid', 'days=7.0', 'days=NaN', 'timeZone=']) {
     assert.throws(() => usageQuery(new URLSearchParams(query)));
   }
 });

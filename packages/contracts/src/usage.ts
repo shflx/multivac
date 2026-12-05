@@ -1,8 +1,9 @@
 import { Type } from 'typebox';
 
 /** 统计页只接受日历天范围；项目仅是分布维度。 */
-export const USAGE_DAYS = [7, 30, 90] as const;
+export const USAGE_DAYS = [1, 7, 30] as const;
 export type UsageDays = (typeof USAGE_DAYS)[number];
+export const DEFAULT_USAGE_DAYS = USAGE_DAYS[0];
 export type UsageSource = 'multivac' | 'session' | 'task' | 'subagent' | 'unknown';
 
 /** 三段可加总的 token；input 含缓存写入，output 已含推理。 */
@@ -38,11 +39,11 @@ const totalProperties = {
 const groupSchema = Type.Object({ ...totalProperties, key: Type.String(), label: Type.String(), description: Type.Optional(Type.String()), share: nullableRatio() });
 /** 只描述新调用账本的统计结果，缺失用量以请求数和简短提示呈现。 */
 export const UsageStatisticsSchema = Type.Object({
-  days: Type.Union([Type.Literal(7), Type.Literal(30), Type.Literal(90)]), timeZone: Type.String(), generatedAt: Type.String(),
+  days: Type.Union(USAGE_DAYS.map(days => Type.Literal(days))), timeZone: Type.String(), generatedAt: Type.String(),
   startDate: Type.String(), endDate: Type.String(), summary: Type.Object(totalProperties), previous: Type.Object(totalProperties),
   delta: Type.Union([Type.Number(), Type.Null()]), dailyAverage: Type.Union([Type.Number({ minimum: 0 }), Type.Null()]),
-  statisticsDays: Type.Integer({ minimum: 0, maximum: 90 }),
-  daily: Type.Array(Type.Object({ ...totalProperties, date: Type.String() }), { minItems: 7, maxItems: 90 }),
+  statisticsDays: Type.Integer({ minimum: 0, maximum: Math.max(...USAGE_DAYS) }),
+  daily: Type.Array(Type.Object({ ...totalProperties, date: Type.String() }), { minItems: Math.min(...USAGE_DAYS), maxItems: Math.max(...USAGE_DAYS) }),
   distributions: Type.Object({ model: Type.Array(groupSchema), project: Type.Array(groupSchema), source: Type.Array(groupSchema) }),
   topSessions: Type.Array(groupSchema, { maxItems: 5 }), warnings: Type.Array(Type.String()),
 });

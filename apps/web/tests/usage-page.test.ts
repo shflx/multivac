@@ -32,9 +32,9 @@ function record(id: string, outcome: UsageRecord['outcome'], positive = false, s
     tokens: positive ? { input: 40, cacheRead: 20, output: 40, total: 100 } : null, raw: null,
     missingReason: positive ? null : '已有账本保留的无用量原因' };
 }
-const exempt = () => [record('failed', 'failed'), record('cancelled', 'cancelled'), record('running', 'pending'), record('restart-pending', 'pending', false, '2026-10-12T12:00:00.000Z')];
+const exempt = () => [record('failed', 'failed'), record('cancelled', 'cancelled'), record('running', 'pending'), record('restart-pending', 'pending', false, '2026-10-13T10:00:00.000Z')];
 function data(records: UsageRecord[], reliable = true): UsageStatistics {
-  return aggregateUsage(records, { days: 30, timeZone: 'UTC', now: at, collectionStartedAt: '2026-01-01T00:00:00.000Z',
+  return aggregateUsage(records, { days: 1, timeZone: 'UTC', now: at, collectionStartedAt: '2026-01-01T00:00:00.000Z',
     collectionReliable: reliable, warnings: reliable ? [] : ['用量记录发生错误，当前仅显示已记录的用量。'] });
 }
 function render(result: UsageStatistics): string {
@@ -52,13 +52,15 @@ function area(html: string, className: string, end: string): string {
 
 test('仅失败、取消、进行中及重启遗留pending显示已记录零与请求数，无分母指标仍为—', () => {
   const html = render(data(exempt()));
+  assert.match(html, /role="radio" aria-checked="true"[^>]*>近 1 天<\/button>/);
+  assert.equal([...html.matchAll(/class="usage-bar"/g)].length, 1);
   assert.deepEqual(metrics(html), ['0', '0', '0', '4']);
   assert.match(html, /缓存命中 —/);
   assert.match(html, /日均 0 token/);
   assert.doesNotMatch(html, /用量缺失|缺失用量|未返回可确认|usage-warning|没有模型用量/);
   const detail = area(html, 'usage-day-detail', '</div></div>');
   assert.match(detail, /输入 0 · 缓存命中 0 · 输出 0/);
-  assert.match(detail, /3 次已观测请求/);
+  assert.match(detail, /4 次已观测请求/);
   const distribution = area(html, 'usage-breakdown', '</ul>');
   assert.match(distribution, /0 · —/);
   assert.match(distribution, /4 次请求/);
@@ -67,10 +69,10 @@ test('仅失败、取消、进行中及重启遗留pending显示已记录零与�
 });
 
 test('正常与豁免调用混合时所有已记录值、会话排名及满足原条件的环比显示一致', () => {
-  const html = render(data([...exempt(), record('good', 'succeeded', true), record('previous', 'succeeded', true, '2026-09-01T12:00:00.000Z')]));
+  const html = render(data([...exempt(), record('good', 'succeeded', true), record('previous', 'succeeded', true, '2026-10-12T12:00:00.000Z')]));
   assert.deepEqual(metrics(html), ['100', '60', '40', '5']);
   assert.match(html, /缓存命中 33.3%/);
-  assert.match(html, /日均 3 token/);
+  assert.match(html, /日均 100 token/);
   assert.match(html, /较上一周期 \+0%/);
   assert.doesNotMatch(html, /用量缺失|缺失用量|未返回可确认|usage-warning/);
   assert.match(area(html, 'usage-day-detail', '</div></div>'), /输入 40 · 缓存命中 20 · 输出 40/);
@@ -81,7 +83,7 @@ test('正常与豁免调用混合时所有已记录值、会话排名及满足�
 });
 
 test('仅豁免调用在上期有正数用量且周期完整时显示零日均与下降100%', () => {
-  const html = render(data([...exempt(), record('previous', 'succeeded', true, '2026-09-01T12:00:00.000Z')]));
+  const html = render(data([...exempt(), record('previous', 'succeeded', true, '2026-10-12T12:00:00.000Z')]));
   assert.deepEqual(metrics(html), ['0', '0', '0', '4']);
   assert.match(html, /日均 0 token/);
   assert.match(html, /较上一周期 −100%/);
@@ -116,7 +118,7 @@ test('成功但无效用量保留占位和缺失提示，混合测量仍显示�
 });
 
 test('真实采集异常提示独立于缺失数，日均和环比继续隐藏', () => {
-  const html = render(data([...exempt(), record('good', 'succeeded', true), record('previous', 'succeeded', true, '2026-09-01T12:00:00.000Z')], false));
+  const html = render(data([...exempt(), record('good', 'succeeded', true), record('previous', 'succeeded', true, '2026-10-12T12:00:00.000Z')], false));
   assert.deepEqual(metrics(html), ['100', '60', '40', '5']);
   assert.match(html, /class="usage-warning"/);
   assert.match(html, /用量记录发生错误，当前仅显示已记录的用量/);

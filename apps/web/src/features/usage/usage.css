@@ -41,6 +41,7 @@
 .usage-chart i.cache { background: var(--usage-cache); }
 .usage-chart i.output { background: var(--usage-output); }
 .usage-chart-axis { display: flex; justify-content: space-between; margin: 10px 0 0 56px; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.usage-chart-axis > :only-child { margin-inline: auto; }
 .usage-legend { display: flex; flex-wrap: wrap; gap: 18px; margin: 16px 0 0 56px; padding: 0; color: var(--muted); font-size: var(--t-xs); list-style: none; }
 .usage-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .usage-legend i { display: block; flex: none; width: 10px; height: 10px; border-radius: var(--r-sm); }

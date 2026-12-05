@@ -36,14 +36,17 @@ test('真实接口接入、默认范围、维度切换、当天明细与侧栏�
   await page.setViewportSize({ width: 1440, height: 900 });
   await openUsage(page);
   const usage = page.locator('.usage-page');
-  await expect(page.getByRole('radio', { name: '近 30 天', exact: true })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '近 1 天', exact: true })).toBeChecked();
   await expect(usage.locator('.usage-metric strong').first()).toHaveText('240');
   await expect(usage.locator('.usage-metric').first().locator('small')).toHaveCount(0);
-  expect(queries[0].searchParams.get('days')).toBe('30');
+  expect(queries[0].searchParams.get('days')).toBe('1');
   expect(queries[0].searchParams.has('timeZone')).toBeTruthy();
   expect(queries.every(url => !url.searchParams.has('projectId'))).toBeTruthy();
   await expect(usage.locator('select')).toHaveCount(0);
   await expect(usage.getByText(/费用|原型示例|预算管理|历史|覆盖|自.+开始统计|已记录用量 ·|Asia\/Shanghai/)).toHaveCount(0);
+  await expect(usage.locator('.usage-bar')).toHaveCount(1);
+  await expect(usage.locator('.usage-day-detail')).toContainText('2026-10-13');
+  await page.getByRole('radio', { name: '近 30 天', exact: true }).click();
   await expect(usage.locator('.usage-bar')).toHaveCount(30);
   await usage.locator('.usage-bar').first().hover();
   await expect(usage.locator('.usage-day-detail')).toContainText('2026-09-14');
@@ -62,7 +65,7 @@ test('真实接口接入、默认范围、维度切换、当天明细与侧栏�
   await expect(usage).toBeVisible();
   expect(await usage.evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy();
   await page.screenshot({ path: testInfo.outputPath('usage-sidebar-1120.png') });
-  for (const days of [7, 90] as const) {
+  for (const days of [7, 1] as const) {
     await page.getByRole('radio', { name: `近 ${days} 天`, exact: true }).click();
     await expect(usage.locator('.usage-bar')).toHaveCount(days);
   }
@@ -92,8 +95,8 @@ test('首次加载与读取失败不伪造零，空账本显示零，真实缺�
   await expect(page.locator('.usage-error')).toContainText('统计读取失败');
   mode = 'empty'; await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.locator('.usage-metric strong')).toHaveText(['0', '0', '0', '0']);
-  await expect(page.locator('.usage-page')).toContainText('近 30 天没有模型用量。');
-  await expect(page.locator('.usage-bar')).toHaveCount(30);
+  await expect(page.locator('.usage-page')).toContainText('近 1 天没有模型用量。');
+  await expect(page.locator('.usage-bar')).toHaveCount(1);
   await expect(page.locator('.usage-warning')).toHaveCount(0);
   await expect(page.locator('.usage-page').getByText(/未知|历史|覆盖|自.+开始统计/)).toHaveCount(0);
   await page.locator('.usage-bar').first().hover();
@@ -175,14 +178,14 @@ test('快速切换范围时迟到响应不能覆盖新范围', async ({ page, re
     try { await route.fulfill({ json: fixture(days) }); } catch { /* 旧范围请求已被浏览器取消。 */ }
   });
   await openUsage(page);
-  await expect(page.locator('.usage-bar')).toHaveCount(30);
+  await expect(page.locator('.usage-bar')).toHaveCount(1);
   await page.getByRole('radio', { name: '近 7 天', exact: true }).click();
   await expect.poll(() => receivedSeven).toBeTruthy();
-  await page.getByRole('radio', { name: '近 90 天', exact: true }).click();
-  await expect(page.locator('.usage-bar')).toHaveCount(90);
+  await page.getByRole('radio', { name: '近 30 天', exact: true }).click();
+  await expect(page.locator('.usage-bar')).toHaveCount(30);
   release();
-  await expect(page.getByRole('radio', { name: '近 90 天', exact: true })).toBeChecked();
-  await expect(page.locator('.usage-bar')).toHaveCount(90);
+  await expect(page.getByRole('radio', { name: '近 30 天', exact: true })).toBeChecked();
+  await expect(page.locator('.usage-bar')).toHaveCount(30);
 });
 
 
@@ -236,22 +239,22 @@ test('统计页在大屏铺满内容区，分布与排名并排；侧栏窄容�
   await page.screenshot({ path: testInfo.outputPath('usage-wide-1920.png') });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: testInfo.outputPath('usage-desktop-1440.png') });
-  await page.setViewportSize({ width: 1020, height: 1000 });
+  await page.setViewportSize({ width: 1120, height: 1000 });
   await page.keyboard.press('Control+j');
-  await expect(usage).toBeVisible();
+  const sidebar = page.getByRole('complementary', { name: 'Multivac 侧栏' });
+  await expect(sidebar.getByRole('button', { name: '改为浮在页面上' })).toBeEnabled();
   const metrics = usage.locator('.usage-metric');
   const first = (await metrics.nth(0).boundingBox())!, second = (await metrics.nth(1).boundingBox())!, third = (await metrics.nth(2).boundingBox())!;
   expect(first.y).toBeCloseTo(second.y, 0);
   expect(third.y).toBeGreaterThan(first.y);
-  // 更窄的容器应按既有断点切为单列，侧栏加宽后仍不溢出。
-  await page.setViewportSize({ width: 920, height: 1000 });
-  const narrowFirst = (await metrics.nth(0).boundingBox())!, narrowSecond = (await metrics.nth(1).boundingBox())!;
-  expect(narrowSecond.y).toBeGreaterThan(narrowFirst.y);
   const narrowLeft = (await distribution.boundingBox())!, narrowRight = (await sessions.boundingBox())!;
   expect(narrowRight.y).toBeGreaterThanOrEqual(narrowLeft.y + narrowLeft.height);
   expect(await usage.evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy();
-  await page.getByRole('radio', { name: '近 90 天', exact: true }).click();
-  await expect(usage.locator('.usage-bar')).toHaveCount(90);
+  await page.getByRole('radio', { name: '近 30 天', exact: true }).click();
+  await expect(usage.locator('.usage-bar')).toHaveCount(30);
+  // 视口低于并排断点时，侧栏转为浮层，页面仍应无横向溢出。
+  await page.setViewportSize({ width: 920, height: 1000 });
+  await expect(sidebar.getByRole('button', { name: '窗口较窄，侧栏浮在页面上' })).toBeDisabled();
   expect(await usage.evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy();
   await page.screenshot({ path: testInfo.outputPath('usage-narrow-sidebar.png') });
 });
