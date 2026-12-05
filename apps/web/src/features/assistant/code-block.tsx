@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 
 const COPIED_MS = 1500;
 
-export function CodeBlock({ code, language, children, preview, showCode = true }: {
+export function CodeBlock({ code, language, children, preview, toolbarAction, showCode = true }: {
   code: string;
   language: string;
   children: React.ReactNode;
   preview?: React.ReactNode;
+  toolbarAction?: React.ReactNode;
   showCode?: boolean;
 }) {
   const [feedback, setFeedback] = useState('');
@@ -47,9 +48,12 @@ export function CodeBlock({ code, language, children, preview, showCode = true }
       <div className="markdown-code-toolbar">
         <span title={language || '纯文本'}>{language || '纯文本'}</span>
         <span className="markdown-copy-feedback" role="status" aria-live="polite">{feedback}</span>
-        <button type="button" aria-label="复制代码" title="复制代码" disabled={copying} onClick={() => void copy()}>
-          <Copy aria-hidden="true" />
-        </button>
+        <div className="markdown-code-actions">
+          {toolbarAction}
+          <button type="button" aria-label="复制代码" title="复制代码" disabled={copying} onClick={() => void copy()}>
+            <Copy aria-hidden="true" />
+          </button>
+        </div>
       </div>
       {preview}
       {showCode && <pre tabIndex={0} aria-label={`${language || '纯文本'}代码`}>{children}</pre>}
