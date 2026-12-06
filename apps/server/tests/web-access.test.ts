@@ -154,7 +154,11 @@ test('替换服务商不改变工具契约；注册表验证参数并只公开�
   if (result.ok) {
     assert.match(result.content, /不可信数据/u);
     assert.match(result.content, /alternative/u);
-    assert.deepEqual(result.result, { summary: '网页搜索已完成', refs: [] });
+    assert.deepEqual(result.result, { summary: '找到 1 条结果', refs: [] });
   }
-  assert.equal((await invoke('web_fetch', { url: hit.url })).ok, true);
+  const fetched = await invoke('web_fetch', { url: hit.url });
+  assert.equal(fetched.ok, true);
+  if (fetched.ok) {
+    assert.deepEqual(fetched.result, { summary: '已读取 2 字', refs: [] });
+  }
 });

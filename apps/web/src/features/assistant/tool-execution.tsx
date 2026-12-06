@@ -124,6 +124,11 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
         </button>
       );
     }
+    const stateLabel = toolExecutionStateLabel(record);
+    // 兼容历史记录中与“已完成”语义重复的泛化摘要，避免出现“已完成 · 网页搜索已完成”。
+    const resultSummary = record.status === 'succeeded' && record.result && record.result.summary !== stateLabel && record.result.summary !== '网页搜索已完成'
+      ? record.result.summary
+      : '';
     return (
       <div
         className={`run-trace-tool ${className}`}
@@ -133,15 +138,15 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
         <Icon className={className === 'running' ? 'status-spinner' : ''} aria-hidden="true" />
         <span title={record.detail ?? record.displayName}>{record.detail ?? record.displayName}</span>
         <em title={[
-          toolExecutionStateLabel(record),
+          stateLabel,
           ...(approval ? [approvalLabel(approval)] : []),
-          ...(record.status === 'succeeded' && record.result ? [record.result.summary] : []),
+          ...(resultSummary ? [resultSummary] : []),
         ].join(' · ')}>
-          {toolExecutionStateLabel(record)}
+          {stateLabel}
           {approval && <small className="run-trace-approval"> · {approvalLabel(approval)}</small>}
           {/* 内部工具的结果摘要（如“共 2 个工作区”），来自服务端公开的结果，不含工具原始输出。 */}
-          {record.status === 'succeeded' && record.result && (
-            <small className="run-trace-result"> · {record.result.summary}</small>
+          {resultSummary && (
+            <small className="run-trace-result"> · {resultSummary}</small>
           )}
         </em>
         {/* 结果涉及的会话与项目：可以点开（会话在工作区打开，项目打开设置 · 项目）。 */}
