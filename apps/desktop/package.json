@@ -6,9 +6,11 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test *.test.mjs"
+    "test": "node --test *.test.mjs",
+    "package:mac": "node scripts/package-mac.mjs"
   },
   "devDependencies": {
-    "electron": "45.6.1"
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
   }
 }

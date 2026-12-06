@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const hash = text => createHash('sha256').update(text).digest('hex');
 const check = process.argv.includes('--check');
+const serverOnly = process.argv.includes('--server-only');
 const files = [
   ['lib/addon-serialize.js', '65d8dd7c2b3b37a77f583ea5e0d14a23bbcc846e4ae0d6bb534ae12a380aea0d'],
   ['lib/addon-serialize.mjs', '6c93dff90bef3b7aac8664fa4c1cb4026bf4b701f3014a1fb88edde943dab906'],
@@ -49,7 +50,7 @@ const domBuilds = [
     ['d.push(f),y=E', 'f.style.position="absolute",f.style.left=`${y*a}px`,f.style.width=`${T*a}px`,d.push(f),y=E'],
   ]],
 ];
-for (const [file, original, edits] of domBuilds) {
+for (const [file, original, edits] of serverOnly ? [] : domBuilds) {
   const path = `${root}node_modules/@xterm/xterm/${file}`;
   const current = readFileSync(path, 'utf8');
   const marker = '/* multivac-xterm-dom-grid-6.0.0 */';

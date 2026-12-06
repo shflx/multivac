@@ -34,9 +34,13 @@ Git 外发通过 `propose_git_publish` 为当前会话仓库的固定 HEAD 申�
 
 详见 [运行契约](docs/design/runs.md) 与 [执行隔离及限制](docs/task-execution-isolation.md)。真实操作系统进程测试与真实模型测试分别记录，未配置模型时不宣称通过模型执行验收。
 
+## macOS 桌面版
+
+Apple Silicon Mac 可使用 Multivac DMG 安装 App。安装后的 App 内置 Node.js，从 Finder 或 Dock 打开即可启动服务。切换前先停止旧服务。参见 [安装、切换及打包验证](apps/desktop/README.md)。
+
 ## 本地运行
 
-需要 **Node.js 22.19 或更高版本**。
+从源码运行需要 **Node.js 22.19 或更高版本**。
 
 ```bash
 npm install
@@ -78,6 +82,7 @@ npm start
 ```text
 apps/web/            Web 工作台
 apps/server/         本地服务与 Agent 运行时
+apps/desktop/        macOS 桌面窗口与安装包
 packages/contracts/  前后端共享契约
 tests/e2e/           Playwright 端到端测试
 scripts/             工程脚本

@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright';
 import { expect } from '@playwright/test';
+import sharp from 'sharp';
+import { launchService } from '../service.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const base = join(workspace, '.tmp'); await mkdir(base, { recursive: true });
 const root = await mkdtemp(join(base, 'desktop-smoke-'));
-const packaged = process.argv[2];
+const packaged = process.argv.slice(2).find(arg => !arg.startsWith('--'));
+const takeover = process.argv.includes('--takeover');
+const codex = process.argv.includes('--codex');
 const reservation = createServer().listen(0, '127.0.0.1');
 await once(reservation, 'listening');
 const { port } = reservation.address();
@@ -31,25 +35,61 @@ function http(path, { method = 'GET', headers = {}, body, stream = false } = {})
   });
 }
 
+const data = join(root, 'data');
+const environment = { HOME: root, SHELL: '/bin/sh', PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+  MULTIVAC_DATA_DIR: data, MULTIVAC_WORK_ROOT: join(root, 'work'), MULTIVAC_TRASH_DIR: join(root, 'trash'),
+  PI_CODING_AGENT_DIR: join(root, 'pi'), MULTIVAC_PORT: String(port), MULTIVAC_REMOTE_TOKEN: token, MULTIVAC_FAKE_ASSISTANT: '1' };
+const session = { sessionId: 'desktop-smoke-session', title: '多窗口验证样本' };
+const preferences = '/api/preferences';
+function send(path, method, data) {
+  return fetch(`${origin}${path}`, { method, headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(data) });
+}
+async function prepareTakeover() {
+  const original = join(root, 'cli-data');
+  const service = launchService({ node: process.execPath, entry: join(workspace, 'apps/server/dist/main.js'), home: root,
+    environment: { ...environment, MULTIVAC_DATA_DIR: original } });
+  try {
+    await service.ready;
+    assert.equal((await send('/api/sessions', 'POST', session)).status, 201);
+    assert.equal((await send(preferences, 'PATCH', { recentDays: 14 })).status, 200);
+  } finally { assert.deepEqual(await service.stop(), { code: 0, signal: null }); }
+  // 只复制本脚本刚刚写入并停止的 CLI 样本，不接受外部生产目录。
+  await cp(original, data, { recursive: true });
+}
+
 let electron;
 let child;
 let stream;
+let finished = false;
 try {
+  if (takeover) await prepareTakeover();
   electron = await _electron.launch({
     ...(packaged ? { executablePath: resolve(packaged) } : {}),
     args: [...(packaged ? [] : [fileURLToPath(new URL('../', import.meta.url))]),
       `--user-data-dir=${join(root, 'chromium')}`, '--enable-remote-access'],
     // 不继承开发机的 Node、服务、Pi 配置或用户路径。源码版仅显式传入测试 Node。
-    env: { HOME: root, SHELL: '/bin/sh', PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-      ...(packaged ? {} : { MULTIVAC_DESKTOP_NODE: process.execPath }),
-      MULTIVAC_DATA_DIR: join(root, 'data'), MULTIVAC_WORK_ROOT: join(root, 'work'),
-      MULTIVAC_TRASH_DIR: join(root, 'trash'), PI_CODING_AGENT_DIR: join(root, 'pi'),
-      MULTIVAC_PORT: String(port), MULTIVAC_REMOTE_TOKEN: token, MULTIVAC_FAKE_ASSISTANT: '1' },
+    env: { ...environment, ...(packaged ? {} : { MULTIVAC_DESKTOP_NODE: process.execPath }) },
   });
   child = electron.process();
   let page = await electron.firstWindow({ timeout: 25_000 });
   await expect(page).toHaveURL(new RegExp(`^${origin}/`));
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
+  if (takeover) {
+    const sessions = await (await fetch(`${origin}/api/sessions`)).json();
+    assert.ok(sessions.sessions.some(record => record.sessionId === session.sessionId && record.title === session.title));
+    assert.equal((await (await fetch(`${origin}${preferences}`)).json()).preferences.recentDays, 14);
+    console.log('CLI 生产模式合成副本：会话及非默认偏好读取通过。');
+  } else {
+    assert.equal((await send('/api/sessions', 'POST', session)).status, 201);
+  }
+  const png = await sharp({ create: { width: 32, height: 24, channels: 3, background: 'red' } }).png().toBuffer();
+  const imageRoute = `/api/sessions/${session.sessionId}/images`;
+  const upload = await fetch(`${origin}${imageRoute}`, { method: 'POST', body: png, headers: { origin } });
+  assert.equal(upload.status, 200);
+  const image = await upload.json();
+  assert.equal(image.width, 32);
+  const restored = await fetch(`${origin}${imageRoute}/${image.id}/content`);
+  assert.deepEqual(Buffer.from(await restored.arrayBuffer()), png);
   const unauthenticated = await http('/api/assistant/session', { headers: remote });
   assert.equal(unauthenticated.statusCode, 401);
   const login = await http('/api/access/login', { method: 'POST', headers: { ...remote, 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
@@ -72,6 +112,13 @@ try {
   await page.getByRole('menuitem', { name: /^空白终端/ }).click();
   const terminal = page.locator('.terminal-view');
   await expect(terminal).toHaveAttribute('data-connection', 'connected');
+  if (codex) {
+    await terminal.locator('.xterm-helper-textarea').focus();
+    await page.keyboard.insertText('codex --version');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await terminal.locator('.xterm-rows').textContent()) ?? '').toMatch(/codex-cli\s+\d+\./u);
+    console.log('工作区终端已启动本机安装的 Codex CLI（仅 --version）。');
+  }
   async function terminalInstances() {
     const res = await page.request.post(`${origin}/api/terminals/list`, { headers: { origin }, data: { workspaceId: 'default' } });
     assert.equal(res.status(), 200);
@@ -109,14 +156,16 @@ try {
   })]);
   assert.equal(child.exitCode, 0);
   await assert.rejects(http('/'), { code: 'ECONNREFUSED' });
-  console.log('Electron 渲染、终端实例保留、远程登录及路由限制、关窗保持 SSE、App 退出后断开：通过。');
+  finished = true;
+  console.log('Electron 渲染、SQLite、图片上传读取、终端实例保留、远程登录及路由限制、关窗保持 SSE、App 退出后断开：通过。');
 } finally {
   stream?.destroy();
   if (child && child.exitCode === null && child.signalCode === null) {
     const stopped = once(child, 'exit');
     child.kill('SIGTERM');
     await stopped;
-    // 保留失败样本，避免在 IPC 断开后仍在清理的服务上删除持久文件。
-    console.error(`验证失败，临时数据保留于 ${root}`);
-  } else await rm(root, { recursive: true, force: true });
+  }
+  // 保留失败样本，避免在 IPC 断开后仍在清理的服务上删除持久文件。
+  if (finished) await rm(root, { recursive: true, force: true });
+  else console.error(`验证失败，临时数据保留于 ${root}`);
 }
