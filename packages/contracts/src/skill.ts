@@ -69,11 +69,16 @@ export const SkillUploadSchema = Type.Object(
   { additionalProperties: false },
 );
 export type SkillUpload = Static<typeof SkillUploadSchema>;
-/** 上传与对话草案登记的 Skill 没有可重新读取的本机目录，来源只用于展示。 */
+/** 上传、对话草案与页面编辑登记的 Skill 没有可重新读取的本机目录，来源只用于展示。 */
 export const SKILL_UPLOAD_SOURCE_PREFIX = 'upload:';
 export const SKILL_DRAFT_SOURCE_PREFIX = 'draft:';
+export const SKILL_EDIT_SOURCE_PREFIX = 'edit:';
 export function isPackagedSkillSource(source: string): boolean {
-  return source.startsWith(SKILL_UPLOAD_SOURCE_PREFIX) || source.startsWith(SKILL_DRAFT_SOURCE_PREFIX);
+  return (
+    source.startsWith(SKILL_UPLOAD_SOURCE_PREFIX) ||
+    source.startsWith(SKILL_DRAFT_SOURCE_PREFIX) ||
+    source.startsWith(SKILL_EDIT_SOURCE_PREFIX)
+  );
 }
 export interface SkillPreview {
   previewId: string;
@@ -172,6 +177,18 @@ export const SkillDraftSchema = Type.Object(
   { additionalProperties: false },
 );
 export type SkillDraft = Static<typeof SkillDraftSchema>;
+/** 页面内直接编辑已有 Skill：更新显示名称与 SKILL.md 正文，并保留包内其余资源文件。 */
+export const SkillEditSchema = Type.Object(
+  {
+    commandId: Type.String({ minLength: 1, maxLength: 128 }),
+    skillId: Type.String({ minLength: 1, maxLength: 100 }),
+    revision: Type.Integer({ minimum: 1 }),
+    displayName: Type.String({ maxLength: 128 }),
+    body: Type.String({ minLength: 1, maxLength: 65536 }),
+  },
+  { additionalProperties: false },
+);
+export type SkillEdit = Static<typeof SkillEditSchema>;
 export const SkillDependenciesSchema = Type.Object(
   {
     commandId: Type.String({ minLength: 1, maxLength: 128 }),

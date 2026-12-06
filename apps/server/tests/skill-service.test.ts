@@ -188,3 +188,81 @@ test('用户补充依赖与包声明分离，缺失工具继续不可用', () =>
     f.close();
   }
 });
+test('页面编辑更新 SKILL.md 与显示名称，保留原资源文件并校验 frontmatter、乐观锁与幂等', () => {
+  const f = fixture();
+  try {
+    const p = f.service.preview({ source: f.source, displayName: '', projectId: null });
+    const r = f.service.confirm('c-init', p.previewId);
+    const originalFiles = f.service.detail(r.skillId).manifest.files.map((item) => item.path);
+
+    // 缺少 frontmatter 校验失败，不破坏原有版本。
+    assert.throws(
+      () =>
+        f.service.edit({
+          commandId: 'edit-invalid',
+          skillId: r.skillId,
+          revision: r.revision,
+          displayName: '非法',
+          body: '# 缺少 frontmatter',
+        }),
+      /frontmatter/,
+    );
+
+    const nextBody = '---\nname: sample-skill\ndescription: 更新后的说明\n---\n\n新的正文步骤';
+    const edited = f.service.edit({
+      commandId: 'edit-1',
+      skillId: r.skillId,
+      revision: r.revision,
+      displayName: '自定义展示名',
+      body: nextBody,
+    });
+    assert.equal(edited.revision, r.revision + 1);
+    assert.equal(edited.displayName, '自定义展示名');
+    assert.equal(edited.description, '更新后的说明');
+    assert.match(edited.source, /^edit:/u);
+    assert.notEqual(edited.version, r.version);
+
+    // 幂等重放返回同一记录；旧 revision 并发编辑被拒。
+    assert.equal(
+      f.service.edit({
+        commandId: 'edit-1',
+        skillId: r.skillId,
+        revision: r.revision,
+        displayName: '自定义展示名',
+        body: nextBody,
+      }).version,
+      edited.version,
+    );
+    assert.throws(
+      () =>
+        f.service.edit({
+          commandId: 'edit-stale',
+          skillId: r.skillId,
+          revision: r.revision,
+          displayName: '旧版本',
+          body: nextBody,
+        }),
+      /已变化/,
+    );
+
+    // 包内原有其他资源文件保留，正文为更新后的内容。
+    const detail = f.service.detail(r.skillId);
+    assert.equal(detail.body, nextBody);
+    assert.deepEqual(
+      detail.manifest.files.map((item) => item.path),
+      originalFiles,
+    );
+
+    // 无内容与显示名称变化时不空增 revision。
+    const unchanged = f.service.edit({
+      commandId: 'edit-noop',
+      skillId: r.skillId,
+      revision: edited.revision,
+      displayName: '自定义展示名',
+      body: nextBody,
+    });
+    assert.equal(unchanged.revision, edited.revision);
+  } finally {
+    f.close();
+  }
+});

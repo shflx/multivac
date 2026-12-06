@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
 import {
+  Check,
   CircleAlert,
   Download,
   FileArchive,
@@ -12,6 +13,7 @@ import {
   LoaderCircle,
   MoreHorizontal,
   MousePointerClick,
+  Pencil,
   Plus,
   Power,
   Sparkles,
@@ -24,8 +26,10 @@ import { InfoTip } from '../../components/info-tip.js';
 import { DetailTabPanel, DetailTabs } from '../../components/detail-tabs.js';
 import {
   SKILL_DRAFT_SOURCE_PREFIX,
+  SKILL_EDIT_SOURCE_PREFIX,
   SKILL_UPLOAD_SOURCE_PREFIX,
   isPackagedSkillSource,
+  type SkillEdit,
   type SkillImport,
   type SkillManifest,
   type SkillPreview,
@@ -69,9 +73,10 @@ interface SkillCandidate {
 
 const isDraft = (record: SkillRecord) => record.source.startsWith(SKILL_DRAFT_SOURCE_PREFIX);
 
-/** 来源的展示文字：对话草案与上传包没有本机路径，只显示来历。 */
+/** 来源的展示文字：对话草案、上传包与页面编辑没有本机路径，只显示来历。 */
 function sourceLabel(source: string): string {
   if (source.startsWith(SKILL_DRAFT_SOURCE_PREFIX)) return '用户确认的对话草案';
+  if (source.startsWith(SKILL_EDIT_SOURCE_PREFIX)) return '页面编辑';
   if (source.startsWith(SKILL_UPLOAD_SOURCE_PREFIX)) return `本地上传 · ${source.slice(SKILL_UPLOAD_SOURCE_PREFIX.length)}`;
   return source;
 }
@@ -134,9 +139,18 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
     [busy, setBusy] = useState(false);
   const [candidateSource, setCandidateSource] = useState(''),
     [candidates, setCandidates] = useState<SkillCandidate[]>([]);
+  const [inlineDraft, setInlineDraft] = useState<{
+    skillId: string;
+    revision: number;
+    displayName: string;
+    body: string;
+    initialBody: string;
+    commandId: string;
+  } | null>(null);
   const projectOptions = projects.filter((w) => w.project);
   const empty = state.loaded && state.records.length === 0;
   const showImport = importing || empty;
+  const inlineChanged = !!inlineDraft && inlineDraft.body !== inlineDraft.initialBody;
 
   const reset = () => {
     setCandidateSource('');
@@ -151,11 +165,12 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
   };
   useEffect(() => {
     reset();
+    setInlineDraft(null);
     setImporting(false);
   }, [discardSignal]);
   useEffect(() => {
-    onDirtyChange(!!source || !!upload || !!preview || !!displayName || !!candidateSource);
-  }, [source, upload, preview, displayName, candidateSource, onDirtyChange]);
+    onDirtyChange(!!source || !!upload || !!preview || !!displayName || !!candidateSource || inlineChanged);
+  }, [source, upload, preview, displayName, candidateSource, inlineChanged, onDirtyChange]);
   useEffect(() => {
     onBusyChange(busy);
   }, [busy, onBusyChange]);
@@ -209,11 +224,19 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
       if (!(await confirm({ title: '放弃正在进行的导入？', confirmLabel: '放弃', tone: 'danger' }))) return;
       reset();
     }
+    if (inlineChanged) {
+      if (!(await confirm({ title: '放弃未保存的 Skill 编辑？', confirmLabel: '放弃', tone: 'danger' }))) return;
+    }
+    setInlineDraft(null);
     setImporting(false);
     setSelected(skillId);
   }
 
-  function startImport(record?: SkillRecord) {
+  async function startImport(record?: SkillRecord) {
+    if (inlineChanged) {
+      if (!(await confirm({ title: '放弃未保存的 Skill 编辑？', confirmLabel: '放弃', tone: 'danger' }))) return;
+    }
+    setInlineDraft(null);
     reset();
     if (record) {
       setEditing(record);
@@ -223,6 +246,43 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
     }
     setImporting(true);
     requestAnimationFrame(() => document.getElementById('skill-source')?.focus());
+  }
+
+  function startInlineEdit(target: SkillDetailData) {
+    setError('');
+    setInlineDraft({
+      skillId: target.record.skillId,
+      revision: target.record.revision,
+      displayName: target.record.displayName,
+      body: target.body,
+      initialBody: target.body,
+      commandId: crypto.randomUUID(),
+    });
+    requestAnimationFrame(() => document.getElementById('skill-body-editor')?.focus());
+  }
+
+  async function cancelInlineEdit() {
+    if (inlineChanged) {
+      if (!(await confirm({ title: '放弃未保存的 Skill 编辑？', confirmLabel: '放弃', tone: 'danger' }))) return;
+    }
+    setError('');
+    setInlineDraft(null);
+  }
+
+  async function saveInlineEdit() {
+    if (!inlineDraft || !inlineChanged) return;
+    await run(async () => {
+      const updated = await skillApi<SkillRecord>('/edit', {
+        commandId: inlineDraft.commandId,
+        skillId: inlineDraft.skillId,
+        revision: inlineDraft.revision,
+        displayName: inlineDraft.displayName,
+        body: inlineDraft.body,
+      } satisfies SkillEdit);
+      setInlineDraft(null);
+      setSelected(updated.skillId);
+      await skillsStore.refresh();
+    });
   }
 
   function cancelImport() {
@@ -379,6 +439,16 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
             key={detail.record.skillId}
             detail={detail}
             busy={busy}
+            inlineDraft={inlineDraft?.skillId === detail.record.skillId ? inlineDraft : null}
+            inlineChanged={inlineDraft?.skillId === detail.record.skillId && inlineChanged}
+            onStartEdit={() => startInlineEdit(detail)}
+            onChangeBody={(body) =>
+              setInlineDraft((current) =>
+                current ? { ...current, body, commandId: crypto.randomUUID() } : current,
+              )
+            }
+            onCancelEdit={() => void cancelInlineEdit()}
+            onSaveEdit={() => void saveInlineEdit()}
             onUpdate={() => void startImport(detail.record)}
             onState={(action) => void changeState(detail.record, action)}
             {...(onOpenSession ? { onOpenSession } : {})}
@@ -671,12 +741,18 @@ function shortSourceLabel(source: string, displayName?: string): { text: string;
 function SkillDetail(props: {
   detail: SkillDetailData;
   busy: boolean;
+  inlineDraft: { body: string } | null;
+  inlineChanged: boolean;
+  onStartEdit: () => void;
+  onChangeBody: (body: string) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: () => void;
   onUpdate: () => void;
   onState: (action: 'enable' | 'disable' | 'remove') => void;
   onOpenSession?: (sessionId: string) => void;
 }) {
   const titleId = useId();
-  const { detail, busy } = props;
+  const { detail, busy, inlineDraft, inlineChanged } = props;
   const { record, manifest } = detail;
   const uses = detail.uses ?? [];
   const [tab, setTab] = useState<'body' | 'files' | 'uses'>('body');
@@ -732,7 +808,79 @@ function SkillDetail(props: {
       />
 
       <DetailTabPanel label="正文" hidden={tab !== 'body'}>
-        <pre className="skills-body">{detail.body}</pre>
+        <div className={`skills-body-box${inlineDraft ? ' editing' : ''}`}>
+          <div className="skills-body-bar">
+            <span className="skills-body-filename">SKILL.md</span>
+            <div className="skills-body-actions">
+              {inlineDraft ? (
+                <>
+                  <button
+                    type="button"
+                    className="icon-button skills-body-action"
+                    aria-label="取消编辑"
+                    title="取消编辑（Esc）"
+                    disabled={busy}
+                    onClick={props.onCancelEdit}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={`icon-button skills-body-action${inlineChanged && inlineDraft.body.trim() ? ' save-ready' : ''}`}
+                    aria-label="保存 Skill"
+                    title="保存（⌘S / Ctrl+S）"
+                    disabled={busy || !inlineChanged || !inlineDraft.body.trim()}
+                    onClick={props.onSaveEdit}
+                  >
+                    {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="icon-button skills-body-action"
+                  aria-label="编辑正文"
+                  title="编辑正文"
+                  disabled={busy}
+                  onClick={props.onStartEdit}
+                >
+                  <Pencil aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+          {inlineDraft ? (
+            <textarea
+              id="skill-body-editor"
+              className="skills-body skills-body-editor"
+              aria-label="SKILL.md 正文"
+              value={inlineDraft.body}
+              onChange={(e) => props.onChangeBody(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                  e.preventDefault();
+                  if (!busy && inlineChanged && inlineDraft.body.trim()) props.onSaveEdit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  props.onCancelEdit();
+                } else if (e.key === 'Tab') {
+                  e.preventDefault();
+                  const el = e.currentTarget;
+                  const start = el.selectionStart;
+                  const end = el.selectionEnd;
+                  const next = `${inlineDraft.body.slice(0, start)}  ${inlineDraft.body.slice(end)}`;
+                  props.onChangeBody(next);
+                  requestAnimationFrame(() => el.setSelectionRange(start + 2, start + 2));
+                }
+              }}
+              spellCheck={false}
+              disabled={busy}
+            />
+          ) : (
+            <pre className="skills-body">{detail.body}</pre>
+          )}
+        </div>
         {/* 包说明是登记时的中性提示（如宿主扩展仅保留），不是错误。 */}
         {manifest.diagnostics.length > 0 && (
           <ul className="skills-package-notes" aria-label="包说明">

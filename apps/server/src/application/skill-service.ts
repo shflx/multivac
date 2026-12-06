@@ -1,4 +1,10 @@
-import { SKILL_UPLOAD_SOURCE_PREFIX, isPackagedSkillSource, parseSkillInvocation, skillRequestText } from '@multivac/contracts';
+import {
+  SKILL_EDIT_SOURCE_PREFIX,
+  SKILL_UPLOAD_SOURCE_PREFIX,
+  isPackagedSkillSource,
+  parseSkillInvocation,
+  skillRequestText,
+} from '@multivac/contracts';
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { zipSync } from 'fflate';
@@ -14,6 +20,7 @@ import type {
   SkillPreferenceSchema,
   SkillRef,
   SkillDraft,
+  SkillEdit,
   CoordinatorSkill,
   SkillUpload,
   SkillUseView,
@@ -396,6 +403,59 @@ export class SkillService {
         };
       },
       preview.manifest,
+    );
+    if (result.changed) this.events.publish({ type: 'skill.changed', skillId: result.record.skillId });
+    return result.record;
+  }
+  /** 页面内直接编辑已有 Skill：更新显示名称与 SKILL.md，其余包内资源文件原样保留。 */
+  edit(input: SkillEdit): SkillRecord {
+    const fp = skillHash(JSON.stringify(['edit', input.skillId, input.revision, input.displayName, input.body]));
+    const receipt = this.repository.receipt(input.commandId, fp);
+    if (receipt) return receipt;
+    const current = this.repository.get(input.skillId);
+    if (current.removed || current.revision !== input.revision) {
+      throw new SkillError('Skill 已变化，请刷新后重试。', 409);
+    }
+    const existingPkg = this.packages.read(current.version);
+    const nextPkg = parseSkillPackage(
+      { ...existingPkg.files, 'SKILL.md': Buffer.from(input.body, 'utf8').toString('base64') },
+      this.packages.parse,
+    );
+    const nextDisplayName = input.displayName.trim() || nextPkg.manifest.name;
+    const duplicate = this.repository
+      .list()
+      .find(
+        (r) =>
+          !r.removed &&
+          r.skillId !== current.skillId &&
+          r.projectId === current.projectId &&
+          r.name === nextPkg.manifest.name,
+      );
+    if (duplicate) throw new SkillError('同范围已存在同名 Skill，请修改 SKILL.md 中的 name。', 409);
+    if (nextPkg.manifest.version === current.version && nextDisplayName === current.displayName) {
+      return current;
+    }
+    this.packages.save(nextPkg);
+    const result = this.repository.commit(
+      input.commandId,
+      fp,
+      () => {
+        const latest = this.repository.get(input.skillId);
+        if (latest.removed || latest.revision !== input.revision || latest.version !== current.version) {
+          throw new SkillError('Skill 已变化，请刷新后重试。', 409);
+        }
+        return {
+          ...latest,
+          version: nextPkg.manifest.version,
+          name: nextPkg.manifest.name,
+          description: nextPkg.manifest.description,
+          displayName: nextDisplayName,
+          source: SKILL_EDIT_SOURCE_PREFIX + nextPkg.manifest.version,
+          revision: latest.revision + 1,
+          updatedAt: new Date().toISOString(),
+        };
+      },
+      nextPkg.manifest,
     );
     if (result.changed) this.events.publish({ type: 'skill.changed', skillId: result.record.skillId });
     return result.record;

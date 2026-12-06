@@ -4,6 +4,7 @@ import { Check } from 'typebox/value';
 import {
   SkillImportSchema,
   SkillConfirmSchema,
+  SkillEditSchema,
   SkillStateSchema,
   SkillPreferenceSchema,
   SkillDependenciesSchema,
@@ -68,8 +69,13 @@ export function createSkillRequestHandler(service: SkillService) {
         return true;
       }
       if (request.method !== 'POST') throw new SkillError('不支持的 Skill 操作。', 405);
-      // 上传包含整个 Skill 内容（8 MiB 经 base64 编码后约 11 MiB），其余命令只有少量参数。
-      const limit = url.pathname === '/api/skills/preview-upload' ? 16 * 1024 * 1024 : 16384;
+      // 上传包含整个 Skill 内容（8 MiB 经 base64 编码后约 11 MiB），页面编辑包含 SKILL.md（最大 64 KiB），其余命令只有少量参数。
+      const limit =
+        url.pathname === '/api/skills/preview-upload'
+          ? 16 * 1024 * 1024
+          : url.pathname === '/api/skills/edit'
+            ? 128 * 1024
+            : 16384;
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const chunk of request) {
@@ -96,6 +102,8 @@ export function createSkillRequestHandler(service: SkillService) {
         send(200, service.previewUpload(input));
       else if (url.pathname === '/api/skills/confirm' && Check(SkillConfirmSchema, input))
         send(200, service.confirm(input.commandId, input.previewId));
+      else if (url.pathname === '/api/skills/edit' && Check(SkillEditSchema, input))
+        send(200, service.edit(input));
       else if (url.pathname === '/api/skills/preference' && Check(SkillPreferenceSchema, input))
         send(200, service.setPreference(input));
       else if (url.pathname === '/api/skills/dependencies' && Check(SkillDependenciesSchema, input))

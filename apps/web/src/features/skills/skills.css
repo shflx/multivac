@@ -443,8 +443,102 @@
 .skills-files small { color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
 .skills-tab-empty { margin: 22px 0 0; }
 
-/* 正文页签：SKILL.md 原文，细线框内等宽排版；限高随视口变化，超出在框内滚动，页签与标题保持可见。 */
-.skills-detail .skills-body { max-height: max(280px, calc(100vh - 420px)); margin-top: 22px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); }
+/* 正文页签：外框统一包裹顶栏与滚动区，编辑/保存图标独立在右上角，不与滚动条或正文重叠。 */
+.skills-body-box {
+  margin-top: 22px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.skills-body-box.editing:focus-within {
+  border-color: var(--accent-focus);
+  box-shadow: var(--focus-halo);
+}
+
+.skills-body-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  background: var(--surface-subtle);
+}
+
+.skills-body-filename {
+  color: var(--faint);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.skills-body-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.skills-body-action {
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.skills-body-action svg {
+  width: 14px;
+  height: 14px;
+}
+
+.skills-body-action:hover:not(:disabled) {
+  background: var(--surface-strong);
+  color: var(--ink);
+}
+
+.skills-body-action.save-ready {
+  color: var(--accent);
+}
+
+.skills-body-action.save-ready:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.skills-detail .skills-body {
+  display: block;
+  width: 100%;
+  max-height: max(280px, calc(100vh - 454px));
+  margin: 0;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--t-xs);
+  line-height: 1.7;
+}
+
+.skills-body-editor {
+  min-height: max(280px, calc(100vh - 454px));
+  resize: vertical;
+  tab-size: 2;
+}
+
+.skills-body-editor:focus {
+  outline: 0;
+}
+
+.skills-body-editor:disabled {
+  background: var(--surface-subtle);
+  color: var(--faint);
+  cursor: not-allowed;
+}
 
 .skills-detail pre,
 .skills-preview {
