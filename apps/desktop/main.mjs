@@ -1,0 +1,123 @@
+import { app, BrowserWindow, dialog, shell } from 'electron';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchService, serviceEnvironment } from './service.mjs';
+
+app.setName('Multivac');
+let window;
+let service;
+let origin;
+let quitInProgress = false;
+let stopRequested = false;
+let allowQuit = false;
+
+function openWindow() {
+  if (!service?.running || !origin || stopRequested) return;
+  if (window) { window.show(); window.focus(); return; }
+  const trustedOrigin = origin;
+  const view = new BrowserWindow({ width: 1360, height: 900, minWidth: 480, minHeight: 420,
+    show: false, title: 'Multivac', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
+  window = view;
+  view.once('closed', () => { if (window === view) window = undefined; });
+  view.once('ready-to-show', () => { if (service.running && !stopRequested) view.show(); });
+  view.webContents.on('will-prevent-unload', event => {
+    if (allowQuit || dialog.showMessageBoxSync(view, { type: 'warning', title: '关闭 Multivac 窗口',
+      message: '此页面还有未保存的内容。仍要关闭窗口吗？', buttons: ['取消', '关闭窗口'], defaultId: 0, cancelId: 0 }) === 1) {
+      event.preventDefault(); // 用户确认后，允许窗口关闭。
+    }
+  });
+  // 本机页面保留 Web 能力；外站只能由系统浏览器打开，不进入桌面窗口。
+  for (const event of ['will-navigate', 'will-redirect']) {
+    view.webContents.on(event, details => {
+      if (details.isMainFrame && URL.parse(details.url)?.origin !== trustedOrigin) details.preventDefault();
+    });
+  }
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    const target = URL.parse(url);
+    if (target && ['https:', 'http:'].includes(target.protocol) && !target.username && !target.password) {
+      void shell.openExternal(target.href).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+  void view.loadURL(trustedOrigin).catch(() => {
+    if (view.isDestroyed() || stopRequested || !service.running) return;
+    view.destroy();
+    dialog.showErrorBox('无法打开 Multivac 窗口', '无法加载本次启动的本机服务。可从 Dock 再次打开窗口。');
+  });
+}
+
+function quitNow() {
+  allowQuit = true;
+  app.quit();
+}
+
+async function stopAndQuit() {
+  stopRequested = true;
+  try {
+    const result = await service?.stop();
+    if (result === null) {
+      await dialog.showMessageBox({ type: 'warning', title: '尚未确认服务停止',
+        message: '服务未在时限内退出。Multivac 保持运行，不会强制停止服务。', detail: '请稍后再次按 ⌘Q。' });
+      return;
+    }
+    if (result && result.code !== 0) {
+      await dialog.showMessageBox({ type: 'warning', title: '无法确认清理完成',
+        message: '服务进程已退出，但未能确认任务、终端和连接均已正常收尾。' });
+    }
+    quitNow();
+  } finally { quitInProgress = false; }
+}
+
+async function confirmQuit() {
+  quitInProgress = true;
+  const { response } = await dialog.showMessageBox({ type: 'warning', title: '退出 Multivac',
+    message: '退出将停止 Multivac 服务，并断开工作区终端和手机连接。',
+    detail: '退出前请保存页面上的修改。如需保留服务，请关闭窗口，不要退出 App。', buttons: ['取消', '退出并停止服务'], defaultId: 0, cancelId: 0 });
+  if (response === 0) { quitInProgress = false; openWindow(); return; }
+  await stopAndQuit();
+}
+
+async function start() {
+  const home = app.getPath('home');
+  const node = app.isPackaged ? join(process.resourcesPath, 'runtime', 'bin', 'node') : process.env.MULTIVAC_DESKTOP_NODE;
+  if (!node) {
+    dialog.showErrorBox('无法启动 Multivac', '从源码启动需要用 MULTIVAC_DESKTOP_NODE 指定标准 Node.js 的绝对路径。');
+    quitNow();
+    return;
+  }
+  const entry = app.isPackaged ? join(process.resourcesPath, 'service/apps/server/dist/main.js')
+    : fileURLToPath(new URL('../server/dist/main.js', import.meta.url));
+  service = launchService({ node, entry, home, environment: serviceEnvironment(process.env, home, node,
+    process.argv.includes('--enable-remote-access')) });
+  try {
+    ({ origin } = await service.ready);
+  } catch (error) {
+    if (stopRequested) return;
+    quitInProgress = true;
+    dialog.showErrorBox('无法启动 Multivac', error.message);
+    if (service.running) await stopAndQuit();
+    else quitNow();
+    return;
+  }
+  void service.exited.then(() => {
+    if (stopRequested) return;
+    origin = undefined;
+    window?.destroy();
+    dialog.showErrorBox('Multivac 服务已中断', '无法确认服务已正常收尾。请重新打开 Multivac。');
+    quitNow();
+  });
+  if (!quitInProgress) openWindow();
+}
+
+if (!app.requestSingleInstanceLock()) quitNow();
+else {
+  app.on('window-all-closed', () => {}); // 保留 App、服务和现有连接。
+  app.on('activate', openWindow);
+  app.on('second-instance', openWindow);
+  app.on('before-quit', event => {
+    if (allowQuit || (!service?.running && !stopRequested)) return;
+    event.preventDefault();
+    if (!quitInProgress) void confirmQuit();
+  });
+  void app.whenReady().then(start);
+}
