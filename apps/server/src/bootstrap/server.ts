@@ -450,8 +450,10 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
     options.remoteAccess?.close();
     eventStreamRoutes.disconnectAll();
     if (options.modelAccessService) {
-      void options.modelAccessService.close().then(() => closeServer(callback));
-      return server;
+      const modelClosed = options.modelAccessService.close();
+      return closeServer(error => {
+        void modelClosed.then(() => callback?.(error), reason => callback?.(reason));
+      });
     }
     return closeServer(callback);
   }) as Server['close'];

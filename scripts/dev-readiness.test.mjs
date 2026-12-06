@@ -41,3 +41,11 @@ test('进程启动失败时传播错误，不启动前端', async () => {
   await assert.rejects(ready, /spawn failed/);
   assert.equal(server.listenerCount('message'), 0);
 });
+
+test('收到结构化启动错误时不启动前端', async () => {
+  const server = new EventEmitter();
+  const ready = waitForServerReady(server);
+  server.emit('message', { type: 'multivac.startup-error', code: 'DATA_DIR_IN_USE' });
+  await assert.rejects(ready, /DATA_DIR_IN_USE/);
+  assert.equal(server.listenerCount('message'), 0);
+});

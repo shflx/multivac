@@ -7,9 +7,13 @@ export function waitForServerReady(server) {
       server.off('error', onError);
     };
     const onMessage = (message) => {
-      if (message?.type !== 'multivac.ready') return;
-      cleanup();
-      resolve();
+      if (message?.type === 'multivac.startup-error') {
+        cleanup();
+        reject(new Error(`后端启动失败（${message.code}），未启动前端。`));
+      } else if (message?.type === 'multivac.ready') {
+        cleanup();
+        resolve();
+      }
     };
     const onExit = (code, signal) => {
       cleanup();
