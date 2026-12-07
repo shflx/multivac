@@ -135,7 +135,9 @@ test('转写失败时显示服务端说明并保留草稿', async ({ page }) => 
   await page.getByRole('button', { name: '开始录音', exact: true }).click();
   const stop = page.getByRole('button', { name: '停止录音并转写' });
   await expect(stop).toContainText('0:01');
-  await stop.click();
+  // 键盘操作时焦点跟随替换后的控件，回车即可停止录音。
+  await expect(stop).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('语音转写失败，请稍后再试。');
   await expect(draft).toHaveValue('原稿');
 });

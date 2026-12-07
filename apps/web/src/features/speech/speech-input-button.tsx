@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LoaderCircle, Mic, Square, X } from 'lucide-react';
 import { SPEECH_MAX_SECONDS } from '@multivac/contracts';
 import { getSpeechStatus, transcribeSpeech } from '../../data/speech-api.js';
@@ -31,6 +31,9 @@ export function SpeechInputButton({ disabled, onText }: { disabled: boolean; onT
   const statusRequest = useRef<AbortController | null>(null);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
+  // 阶段切换会替换按钮；焦点原本在控件内时移到新阶段的主控件，避免落回页面开头。
+  const root = useRef<HTMLDivElement>(null);
+  const focusInside = useRef(false);
 
   function refresh() {
     if (restriction) return;
@@ -88,6 +91,15 @@ export function SpeechInputButton({ disabled, onText }: { disabled: boolean; onT
     return () => window.clearInterval(timer);
   }, [phase]);
 
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (!element || !focusInside.current) return;
+    const current = document.activeElement;
+    if (current && current !== document.body && !element.contains(current)) return;
+    const target = phase === 'recording' ? '.recording' : phase === 'idle' ? 'button' : 'button:last-of-type';
+    element.querySelector<HTMLButtonElement>(`${target}:not(:disabled)`)?.focus();
+  }, [phase]);
+
   const blocked = restriction || (permission === 'denied' ? '请在浏览器设置中允许访问麦克风。' : '') ||
     (statusError ? '无法读取语音状态。' : status === null ? '正在读取语音状态。' : !status.available ? '语音输入未启用。' : '') ||
     (disabled ? '输入框尚未就绪。' : '');
@@ -124,7 +136,9 @@ export function SpeechInputButton({ disabled, onText }: { disabled: boolean; onT
   }
 
   const time = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
-  return <div className="speech-input">
+  return <div className="speech-input" ref={root}
+    onFocus={() => { focusInside.current = true; }}
+    onBlur={event => { if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) focusInside.current = false; }}>
     {phase === 'idle' ? <span title={blocked || '开始录音'}>
       <button type="button" className="speech-input-action" aria-label={blocked ? `开始录音（${blocked}）` : '开始录音'} disabled={!!blocked}
         onClick={() => void start()}><Mic aria-hidden="true" /></button>
