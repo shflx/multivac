@@ -1,4 +1,4 @@
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { NoteSuggestionOutputSchema, noteBoundary, type NoteSuggestionOutput } from '@multivac/contracts';
 import { NotesError } from '../modules/notes/note.js';
 

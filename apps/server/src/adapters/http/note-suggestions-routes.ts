@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { ImportNoteSuggestionsSchema, DecideNoteSuggestionSchema } from '@multivac/contracts';
 import type { NoteSuggestionsService } from '../../application/note-suggestions-service.js';
 import { NotesError } from '../../modules/notes/note.js';

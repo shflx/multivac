@@ -1,4 +1,4 @@
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { DelegateToSubagentSchema, type Agent, type DelegateToSubagent } from '@multivac/contracts';
 import type { CoordinatorInternalTools, CoordinatorInternalToolInvocation, CoordinatorToolGuard } from '../modules/sessions/coordinator-adapter.js';
 import type { InternalToolOutcome, InternalToolSpec } from '../modules/internal-tools/internal-tool.js';

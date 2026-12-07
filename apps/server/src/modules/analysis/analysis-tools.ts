@@ -1,6 +1,6 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { Type, type TSchema } from 'typebox';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../validation.js';
 import { analysisEvidenceHref, analysisEvidenceLabel, type AnalysisEvidence } from '@multivac/contracts';
 import type { CoordinatorInternalTools } from '../sessions/coordinator-adapter.js';
 import type { WebAccessService } from '../../application/web-access-service.js';

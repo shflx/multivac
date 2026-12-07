@@ -13,7 +13,7 @@ import {
   type AssistantApiErrorCode,
   type MoveSessionToProject,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import {
   WorkspaceSessionService,
   WorkspaceSessionServiceError,

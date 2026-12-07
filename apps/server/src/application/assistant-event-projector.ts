@@ -1,6 +1,6 @@
 import type { AssistantPublicEvent, CoordinatorAdapterEvent } from '@multivac/contracts';
 import { AssistantToolResultSchema, assistantExecutionError, truncateAssistantThinkingDelta } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import type {
   AssistantEventRepository,
   AssistantProjectionReceiptUpdate,

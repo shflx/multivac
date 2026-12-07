@@ -4,7 +4,7 @@ import {
   type Agent, type AgentList, type AgentModelState, type AgentReceipt, type AssistantApiErrorCode, type AssistantExecutor,
   type CreateAgent, type DeleteAgent, type ModelSettingsSnapshot, type UpdateAgent, type WorkbenchChangeOrigin,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { agentNameKey, presetAgents, type AgentRepository } from '../modules/agents/agent.js';
 import type { WorkbenchEventPublisher } from './workbench-events.js';
 import { fingerprint } from './task-service.js';

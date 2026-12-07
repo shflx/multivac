@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { CreateAgentSchema, DeleteAgentSchema, UpdateAgentSchema } from '@multivac/contracts';
 import { AgentServiceError, type AgentService } from '../../application/agent-service.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';

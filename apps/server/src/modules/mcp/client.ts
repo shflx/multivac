@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { McpCatalog, McpErrorCode, McpJson, McpResource, McpResourceTemplate, McpTool } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../validation.js';
 import { McpFactSchemas } from '@multivac/contracts';
 import { McpError, mcpCanonical, mcpFingerprint, mcpToolId } from './mcp.js';
 

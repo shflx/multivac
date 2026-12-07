@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { DecideHumanRequestSchema } from '@multivac/contracts';
 import { HumanRequestService } from '../../application/human-request-service.js';
 import { TaskServiceError } from '../../modules/tasks/task-error.js';

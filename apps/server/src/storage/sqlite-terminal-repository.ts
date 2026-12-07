@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { DEFAULT_WORKSPACE_ID, ProjectTerminalSchema, terminalIsActive, terminalWorkspaceId, type ProjectTerminal } from '@multivac/contracts';
 import { assertTerminalTransition, type TerminalRepository } from '../modules/terminals/terminal-record.js';
 import { runInTransaction } from './sqlite-transaction.js';

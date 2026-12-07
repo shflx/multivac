@@ -1,6 +1,6 @@
 import { Type } from 'typebox';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import {
   SkillImportSchema,
   SkillConfirmSchema,

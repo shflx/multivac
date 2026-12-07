@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse, Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { CreateTerminalSchema, ListTerminalsSchema, GetTerminalSchema, RenameTerminalSchema, EndTerminalSchema, CloseTerminalSchema,
   ReopenTerminalSchema, ReadTerminalSchema, TerminalClientMessageSchema, TERMINAL_BODY_LIMIT_BYTES, TERMINAL_LIMITS,
   type TerminalServerMessage, type TerminalSize } from '@multivac/contracts';

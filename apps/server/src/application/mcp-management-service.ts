@@ -1,6 +1,6 @@
 import type { McpAccount, McpAvailability, McpCallPolicy, McpCatalog, McpEffect, McpConnection, McpImportPreview, McpRuleTarget, McpScopeEntry, McpService, McpTransport } from '@multivac/contracts';
 import { McpTransportSchema, splitMcpClientConfig } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { McpError, mcpFingerprint, validateMcpTransport, type McpFactKind, type McpFacts, type McpRepository } from '../modules/mcp/mcp.js';
 import { policySetting, policySettingId, setCallPolicy, toolEffects } from '../modules/mcp/call-policy.js';
 import { defaultMcpAccount, McpRules, McpRuleService, type McpRuleOwnerPolicy } from '../modules/mcp/rules.js';

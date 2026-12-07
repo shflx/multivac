@@ -1,6 +1,6 @@
 import type { ProtectedTranscriptStore } from '../../modules/notes/protected-transcript.js';
 import { managedBashTool, type BashExecutionPort } from './managed-bash-tool.js';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { randomUUID } from 'node:crypto';
 import type { CoordinatorImage } from '../../modules/sessions/coordinator-adapter.js';
 import { readFileSync, writeFileSync } from 'node:fs';

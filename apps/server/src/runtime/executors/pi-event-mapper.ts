@@ -11,7 +11,7 @@ import {
   assistantToolKeyArgument,
   truncateAssistantToolInput,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 
 export const IGNORED_PI_EVENT_TYPES = new Set([

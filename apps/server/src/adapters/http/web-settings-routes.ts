@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { UpdateWebSettingsSchema } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { WebSettingsError, type WebSettingsService } from '../../application/web-settings-service.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
 

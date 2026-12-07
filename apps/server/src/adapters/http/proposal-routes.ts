@@ -6,7 +6,7 @@ import {
   type ProposalDecisionResponse,
   type ProposalListResponse,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { ProposalService, ProposalServiceError } from '../../application/proposals/proposal-service.js';
 import { requestOrigin } from './window-origin.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';

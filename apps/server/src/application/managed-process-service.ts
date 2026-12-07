@@ -7,7 +7,7 @@ import { realpathSync } from 'node:fs';
 import { isPathWithin } from '../modules/sessions/working-directory.js';
 import { promisify } from 'node:util';
 import { ProcessStopSchema, type ProcessStop, type ManagedProcess } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import type { ProcessSupervisors, TaskIsolation } from '../modules/processes/process-runtime.js';
 import type { ManagedProcessRecord, ManagedProcessRepository, ProcessScope } from '../modules/processes/managed-process.js';
 import { fingerprint } from './task-service.js';

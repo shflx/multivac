@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AssistantCommandTerminalOutcome, AssistantPublicEvent, WorkspaceSceneState } from '@multivac/contracts';
 import { GLOBAL_ASSISTANT_SESSION_ID, WindowIdSchema } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import type { AssistantEventStream } from '../../application/assistant-event-stream.js';
 import type { AssistantEventRepository } from '../../modules/sessions/assistant-turn.js';
 import type { FakeCoordinatorAdapter } from '../../runtime/executors/fake-coordinator-adapter.js';

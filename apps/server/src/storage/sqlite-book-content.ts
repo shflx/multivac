@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { BookSchema, validBookReference, referenceText, positionRank, type Book, type BookIndex, type BookPosition, type BookReference, type BookSummary, type BookTocEntry } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { BookIndexer } from '../modules/reading/book-index.js';
 import { ReadingError } from '../modules/reading/book-import.js';
 import type { BookContentRepository } from '../modules/reading/reading-repository.js';

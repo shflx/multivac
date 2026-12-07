@@ -12,7 +12,7 @@ import {
   type ProposalStatus,
   type WorkbenchChangeOrigin,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import {
   ProposalExecutionError,
   publicProposal,

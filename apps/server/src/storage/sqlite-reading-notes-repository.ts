@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { ReadingNotesStateSchema, hasUnsavedReadingNote, normalizeReadingNote, normalizeReadingNotesState, type ReadingNotesState, type ReadingNotesCommand } from '@multivac/contracts';
 import { ReadingError, readingHash } from '../modules/reading/book-import.js';
 import { runInTransaction } from './sqlite-transaction.js';

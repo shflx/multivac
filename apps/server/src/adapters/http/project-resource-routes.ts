@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import {
   CreateProjectResourceSchema,
   PROJECT_RESOURCE_UPLOAD_BODY_LIMIT_BYTES,

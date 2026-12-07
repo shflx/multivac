@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { CancelModelCheckSchema, ConfigureModelApiKeySchema, MODEL_ACCESS_BODY_LIMIT_BYTES, ModelAccessCommandSchema } from '@multivac/contracts';
 import { ModelAccessError } from '../../modules/model-settings/model-access.js';
 import type { ModelAccessService } from '../../application/model-access-service.js';

@@ -14,7 +14,7 @@ import {
   type TempRetentionDays,
   type UpdatePreferences,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 
 /** 偏好的持久化：按键保存 JSON 值。 */
 export interface PreferenceRepository {

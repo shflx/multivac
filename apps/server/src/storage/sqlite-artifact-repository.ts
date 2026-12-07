@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { ArtifactVersionSchema, type ArtifactVersion } from '@multivac/contracts';
 import type { ArtifactRepository } from '../modules/tasks/artifact.js';
 export const ARTIFACT_MIGRATION = `

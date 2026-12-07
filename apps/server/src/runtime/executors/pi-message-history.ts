@@ -1,6 +1,6 @@
 import { MessageAttachmentsSchema, type MessageAttachments } from '@multivac/contracts';
 import { NoteSnapshotSchema, type NoteSnapshot, BookReferenceSchema, ReadingReferenceKindSchema, type ReadingReferenceKind, type BookReference, type AssistantMessageSkill, type AssistantMessageView } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { createHash } from 'node:crypto';
 import type { SessionEntry, SessionMessageEntry } from '@earendil-works/pi-coding-agent';
 import {

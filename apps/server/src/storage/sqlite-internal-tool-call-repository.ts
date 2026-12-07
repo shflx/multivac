@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { runInTransaction } from './sqlite-transaction.js';
 import { AssistantToolResultSchema } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { migrateLegacyManagementReceipt } from './legacy-management-receipt.js';
 import type { InternalToolCallRecord, InternalToolCallRepository, InternalToolCallStatus, InternalToolOutcome } from '../modules/internal-tools/internal-tool.js';
 

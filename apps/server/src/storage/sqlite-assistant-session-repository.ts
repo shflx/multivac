@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { runInTransaction } from './sqlite-transaction.js';
 import type { AssistantPageState, AssistantQuote, CoordinatorSessionBinding } from '@multivac/contracts';
 import { AssistantQuoteSchema } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import {
   AssistantPageStateRevisionConflictError,
   type AssistantPageStateRepository,

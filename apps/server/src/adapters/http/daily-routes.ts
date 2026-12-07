@@ -1,7 +1,7 @@
 import type { DailySessionLifecycle } from '../../application/daily-session-lifecycle.js';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, DailyCommandSchema, DailyConvertSchema, DailyImageUploadSchema, DailyOpenSessionSchema, DailyPreviewInputSchema, DailyViewSchema, IMAGE_LIMITS, truncateUtf8, WORKSPACE_SESSION_TITLE_MAX_LENGTH } from '@multivac/contracts';
 import { DailyError, type DailyRepository } from '../../modules/daily/repository.js';
 import type { DailyImageService } from '../../modules/daily/daily-images.js';

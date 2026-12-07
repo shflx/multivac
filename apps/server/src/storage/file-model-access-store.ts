@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Type } from 'typebox';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { ModelAccessReceiptSchema, ModelConnectionCheckSchema } from '@multivac/contracts';
 import type { ModelAccessState, ModelAccessStore } from '../modules/model-settings/model-access.js';
 

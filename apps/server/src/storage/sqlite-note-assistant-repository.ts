@@ -1,5 +1,5 @@
 import type { NoteRecordCodec } from './note-record-codec.js';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { NoteDiscussionSchema, NoteSnapshotSchema, type NoteDiscussion, type NoteSnapshot, type CoordinatorModelConfig } from '@multivac/contracts';
 import type { DatabaseSync } from 'node:sqlite';
 import { NotesError, type NoteAssistantRepository } from '../modules/notes/note.js';

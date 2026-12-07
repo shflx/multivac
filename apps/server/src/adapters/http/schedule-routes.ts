@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, CreateScheduleSchema, UpdateScheduleSchema, ControlScheduleSchema, ScheduleDraftSchema, ScheduleQuerySchema } from '@multivac/contracts';
 import type { ScheduleService } from '../../application/schedule-service.js';
 import { TaskServiceError } from '../../modules/tasks/task-error.js';

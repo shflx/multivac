@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, ProcessStopSchema } from '@multivac/contracts';
 import type { WorkspaceSessionService } from '../../application/workspace-session-service.js';
 import type { ManagedProcessService } from '../../application/managed-process-service.js';

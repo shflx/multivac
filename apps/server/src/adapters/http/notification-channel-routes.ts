@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { SetNotificationChannelSchema, TestNotificationChannelSchema, ConfirmNotificationTestSchema, NotificationDeliveryQuerySchema, WechatVerifyCodeSchema } from '@multivac/contracts';
 import QRCode from 'qrcode';
 import type { NotificationChannelManagementService } from '../../application/notification-channel-management-service.js';

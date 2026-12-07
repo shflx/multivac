@@ -6,7 +6,7 @@ import {
   type PreferencesResponse,
   type TempDirectoryUsage,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import type { PreferencesService } from '../../application/preferences-service.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import {
   DelegateToSubagentSchema, SUBAGENT_MAX_CONCURRENT, SUBAGENT_SUMMARY_MAX_LENGTH,
   type Agent, type AssistantPublicEvent, type CoordinatorRuntimeConfig, type DelegateToSubagent, type SubagentRun, type WorkingDirectory,

@@ -1,6 +1,6 @@
 import type { RunsService } from '../../application/runs-service.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { ConfirmHumanTaskSchema, CreateTaskSchema, UpdateTaskSchema, DeleteTaskSchema, CreateTaskGroupSchema, TaskQuerySchema, TaskControlSchema, type TaskQuery } from '@multivac/contracts';
 import type { TaskExecutionService } from '../../application/task-execution-service.js';
 import type { HumanRequestService } from '../../application/human-request-service.js';

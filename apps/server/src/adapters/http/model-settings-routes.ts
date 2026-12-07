@@ -9,7 +9,7 @@ import {
   type ModelSettingsApiErrorCode,
   type ModelSettingsApiErrorResponse,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import {
   ModelSettingsService,
 } from '../../application/model-settings-service.js';

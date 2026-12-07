@@ -3,7 +3,7 @@ import { satisfiesTaskDependency } from '@multivac/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, lstat, open } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, sep } from 'node:path';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { SubmitArtifactSchema, type SubmitArtifact, type ArtifactVersion, type HumanRequest, type DecideHumanRequest, type Task, type TaskRun } from '@multivac/contracts';
 import type { ArtifactRepository } from '../modules/tasks/artifact.js';
 import type { TaskRunRepository } from '../modules/tasks/task.js';

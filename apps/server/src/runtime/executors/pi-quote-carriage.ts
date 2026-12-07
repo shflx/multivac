@@ -1,5 +1,5 @@
 import { AssistantMcpQuoteSchema, type AssistantMcpQuote, bookLocation, AssistantFileQuoteSchema, AssistantBookQuoteSchema, AssistantMessageSkillSchema, type AssistantBookQuote, type AssistantFileQuote, type AssistantMessageSkill, type CoordinatorQuote, type CoordinatorSessionContext, type CoordinatorSkill } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 
 /**
  * 引用在 Pi 中的承载方式：一条 custom_message entry，作为随后用户消息的父节点。

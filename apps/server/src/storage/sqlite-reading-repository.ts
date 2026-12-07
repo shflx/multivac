@@ -1,7 +1,7 @@
 import { SqliteBookContent } from './sqlite-book-content.js';
 import type { BookIndex } from '@multivac/contracts';
 import type { DatabaseSync } from 'node:sqlite';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { BookSchema, ReadingAnnotationSchema, type Book, type BookSummary, type ReadingAnnotation, type AnnotationCommand, type ReadingScope, type ReadingScopeCommand, type ReadingDiscussion } from '@multivac/contracts';
 import { ReadingError } from '../modules/reading/book-import.js';
 import { runInTransaction } from './sqlite-transaction.js';

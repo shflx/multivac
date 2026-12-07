@@ -9,7 +9,7 @@ import {
   type ToolAuthorizationHistoryResponse,
   type ToolAuthorizationListResponse,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import {
   ToolAuthorizationService,
   ToolAuthorizationServiceError,

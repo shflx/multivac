@@ -1,4 +1,4 @@
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { HumanRequestQuerySchema, type HumanRequestQuery } from '@multivac/contracts';
 import { TaskServiceError } from '../../modules/tasks/task-error.js';
 

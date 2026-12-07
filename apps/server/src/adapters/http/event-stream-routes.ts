@@ -8,7 +8,7 @@ import {
   type AssistantApiErrorResponse,
   type WorkbenchEvent,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import type { AssistantEventStream } from '../../application/assistant-event-stream.js';
 import type { WorkbenchEvents } from '../../application/workbench-events.js';
 import {

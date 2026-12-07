@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { AgentSchema, COORDINATOR_AGENT_ID, DEFAULT_AGENT_ID, type Agent } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { agentNameKey, type AgentCommandRecord, type AgentRepository } from '../modules/agents/agent.js';
 import { runInTransaction } from './sqlite-transaction.js';
 

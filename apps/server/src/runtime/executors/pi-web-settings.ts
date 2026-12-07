@@ -1,5 +1,5 @@
 import { Type } from 'typebox';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { DEFAULT_WEB_SETTINGS, WebSettingsError, type PrivateWebSettings, type WebSettingsStore } from '../../application/web-settings-service.js';
 import { createPiCredentialStore } from './pi-guarded-credential-store.js';
 import { securePiAuthFile } from './pi-credential-security.js';

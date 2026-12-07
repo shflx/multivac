@@ -1,7 +1,7 @@
 import { SkillError, skillHash, skillPath } from '../../modules/skills/skill-package.js';
 import type { NativeTaskTools } from './native-task-tools.js';
 import { Type } from 'typebox';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { SkillRefSchema, INTERNAL_TOOL_RESULT_SUMMARY_MAX_LENGTH } from '@multivac/contracts';
 import { createSyntheticSourceInfo, type Skill, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { SkillSource } from '../../modules/skills/skill-source.js';

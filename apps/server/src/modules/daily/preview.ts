@@ -1,4 +1,4 @@
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../validation.js';
 import { DailyModelItemSchema, IMAGE_LIMITS, dailyDate, validDailyDate, type DailyPreviewResult, type DailyPreviewInput } from '@multivac/contracts';
 import { ImageError, validateImage } from '../../application/validate-image.js';
 import type { CoordinatorImage } from '../sessions/coordinator-adapter.js';

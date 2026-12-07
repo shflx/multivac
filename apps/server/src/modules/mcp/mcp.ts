@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../validation.js';
 import { isMcpEnvironmentKey, McpFactSchemas } from '@multivac/contracts';
 import type {
   McpAccount, McpAuthorization, McpCall, McpCatalog, McpClassification, McpConnection,

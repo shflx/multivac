@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { ProposeGitPublishSchema, UNKNOWN_CHANGE_ORIGIN, type ExternalOperation, type ProposeGitPublish, type DecideHumanRequest } from '@multivac/contracts';
 import { blocksTask, type ExternalOperationRepository } from '../modules/tasks/external-operation.js';
 import type { WorkbenchEvents } from './workbench-events.js';

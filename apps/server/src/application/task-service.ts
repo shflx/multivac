@@ -9,7 +9,7 @@ import {
   type TaskBudget,
   type WorkbenchChangeOrigin,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import type { TaskFacts, TaskFactsStore } from '../modules/tasks/task-facts.js';
 import type { WorkbenchEventPublisher } from './workbench-events.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';

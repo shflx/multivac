@@ -1,7 +1,7 @@
 import type { ScheduleRepository } from '../modules/schedules/repository.js';
 import { reminderSchedule } from '../modules/schedules/legacy-reminder.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { CreateReminderSchema, UpdateReminderSchema, CancelReminderSchema, ReminderQuerySchema, normalizeReminderTime, reminderLocalTime,
   type CreateReminder, type UpdateReminder, type CancelReminder, type ReminderQuery, type Reminder } from '@multivac/contracts';
 import type { ReminderRepository } from '../modules/tasks/reminder.js';

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Type } from 'typebox';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import type { McpResourceService } from '../../application/mcp-resource-service.js';
 import { McpResourceReadSchema, McpResourceSelectionSchema, McpEffectsSchema, McpCallPolicySchema, McpRuleTargetSchema, type McpAccount } from '@multivac/contracts';
 import type { McpManagementService } from '../../application/mcp-management-service.js';

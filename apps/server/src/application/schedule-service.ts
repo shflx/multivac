@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { CreateScheduleSchema, UpdateScheduleSchema, ControlScheduleSchema, ScheduleDraftSchema, previewSchedule, validateScheduleZone, validateScheduleRule, reminderLocalTime, ScheduleQuerySchema, DEFAULT_TASK_BUDGET, DEFAULT_AGENT_ID,
   type Schedule, type ScheduleDraft, type CreateSchedule, type UpdateSchedule, type ControlSchedule, type ScheduleOccurrence, type ScheduleQuery } from '@multivac/contracts';
 import type { ScheduleRepository } from '../modules/schedules/repository.js';

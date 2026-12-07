@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { WINDOW_ID_HEADER, WindowIdSchema, type WorkbenchChangeOrigin } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 
 /**
  * 写请求的发起窗口（请求头 `x-multivac-window-id`）。窗口 id 只用来在变更事件中注明来源、

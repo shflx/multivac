@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import { SubmitArtifactSchema } from '@multivac/contracts';
 import { ArtifactService } from '../../application/artifact-service.js';
 import { TaskServiceError } from '../../modules/tasks/task-error.js';
