@@ -1,8 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { SubagentRunSchema } from '@multivac/contracts';
 import type { SubagentRecord, SubagentRepository } from '../modules/agents/subagent-run.js';
 import { runInTransaction } from './sqlite-transaction.js';
+import { databaseReadVersion } from './sqlite-statement-cache.js';
 
 export const SUBAGENT_MIGRATION = `
   CREATE TABLE IF NOT EXISTS subagent_run (
@@ -21,6 +22,8 @@ function decode(row: unknown): SubagentRecord | null {
   return record;
 }
 export class SqliteSubagentRepository implements SubagentRepository {
+  private countsCache: { version: string; value: { subagentsRunning: number; subagentsRecovery: number } } | undefined;
+
   constructor(private readonly database: DatabaseSync) {}
   transaction<T>(operation: () => T): T { return runInTransaction(this.database, operation); }
   get(id: string): SubagentRecord | null { return decode(this.database.prepare('SELECT record_json FROM subagent_run WHERE id=?').get(id)); }
@@ -43,8 +46,12 @@ export class SqliteSubagentRepository implements SubagentRepository {
     this.database.exec('DELETE FROM subagent_run; DELETE FROM subagent_parent_budget;');
   }
   counts(): { subagentsRunning: number; subagentsRecovery: number } {
+    const version = databaseReadVersion(this.database);
+    if (this.countsCache && this.countsCache.version === version) return this.countsCache.value;
     const row = this.database.prepare(`SELECT count(*) AS total, coalesce(sum(CASE WHEN json_extract(record_json, '$.run.status') IN ('interrupted','reconcile') THEN 1 ELSE 0 END), 0) AS recovery FROM subagent_run WHERE stop_confirmed=0`).get() as { total: number; recovery: number };
-    return { subagentsRunning: row.total - row.recovery, subagentsRecovery: row.recovery };
+    const value = { subagentsRunning: row.total - row.recovery, subagentsRecovery: row.recovery };
+    this.countsCache = { version, value };
+    return value;
   }
   listPage(query: { parentSessionId?: string; taskId?: string; activeOnly?: boolean; offset: number; limit: number }) {
     const filters: string[] = [], values: (string | number)[] = [];

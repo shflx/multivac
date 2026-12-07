@@ -5,6 +5,8 @@ import type { Nodes } from 'mdast';
 /** 同时检查原文保留协议与解析后的地址，字符实体不能绕过归属校验。 */
 export function noteBodyImageReferences(body: string): string[] {
   const ids = new Set(noteImageReferences(body));
+  // 原文不含 note-image 协议、HTML 实体或反斜杠转义时，Markdown 解析不会产生新的 note-image 链接。
+  if (!/note-image:|&#|&[a-z]+;|\\/iu.test(body)) return [...ids];
   function visit(node: Nodes): void {
     if ('url' in node && /^note-image:/iu.test(node.url)) for (const id of noteImageReferences(node.url)) ids.add(id);
     if ('children' in node) node.children.forEach(visit);

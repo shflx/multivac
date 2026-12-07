@@ -56,6 +56,8 @@ export interface NewSessionRecord {
 export interface SessionRegistryRepository {
   get(sessionId: string): SessionRecord | undefined;
   workLabels(sessionIds: string[]): Map<string, Pick<SessionRecord, 'title' | 'archivedAt'>>;
+  /** 只返回工作区中未归档的普通工作会话 ID（按创建时间升序），供现场校验免去联表读取活动时间。 */
+  activeWorkSessionIds?(workspaceId: string): string[];
   /** 列出工作区（null 为全部工作区）中指定类型的会话，按创建时间升序；默认不含已归档会话。 */
   list(workspaceId: string | null, kind: WorkspaceSessionKind, options?: { includeArchived?: boolean }): SessionRecord[];
   /** 同 id 已存在时不覆盖，返回既有记录与是否本次写入。 */

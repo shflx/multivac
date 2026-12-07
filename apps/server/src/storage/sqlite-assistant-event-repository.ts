@@ -4,6 +4,7 @@ import { type ToolAuthorizationRow, approvalFromColumns } from './sqlite-tool-au
 import { type EventRow, eventFromRow, appendEventRow, readCommand, requireCommand } from './sqlite-assistant-event-rows.js';
 import { toolResultFromJson } from './sqlite-tool-result-column.js';
 import { runInTransaction } from './sqlite-transaction.js';
+import { databaseReadVersion } from './sqlite-statement-cache.js';
 import type { AssistantCommandTerminalOutcome, AssistantPublicEvent } from '@multivac/contracts';
 import { truncateAssistantThinkingTrace } from '@multivac/contracts';
 import {
@@ -43,21 +44,26 @@ interface MutableRunTraceProjection extends RunTraceProjection {
 const TOOL_EVENT_TYPES = `'assistant.tool.started', 'assistant.tool.updated', 'assistant.tool.ended'`;
 
 /** 工具记录只读取输入与内部工具公开的结果；旧投影缺少字段时按空处理，不读取输出正文。 */
-const TOOL_EXECUTION_SELECT = `
-  command_id AS command_id,
-  json_extract(note_event_json(assistant_id, source_key, payload_json), '$.toolCallId') AS tool_call_id,
-  MAX(cursor) AS cursor,
-  MAX(json_extract(note_event_json(assistant_id, source_key, payload_json), '$.toolName')) AS tool_name,
-  MIN(occurred_at) AS started_at,
-  CASE WHEN SUM(event_type = 'assistant.tool.ended') > 0 THEN MAX(occurred_at) END AS ended_at,
-  CASE WHEN SUM(event_type = 'assistant.tool.ended') > 0 THEN MAX(json_extract(note_event_json(assistant_id, source_key, payload_json), '$.isError')) END AS is_error,
-  MAX(CASE WHEN event_type = 'assistant.tool.started'
-    THEN json_extract(note_event_json(assistant_id, source_key, payload_json), '$.inputText') END) AS input_text,
-  MAX(CASE WHEN event_type = 'assistant.tool.started'
-    THEN json_extract(note_event_json(assistant_id, source_key, payload_json), '$.inputTruncated') END) AS input_truncated,
-  MAX(CASE WHEN event_type = 'assistant.tool.ended'
-    THEN json_extract(note_event_json(assistant_id, source_key, payload_json), '$.result') END) AS result_json
-`;
+function toolExecutionSelect(payloadExpr: string): string {
+  return `
+    command_id AS command_id,
+    json_extract(${payloadExpr}, '$.toolCallId') AS tool_call_id,
+    MAX(cursor) AS cursor,
+    MAX(json_extract(${payloadExpr}, '$.toolName')) AS tool_name,
+    MIN(occurred_at) AS started_at,
+    CASE WHEN SUM(event_type = 'assistant.tool.ended') > 0 THEN MAX(occurred_at) END AS ended_at,
+    CASE WHEN SUM(event_type = 'assistant.tool.ended') > 0 THEN MAX(json_extract(${payloadExpr}, '$.isError')) END AS is_error,
+    MAX(CASE WHEN event_type = 'assistant.tool.started'
+      THEN json_extract(${payloadExpr}, '$.inputText') END) AS input_text,
+    MAX(CASE WHEN event_type = 'assistant.tool.started'
+      THEN json_extract(${payloadExpr}, '$.inputTruncated') END) AS input_truncated,
+    MAX(CASE WHEN event_type = 'assistant.tool.ended'
+      THEN json_extract(${payloadExpr}, '$.result') END) AS result_json
+  `;
+}
+
+const PLAIN_TOOL_EXECUTION_SELECT = toolExecutionSelect('payload_json');
+const ENCRYPTED_TOOL_EXECUTION_SELECT = toolExecutionSelect('note_event_json(assistant_id, source_key, payload_json)');
 
 function toolExecutionFromRow(
   row: ToolExecutionRow,
@@ -90,7 +96,29 @@ function runTraceOutcome(outcome: AssistantCommandTerminalOutcome | null): RunTr
  * 表结构与迁移由 SqliteAssistantStore 维护。
  */
 export class SqliteAssistantEventRepository implements AssistantEventRepository {
+  private cacheVersion = '';
+  private readonly streamingCache = new Map<string, AssistantPublicEvent[]>();
+  private readonly toolProjectionCache = new Map<string, ToolExecutionProjection[]>();
+  private readonly runTraceCache = new Map<string, RunTraceProjection[]>();
+
   constructor(private readonly database: DatabaseSync) {}
+
+  private syncProjectionCache(): string {
+    const version = databaseReadVersion(this.database);
+    if (version !== this.cacheVersion) {
+      this.streamingCache.clear();
+      this.toolProjectionCache.clear();
+      this.runTraceCache.clear();
+      this.cacheVersion = version;
+    }
+    return version;
+  }
+
+  /** 返回事件库当前的写版本令牌（加密会话返回 undefined 以禁用上层页缓存）。 */
+  readVersion(assistantSessionId: string): string | undefined {
+    if (noteCodecFor(this.database)?.isSessionProtected(assistantSessionId)) return undefined;
+    return databaseReadVersion(this.database);
+  }
 
   latestCursor(): string {
     const row = this.database.prepare(`
@@ -104,6 +132,24 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
    * 先按命令取最后一次运行终态，再保留其后的正文：逐条正文回查终态会随单轮正文数平方增长。
    */
   streamingEvents(assistantSessionId: string): AssistantPublicEvent[] {
+    const isProtected = noteCodecFor(this.database)?.isSessionProtected(assistantSessionId) ?? false;
+    if (!isProtected) {
+      this.syncProjectionCache();
+      const cached = this.streamingCache.get(assistantSessionId);
+      if (cached) return cached;
+    }
+    // 无正文增量事件时直接返回，免去构造 terminal CTE。
+    const hasDelta = this.database.prepare(`
+      SELECT 1 FROM assistant_event_projection
+      WHERE assistant_id = ? AND event_type = 'assistant.message.delta' LIMIT 1
+    `).get(assistantSessionId);
+    if (!hasDelta) {
+      if (!isProtected) {
+        if (this.streamingCache.size >= 64) this.streamingCache.clear();
+        this.streamingCache.set(assistantSessionId, []);
+      }
+      return [];
+    }
     const rows = this.database.prepare(`
       WITH terminal AS (
         SELECT command_id, MAX(cursor) AS cursor
@@ -122,7 +168,12 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
             AND r.error_code = 'COMMAND_INTERRUPTED')
       ORDER BY d.cursor
     `).all(assistantSessionId, assistantSessionId) as unknown as EventRow[];
-    return rows.map(row => eventFromRow(row, this.database));
+    const result = rows.map(row => eventFromRow(row, this.database, isProtected));
+    if (!isProtected) {
+      if (this.streamingCache.size >= 64) this.streamingCache.clear();
+      this.streamingCache.set(assistantSessionId, result);
+    }
+    return result;
   }
 
   earliestCursor(): string {
@@ -181,7 +232,24 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
     if (!Number.isSafeInteger(after) || after < 0 || after > latest || (earliest > 0 && after < earliest - 1)) {
       throw new AssistantEventCursorExpiredError();
     }
-    const rows = (assistantSessionId === undefined
+    const codec = noteCodecFor(this.database);
+    const hasProtected = codec?.hasProtectedNotes() ?? false;
+    if (assistantSessionId !== undefined) {
+      const isProtected = hasProtected && Boolean(codec?.isSessionProtected(assistantSessionId));
+      if (isProtected) {
+        const owner = codec!.owner(assistantSessionId)!;
+        try { codec!.assert(owner); } catch { return []; }
+      }
+      const rows = this.database.prepare(`
+        SELECT source_key, cursor, assistant_id, command_id, event_type, payload_json, occurred_at
+        FROM assistant_event_projection
+        WHERE assistant_id = ? AND cursor > ?
+        ORDER BY cursor
+        LIMIT ?
+      `).all(assistantSessionId, after, limit) as unknown as EventRow[];
+      return rows.map(row => eventFromRow(row, this.database, isProtected));
+    }
+    const rows = (hasProtected
       ? this.database.prepare(`
           SELECT source_key, cursor, assistant_id, command_id, event_type, payload_json, occurred_at
           FROM assistant_event_projection
@@ -189,16 +257,17 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
             OR assistant_id IN (SELECT session_id FROM app_note_discussion WHERE note_id IN (SELECT value FROM json_each(?))))
           ORDER BY cursor
           LIMIT ?
-        `).all(after, JSON.stringify(noteCodecFor(this.database)?.authorizedNotes() ?? []), limit)
+        `).all(after, JSON.stringify(codec?.authorizedNotes() ?? []), limit)
       : this.database.prepare(`
           SELECT source_key, cursor, assistant_id, command_id, event_type, payload_json, occurred_at
           FROM assistant_event_projection
-          WHERE assistant_id = ? AND cursor > ?
+          WHERE cursor > ?
           ORDER BY cursor
           LIMIT ?
-        `).all(assistantSessionId, after, limit)) as unknown as EventRow[];
+        `).all(after, limit)) as unknown as EventRow[];
+    if (!hasProtected) return rows.map(row => eventFromRow(row, this.database, false));
     return rows.filter(row => {
-      const codec = noteCodecFor(this.database), owner = codec?.owner(row.assistant_id);
+      const owner = codec?.owner(row.assistant_id);
       if (!owner || !codec?.state(owner)) return true;
       try { codec.assert(owner); return true; } catch { return false; }
     }).map(row => eventFromRow(row, this.database));
@@ -210,16 +279,35 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
     limit: number,
     before?: string,
   ): ToolExecutionProjection[] {
+    if (limit <= 0) return [];
     const beforeCursor = before === undefined ? undefined : Number(before);
     if (beforeCursor !== undefined && (!Number.isSafeInteger(beforeCursor) || beforeCursor < 0)) {
       return [];
     }
+    const isProtected = noteCodecFor(this.database)?.isSessionProtected(assistantSessionId) ?? false;
+    // 未加密会话按数据库写版本缓存工具投影，任意写入后立即失效。
+    const cacheKey = !isProtected ? `${assistantSessionId}|${limit}|${beforeCursor ?? ''}` : null;
+    if (cacheKey !== null) {
+      this.syncProjectionCache();
+      const cached = this.toolProjectionCache.get(cacheKey);
+      if (cached) return cached;
+    }
+    // 未加密会话且无 before 游标时，沿 tool_cursor 倒序索引只读取最近 limit 个 toolCallId，避免扫描全量历史工具事件。
+    if (!isProtected && beforeCursor === undefined) {
+      const result = this.recentPlainToolExecutions(assistantSessionId, limit);
+      if (cacheKey !== null) {
+        if (this.toolProjectionCache.size >= 64) this.toolProjectionCache.clear();
+        this.toolProjectionCache.set(cacheKey, result);
+      }
+      return result;
+    }
+    const selectClause = isProtected ? ENCRYPTED_TOOL_EXECUTION_SELECT : PLAIN_TOOL_EXECUTION_SELECT;
     const having = beforeCursor === undefined ? '' : 'HAVING MAX(cursor) < ?';
     const parameters: SQLInputValue[] = beforeCursor === undefined
       ? [assistantSessionId, limit]
       : [assistantSessionId, beforeCursor, limit];
     const rows = this.database.prepare(`
-      SELECT ${TOOL_EXECUTION_SELECT}
+      SELECT ${selectClause}
       FROM assistant_event_projection
       WHERE assistant_id = ? AND event_type IN (${TOOL_EVENT_TYPES}) AND tool_call_id IS NOT NULL
       GROUP BY tool_call_id
@@ -227,6 +315,116 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
       ORDER BY cursor DESC
       LIMIT ?
     `).all(...parameters) as unknown as ToolExecutionRow[];
+    const result = this.withToolAuthorizations(assistantSessionId, rows).reverse();
+    if (cacheKey !== null) {
+      if (this.toolProjectionCache.size >= 64) this.toolProjectionCache.clear();
+      this.toolProjectionCache.set(cacheKey, result);
+    }
+    return result;
+  }
+
+  /** 按 cursor 倒序采集最近 limit 个工具调用，并只对尚未见到 started 的调用按索引补齐。 */
+  private recentPlainToolExecutions(assistantSessionId: string, limit: number): ToolExecutionProjection[] {
+    interface AggregatedTool {
+      command_id: string | null;
+      tool_call_id: string;
+      cursor: number;
+      tool_name: string;
+      started_at: string;
+      ended_at: string | null;
+      is_error: number | null;
+      input_text: string | null;
+      input_truncated: number | null;
+      result_json: string | null;
+      sawStarted: boolean;
+    }
+    const seen = new Map<string, AggregatedTool>();
+    const order: string[] = [];
+    const batchSize = Math.min(Math.max(limit * 4, 64), 512);
+    let upperCursor = Number.MAX_SAFE_INTEGER;
+
+    const applyRow = (row: { cursor: number; command_id: string | null; event_type: string; payload_json: string; occurred_at: string }, collectNew: boolean) => {
+      let data: Record<string, unknown>;
+      try { data = JSON.parse(row.payload_json) as Record<string, unknown>; } catch { return; }
+      const toolCallId = typeof data.toolCallId === 'string' ? data.toolCallId : null;
+      if (!toolCallId) return;
+      let entry = seen.get(toolCallId);
+      if (!entry) {
+        if (!collectNew) return;
+        entry = {
+          command_id: row.command_id,
+          tool_call_id: toolCallId,
+          cursor: row.cursor,
+          tool_name: typeof data.toolName === 'string' ? data.toolName : '',
+          started_at: row.occurred_at,
+          ended_at: null,
+          is_error: null,
+          input_text: null,
+          input_truncated: null,
+          result_json: null,
+          sawStarted: false,
+        };
+        seen.set(toolCallId, entry);
+        order.push(toolCallId);
+      }
+      if (row.occurred_at < entry.started_at) entry.started_at = row.occurred_at;
+      if (typeof data.toolName === 'string' && data.toolName > entry.tool_name) entry.tool_name = data.toolName;
+      if (row.event_type === 'assistant.tool.ended') {
+        if (entry.ended_at === null || row.occurred_at > entry.ended_at) entry.ended_at = row.occurred_at;
+        const isErr = data.isError === true ? 1 : data.isError === false ? 0 : null;
+        if (isErr !== null && (entry.is_error === null || isErr > entry.is_error)) entry.is_error = isErr;
+        if (data.result !== undefined) {
+          const serialized = JSON.stringify(data.result);
+          if (entry.result_json === null || serialized > entry.result_json) entry.result_json = serialized;
+        }
+      } else if (row.event_type === 'assistant.tool.started') {
+        entry.sawStarted = true;
+        if (typeof data.inputText === 'string' && (entry.input_text === null || data.inputText > entry.input_text)) {
+          entry.input_text = data.inputText;
+        }
+        const trunc = data.inputTruncated === true ? 1 : data.inputTruncated === false ? 0 : null;
+        if (trunc !== null && (entry.input_truncated === null || trunc > entry.input_truncated)) {
+          entry.input_truncated = trunc;
+        }
+      }
+    };
+
+    const stmt = this.database.prepare(`
+      SELECT cursor, command_id, event_type, payload_json, occurred_at
+      FROM assistant_event_projection
+      WHERE assistant_id = ? AND event_type IN (${TOOL_EVENT_TYPES}) AND cursor < ?
+      ORDER BY cursor DESC
+      LIMIT ?
+    `);
+
+    while (order.length < limit) {
+      const batch = stmt.all(assistantSessionId, upperCursor, batchSize) as unknown as Array<{
+        cursor: number; command_id: string | null; event_type: string; payload_json: string; occurred_at: string;
+      }>;
+      if (batch.length === 0) break;
+      for (const row of batch) {
+        applyRow(row, order.length < limit);
+      }
+      upperCursor = batch[batch.length - 1]!.cursor;
+      if (batch.length < batchSize) break;
+    }
+
+    // 若所选工具中有少数跨度较长、尚未读到 started 事件，按 (assistant_id, toolCallId) 索引一次补齐。
+    const missingStarted = order.filter(id => !seen.get(id)!.sawStarted);
+    if (missingStarted.length > 0 && upperCursor > 0) {
+      const extraRows = this.database.prepare(`
+        SELECT cursor, command_id, event_type, payload_json, occurred_at
+        FROM assistant_event_projection
+        WHERE assistant_id = ? AND event_type IN (${TOOL_EVENT_TYPES})
+          AND json_extract(payload_json, '$.toolCallId') IN (${missingStarted.map(() => '?').join(', ')})
+          AND cursor < ?
+      `).all(assistantSessionId, ...missingStarted, upperCursor) as unknown as Array<{
+        cursor: number; command_id: string | null; event_type: string; payload_json: string; occurred_at: string;
+      }>;
+      for (const row of extraRows) applyRow(row, false);
+    }
+
+    const rows: ToolExecutionRow[] = order.map(id => seen.get(id)!);
     return this.withToolAuthorizations(assistantSessionId, rows).reverse();
   }
 
@@ -234,8 +432,10 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
     assistantSessionId: string,
     toolCallId: string,
   ): ToolExecutionProjection | undefined {
+    const isProtected = noteCodecFor(this.database)?.isSessionProtected(assistantSessionId) ?? false;
+    const selectClause = isProtected ? ENCRYPTED_TOOL_EXECUTION_SELECT : PLAIN_TOOL_EXECUTION_SELECT;
     const rows = this.database.prepare(`
-      SELECT ${TOOL_EXECUTION_SELECT}
+      SELECT ${selectClause}
       FROM assistant_event_projection
       WHERE assistant_id = ? AND event_type IN (${TOOL_EVENT_TYPES}) AND tool_call_id = ?
       GROUP BY tool_call_id
@@ -272,7 +472,15 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
   }
 
   runTraceProjections(assistantSessionId: string, limit: number, commandIds: readonly string[] = []): RunTraceProjection[] {
+    const isProtected = noteCodecFor(this.database)?.isSessionProtected(assistantSessionId) ?? false;
     const ids = [...new Set(commandIds)].slice(0, 100);
+    const cacheKey = !isProtected ? `${assistantSessionId}|${limit}|${ids.join(',')}` : null;
+    if (cacheKey !== null) {
+      this.syncProjectionCache();
+      const cached = this.runTraceCache.get(cacheKey);
+      if (cached) return cached;
+    }
+    const payloadExpr = isProtected ? 'note_event_json(assistant_id, source_key, payload_json)' : 'payload_json';
     const extraCommands = ids.length === 0 ? '' : `UNION SELECT command_id FROM assistant_command_receipt
       WHERE assistant_id = ? AND dispatch_mode = 'prompt' AND command_id IN (${ids.map(() => '?').join(', ')})`;
     const parameters: SQLInputValue[] = [assistantSessionId, limit];
@@ -285,7 +493,7 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
         WHERE assistant_id = ? AND command_id IS NOT NULL AND (
           event_type IN ('assistant.run.processing', 'assistant.thinking.delta',
             'assistant.tool.started', 'assistant.run.succeeded', 'assistant.run.failed', 'assistant.run.cancelled')
-          OR (event_type = 'assistant.command.handed_to_pi' AND json_extract(note_event_json(assistant_id, source_key, payload_json), '$.dispatchMode') = 'prompt')
+          OR (event_type = 'assistant.command.handed_to_pi' AND json_extract(${payloadExpr}, '$.dispatchMode') = 'prompt')
         )
         GROUP BY command_id
         ORDER BY latest_cursor DESC
@@ -304,9 +512,23 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
     `).all(...parameters) as unknown as RunTraceEventRow[];
     const traces = new Map<string, MutableRunTraceProjection>();
 
+    // 批量预加载相关命令的 executor，避免在循环中逐条执行 readCommand。
+    const distinctCommandIds = [...new Set(rows.map(row => row.command_id).filter((id): id is string => Boolean(id)))];
+    const executorsByCommand = new Map<string, RunTraceProjection['executor']>();
+    if (distinctCommandIds.length > 0) {
+      const cmdRows = this.database.prepare(`
+        SELECT command_id, agent_execution_json FROM assistant_command_receipt
+        WHERE command_id IN (${distinctCommandIds.map(() => '?').join(', ')}) AND agent_execution_json IS NOT NULL
+      `).all(...distinctCommandIds) as unknown as Array<{ command_id: string; agent_execution_json: string }>;
+      for (const cmdRow of cmdRows) {
+        const parsed = JSON.parse(cmdRow.agent_execution_json) as { executor?: RunTraceProjection['executor'] };
+        if (parsed.executor) executorsByCommand.set(cmdRow.command_id, parsed.executor);
+      }
+    }
+
     for (const row of rows) {
       if (!row.command_id) continue;
-      const event = eventFromRow(row, this.database);
+      const event = eventFromRow(row, this.database, isProtected);
       if (event.type === 'assistant.command.reconciled') {
         // 命令已终结而运行没有终态事件（如等待授权时服务重启、按中断对账）：轨迹随命令结束，
         // 不再显示为运行中。对账时间不是运行的结束时间，结束时间留空（摘要显示“已结束”）。
@@ -331,9 +553,10 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
         }
         continue;
       }
+      const executor = executorsByCommand.get(row.command_id);
       const current: MutableRunTraceProjection = traces.get(row.command_id) ?? {
         commandId: row.command_id,
-        ...(readCommand(this.database, row.command_id)?.executor ? { executor: readCommand(this.database, row.command_id)!.executor } : {}),
+        ...(executor ? { executor } : {}),
         cursor: String(row.cursor),
         status: 'running' as const,
         entries: [],
@@ -391,20 +614,29 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
 
     // 各助手消息首个正文增量的位置：只取每条消息一行，正文增量本身不参与轨迹。
     const markers = traces.size === 0 ? [] : this.database.prepare(`
-      SELECT command_id, MIN(cursor) AS cursor, json_extract(note_event_json(assistant_id, source_key, payload_json), '$.messageId') AS message_id
+      SELECT command_id, MIN(cursor) AS cursor, json_extract(${payloadExpr}, '$.messageId') AS message_id
       FROM assistant_event_projection
       WHERE assistant_id = ? AND event_type = 'assistant.message.delta' AND command_id IN (${[...traces.keys()].map(() => '?').join(', ')})
       GROUP BY command_id, message_id
     `).all(assistantSessionId, ...traces.keys()) as unknown as Array<{ command_id: string; cursor: number; message_id: unknown }>;
+    const dirtyTraces = new Set<MutableRunTraceProjection>();
     for (const marker of markers) {
       const trace = traces.get(marker.command_id);
       if (!trace || typeof marker.message_id !== 'string' || !marker.message_id) continue;
       trace.entries.push({ kind: 'message', cursor: String(marker.cursor), messageId: marker.message_id });
+      dirtyTraces.add(trace);
+    }
+    for (const trace of dirtyTraces) {
       trace.entries.sort((left, right) => Number(left.cursor) - Number(right.cursor));
     }
 
-    return [...traces.values()]
+    const result = [...traces.values()]
       .map(({ thinkingText: _thinkingText, ...trace }) => trace)
       .sort((left, right) => Number(left.cursor) - Number(right.cursor));
+    if (cacheKey !== null) {
+      if (this.runTraceCache.size >= 64) this.runTraceCache.clear();
+      this.runTraceCache.set(cacheKey, result);
+    }
+    return result;
   }
 }

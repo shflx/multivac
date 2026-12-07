@@ -16,7 +16,7 @@ import {
   truncateAssistantThinkingDelta,
   truncateAssistantToolInput,
 } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { migrateLegacyManagementReceipt } from './legacy-management-receipt.js';
 import type { AppendAssistantPublicEventInput, AssistantDispatchMode, StoredAssistantCommandReceipt } from '../modules/sessions/assistant-turn.js';
 
@@ -51,12 +51,13 @@ export interface EventRow {
 export function commandFromRow(row: CommandRow, database?: DatabaseSync): StoredAssistantCommandReceipt {
   const codec = database && noteCodecFor(database), owner = codec && codec.owner(row.assistant_id);
   const message = row.error_message && owner && codec?.state(owner) ? codec.canRead(owner) ? codec.decode<string>(owner, 'command-error', row.command_id, row.error_message) : '讨论已锁定。' : row.error_message;
+  const agentExecution = row.agent_execution_json ? JSON.parse(row.agent_execution_json) : undefined;
   return {
     commandId: row.command_id,
     assistantSessionId: row.assistant_id,
     kind: row.kind,
     payloadFingerprint: row.payload_fingerprint,
-    ...(row.agent_execution_json ? { agentExecution: JSON.parse(row.agent_execution_json), executor: JSON.parse(row.agent_execution_json).executor } : {}),
+    ...(agentExecution ? { agentExecution, executor: agentExecution.executor } : {}),
     dispatchMode: row.dispatch_mode,
     status: row.phase,
     terminalOutcome: row.terminal_outcome,
@@ -122,17 +123,21 @@ export function publicEventData(type: AssistantPublicEvent['type'], data: Assist
   return data;
 }
 
-export function eventFromRow(row: EventRow, database?: DatabaseSync): AssistantPublicEvent {
+export function eventFromRow(row: EventRow, database?: DatabaseSync, isProtected?: boolean): AssistantPublicEvent {
+  let rawData: AssistantPublicEvent['data'];
+  if (isProtected === false) {
+    rawData = JSON.parse(row.payload_json) as AssistantPublicEvent['data'];
+  } else {
+    const codec = database && noteCodecFor(database), owner = codec && codec.owner(row.assistant_id);
+    rawData = (owner && codec?.state(owner) ? codec.decode(owner, 'event', row.source_key!, row.payload_json) : JSON.parse(row.payload_json)) as AssistantPublicEvent['data'];
+  }
   return {
     cursor: String(row.cursor),
     eventId: `assistant-event:${row.cursor}`,
     assistantSessionId: row.assistant_id,
     commandId: row.command_id,
     type: row.event_type,
-    data: publicEventData(row.event_type, (() => {
-      const codec = database && noteCodecFor(database), owner = codec && codec.owner(row.assistant_id);
-      return owner && codec?.state(owner) ? codec.decode(owner, 'event', row.source_key!, row.payload_json) : JSON.parse(row.payload_json);
-    })() as AssistantPublicEvent['data']),
+    data: publicEventData(row.event_type, rawData),
     occurredAt: row.occurred_at,
   } as AssistantPublicEvent;
 }

@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { DEFAULT_AGENT_ID, TaskSchema, type Task, type TaskEvent, type TaskGroup, type TaskList, type TaskQuery, type TaskRelationSummary } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import type { TaskCommandRecord, TaskRepository } from '../modules/tasks/task.js';
 
 export const TASK_MIGRATION = `
@@ -55,6 +55,14 @@ export class SqliteTaskRepository implements TaskRepository {
     return new Map(rows.map(row => [String(row.task_id), { title: String(row.title), status: row.status as Task['status'] }]));
   }
 
+  labelsWithProject(taskIds: readonly string[]): Map<string, { title: string; projectId: string | null }> {
+    if (!taskIds.length) return new Map();
+    const unique = [...new Set(taskIds)];
+    const rows = this.database.prepare(`SELECT task_id, project_id, json_extract(record_json, '$.title') AS title FROM task
+      WHERE task_id IN (${unique.map(() => '?').join(',')}) AND json_extract(record_json, '$.deletedAt') IS NULL`).all(...unique);
+    return new Map(rows.map(row => [String(row.task_id), { title: String(row.title), projectId: row.project_id === null ? null : String(row.project_id) }]));
+  }
+
   list(query: TaskQuery): TaskList {
     const clauses: string[] = ["json_extract(record_json, '$.deletedAt') IS NULL"];
     const args: SQLInputValue[] = [];
@@ -66,15 +74,18 @@ export class SqliteTaskRepository implements TaskRepository {
     else equal('project_id', query.projectId);
     if (query.ids?.length) { clauses.push(`task_id IN (${query.ids.map(() => '?').join(',')})`); args.push(...query.ids); }
     equal('status', query.status);
-    if (query.viewStatus) {
+    if (query.viewStatus === 'unfinished') {
+      // viewStatus 仅当原状态为 done/cancelled 时返回 done/cancelled，直接用索引列过滤即可，免去相关子查询。
+      clauses.push("status NOT IN ('done','cancelled')");
+    } else if (query.viewStatus) {
       const viewStatus = `CASE
         WHEN status IN ('done','cancelled') THEN status
         WHEN EXISTS(SELECT 1 FROM task_human_request r WHERE r.task_id=task.task_id AND r.status='pending' AND json_extract(r.record_json,'$.kind')='review') THEN 'review'
         WHEN EXISTS(SELECT 1 FROM task_human_request r WHERE r.task_id=task.task_id AND r.status='pending') OR status IN ('failed','recovery') THEN 'waiting'
         WHEN status='queued' THEN 'idle'
         ELSE status END`;
-      clauses.push(query.viewStatus === 'unfinished' ? `${viewStatus} NOT IN ('done','cancelled')` : `${viewStatus} = ?`);
-      if (query.viewStatus !== 'unfinished') args.push(query.viewStatus);
+      clauses.push(`${viewStatus} = ?`);
+      args.push(query.viewStatus);
     }
     if (query.statuses?.length) { clauses.push(`status IN (${query.statuses.map(() => '?').join(',')})`); args.push(...query.statuses); }
     equal('parent_id', query.parentTaskId);
@@ -113,28 +124,76 @@ export class SqliteTaskRepository implements TaskRepository {
       ...(query.includeRelations ? { relations: this.summaries(tasks.map((task) => task.taskId)) } : {}) };
   }
 
-  /** 同一页一次聚合直属子任务与前置条件，不逐卡读取详情。 */
+  /** 同一页一次批量聚合直属子任务与前置条件，替代逐任务相关子查询。 */
   summaries(taskIds: string[]): Record<string, TaskRelationSummary> {
     if (!taskIds.length) return {};
-    const rows = this.database.prepare(`SELECT t.task_id,
-      (SELECT record_json FROM task p WHERE p.task_id=t.parent_id AND json_extract(p.record_json,'$.deletedAt') IS NULL) parent_json,
-      (SELECT count(*) FROM task c WHERE c.parent_id=t.task_id AND json_extract(c.record_json,'$.deletedAt') IS NULL) child_total,
-      (SELECT count(*) FROM task c WHERE c.parent_id=t.task_id AND c.status='done' AND json_extract(c.record_json,'$.deletedAt') IS NULL) child_done,
-      (SELECT count(*) FROM task c WHERE c.parent_id=t.task_id AND c.status='cancelled' AND json_extract(c.record_json,'$.deletedAt') IS NULL) child_cancelled,
-      (SELECT count(*) FROM task_dependency d WHERE d.task_id=t.task_id) dependency_total,
-      (SELECT count(*) FROM task_dependency d JOIN task p ON p.task_id=d.dependency_id WHERE d.task_id=t.task_id AND p.status IN ('review','done') AND json_extract(p.record_json,'$.deletedAt') IS NULL) dependency_done,
-      (SELECT p.record_json FROM task_dependency d JOIN task p ON p.task_id=d.dependency_id WHERE d.task_id=t.task_id AND p.status NOT IN ('review','done') AND json_extract(p.record_json,'$.deletedAt') IS NULL ORDER BY p.task_id LIMIT 1) unmet_json
-      FROM task t WHERE t.task_id IN (${taskIds.map(() => '?').join(',')})`).all(...taskIds);
+    const placeholders = taskIds.map(() => '?').join(',');
+    const selfRows = this.database.prepare(
+      `SELECT task_id, parent_id FROM task WHERE task_id IN (${placeholders})`,
+    ).all(...taskIds) as Array<{ task_id: string; parent_id: string | null }>;
+    if (!selfRows.length) return {};
+
     const link = (value: unknown) => {
       if (!value) return null;
       const task = taskFromRow({ record_json: value });
       return { taskId: task.taskId, title: task.title, status: task.status, revision: task.revision };
     };
-    return Object.fromEntries(rows.map((row) => [String(row.task_id), {
-      parent: link(row.parent_json),
-      children: { total: Number(row.child_total), done: Number(row.child_done), cancelled: Number(row.child_cancelled) },
-      dependencies: { total: Number(row.dependency_total), done: Number(row.dependency_done), firstUnmet: link(row.unmet_json) },
-    }]));
+
+    const parentIds = [...new Set(selfRows.map(row => row.parent_id).filter((id): id is string => id !== null))];
+    const parentById = new Map<string, ReturnType<typeof link>>();
+    if (parentIds.length) {
+      const parentRows = this.database.prepare(
+        `SELECT task_id, record_json FROM task WHERE task_id IN (${parentIds.map(() => '?').join(',')}) AND json_extract(record_json,'$.deletedAt') IS NULL`,
+      ).all(...parentIds) as Array<{ task_id: string; record_json: string }>;
+      for (const row of parentRows) parentById.set(row.task_id, link(row.record_json));
+    }
+
+    const childCounts = new Map<string, { total: number; done: number; cancelled: number }>();
+    const childRows = this.database.prepare(`
+      SELECT parent_id, count(*) AS total,
+        sum(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done,
+        sum(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled
+      FROM task
+      WHERE parent_id IN (${placeholders}) AND json_extract(record_json,'$.deletedAt') IS NULL
+      GROUP BY parent_id
+    `).all(...taskIds) as Array<{ parent_id: string; total: number; done: number; cancelled: number }>;
+    for (const row of childRows) {
+      childCounts.set(row.parent_id, { total: Number(row.total), done: Number(row.done), cancelled: Number(row.cancelled) });
+    }
+
+    const depMap = new Map<string, { total: number; done: number; firstUnmet: ReturnType<typeof link> }>();
+    const depRows = this.database.prepare(`
+      SELECT d.task_id, p.task_id AS dep_task_id, p.status AS dep_status, p.record_json AS dep_json
+      FROM task_dependency d
+      LEFT JOIN task p ON p.task_id = d.dependency_id AND json_extract(p.record_json,'$.deletedAt') IS NULL
+      WHERE d.task_id IN (${placeholders})
+      ORDER BY d.task_id, p.task_id
+    `).all(...taskIds) as Array<{ task_id: string; dep_task_id: string | null; dep_status: string | null; dep_json: string | null }>;
+    for (const row of depRows) {
+      let stats = depMap.get(row.task_id);
+      if (!stats) {
+        stats = { total: 0, done: 0, firstUnmet: null };
+        depMap.set(row.task_id, stats);
+      }
+      stats.total += 1;
+      if (row.dep_task_id !== null) {
+        if (row.dep_status === 'review' || row.dep_status === 'done') {
+          stats.done += 1;
+        } else if (stats.firstUnmet === null) {
+          stats.firstUnmet = link(row.dep_json);
+        }
+      }
+    }
+
+    const result: Record<string, TaskRelationSummary> = {};
+    for (const row of selfRows) {
+      result[row.task_id] = {
+        parent: row.parent_id ? parentById.get(row.parent_id) ?? null : null,
+        children: childCounts.get(row.task_id) ?? { total: 0, done: 0, cancelled: 0 },
+        dependencies: depMap.get(row.task_id) ?? { total: 0, done: 0, firstUnmet: null },
+      };
+    }
+    return result;
   }
 
   relationContext(taskId: string, ancestorOffset: number) {

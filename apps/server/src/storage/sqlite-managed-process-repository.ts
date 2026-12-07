@@ -1,8 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { ManagedProcessSchema, type ManagedProcess } from '@multivac/contracts';
-import { Check, Errors } from 'typebox/value';
+import { Errors } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import type { ManagedProcessRecord, ManagedProcessRepository, ProcessPage, ProcessScope } from '../modules/processes/managed-process.js';
 import { runInTransaction } from './sqlite-transaction.js';
+import { databaseReadVersion } from './sqlite-statement-cache.js';
 
 export const MANAGED_PROCESS_MIGRATION = `CREATE TABLE IF NOT EXISTS managed_process (
   process_id TEXT PRIMARY KEY, command_id TEXT NOT NULL UNIQUE, record_json TEXT NOT NULL
@@ -42,6 +44,8 @@ function scopedUnfinished(scope: ProcessScope, requiredOnly: boolean) {
 }
 
 export class SqliteManagedProcessRepository implements ManagedProcessRepository {
+  private countsCache: { version: string; running: number; recovery: number } | undefined;
+
   constructor(private readonly database: DatabaseSync) {}
   transaction<T>(operation: () => T): T { return runInTransaction(this.database, operation); }
   command(id: string): { fingerprint: string; result: ManagedProcess } | null {
@@ -94,12 +98,16 @@ export class SqliteManagedProcessRepository implements ManagedProcessRepository 
   }
   /** 活跃进程都可见；终态前台进程的隐藏规则不影响这两个计数。 */
   counts(activeOnly = false): { processesRunning: number; processesRecovery: number } {
-    const row = this.database.prepare(`SELECT
-      coalesce(sum(json_extract(record_json, '$.public.state') IN ('starting', 'running', 'stopping')), 0) AS running,
-      coalesce(sum(json_extract(record_json, '$.public.state') = 'recovery'), 0) AS recovery
-      FROM managed_process
-      WHERE json_extract(record_json, '$.public.state') IN ('starting', 'running', 'stopping', 'recovery')`).get()!;
-    return { processesRunning: Number(row.running), processesRecovery: activeOnly ? 0 : Number(row.recovery) };
+    const version = databaseReadVersion(this.database);
+    if (!this.countsCache || this.countsCache.version !== version) {
+      const row = this.database.prepare(`SELECT
+        coalesce(sum(json_extract(record_json, '$.public.state') IN ('starting', 'running', 'stopping')), 0) AS running,
+        coalesce(sum(json_extract(record_json, '$.public.state') = 'recovery'), 0) AS recovery
+        FROM managed_process
+        WHERE json_extract(record_json, '$.public.state') IN ('starting', 'running', 'stopping', 'recovery')`).get()!;
+      this.countsCache = { version, running: Number(row.running), recovery: Number(row.recovery) };
+    }
+    return { processesRunning: this.countsCache.running, processesRecovery: activeOnly ? 0 : this.countsCache.recovery };
   }
   active(): ManagedProcessRecord[] {
     return this.database.prepare(`SELECT record_json FROM managed_process INDEXED BY managed_process_unfinished WHERE ${unfinished} ORDER BY rowid DESC`).all().map(row => this.decode(row));

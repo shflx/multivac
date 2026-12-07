@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyDraft, type DailyImage, type DailyItem, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
+import { databaseReadVersion } from '../../storage/sqlite-statement-cache.js';
 
 export const DAILY_MIGRATION = `
   CREATE TABLE IF NOT EXISTS app_daily_item (
@@ -43,6 +44,25 @@ export class DailyError extends Error {
   constructor(message: string, readonly status = 400, readonly current?: DailyItem) { super(message); }
 }
 
+const dailyFormatters = new Map<string, { format: Intl.DateTimeFormat; directIso: boolean }>();
+const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 缓存按时区划分的日期格式化器，避免每次列表查询与 SQLite UDF 调用重复构造 Intl.DateTimeFormat。 */
+function cachedDailyDate(at: Date, zone: string): string {
+  let entry = dailyFormatters.get(zone);
+  if (!entry) {
+    const format = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const directIso = ISO_DAY_PATTERN.test(format.format(new Date(0)));
+    if (dailyFormatters.size >= 64) {
+      const oldest = dailyFormatters.keys().next().value;
+      if (oldest !== undefined) dailyFormatters.delete(oldest);
+    }
+    entry = { format, directIso };
+    dailyFormatters.set(zone, entry);
+  }
+  return entry.directIso ? entry.format.format(at) : dailyDate(at, zone);
+}
+
 const membership: Record<DailyView, string> = {
   today: "completed_at IS NULL AND kind = 'item' AND date <= ?",
   later: "completed_at IS NULL AND kind = 'item' AND (date > ? OR date IS NULL)",
@@ -52,21 +72,35 @@ const membership: Record<DailyView, string> = {
 };
 
 export class DailyRepository {
+  private listCacheVersion = '';
+  private readonly listCache = new Map<string, { items: DailyItem[]; total: number; nextOffset: number | null }>();
+
   constructor(private readonly db: DatabaseSync, private readonly now = () => new Date()) {
-    db.function('daily_local_day', { deterministic: true }, (at, zone) => dailyDate(new Date(String(at)), String(zone)));
+    db.function('daily_local_day', { deterministic: true }, (at, zone) => cachedDailyDate(new Date(String(at)), String(zone)));
   }
 
   list(view: DailyView, zone: string, offset: number, limit: number) {
     let today: string;
-    try { today = dailyDate(this.now(), zone); }
+    try { today = cachedDailyDate(this.now(), zone); }
     catch { throw new DailyError('时区无效。'); }
+    const version = databaseReadVersion(this.db);
+    if (version !== this.listCacheVersion) {
+      this.listCache.clear();
+      this.listCacheVersion = version;
+    }
+    const cacheKey = `${view}|${zone}|${today}|${offset}|${limit}`;
+    const cached = this.listCache.get(cacheKey);
+    if (cached) return cached;
     const args = view === 'done-today' ? [zone, today] : view === 'later' || view === 'today' ? [today] : [];
     const where = membership[view];
     const order = view === 'done' || view === 'done-today' ? 'completed_at DESC, id' : 'position, id';
     const total = Number(this.db.prepare(`SELECT count(*) AS total FROM app_daily_item WHERE ${where}`).get(...args)?.total);
     const items = this.db.prepare(`SELECT data FROM app_daily_item WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
       .all(...args, limit, offset).map(row => JSON.parse(String(row.data)) as DailyItem);
-    return { items, total, nextOffset: offset + items.length < total ? offset + items.length : null };
+    const result = { items, total, nextOffset: offset + items.length < total ? offset + items.length : null };
+    if (this.listCache.size >= 64) this.listCache.clear();
+    this.listCache.set(cacheKey, result);
+    return result;
   }
 
   require(id: string, revision: number): DailyItem {

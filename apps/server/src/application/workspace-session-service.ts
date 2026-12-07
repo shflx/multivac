@@ -36,7 +36,7 @@ import {
   type WorkspaceSessionListResponse,
 } from '@multivac/contracts';
 import { join, resolve } from 'node:path';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import type {
   SessionOrigin,
   SessionRecord,
@@ -116,6 +116,8 @@ export interface WorkspaceSessionServiceOptions {
   recentDays?: () => number;
   /** 由真实运行记录确认任务会话，兼容旧会话及任务删除后的历史。 */
   taskForSession?: (sessionId: string) => string | null;
+  /** 批量查询会话对应的任务 ID，避免会话列表和现场校验产生 N+1 查询。 */
+  tasksForSessions?: (sessionIds: readonly string[]) => Map<string, string>;
   /** 工作台变更事件：会话与现场变化后在这里发布，推给各窗口；未提供时不发布。 */
   events?: WorkbenchEventPublisher;
   now?: () => string;
@@ -186,10 +188,21 @@ export class WorkspaceSessionService {
   list(options: { includeArchived?: boolean; workspaceId?: string | null } = {}): WorkspaceSessionListResponse {
     const workspaceId = options.workspaceId === undefined ? this.workspaceId : options.workspaceId;
     if (workspaceId !== null) this.requireWorkspace(workspaceId);
+    const records = this.options.repository.list(workspaceId, 'work', { includeArchived: options.includeArchived ?? false });
+    if (this.options.tasksForSessions && records.length > 0) {
+      const taskMap = this.options.tasksForSessions(records.map(record => record.sessionId));
+      return {
+        workspaceId,
+        sessions: records.map(record => {
+          const session = publicSession(record);
+          const taskId = taskMap.get(record.sessionId);
+          return taskId ? { ...session, taskId } : session;
+        }),
+      };
+    }
     return {
       workspaceId,
-      sessions: this.options.repository.list(workspaceId, 'work', { includeArchived: options.includeArchived ?? false })
-        .map(record => this.publicSession(record)),
+      sessions: records.map(record => this.publicSession(record)),
     };
   }
 
@@ -560,8 +573,21 @@ export class WorkspaceSessionService {
 
   /** 工作区中未归档的会话，按会话列表的顺序（新建的在前）：空出的栏按这个顺序补位。 */
   private sceneMembers(workspaceId: string): string[] {
-    const members = this.options.repository.list(workspaceId === RECENT_WORKSPACE_ID ? null : workspaceId, 'work')
-      .filter(record => !this.options.taskForSession?.(record.sessionId));
+    if (workspaceId !== RECENT_WORKSPACE_ID && this.options.repository.activeWorkSessionIds) {
+      const ids = this.options.repository.activeWorkSessionIds(workspaceId);
+      if (this.options.tasksForSessions && ids.length > 0) {
+        const taskMap = this.options.tasksForSessions(ids);
+        return ids.filter(id => !taskMap.has(id)).reverse();
+      }
+      return ids.filter(id => !this.options.taskForSession?.(id)).reverse();
+    }
+    const raw = this.options.repository.list(workspaceId === RECENT_WORKSPACE_ID ? null : workspaceId, 'work');
+    const taskMap = this.options.tasksForSessions && raw.length > 0
+      ? this.options.tasksForSessions(raw.map(record => record.sessionId))
+      : undefined;
+    const members = taskMap
+      ? raw.filter(record => !taskMap.has(record.sessionId))
+      : raw.filter(record => !this.options.taskForSession?.(record.sessionId));
     if (workspaceId === RECENT_WORKSPACE_ID) return recentSessions(members, this.options.recentDays?.() ?? DEFAULT_RECENT_DAYS, Date.parse(this.now())).map(record => record.sessionId);
     return members.map(record => record.sessionId).reverse();
   }

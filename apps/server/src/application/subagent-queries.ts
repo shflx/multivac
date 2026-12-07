@@ -9,14 +9,20 @@ import { TaskServiceError } from '../modules/tasks/task-error.js';
 export class SubagentQueries {
   constructor(private readonly repository: SubagentRepository,
     private readonly bindings: AssistantSessionBindingRepository, private readonly adapter: CoordinatorAdapter,
-    private readonly parentTitle: (id: string) => string, private readonly usage: UsageRepository) {}
+    private readonly parentTitle: (id: string) => string, private readonly usage: UsageRepository,
+    private readonly parentTitles?: (ids: readonly string[]) => Map<string, string>) {}
   page(query: { parentSessionId?: string; taskId?: string; activeOnly?: boolean; offset: number; limit: number }): SubagentPage {
     const page = this.repository.listPage(query);
     const nextOffset = query.offset + query.limit < page.total ? query.offset + query.limit : null;
     if (!page.items.length) return { ...page, items: [], nextOffset };
     const totals = this.usage.subagentTotals(page.items.map(record => record.run.id));
+    const titles = this.parentTitles
+      ? this.parentTitles(page.items.map(record => record.run.parentSessionId))
+      : undefined;
     return { ...page, items: page.items.map(({ run }) => ({
-      ...run, totalTokens: totals.get(run.id) ?? null, parentTitle: this.parentTitle(run.parentSessionId),
+      ...run,
+      totalTokens: totals.get(run.id) ?? null,
+      parentTitle: titles ? (titles.get(run.parentSessionId) ?? run.parentSessionId) : this.parentTitle(run.parentSessionId),
     })), nextOffset };
   }
   process(id: string, offset: number, limit: number): SubagentProcessPage {

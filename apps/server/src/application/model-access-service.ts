@@ -18,7 +18,14 @@ export interface ModelAccessReadVersion {
 
 function environmentPresence(): string {
   // 只观察存在性，不读取/比较/散列环境凭据值；实际认证仍由 Pi 复核。
-  return JSON.stringify(Object.keys(process.env).filter((key) => Boolean(process.env[key]?.trim())).sort());
+  const keys = Object.keys(process.env).sort();
+  let signature = '';
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    const value = process.env[key];
+    if (value && value.trim()) signature += `${key}\0`;
+  }
+  return signature;
 }
 export interface ModelAccessServiceOptions {
   settings: ModelSettingsService;

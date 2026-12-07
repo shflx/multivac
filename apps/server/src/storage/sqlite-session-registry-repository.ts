@@ -4,7 +4,7 @@ import { runInTransaction } from './sqlite-transaction.js';
 import type { NewSessionRecord, SessionOrigin, SessionRecord, SessionRegistryRepository, SessionWorkspaceMove } from '../modules/sessions/session-registry.js';
 import type { CoordinatorModelConfig, WorkingDirectory, WorkspaceSessionKind } from '@multivac/contracts';
 import { COORDINATOR_THINKING_LEVELS, ModelContextWindowSchema, FileQuoteSourceSchema, WorkingDirectorySchema, normalizeSessionProgressHint } from '@multivac/contracts';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { Type } from 'typebox';
 
 interface SessionRow {
@@ -179,6 +179,37 @@ export class SqliteSessionRegistryRepository implements SessionRegistryRepositor
     return new Map(rows.map(row => [row.session_id, { title: this.protectedTitle(row) ?? row.title, archivedAt: row.archived_at }]));
   }
 
+  /** 轻量读取单个会话标题（不联表查事件投影），用于用量统计与子智能体父会话名称解析。 */
+  title(sessionId: string): string | undefined {
+    const row = this.database.prepare(`SELECT r.session_id, r.title, nd.note_id AS host_note_id
+      FROM assistant_session_registry r LEFT JOIN app_note_discussion nd ON nd.session_id = r.session_id
+      WHERE r.session_id = ?`).get(sessionId) as unknown as Pick<SessionRow, 'session_id' | 'title' | 'host_note_id'> | undefined;
+    if (!row) return undefined;
+    return this.protectedTitle(row) ?? row.title;
+  }
+
+  /** 批量轻量读取会话标题与所属工作区，避免在分页列表中逐条执行完整 SESSION_SELECT。 */
+  summaryBatch(sessionIds: readonly string[]): Map<string, { title: string; workspaceId: string }> {
+    if (!sessionIds.length) return new Map();
+    const unique = [...new Set(sessionIds)];
+    const rows = this.database.prepare(`SELECT r.session_id, r.title, r.workspace_id, nd.note_id AS host_note_id
+      FROM assistant_session_registry r LEFT JOIN app_note_discussion nd ON nd.session_id = r.session_id
+      WHERE r.session_id IN (${unique.map(() => '?').join(',')})`).all(...unique) as unknown as Array<Pick<SessionRow, 'session_id' | 'title' | 'workspace_id' | 'host_note_id'>>;
+    return new Map(rows.map(row => [row.session_id, { title: this.protectedTitle(row) ?? row.title, workspaceId: row.workspace_id }]));
+  }
+
+  /** 仅查询指定工作区下未归档的普通工作会话 ID，走 workspace 联合索引。 */
+  activeWorkSessionIds(workspaceId: string): string[] {
+    const rows = this.database.prepare(`SELECT r.session_id
+      FROM assistant_session_registry r
+      LEFT JOIN reading_discussion d ON d.session_id = r.session_id
+      LEFT JOIN app_note_discussion nd ON nd.session_id = r.session_id
+      WHERE r.workspace_id = ? AND r.kind = 'work' AND r.archived_at IS NULL
+        AND d.session_id IS NULL AND nd.session_id IS NULL
+      ORDER BY r.created_at, r.rowid, r.session_id`).all(workspaceId) as unknown as Array<{ session_id: string }>;
+    return rows.map(row => row.session_id);
+  }
+
   private protectedTitle(row: Pick<SessionRow, 'host_note_id' | 'session_id' | 'title'>): string | undefined {
     const codec = noteCodecFor(this.database);
     if (!row.host_note_id || !codec?.state(row.host_note_id)) return undefined;
@@ -192,13 +223,21 @@ export class SqliteSessionRegistryRepository implements SessionRegistryRepositor
     return sessionFromRow(title === undefined ? row : { ...row, title, host_note_title: '加密笔记', origin_json: null });
   }
 
-  /** workspaceId 为 null 时跨全部工作区列出。 */
+  /** workspaceId 为 null 时跨全部工作区列出；按条件生成直接谓词使联合索引生效。 */
   list(workspaceId: string | null, kind: WorkspaceSessionKind, { includeArchived = false }: { includeArchived?: boolean } = {}): SessionRecord[] {
+    const clauses: string[] = ['r.kind = ?', 'd.session_id IS NULL', 'nd.session_id IS NULL'];
+    const args: Array<string> = [kind];
+    if (workspaceId !== null) {
+      clauses.unshift('r.workspace_id = ?');
+      args.unshift(workspaceId);
+    }
+    if (!includeArchived) {
+      clauses.push('r.archived_at IS NULL');
+    }
     const rows = this.database.prepare(`${SESSION_SELECT}
-      WHERE (? IS NULL OR r.workspace_id = ?) AND r.kind = ? AND (? = 1 OR r.archived_at IS NULL)
-        AND d.session_id IS NULL AND nd.session_id IS NULL
-      ORDER BY r.created_at, r.session_id
-    `).all(workspaceId, workspaceId, kind, includeArchived ? 1 : 0) as unknown as SessionRow[];
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY r.created_at, r.rowid, r.session_id
+    `).all(...args) as unknown as SessionRow[];
     return rows.map(row => this.decodeSession(row));
   }
 

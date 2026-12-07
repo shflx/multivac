@@ -1,6 +1,7 @@
 import type { ImageService } from './image-service.js';
 import type {
   AssistantApiErrorCode,
+  AssistantMessageView,
   AssistantPageState,
   AssistantPageStatePut,
   AssistantSessionPageResponse,
@@ -84,6 +85,7 @@ export interface AssistantSessionServiceOptions {
 /** 编排单个会话的绑定恢复、只读分页和页面现场。 */
 export class AssistantSessionService {
   private fileSourceRoot: string | null = null;
+  private lastCapturedBranchKey: string | null = null;
 
   seedFileSources(): void {
     if (!this.options.fileSources) return;
@@ -94,21 +96,27 @@ export class AssistantSessionService {
     this.options.fileSources.seed(this.assistantSessionId, snapshot.value.messages);
   }
 
-  captureFileSources(): void {
+  captureFileSources(existingSnapshot?: { runtimeSessionId: string; leafEntryId: string | null; messages: readonly AssistantMessageView[] }): void {
     if (!this.options.fileSources || !this.fileSourceRoot) return;
-    const snapshot = this.options.adapter.readActiveBranch(this.assistantSessionId);
-    if (snapshot.ok) {
-      this.options.fileSources.capture(this.assistantSessionId, this.fileSourceRoot, snapshot.value.messages);
-      for (const message of snapshot.value.messages.slice(-20)) {
-        const projected = this.options.fileSources.project(this.assistantSessionId, message);
-        if (projected.imageIds?.length || projected.fileReferences?.some(reference => reference.kind === 'image')) void this.options.images?.projectMessage(this.assistantSessionId, projected, () => this.options.adapter.readImageContents(this.assistantSessionId, message.runtimeEntryId)).catch(() => {});
-      }
+    const value = existingSnapshot ?? (() => {
+      const snapshot = this.options.adapter.readActiveBranch(this.assistantSessionId);
+      return snapshot.ok ? snapshot.value : undefined;
+    })();
+    if (!value) return;
+    const branchKey = `${this.fileSourceRoot}|${value.runtimeSessionId}|${value.leafEntryId ?? ''}|${value.messages.length}`;
+    if (branchKey === this.lastCapturedBranchKey) return;
+    this.options.fileSources.capture(this.assistantSessionId, this.fileSourceRoot, value.messages);
+    for (const message of value.messages.slice(-20)) {
+      const projected = this.options.fileSources.project(this.assistantSessionId, message);
+      if (projected.imageIds?.length || projected.fileReferences?.some(reference => reference.kind === 'image')) void this.options.images?.projectMessage(this.assistantSessionId, projected, () => this.options.adapter.readImageContents(this.assistantSessionId, message.runtimeEntryId)).catch(() => {});
     }
+    this.lastCapturedBranchKey = branchKey;
   }
   private readonly assistantSessionId: string;
   private readonly now: () => string;
   private initialization: Promise<CoordinatorSessionBinding> | undefined;
   private closed = false;
+  private sessionPageCache: { key: string; response: AssistantSessionPageResponse } | undefined;
 
   constructor(private readonly options: AssistantSessionServiceOptions) {
     this.assistantSessionId = options.assistantSessionId ?? GLOBAL_ASSISTANT_SESSION_ID;
@@ -161,21 +169,33 @@ export class AssistantSessionService {
       );
     }
 
-    this.captureFileSources();
+    this.captureFileSources(snapshot.value);
     const messages = snapshot.value.messages;
+    const eventRepoWithVersion = this.options.eventRepository as (AssistantEventRepository & { readVersion?: (sessionId: string) => string | undefined }) | undefined;
+    const dbVersion = eventRepoWithVersion?.readVersion?.(this.assistantSessionId);
+    const lastMessage = messages.at(-1);
+    const pageCacheKey = dbVersion !== undefined
+      ? `${dbVersion}|${binding.runtimeSessionId}|${snapshot.value.leafEntryId ?? ''}|${messages.length}|${lastMessage?.runtimeEntryId ?? ''}|${lastMessage?.text.length ?? 0}|${query.before ?? ''}|${query.limit ?? ''}`
+      : undefined;
+    if (pageCacheKey !== undefined && this.sessionPageCache?.key === pageCacheKey) {
+      return this.sessionPageCache.response;
+    }
     const streaming = new Map<string, AssistantStreamingMessageView>();
-    const completed = new Set(messages.map((message) => message.runtimeMessageId));
-    for (const event of this.options.eventRepository?.streamingEvents?.(this.assistantSessionId) ?? []) {
-      if (event.type !== 'assistant.message.delta' || event.data.runtimeSessionId !== binding.runtimeSessionId ||
-          completed.has(event.data.messageId)) continue;
-      const id = event.data.messageId;
-      const previous = streaming.get(id);
-      streaming.set(id, {
-        runtimeSessionId: binding.runtimeSessionId, messageId: id,
-        text: (previous?.text ?? '') + event.data.delta,
-        createdAt: previous?.createdAt ?? event.occurredAt,
-        commandId: previous?.commandId ?? event.commandId,
-      });
+    const streamingEvents = this.options.eventRepository?.streamingEvents?.(this.assistantSessionId) ?? [];
+    if (streamingEvents.length > 0) {
+      const completed = new Set(messages.map((message) => message.runtimeMessageId));
+      for (const event of streamingEvents) {
+        if (event.type !== 'assistant.message.delta' || event.data.runtimeSessionId !== binding.runtimeSessionId ||
+            completed.has(event.data.messageId)) continue;
+        const id = event.data.messageId;
+        const previous = streaming.get(id);
+        streaming.set(id, {
+          runtimeSessionId: binding.runtimeSessionId, messageId: id,
+          text: (previous?.text ?? '') + event.data.delta,
+          createdAt: previous?.createdAt ?? event.occurredAt,
+          commandId: previous?.commandId ?? event.commandId,
+        });
+      }
     }
     const end = query.before === undefined
       ? messages.length
@@ -186,7 +206,8 @@ export class AssistantSessionService {
     const limit = query.limit ?? ASSISTANT_SESSION_DEFAULT_LIMIT;
     const start = Math.max(0, end - limit);
     // 文件来源只投影本页消息：逐条读取来源记录，不能随整条历史增长。
-    const page = await Promise.all(messages.slice(start, end).map(message => this.options.fileSources?.project(this.assistantSessionId, message) ?? message).map(message => this.options.images?.projectMessage(this.assistantSessionId, message, () => this.options.adapter.readImageContents(this.assistantSessionId, message.runtimeEntryId)) ?? message));
+    const slice = messages.slice(start, end);
+    const page = slice.length === 0 ? [] : await Promise.all(slice.map(message => this.options.fileSources?.project(this.assistantSessionId, message) ?? message).map(message => this.options.images?.projectMessage(this.assistantSessionId, message, () => this.options.adapter.readImageContents(this.assistantSessionId, message.runtimeEntryId)) ?? message));
     for (const message of page) if (message.attachments && this.options.attachments) message.attachments = this.options.attachments.projectMessageAttachments(this.assistantSessionId, message.attachments);
     // 工具执行记录由已落库的事件投影派生；快照只带摘要，与正文同一事件循环窗口读取。
     const toolExecutions = (this.options.eventRepository?.toolExecutionProjections?.(
@@ -203,7 +224,7 @@ export class AssistantSessionService {
       commandAnchors.filter((anchor) => pageEntryIds.has(anchor.runtimeEntryId)).map((anchor) => anchor.commandId),
     ) ?? [];
 
-    return {
+    const response: AssistantSessionPageResponse = {
       assistantSessionId: this.assistantSessionId,
       runtimeSessionId: binding.runtimeSessionId,
       messages: page,
@@ -216,6 +237,10 @@ export class AssistantSessionService {
       runTraces,
       commandAnchors,
     };
+    if (pageCacheKey !== undefined && eventRepoWithVersion?.readVersion?.(this.assistantSessionId) === dbVersion) {
+      this.sessionPageCache = { key: pageCacheKey, response };
+    }
+    return response;
   }
 
   /** 按 cursor 向前分页读取工具执行摘要。 */

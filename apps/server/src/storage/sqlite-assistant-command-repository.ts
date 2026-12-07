@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { SqliteTaskAttachmentRepository } from './sqlite-task-attachment-repository.js';
 import { type CommandRow, commandFromRow, appendEventRow, readCommand, requireCommand } from './sqlite-assistant-event-rows.js';
 import { runInTransaction } from './sqlite-transaction.js';
+import { databaseReadVersion } from './sqlite-statement-cache.js';
 import type { AssistantCommandTerminalOutcome } from '@multivac/contracts';
 import { assistantExecutionError } from '@multivac/contracts';
 import type {
@@ -18,6 +19,9 @@ import type {
  * 表结构与迁移由 SqliteAssistantStore 维护。
  */
 export class SqliteAssistantCommandRepository implements AssistantCommandRepository {
+  private anchorsCacheVersion = '';
+  private readonly anchorsCache = new Map<string, AssistantCommandAnchor[]>();
+
   constructor(private readonly database: DatabaseSync, private readonly now: () => string) {}
 
   get(commandId: string): StoredAssistantCommandReceipt | undefined {
@@ -35,15 +39,25 @@ export class SqliteAssistantCommandRepository implements AssistantCommandReposit
 
   /** 只返回带 Pi entry 锚点的命令，按创建顺序；供前端把工具记录放回所属 Turn。 */
   listCommandAnchors(assistantSessionId: string): AssistantCommandAnchor[] {
+    const version = databaseReadVersion(this.database);
+    if (version !== this.anchorsCacheVersion) {
+      this.anchorsCache.clear();
+      this.anchorsCacheVersion = version;
+    }
+    const cached = this.anchorsCache.get(assistantSessionId);
+    if (cached) return cached;
     const rows = this.database.prepare(`
       SELECT r.command_id, r.agent_execution_json, COALESCE(r.runtime_entry_id, a.user_runtime_entry_id) AS runtime_entry_id
       FROM assistant_command_receipt r LEFT JOIN assistant_prompt_anchor a ON a.command_id = r.command_id
       WHERE r.assistant_id = ? AND COALESCE(r.runtime_entry_id, a.user_runtime_entry_id) IS NOT NULL
       ORDER BY r.created_at, r.command_id
     `).all(assistantSessionId) as unknown as { command_id: string; runtime_entry_id: string; agent_execution_json: string | null }[];
-    return rows.map((row) => ({ commandId: row.command_id, runtimeEntryId: row.runtime_entry_id,
+    const result = rows.map((row) => ({ commandId: row.command_id, runtimeEntryId: row.runtime_entry_id,
       ...(row.agent_execution_json ? { executor: JSON.parse(row.agent_execution_json).executor } : {}),
     }));
+    if (this.anchorsCache.size >= 64) this.anchorsCache.clear();
+    this.anchorsCache.set(assistantSessionId, result);
+    return result;
   }
 
   preparePromptAnchor(commandId: string, baselineRuntimeEntryId: string | null): void {
