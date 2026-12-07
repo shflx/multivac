@@ -123,6 +123,23 @@ test('麦克风权限被拒绝时禁用按钮并提示', async ({ page }) => {
   await expect(page.getByRole('button', { name: /请在浏览器设置中允许访问麦克风/u })).toBeDisabled();
 });
 
+test('转写失败时显示服务端说明并保留草稿', async ({ page }) => {
+  await useSyntheticMic(page);
+  await page.route('**/api/speech/status', route => route.fulfill({ json: { available: true, maxSeconds: 180, maxBytes: 6 * 1024 * 1024 } }));
+  await page.route('**/api/speech/transcriptions', route => route.fulfill({
+    status: 502, json: { error: { code: 'SPEECH_PROVIDER_ERROR', message: '语音转写失败，请稍后再试。' } },
+  }));
+  await page.goto('/');
+  const draft = page.getByLabel('Multivac 草稿');
+  await draft.fill('原稿');
+  await page.getByRole('button', { name: '开始录音', exact: true }).click();
+  const stop = page.getByRole('button', { name: '停止录音并转写' });
+  await expect(stop).toContainText('0:01');
+  await stop.click();
+  await expect(page.getByRole('alert')).toHaveText('语音转写失败，请稍后再试。');
+  await expect(draft).toHaveValue('原稿');
+});
+
 
 test('语音设置保存后即时可用，界面只显示密钥状态', async ({ page, request }) => {
   const url = `${fakeApiRoot}/api/speech-settings`;
