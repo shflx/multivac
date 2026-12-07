@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { HumanRequestSchema, type HumanRequest, type HumanRequestQuery, type HumanRequestList } from '@multivac/contracts';
 import type { HumanRequestRepository } from '../modules/tasks/human-request.js';
 export const HUMAN_REQUEST_MIGRATION = `
@@ -17,6 +17,13 @@ export class SqliteHumanRequestRepository implements HumanRequestRepository {
   list(taskId?: string): HumanRequest[] {
     const rows = taskId === undefined ? this.database.prepare("SELECT record_json FROM task_human_request ORDER BY (status='pending') DESC, rowid DESC").all() : this.database.prepare("SELECT record_json FROM task_human_request WHERE task_id=? ORDER BY (status='pending') DESC, rowid DESC").all(taskId);
     return rows.map(fromRow);
+  }
+  listPending(): HumanRequest[] {
+    return this.database.prepare("SELECT record_json FROM task_human_request WHERE status='pending' ORDER BY rowid DESC").all().map(fromRow);
+  }
+  findByAuthorizationId(authorizationRequestId: string): HumanRequest | null {
+    const row = this.database.prepare("SELECT record_json FROM task_human_request WHERE json_extract(record_json, '$.authorizationRequestId')=? LIMIT 1").get(authorizationRequestId);
+    return row ? fromRow(row) : null;
   }
   page(query: HumanRequestQuery): HumanRequestList {
     const clauses: string[] = [];

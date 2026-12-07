@@ -10,6 +10,7 @@ export class ScheduleInputService {
   private readonly waits = new Map<string, { resolve: (value: ScheduleInputRequest) => void; reject: (error: Error) => void }>();
   constructor(private readonly repository: ScheduleInputRepository, private readonly schedules: ScheduleRepository, private readonly changed: (id: string) => void) {}
   all() { return this.repository.all(); }
+  get(id: string) { return this.repository.get(id); }
   recover(): void { for (const item of this.all()) if (item.status === 'pending') this.invalidate(item, '服务重启，旧等待已失效。'); }
   cancel(sessionId: string): void { for (const item of this.all()) if (item.sessionId === sessionId && item.status === 'pending') this.invalidate(item, '本次执行已停止。'); }
   async ask(sessionId: string, commandId: string, question: string, signal: AbortSignal): Promise<ScheduleInputRequest> {

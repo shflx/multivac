@@ -51,6 +51,7 @@ export interface ToolAuthorizationGrantQuery {
 export interface ToolAuthorizationRepository {
   get(requestId: string): ToolAuthorizationRequest | undefined;
   all?(): ToolAuthorizationRequest[];
+  listPending?(): ToolAuthorizationRequest[];
   /** 会话中某次工具调用最近的一条请求。 */
   findByToolCall(sessionId: string, toolCallId: string): ToolAuthorizationRequest | undefined;
   /** 会话的全部请求（含历史），按创建顺序。 */

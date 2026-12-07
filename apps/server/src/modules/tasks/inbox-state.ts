@@ -5,5 +5,6 @@ export interface InboxStateRepository {
   /** 命令身份永久绑定输入；实际决定与副作用仍由原服务按请求身份互斥。 */
   claimCommand(commandId: string, fingerprint: string): void;
   get(id: string): InboxState;
+  getMany?(ids: readonly string[]): Map<string, InboxState>;
   update(id: string, input: UpdateInboxState): InboxState;
 }

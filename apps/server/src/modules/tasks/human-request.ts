@@ -2,6 +2,8 @@ import type { HumanRequest, HumanRequestList, HumanRequestQuery } from '@multiva
 export interface HumanRequestRepository {
   get(id: string): HumanRequest | null;
   list(taskId?: string): HumanRequest[];
+  listPending?(): HumanRequest[];
+  findByAuthorizationId?(authorizationRequestId: string): HumanRequest | null;
   page(query: HumanRequestQuery): HumanRequestList;
   save(request: HumanRequest): void;
 }

@@ -1,6 +1,6 @@
 import { satisfiesTaskDependency } from '@multivac/contracts';
 import { createHash, randomUUID } from 'node:crypto';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../modules/validation.js';
 import { ClarificationScopeSchema, type ClarificationScope, CompleteTaskSchema, type CompleteTask, DecideHumanRequestSchema, HumanRequestQuerySchema, UNKNOWN_CHANGE_ORIGIN, type DecideHumanRequest, type HumanRequest, type HumanRequestQuery, type HumanRequestList, type Task, type TaskReviewItem, type WorkbenchChangeOrigin } from '@multivac/contracts';
 import type { HumanRequestRepository } from '../modules/tasks/human-request.js';
 import { humanResumeBoundary } from '../modules/tasks/human-resume.js';
@@ -79,19 +79,48 @@ export class HumanRequestService {
     if (requests.some(request => request.kind === 'recovery' && request.runId === task.currentRunId && request.status === 'answered' && request.decision === 'stop')) return;
     this.create(task.taskId, 'recovery', '如何处理上次未确认的执行？请先核对停止与副作用结果。', `recovery:${task.currentRunId ?? task.taskId}:${task.revision}`);
   }
-  list(taskId?: string): HumanRequest[] { return this.options.requests.list(taskId).map((request) => this.get(request.requestId)); }
+  private enrich(request: HumanRequest): HumanRequest {
+    const run = request.runId ? this.options.runs.get(request.runId) : null;
+    const pendingTools = (run?.pendingToolIds.length ?? 0) + (run?.nativePendingIds?.length ?? 0);
+    return {
+      ...request,
+      stopConfirmed: request.runId ? run?.stopConfirmed ?? false : true,
+      ...(request.kind === 'recovery' ? {
+        recovery: {
+          canResume: Boolean(run?.stopConfirmed && pendingTools === 0 && !this.options.tasks.pendingExternalOperation(request.taskId)),
+          reason: run?.reason ?? '没有可核对的原执行记录。',
+          checkpoint: run?.runtimeEntryId ?? null,
+          pendingTools,
+          directory: run?.directory?.path ?? null,
+        },
+      } : {}),
+    };
+  }
+  list(taskId?: string): HumanRequest[] { return this.options.requests.list(taskId).map((request) => this.enrich(request)); }
+  listPending(): HumanRequest[] {
+    const rows = this.options.requests.listPending ? this.options.requests.listPending() : this.options.requests.list().filter(r => r.status === 'pending');
+    return rows.map((request) => this.enrich(request));
+  }
+  findByAuthorizationId(authorizationRequestId: string): HumanRequest | null {
+    const row = this.options.requests.findByAuthorizationId
+      ? this.options.requests.findByAuthorizationId(authorizationRequestId)
+      : this.options.requests.list().find(r => r.authorizationRequestId === authorizationRequestId) ?? null;
+    return row ? this.enrich(row) : null;
+  }
+  find(id: string): HumanRequest | null {
+    const request = this.options.requests.get(id);
+    return request ? this.enrich(request) : null;
+  }
   page(query: HumanRequestQuery = {}): HumanRequestList {
     if (!Check(HumanRequestQuerySchema, query)) throw new TaskServiceError('INVALID_REQUEST', '人工请求查询条件无效。');
     if (query.taskId) this.options.tasks.get(query.taskId);
     const page = this.options.requests.page(query);
-    return { ...page, requests: page.requests.map((request) => this.get(request.requestId)) };
+    return { ...page, requests: page.requests.map((request) => this.enrich(request)) };
   }
   get(id: string): HumanRequest {
     const request = this.options.requests.get(id);
     if (!request) throw new TaskServiceError('NOT_FOUND', '人工请求不存在。');
-    const run = request.runId ? this.options.runs.get(request.runId) : null;
-    const pendingTools = (run?.pendingToolIds.length ?? 0) + (run?.nativePendingIds?.length ?? 0);
-    return { ...request, stopConfirmed: request.runId ? run?.stopConfirmed ?? false : true, ...(request.kind === 'recovery' ? { recovery: { canResume: Boolean(run?.stopConfirmed && pendingTools === 0 && !this.options.tasks.pendingExternalOperation(request.taskId)), reason: run?.reason ?? '没有可核对的原执行记录。', checkpoint: run?.runtimeEntryId ?? null, pendingTools, directory: run?.directory?.path ?? null } } : {}) };
+    return this.enrich(request);
   }
   pending(taskId: string, except?: string): boolean { return this.options.tasks.pendingRequest(taskId, except); }
 

@@ -214,6 +214,16 @@ export class ToolAuthorizationService {
     return this.options.repository.all();
   }
 
+  /** 当前所有待授权请求；走 pending 部分索引避免扫描历史。 */
+  pending(): ToolAuthorizationRequest[] {
+    if (this.options.repository.listPending) return this.options.repository.listPending();
+    return this.all().filter(request => request.status === 'pending');
+  }
+
+  get(requestId: string): ToolAuthorizationRequest | undefined {
+    return this.options.repository.get(requestId);
+  }
+
   list(sessionId: string): ToolAuthorizationRequest[] {
     return this.options.repository.listBySession(sessionId);
   }

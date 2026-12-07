@@ -188,6 +188,7 @@ import { FileModelSettingsStore } from '../storage/file-model-settings-store.js'
 import { FileModelSelectionRecoveryRepository } from '../storage/file-model-selection-recovery-store.js';
 import { SqliteAssistantStore } from '../storage/sqlite-assistant-store.js';
 import { createMultivacHttpServer } from './server.js';
+import { ReadResponseCache } from '../adapters/http/read-response-cache.js';
 import { LocalEntryPolicy, localEntries } from '../adapters/http/local-entry-policy.js';
 import { SessionFilesService } from '../application/session-files-service.js';
 import { MessageFileSources } from '../application/message-file-sources.js';
@@ -1020,6 +1021,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     tempRetentionDays: () => preferencesService.tempRetentionDays(),
     recentDays: () => preferencesService.get().recentDays ?? DEFAULT_RECENT_DAYS,
     taskForSession: (id) => store.taskRuns.bySession(id)?.taskId ?? null,
+    tasksForSessions: (ids) => store.taskRuns.taskIdsBySessions(ids),
     events: workbenchEvents,
     readSessionModel: (record) => sessionRuntimes.acquire(record).selection.snapshotForChild(),
     readSessionHistory: async (record) => {
@@ -1473,6 +1475,28 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const title = task?.title ?? (taskId ? '来源任务' : sessionId === GLOBAL_ASSISTANT_SESSION_ID ? '全局 Multivac' : session?.title ?? '工作会话');
     return `${project} / ${title}`;
   };
+  const describeInboxSources = (sources: readonly { taskId: string | null; sessionId: string | null }[]): string[] => {
+    const taskIds = sources.flatMap(source => source.taskId ? [source.taskId] : []);
+    const sessionIds = sources.flatMap(source => source.sessionId ? [source.sessionId] : []);
+    const taskMap = store.tasks.labelsWithProject(taskIds);
+    const sessionMap = store.sessions.summaryBatch(sessionIds);
+    const workspaceIds = [...new Set([...sessionMap.values()].map(session => session.workspaceId))];
+    const workspaceProjects = store.workspaces.projectIdsByWorkspace(workspaceIds);
+    const projectIds: string[] = [];
+    for (const task of taskMap.values()) if (task.projectId) projectIds.push(task.projectId);
+    for (const projectId of workspaceProjects.values()) if (projectId) projectIds.push(projectId);
+    const projectNames = store.projects.names(projectIds);
+    return sources.map(({ taskId, sessionId }) => {
+      const task = taskId ? taskMap.get(taskId) : undefined;
+      const session = sessionId ? sessionMap.get(sessionId) : undefined;
+      const hasWorkspace = session ? workspaceProjects.has(session.workspaceId) : false;
+      const workspaceProjectId = session ? workspaceProjects.get(session.workspaceId) ?? null : null;
+      const projectId = task ? task.projectId : workspaceProjectId;
+      const project = (projectId ? projectNames.get(projectId) ?? null : null) ?? (task?.projectId ? '来源项目' : session && !hasWorkspace ? '来源工作区' : '日常');
+      const title = task?.title ?? (taskId ? '来源任务' : sessionId === GLOBAL_ASSISTANT_SESSION_ID ? '全局 Multivac' : session?.title ?? '工作会话');
+      return `${project} / ${title}`;
+    });
+  };
   const scheduleChanged = (id: string) => workbenchEvents.publish({ type: 'schedules.changed', id, origin: UNKNOWN_CHANGE_ORIGIN });
   const scheduleInputRepository = new SqliteScheduleInputs(store.schedules.db);
   const scheduleInputs = new ScheduleInputService(scheduleInputRepository, store.schedules, id => {
@@ -1481,7 +1505,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     if (input) scheduleChanged(input.scheduleId);
   });
   scheduleInputs.recover();
-  const inbox = new InboxService(humanRequests, toolAuthorization, store.inbox, workbenchEvents, gitPublish, store.reminders, mcp.authorizations, describeInboxSource, scheduleInputs);
+  const inbox = new InboxService(humanRequests, toolAuthorization, store.inbox, workbenchEvents, gitPublish, store.reminders, mcp.authorizations, describeInboxSource, scheduleInputs, describeInboxSources);
   const scheduleNotifications = new SqliteScheduleNotifications(store.schedules.db, store.schedules);
   scheduleNotifications.migrate();
   const schedules = new ScheduleService(store.schedules, () => new Date(), scheduleChanged, draft => {
@@ -1551,7 +1575,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const notification = scheduleNotifications.deliver(occurrence, new Date().toISOString(), `${occurrence.snapshot.name} · 待恢复核对\n${occurrence.reason}`);
     workbenchEvents.publish({ type: 'inbox.changed', id: notification.id, origin: UNKNOWN_CHANGE_ORIGIN });
   }
-  const usageStatistics = new UsageStatisticsService(usage, id => id === GLOBAL_ASSISTANT_SESSION_ID ? 'Multivac' : store.sessions.get(id)?.title);
+  const usageStatistics = new UsageStatisticsService(usage, id => id === GLOBAL_ASSISTANT_SESSION_ID ? 'Multivac' : store.sessions.title(id));
   const skills: SkillService = new SkillService(store.skills, new SkillPackages(join(paths.dataDir, 'skills'),parseSkillFrontmatter), workbenchEvents, id => projectService.getProject(id), {
     context: id => {
       const record = workspaceSessionService.resolve(id);
@@ -1591,7 +1615,14 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       })
     : undefined;
   const notificationChannels = new NotificationChannelManagementService(store.notificationChannels, wechatNotifications);
-  const subagentQueries = new SubagentQueries(store.subagents, store.bindings, adapter, id => store.sessions.get(id)?.title ?? id, store.usage);
+  const subagentQueries = new SubagentQueries(
+    store.subagents,
+    store.bindings,
+    adapter,
+    id => store.sessions.title(id) ?? id,
+    store.usage,
+    ids => new Map([...store.sessions.summaryBatch(ids)].map(([id, info]) => [id, info.title])),
+  );
   const dailySessions = new DailySessionLifecycle(store.daily, workspaceSessionService, id =>
     !workspaceSessionService.isRunning(id) && !images.hasPendingUploads(id) && !subagents.occupies(id)
     && !managedProcesses.hasUnfinished({ sessionId: id }) && webAccess.stopped(id) && mcp.stopped(id)
@@ -1673,6 +1704,11 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       preferences: preferencesService,
       tempDirectoryUsage: () => tempDirectoryCleaner.usage(),
     },
+    readCache: new ReadResponseCache({
+      readVersion: () => store.readVersion(),
+      hasProtectedNotes: () => store.noteCodec.hasProtectedNotes(),
+      hasExpiringInbox: () => mcp.authorizations.all().some(request => request.status === 'pending'),
+    }),
     ...(testRequestHandler ? { testRequestHandler } : {}),
   });
 

@@ -122,6 +122,10 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
     return (this.database.prepare('SELECT * FROM tool_authorization_request ORDER BY created_at,request_id').all() as unknown as ToolAuthorizationRow[]).map(toolAuthorizationFromRow);
   }
 
+  listPending(): ToolAuthorizationRequest[] {
+    return (this.database.prepare("SELECT * FROM tool_authorization_request WHERE status = 'pending' ORDER BY created_at,request_id").all() as unknown as ToolAuthorizationRow[]).map(toolAuthorizationFromRow);
+  }
+
   findByToolCall(sessionId: string, toolCallId: string): ToolAuthorizationRequest | undefined {
     const row = this.database.prepare(`
       SELECT * FROM tool_authorization_request WHERE assistant_id = ? AND tool_call_id = ?

@@ -29,6 +29,22 @@ export class SqliteInboxRepository implements ExternalOperationRepository, Inbox
     const row = this.db.prepare('SELECT revision,seen,draft FROM inbox_state WHERE request_id=?').get(id) as { revision: number; seen: number; draft: string } | undefined;
     return row ? { ...row, seen: Boolean(row.seen) } : { revision: 0, seen: false, draft: '' };
   }
+  getMany(ids: readonly string[]): Map<string, InboxState> {
+    const map = new Map<string, InboxState>();
+    if (!ids.length) return map;
+    const unique = [...new Set(ids)];
+    // 分批查询避免超出 SQLite 绑定参数上限。
+    for (let offset = 0; offset < unique.length; offset += 400) {
+      const slice = unique.slice(offset, offset + 400);
+      const rows = this.db.prepare(
+        `SELECT request_id,revision,seen,draft FROM inbox_state WHERE request_id IN (${slice.map(() => '?').join(',')})`,
+      ).all(...slice) as Array<{ request_id: string; revision: number; seen: number; draft: string }>;
+      for (const row of rows) {
+        map.set(row.request_id, { revision: row.revision, seen: Boolean(row.seen), draft: row.draft });
+      }
+    }
+    return map;
+  }
   update(id: string, input: UpdateInboxState): InboxState {
     const current = this.get(id);
     if (input.revision !== current.revision) throw new TaskServiceError('TASK_CONFLICT', '另一窗口修改了草稿，请保留当前输入并重新核对。');
