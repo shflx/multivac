@@ -33,17 +33,20 @@ export class NoteHttpAccess {
   private deleted(noteId: string): boolean {
     return !!this.codec.database.prepare("SELECT id FROM app_note WHERE id=? AND json_extract(record_json,'$.deleted')=1").get(noteId);
   }
-  async run(request: IncomingMessage, response: ServerResponse, operation: () => Promise<void>): Promise<void> {
-    const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+  async run(request: IncomingMessage, response: ServerResponse, operation: () => Promise<void>, pathname?: string): Promise<void> {
+    const path = pathname ?? new URL(request.url ?? '/', 'http://localhost').pathname;
     if (path === '/api/events') return this.codec.runMany(this.grants(request), operation);
+    // 只有笔记与会话路径需要绑定单篇笔记上下文或检查删除/加密状态，其余接口跳过 AsyncLocalStorage 开销。
+    if (!path.startsWith('/api/notes/') && !path.startsWith('/api/sessions/')) return operation();
     const noteId = this.noteId(path);
-    if (noteId && this.deleted(noteId) && !(request.method === 'DELETE' && /^\/api\/notes\/[^/]+$/u.test(path))) throw new NotesError('笔记已删除。', 404);
+    if (!noteId) return operation();
+    if (this.deleted(noteId) && !(request.method === 'DELETE' && /^\/api\/notes\/[^/]+$/u.test(path))) throw new NotesError('笔记已删除。', 404);
     const securityPath = /^\/api\/notes\/[^/]+\/(?:unlock|lock|activity|access|protection)$/u.test(path);
-    return this.codec.run(noteId ? noteRequestAccess(request) : undefined, async () => {
-      if (noteId && !securityPath) this.codec.assert(noteId);
+    return this.codec.run(noteRequestAccess(request), async () => {
+      if (!securityPath) this.codec.assert(noteId);
       const writeHead = response.writeHead;
       // 异步操作返回前重查当前状态，不能把早先算好的明文交给已失效的窗口。
-      if (noteId && !securityPath) response.writeHead = function (this: ServerResponse, ...args: Parameters<ServerResponse['writeHead']>) {
+      if (!securityPath) response.writeHead = function (this: ServerResponse, ...args: Parameters<ServerResponse['writeHead']>) {
         response.writeHead = writeHead;
         if (Number(args[0]) < 400) {
           if (thisAccess.deleted(noteId) && request.method !== 'DELETE') throw new NotesError('笔记已删除。', 404);

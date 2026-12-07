@@ -64,7 +64,9 @@ function cookieCredential(request: IncomingMessage, cookieName: string): string 
   return /^[A-Za-z0-9_-]{43}$/u.test(value) ? value : null;
 }
 function hasRemoteCookie(request: IncomingMessage, cookieName: string): boolean {
-  return (request.headers.cookie ?? '').split(';').some(entry => entry.trim().startsWith(`${cookieName}=`));
+  const cookie = request.headers.cookie;
+  if (!cookie) return false;
+  return cookie.split(';').some(entry => entry.trim().startsWith(`${cookieName}=`));
 }
 export function accessError(response: ServerResponse, status: number, code: string, message: string): void {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });

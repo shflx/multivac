@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 
 const LOCAL_HOSTS = ['127.0.0.1', 'localhost', '[::1]'] as const;
 const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const LOCAL_HOST_PATTERN = /^(127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?$/i;
 
 export interface LocalEntry {
   hostOrigin: string;
@@ -17,6 +18,23 @@ export function localEntries(mode: 'development' | 'production', port: number): 
   }));
 }
 
+/** 解析本机回环 Host 头，避免热路径构造 URL 对象；与 URL 规范化保持一致。 */
+function parseLocalHost(host: string): { origin: string; port: number } | null {
+  const match = LOCAL_HOST_PATTERN.exec(host);
+  if (!match) return null;
+  const hostname = match[1]!.toLowerCase();
+  const portText = match[2];
+  let port = 80;
+  if (portText !== undefined) {
+    // 拒绝前导零等与 URL.host 规范化不一致的端口写法。
+    if (portText.length > 1 && portText.startsWith('0')) return null;
+    port = Number(portText);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  }
+  const normalizedHost = port === 80 ? hostname : `${hostname}:${port}`;
+  return { origin: `http://${normalizedHost}`, port };
+}
+
 function originUrl(value: string): URL | null {
   try {
     const url = new URL(value);
@@ -27,41 +45,47 @@ function originUrl(value: string): URL | null {
 
 /** 不使用转发头推断实际对端、协议或端口。HTTP 与 upgrade 共用此规则。 */
 export class LocalEntryPolicy {
-  private readonly entries: readonly LocalEntry[];
+  private readonly entriesByHost = new Map<string, Set<string>>();
 
   constructor(entries: readonly LocalEntry[] = []) {
-    this.entries = entries.map(entry => {
+    for (const entry of entries) {
       if (!originUrl(entry.hostOrigin) || !originUrl(entry.browserOrigin)) throw new Error('本机入口必须是完整的回环 HTTP origin。');
-      return { ...entry };
-    });
+      let allowed = this.entriesByHost.get(entry.hostOrigin);
+      if (!allowed) {
+        allowed = new Set();
+        this.entriesByHost.set(entry.hostOrigin, allowed);
+      }
+      allowed.add(entry.browserOrigin);
+    }
   }
 
   allows(request: IncomingMessage, requireOrigin = false): boolean {
     if (!LOOPBACK_PEERS.has(request.socket.remoteAddress ?? '')) return false;
-    for (const name of ['host', 'origin']) {
-      const occurrences = (request.rawHeaders ?? []).filter((value, index) => index % 2 === 0 && value.toLowerCase() === name).length;
-      if (occurrences > 1) return false;
+    const rawHeaders = request.rawHeaders;
+    if (rawHeaders) {
+      let hostCount = 0;
+      let originCount = 0;
+      for (let index = 0; index < rawHeaders.length; index += 2) {
+        const lower = rawHeaders[index]!.toLowerCase();
+        if (lower === 'host' && ++hostCount > 1) return false;
+        if (lower === 'origin' && ++originCount > 1) return false;
+      }
     }
     // 当前服务是原生 HTTP；不依据 X-Forwarded-Proto 接受 HTTPS 本机身份。
     if ((request.socket as { encrypted?: boolean }).encrypted) return false;
     const host = request.headers.host;
     if (!host) return false;
-    let endpoint: URL;
-    try {
-      endpoint = new URL(`http://${host}`);
-      if (!LOCAL_HOSTS.includes(endpoint.hostname as typeof LOCAL_HOSTS[number]) || endpoint.username || endpoint.password ||
-          endpoint.pathname !== '/' || endpoint.search || endpoint.hash ||
-          (host.toLowerCase() !== endpoint.host && host.toLowerCase() !== `${endpoint.host}:80`)) return false;
-    } catch { return false; }
+    const endpoint = parseLocalHost(host);
+    if (!endpoint) return false;
     const listenerPort = request.socket.localPort;
-    const endpointPort = Number(endpoint.port || 80);
     // 动态监听端口也只允许 Host 指向这个真实监听器；额外代理入口必须明确登记。
-    const direct = listenerPort !== undefined && endpointPort === listenerPort;
-    const registered = this.entries.filter(entry => entry.hostOrigin === endpoint.origin);
-    if (!direct && !registered.length) return false;
+    const direct = listenerPort !== undefined && endpoint.port === listenerPort;
+    const registeredOrigins = this.entriesByHost.get(endpoint.origin);
+    if (!direct && !registeredOrigins) return false;
     const origin = request.headers.origin;
     if (origin === undefined) return !requireOrigin;
-    if (!originUrl(origin)) return false;
-    return (direct && origin === endpoint.origin) || registered.some(entry => entry.browserOrigin === origin);
+    if (direct && origin === endpoint.origin) return true;
+    if (registeredOrigins?.has(origin)) return true;
+    return false;
   }
 }

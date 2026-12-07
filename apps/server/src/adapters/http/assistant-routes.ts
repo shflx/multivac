@@ -24,7 +24,7 @@ import {
   GLOBAL_ASSISTANT_SESSION_ID,
 } from '@multivac/contracts';
 import type { SessionModelSelectionService } from '../../application/session-model-selection-service.js';
-import { Check } from 'typebox/value';
+import { checkSchema as Check } from '../../modules/validation.js';
 import {
   AssistantSessionService,
   AssistantSessionServiceError,
@@ -65,8 +65,13 @@ function writable(response: ServerResponse): boolean {
 
 function writeJson(response: ServerResponse, status: number, value: unknown): void {
   if (!writable(response)) return;
-  response.writeHead(status, JSON_HEADERS);
-  response.end(JSON.stringify(value));
+  const body = Buffer.from(JSON.stringify(value));
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': body.length,
+    'cache-control': 'no-store',
+  });
+  response.end(body);
 }
 
 function writeError(

@@ -93,16 +93,48 @@ import type { NoteImagesService } from '../application/note-images-service.js';
 import { createNoteImagesRequestHandler } from '../adapters/http/note-images-routes.js';
 import { createImageRequestHandler } from '../adapters/http/image-routes.js';
 import type { ImageService } from '../application/image-service.js';
+import type { ReadResponseCache } from '../adapters/http/read-response-cache.js';
 
 const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const LOCAL_HOST_FAST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?$/i;
 
 function hostAllowed(host: string | undefined): boolean {
   if (!host) return false;
+  if (LOCAL_HOST_FAST.test(host)) {
+    const colon = host.startsWith('[') ? host.indexOf(']:') + 1 : host.indexOf(':');
+    if (colon <= 0) return true;
+    const port = Number(host.slice(colon + 1));
+    return port >= 0 && port <= 65535;
+  }
   try {
     return LOCAL_HOSTNAMES.has(new URL(`http://${host}`).hostname);
   } catch {
     return false;
   }
+}
+
+/** 常规相对路径直接截取 pathname，仅在含特殊字符/点段/非斜杠开头时回退到 URL 规范化。 */
+function parseRequestPathname(rawUrl: string | undefined): string | null {
+  if (!rawUrl || rawUrl === '/') return '/';
+  if (rawUrl.charCodeAt(0) === 47 && rawUrl.charCodeAt(1) !== 47) {
+    const end = rawUrl.indexOf('?');
+    const path = end === -1 ? rawUrl : rawUrl.slice(0, end);
+    if (!path.includes('\\') && !path.includes('#') && !path.includes('/.') && !path.includes('//')) {
+      return path;
+    }
+  }
+  try {
+    return new URL(rawUrl, 'http://localhost').pathname;
+  } catch {
+    return null;
+  }
+}
+
+/** 提取 `/api/<segment>` 的第一段作为 O(1) 路由分发键。 */
+function apiFirstSegment(path: string): string | null {
+  if (!path.startsWith('/api/')) return null;
+  const nextSlash = path.indexOf('/', 5);
+  return nextSlash === -1 ? path.slice(5) : path.slice(5, nextSlash);
 }
 
 const fallbackLocalPolicy = new LocalEntryPolicy();
@@ -188,6 +220,8 @@ export interface MultivacHttpServerOptions {
   resolveSession?: AssistantRoutesOptions['resolveSession'];
   /** 工作台变更事件；提供时全局事件流（`/api/events`）同时推送变更，并以窗口 id 登记连接。 */
   workbenchEvents?: WorkbenchEvents;
+  /** 写版本化的只读 GET 响应缓存；提供时对白名单纯 SQLite 接口生效。 */
+  readCache?: ReadResponseCache;
   testRequestHandler?: (
     request: IncomingMessage,
     response: ServerResponse,
@@ -252,10 +286,80 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
     ? createModelSettingsRequestHandler(options.modelSettingsService)
     : undefined;
   const webAssets = options.webRoot ? createWebAssetsHandler(options.webRoot) : undefined;
+
+  type RouteHandler = (request: IncomingMessage, response: ServerResponse, access: ReturnType<RemoteAccess['identify']>) => Promise<boolean>;
+  // 按 `/api/<segment>` 第一段建立 O(1) 分发表，各桶内保持原有匹配优先级。
+  const routesBySegment = new Map<string, RouteHandler[]>();
+  const register = (segment: string, ...handlers: Array<RouteHandler | undefined>) => {
+    const active = handlers.filter((handler): handler is RouteHandler => handler !== undefined);
+    if (active.length === 0) return;
+    const existing = routesBySegment.get(segment);
+    if (existing) existing.push(...active);
+    else routesBySegment.set(segment, active);
+  };
+  const wrap = (handler: ((request: IncomingMessage, response: ServerResponse) => Promise<boolean>) | undefined): RouteHandler | undefined =>
+    handler ? (req, res) => handler(req, res) : undefined;
+  const wrapWithAccess = (handler: ((request: IncomingMessage, response: ServerResponse, access?: NonNullable<ReturnType<RemoteAccess['identify']>>) => Promise<boolean>) | undefined): RouteHandler | undefined =>
+    handler ? (req, res, access) => handler(req, res, access ?? undefined) : undefined;
+
+  register('terminals', wrap(terminalRoutes));
+  register('processes', wrap(processRoutes));
+  register('skills', wrap(skillRoutes));
+  register('mcp', wrap(mcpRoutes));
+  register('reading', wrap(readingRoutes));
+  register(
+    'notes',
+    wrap(noteVaultRoutes),
+    wrap(noteEncryptionRoutes),
+    wrap(noteSecurityRoutes),
+    wrap(noteImageRoutes),
+    wrap(notesRoutes),
+    wrap(noteAssistantRoutes),
+    wrap(noteSuggestionRoutes),
+  );
+  register('note-security', wrap(noteSecurityRoutes));
+  register('daily', wrap(dailyRoutes));
+  register('analysis', wrap(options.analysis));
+  register('tasks', wrap(taskAttachmentRoutes), wrap(taskRoutes), wrap(artifactRoutes));
+  register('task-attachment-drafts', wrap(taskAttachmentRoutes));
+  register('task-groups', wrap(taskRoutes));
+  register('task-session', wrap(taskRoutes));
+  register('runs', wrap(taskRoutes));
+  register('subagents', wrap(subagentRoutes));
+  register('agents', wrap(agentRoutes));
+  register('inbox', wrap(inboxRoutes));
+  register('task-requests', wrap(humanRequestRoutes));
+  register('artifacts', wrap(artifactRoutes));
+  register('model-access', wrap(modelAccessRoutes));
+  register('model-settings', wrap(modelSettingsRoutes));
+  register('authorization-grants', wrap(toolAuthorizationRoutes));
+  register('authorization-requests', wrap(toolAuthorizationRoutes));
+  register('web-settings', wrap(webSettingsRoutes));
+  register('schedules', wrap(scheduleRoutes));
+  register('notification-channels', wrap(notificationRoutes));
+  register('preferences', wrap(preferencesRoutes));
+  register('temp-directories', wrap(preferencesRoutes));
+  register('usage', wrap(usageRoutes));
+  register('projects', wrapWithAccess(projectResourceRoutes), wrap(workspaceSessionRoutes));
+  register('workspaces', wrap(workspaceSessionRoutes));
+  register(
+    'sessions',
+    wrap(taskAttachmentRoutes),
+    wrap(toolAuthorizationRoutes),
+    wrap(workspaceSessionRoutes),
+    wrapWithAccess(sessionFilesRoutes),
+    wrap(imageRoutes),
+  );
+  register(
+    'assistant',
+    wrap(conversationConfirmations),
+    wrap(toolAuthorizationRoutes),
+    wrap(proposalRoutes),
+  );
+
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
-    let path: string;
-    try { path = new URL(request.url ?? '/', 'http://localhost').pathname; }
-    catch { accessError(response, 400, 'INVALID_REQUEST', '请求地址无效。'); return; }
+    const path = parseRequestPathname(request.url);
+    if (path === null) { accessError(response, 400, 'INVALID_REQUEST', '请求地址无效。'); return; }
     if (isTerminalPath(path) && !guardTerminalHttp(request, response, terminalAccess)) return;
     const access = options.remoteAccess?.identify(request);
     if (options.remoteAccess && !access) {
@@ -288,57 +392,42 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
     }
 
     const execute = async () => {
-      if (access && options.remoteAccess && await options.remoteAccess.handle(request, response, access)) return;
-      if (webAssets && await webAssets(request, response)) return;
+      const segment = apiFirstSegment(path);
+      if (segment === 'access' && access && options.remoteAccess && await options.remoteAccess.handle(request, response, access)) return;
+      if (segment === null && webAssets && await webAssets(request, response)) return;
       if (remote && access) {
         if (!access.authenticated) { accessError(response, 401, 'LOGIN_REQUIRED', '请使用访问 token 登录。'); return; }
-        const path = new URL(request.url ?? '/', 'http://localhost').pathname;
         if (!remoteRouteAllowed(request.method ?? '', path)) { accessError(response, 403, 'ACCESS_DENIED', '远程入口只开放全局 Multivac 对话、日常与 Inbox。'); return; }
         markRemoteRequest(request);
       }
       if (options.testRequestHandler && await options.testRequestHandler(request, response, testControls)) return;
-      if (await eventStreamRoutes.handle(request, response, remote && access && options.remoteAccess ? {
+      if (segment === 'events' && await eventStreamRoutes.handle(request, response, remote && access && options.remoteAccess ? {
         sessionId: GLOBAL_ASSISTANT_SESSION_ID,
         bind: close => options.remoteAccess!.bind(access, close),
       } : undefined)) return;
-      if (terminalRoutes && await terminalRoutes(request, response)) return;
-      if (processRoutes && await processRoutes(request, response)) return;
-      if (skillRoutes && await skillRoutes(request, response)) return;
-      if (mcpRoutes && await mcpRoutes(request, response)) return;
-      if (readingRoutes && await readingRoutes(request, response)) return;
-      if (noteVaultRoutes && await noteVaultRoutes(request, response)) return;
-      if (noteEncryptionRoutes && await noteEncryptionRoutes(request, response)) return;
-      if (noteSecurityRoutes && await noteSecurityRoutes(request, response)) return;
-      if (noteImageRoutes && await noteImageRoutes(request, response)) return;
-      if (dailyRoutes && await dailyRoutes(request, response)) return;
-      if (options.analysis && await options.analysis(request, response)) return;
-      if (notesRoutes && await notesRoutes(request, response)) return;
-      if (noteAssistantRoutes && await noteAssistantRoutes(request, response)) return;
-      if (noteSuggestionRoutes && await noteSuggestionRoutes(request, response)) return;
-      if (taskAttachmentRoutes && await taskAttachmentRoutes(request, response)) return;
-      if (subagentRoutes && await subagentRoutes(request, response)) return;
-      if (taskRoutes && await taskRoutes(request, response)) return;
-      if (agentRoutes && await agentRoutes(request, response)) return;
-      if (conversationConfirmations && await conversationConfirmations(request, response)) return;
-      if (inboxRoutes && await inboxRoutes(request, response)) return;
-      if (humanRequestRoutes && await humanRequestRoutes(request, response)) return;
-      if (artifactRoutes && await artifactRoutes(request, response)) return;
-      if (modelAccessRoutes && await modelAccessRoutes(request, response)) return;
-      if (modelSettingsRoutes && await modelSettingsRoutes(request, response)) return;
-      if (toolAuthorizationRoutes && await toolAuthorizationRoutes(request, response)) return;
-      if (proposalRoutes && await proposalRoutes(request, response)) return;
-      if (webSettingsRoutes && await webSettingsRoutes(request, response)) return;
-      if (scheduleRoutes && await scheduleRoutes(request, response)) return;
-      if (notificationRoutes && await notificationRoutes(request, response)) return;
-      if (preferencesRoutes && await preferencesRoutes(request, response)) return;
-      if (usageRoutes && await usageRoutes(request, response)) return;
-      if (projectResourceRoutes && await projectResourceRoutes(request, response, access ?? undefined)) return;
-      if (workspaceSessionRoutes && await workspaceSessionRoutes(request, response)) return;
-      if (sessionFilesRoutes && await sessionFilesRoutes(request, response, access ?? undefined)) return;
-      if (imageRoutes && await imageRoutes(request, response)) return;
+      if (segment !== null) {
+        const handlers = routesBySegment.get(segment);
+        if (handlers) {
+          for (const handler of handlers) {
+            if (await handler(request, response, access ?? null)) return;
+          }
+        }
+      }
       await assistantRoutes.handle(request, response);
     };
-    void (options.noteAccess && !remote ? options.noteAccess.run(request, response, execute) : execute()).catch((error: unknown) => {
+    if (options.readCache && !remote) {
+      const cached = options.readCache.tryServe(request, response, path, remote);
+      if (cached.hit) return;
+      if (cached.capture) {
+        const runWithCapture = () => cached.capture!(execute);
+        void (options.noteAccess ? options.noteAccess.run(request, response, runWithCapture, path) : runWithCapture()).catch((error: unknown) => {
+          if (!response.headersSent) notesFailure(response, error);
+          else response.destroy();
+        });
+        return;
+      }
+    }
+    void (options.noteAccess && !remote ? options.noteAccess.run(request, response, execute, path) : execute()).catch((error: unknown) => {
       if (!response.headersSent) notesFailure(response, error);
       else response.destroy();
     });
