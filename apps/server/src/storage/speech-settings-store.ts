@@ -4,17 +4,16 @@ import { dirname } from 'node:path';
 import { SpeechKeySchema } from '@multivac/contracts';
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
+import type { SpeechSettingsStore, StoredSpeechSettings } from '../modules/speech/speech-settings.js';
 
 const PrivateSettingsSchema = Type.Object({
   revision: Type.Integer({ minimum: 0 }), enabled: Type.Boolean(), provider: Type.String(),
   apiKey: Type.Union([Type.Null(), SpeechKeySchema]),
 }, { additionalProperties: false });
-type PrivateSettings = Type.Static<typeof PrivateSettingsSchema>;
-
-export class SpeechSettingsStore {
+export class FileSpeechSettingsStore implements SpeechSettingsStore {
   constructor(private readonly path: string) {}
 
-  read(): PrivateSettings {
+  read(): StoredSpeechSettings {
     try {
       const data: unknown = JSON.parse(readFileSync(this.path, 'utf8'));
       if (!Check(PrivateSettingsSchema, data)) throw new Error('Invalid speech settings');
@@ -25,7 +24,7 @@ export class SpeechSettingsStore {
     }
   }
 
-  save(state: PrivateSettings): void {
+  save(state: StoredSpeechSettings): void {
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     const temporaryPath = `${this.path}.${randomUUID()}.tmp`;
     try {

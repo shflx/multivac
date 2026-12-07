@@ -1,7 +1,7 @@
 import type { SpeechSettings, UpdateSpeechSettings } from '@multivac/contracts';
 import { SpeechError } from '../modules/speech/transcription-service.js';
 import type { TranscriptionProvider } from '../modules/speech/transcription-provider.js';
-import type { SpeechSettingsStore } from '../storage/speech-settings-store.js';
+import type { SpeechSettingsStore } from '../modules/speech/speech-settings.js';
 
 export class SpeechSettingsService {
   constructor(

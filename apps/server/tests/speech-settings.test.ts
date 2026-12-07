@@ -5,7 +5,7 @@ import test from 'node:test';
 import { SpeechSettingsService } from '../src/application/speech-settings-service.js';
 import { createNamedSpeechProvider, createSpeechProvider, speechProviders } from '../src/bootstrap/speech-provider.js';
 import { SpeechError } from '../src/modules/speech/transcription-service.js';
-import { SpeechSettingsStore } from '../src/storage/speech-settings-store.js';
+import { FileSpeechSettingsStore } from '../src/storage/speech-settings-store.js';
 
 test('语音密钥独立保存、只公开状态，环境配置优先', t => {
   mkdirSync('.tmp', { recursive: true });
@@ -15,7 +15,7 @@ test('语音密钥独立保存、只公开状态，环境配置优先', t => {
   mkdirSync(join(dir, 'web'));
   writeFileSync(web, '{"fixture":"web-key"}');
   const speech = join(dir, 'speech', 'auth.json');
-  const store = new SpeechSettingsStore(speech);
+  const store = new FileSpeechSettingsStore(speech);
   let changes = 0;
   const settings = new SpeechSettingsService(store, speechProviders, createNamedSpeechProvider, undefined, () => { changes++; });
   assert.equal(settings.resolve(), undefined);

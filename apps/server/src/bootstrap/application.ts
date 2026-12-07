@@ -39,7 +39,7 @@ import { TerminalService } from '../application/terminal-service.js';
 import { WebSettingsService } from '../application/web-settings-service.js';
 import { TranscriptionService } from '../modules/speech/transcription-service.js';
 import { SpeechSettingsService } from '../application/speech-settings-service.js';
-import { SpeechSettingsStore } from '../storage/speech-settings-store.js';
+import { FileSpeechSettingsStore } from '../storage/speech-settings-store.js';
 import { createNamedSpeechProvider, createSpeechProvider, speechProviders } from './speech-provider.js';
 import { createNamedWebProvider, createWebProvider } from './web-provider.js';
 import { WebAccessService } from '../application/web-access-service.js';
@@ -476,7 +476,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const speechEnvironment = speechName || environment.MULTIVAC_SPEECH_API_KEY?.trim()
     ? { name: speechName && /^[a-z0-9-]{1,64}$/u.test(speechName) ? speechName : 'deepseek', provider: createSpeechProvider(environment) }
     : undefined;
-  const speechSettings = new SpeechSettingsService(new SpeechSettingsStore(join(paths.dataDir, 'speech', 'auth.json')),
+  const speechSettings = new SpeechSettingsService(new FileSpeechSettingsStore(join(paths.dataDir, 'speech', 'auth.json')),
     speechProviders, createNamedSpeechProvider, speechEnvironment, () => workbenchEvents.publish({ type: 'speech-settings.changed' }));
   const webSettingsStore = harness.createWebSettingsStore();
   const webSettings = new WebSettingsService(webSettingsStore, environmentWebProvider, createNamedWebProvider,
