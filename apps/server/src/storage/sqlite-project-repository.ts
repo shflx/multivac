@@ -99,6 +99,15 @@ export class SqliteProjectRepository implements ProjectRepository {
     return { project: workspace.project, workspace };
   }
 
+  names(projectIds: readonly string[]): Map<string, string> {
+    if (!projectIds.length) return new Map();
+    const unique = [...new Set(projectIds)];
+    const rows = this.database.prepare(
+      `SELECT project_id, name FROM project WHERE project_id IN (${unique.map(() => '?').join(', ')})`,
+    ).all(...unique) as unknown as Array<{ project_id: string; name: string }>;
+    return new Map(rows.map(row => [row.project_id, row.name]));
+  }
+
   private fromRows(rows: readonly ProjectRow[]): Project[] {
     if (rows.length === 0) return [];
     const directories = this.database.prepare(`
@@ -106,12 +115,19 @@ export class SqliteProjectRepository implements ProjectRepository {
       WHERE project_id IN (${rows.map(() => '?').join(', ')})
       ORDER BY project_id, position
     `).all(...rows.map((row) => row.project_id)) as unknown as ProjectDirectoryRow[];
+    const directoriesByProject = new Map<string, ProjectDirectory[]>();
+    for (const directory of directories) {
+      let list = directoriesByProject.get(directory.project_id);
+      if (!list) {
+        list = [];
+        directoriesByProject.set(directory.project_id, list);
+      }
+      list.push({ kind: directory.kind, path: directory.path });
+    }
     return rows.map((row) => ({
       projectId: row.project_id,
       name: row.name,
-      directories: directories
-        .filter((directory) => directory.project_id === row.project_id)
-        .map(({ kind, path }) => ({ kind, path })),
+      directories: directoriesByProject.get(row.project_id) ?? [],
       defaultConstraints: row.default_constraints,
       createdAt: row.created_at,
       updatedAt: row.updated_at,

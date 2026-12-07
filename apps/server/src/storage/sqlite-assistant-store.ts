@@ -67,6 +67,7 @@ import {
 } from './sqlite-reading-repository.js';
 import { SqliteReadingNotesRepository, READING_NOTES_MIGRATION } from './sqlite-reading-notes-repository.js';
 import { SqliteReadingCollectionRepository, READING_COLLECTION_MIGRATION } from './sqlite-reading-collection-repository.js';
+import { optimizeSqliteDatabase, databaseReadVersion } from './sqlite-statement-cache.js';
 import type { AssistantPublicEvent } from '@multivac/contracts';
 import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, GLOBAL_ASSISTANT_SESSION_ID, LEGACY_RUNTIME_IDENTITY_KEYS } from '@multivac/contracts';
 
@@ -76,6 +77,31 @@ const SESSION_AGENT_EXECUTION_MIGRATION = 'SELECT 1; -- session agent execution 
 const BASH_AUTHORIZATION_MIGRATION = 'SELECT 1; -- bash authorization command';
 // 旧笔记锁曾占用密码表的迁移版本；追加补齐，兼容原版和失败启动后已推进版本的库。
 const NOTE_ENCRYPTION_REPAIR_MIGRATION = NOTE_SECURITY_MIGRATION + NOTE_PROTECTION_MIGRATION;
+// 高频查询的复合与部分索引；全部幂等，不改变任何表结构或业务语义。
+const PERFORMANCE_INDEX_MIGRATION = `
+  CREATE INDEX IF NOT EXISTS assistant_event_projection_tool_cursor_idx
+    ON assistant_event_projection (assistant_id, cursor DESC)
+    WHERE event_type IN ('assistant.tool.started', 'assistant.tool.updated', 'assistant.tool.ended');
+  CREATE INDEX IF NOT EXISTS assistant_event_projection_tool_call_idx
+    ON assistant_event_projection (assistant_id, json_extract(payload_json, '$.toolCallId'), cursor)
+    WHERE event_type IN ('assistant.tool.started', 'assistant.tool.updated', 'assistant.tool.ended');
+  CREATE INDEX IF NOT EXISTS assistant_event_projection_command_cursor_idx
+    ON assistant_event_projection (assistant_id, command_id, cursor)
+    WHERE command_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS task_active_updated_idx
+    ON task (json_extract(record_json, '$.updatedAt') DESC, task_id)
+    WHERE json_extract(record_json, '$.deletedAt') IS NULL;
+  CREATE INDEX IF NOT EXISTS task_active_created_idx
+    ON task (created_at, task_id)
+    WHERE json_extract(record_json, '$.deletedAt') IS NULL;
+  CREATE INDEX IF NOT EXISTS task_active_overview_idx
+    ON task (status, task_id)
+    WHERE status NOT IN ('idle', 'done', 'cancelled') AND json_extract(record_json, '$.deletedAt') IS NULL;
+  CREATE INDEX IF NOT EXISTS task_human_request_status_idx
+    ON task_human_request (status, task_id);
+  CREATE INDEX IF NOT EXISTS tool_authorization_request_tool_call_idx
+    ON tool_authorization_request (assistant_id, tool_call_id, created_at);
+`;
 
 const MIGRATIONS = [
   ASSISTANT_SESSION_BINDING_MIGRATION,
@@ -365,6 +391,7 @@ const MIGRATIONS = [
   SESSION_PROGRESS_MIGRATION,
   BASH_AUTHORIZATION_MIGRATION,
   MCP_CALL_POLICY_MIGRATION,
+  PERFORMANCE_INDEX_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -494,13 +521,14 @@ export class SqliteAssistantStore {
       this.database.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
       this.backupBeforeMigration(databasePath);
       this.migrate();
+      optimizeSqliteDatabase(this.database, databasePath);
       this.noteCodec = new NoteRecordCodec(this.database);
       this.contextCompactions = new SqliteContextCompactionRepository(this.database);
       this.projects = new SqliteProjectRepository(this.database, (workspaceId) => this.workspaces.get(workspaceId));
       this.selections = new SqliteSessionSelectionRepository(this.database, () => this.now());
       this.sessions = new SqliteSessionRegistryRepository(this.database);
       this.terminals = new SqliteTerminalRepository(this.database);
-      this.workspaces = new SqliteWorkspaceRepository(this.database, (projectId) => this.projects.get(projectId));
+      this.workspaces = new SqliteWorkspaceRepository(this.database, (projectId) => this.projects.get(projectId), () => this.projects.list());
       this.workspaceScenes = new SqliteWorkspaceSceneRepository(this.database, () => this.now());
       this.bindings = new SqliteAssistantBindingRepository(this.database);
       this.pageStates = new SqliteAssistantPageStateRepository(this.database, () => this.now());
@@ -547,6 +575,11 @@ export class SqliteAssistantStore {
       this.database.close();
       throw error;
     }
+  }
+
+  /** 返回数据库连接当前的写版本令牌，供只读响应缓存强一致失效。 */
+  readVersion(): string {
+    return databaseReadVersion(this.database);
   }
 
   close(): void {

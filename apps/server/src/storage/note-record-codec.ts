@@ -4,6 +4,7 @@ import type { NoteAccess } from '@multivac/contracts';
 import { encryptNoteBytes, decryptNoteBytes, type NoteCiphertext } from '../modules/notes/note-crypto.js';
 import { NotesError } from '../modules/notes/note.js';
 import type { NoteSecurityService } from '../application/note-security-service.js';
+import { databaseReadVersion } from './sqlite-statement-cache.js';
 
 export const NOTE_PROTECTION_MIGRATION = `
   CREATE TABLE IF NOT EXISTS app_note_protection (
@@ -26,6 +27,9 @@ export class NoteRecordCodec {
   private readonly writers = new Map<string, { key: Buffer; count: number }>();
   private security?: NoteSecurityService;
   private readonly converting = new AsyncLocalStorage<boolean>();
+  private cacheVersion = '';
+  private protectedStatesCache = new Map<string, 'encrypting' | 'encrypted' | 'decrypting'>();
+  private discussionOwnersCache = new Map<string, string>();
   constructor(readonly database: DatabaseSync) {
     codecs.set(database, this);
     database.function('note_command_error', (sessionId, commandId, value) => {
@@ -37,6 +41,29 @@ export class NoteRecordCodec {
       const owner = this.owner(String(sessionId));
       return owner && this.state(owner) ? JSON.stringify(this.decode(owner, 'event', String(sourceKey), stored)) : String(stored);
     });
+  }
+  private ensureLookupCache(): void {
+    const version = databaseReadVersion(this.database);
+    if (version === this.cacheVersion) return;
+    const states = new Map<string, 'encrypting' | 'encrypted' | 'decrypting'>();
+    for (const row of this.database.prepare('SELECT note_id, state FROM app_note_protection').all() as Array<{ note_id: string; state: 'encrypting' | 'encrypted' | 'decrypting' }>) {
+      states.set(row.note_id, row.state);
+    }
+    const owners = new Map<string, string>();
+    for (const row of this.database.prepare('SELECT session_id, note_id FROM app_note_discussion').all() as Array<{ session_id: string; note_id: string }>) {
+      owners.set(row.session_id, row.note_id);
+    }
+    this.protectedStatesCache = states;
+    this.discussionOwnersCache = owners;
+    this.cacheVersion = version;
+  }
+  hasProtectedNotes(): boolean {
+    this.ensureLookupCache();
+    return this.protectedStatesCache.size > 0;
+  }
+  isSessionProtected(sessionId: string): boolean {
+    const owner = this.owner(sessionId);
+    return Boolean(owner && this.state(owner));
   }
   bind(security: NoteSecurityService) { this.security = security; }
   run<T>(access: NoteAccess | undefined, operation: () => T): T { return this.context.run(access, operation); }
@@ -64,10 +91,12 @@ export class NoteRecordCodec {
     };
   }
   state(noteId: string): 'encrypting' | 'encrypted' | 'decrypting' | undefined {
-    return this.database.prepare('SELECT state FROM app_note_protection WHERE note_id=?').get(noteId)?.state as ReturnType<NoteRecordCodec['state']>;
+    this.ensureLookupCache();
+    return this.protectedStatesCache.get(noteId);
   }
   owner(sessionId: string): string | undefined {
-    return this.database.prepare('SELECT note_id FROM app_note_discussion WHERE session_id=?').get(sessionId)?.note_id as string | undefined;
+    this.ensureLookupCache();
+    return this.discussionOwnersCache.get(sessionId);
   }
   assert(noteId: string): void {
     const state = this.state(noteId);

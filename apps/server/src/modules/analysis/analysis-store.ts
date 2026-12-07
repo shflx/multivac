@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { optimizeSqliteDatabase } from '../../storage/sqlite-statement-cache.js';
 import type { AnalysisNotebook, AnalysisNoteSummary, AnalysisSource, AnalysisSummary } from '@multivac/contracts';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 
@@ -69,6 +70,7 @@ export class AnalysisStore {
       CREATE INDEX IF NOT EXISTS source_notebook ON source(notebook_id);
       CREATE INDEX IF NOT EXISTS note_notebook ON note(notebook_id, position);
     `);
+    optimizeSqliteDatabase(this.db, join(root, 'analysis.sqlite'));
   }
 
   list(): AnalysisSummary[] {
