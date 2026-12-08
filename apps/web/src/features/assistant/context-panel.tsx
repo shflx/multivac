@@ -32,6 +32,75 @@ function usageLevel(ratio: number | null): 'unknown' | 'normal' | 'warn' | 'dang
   return ratio >= 0.9 ? 'danger' : ratio >= 0.7 ? 'warn' : 'normal';
 }
 
+/** 入口圆饼：用扇形面积表示上下文占用比例；未知时仅保留浅底圆盘。 */
+export function ContextPie({ context }: { context: SessionContext }) {
+  const ratio = usageRatio(context.data?.state.current);
+  const level = usageLevel(ratio);
+  const clamped = ratio === null ? 0 : Math.max(0, Math.min(1, ratio));
+  const r = 6.5;
+  const cx = 8, cy = 8;
+  const angle = clamped * 2 * Math.PI;
+  const x = cx + r * Math.sin(angle);
+  const y = cy - r * Math.cos(angle);
+  const largeArc = clamped > 0.5 ? 1 : 0;
+
+  return <svg className="context-pie" viewBox="0 0 16 16" aria-hidden="true" data-level={level} data-stale={context.stale || undefined}>
+    <circle className="context-pie-track" cx={cx} cy={cy} r={r} />
+    {clamped >= 0.999 ? (
+      <circle className="context-pie-value" cx={cx} cy={cy} r={r} />
+    ) : clamped > 0.001 ? (
+      <path className="context-pie-value" d={`M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${x.toFixed(3)} ${y.toFixed(3)} Z`} />
+    ) : null}
+  </svg>;
+}
+
+/** 生成悬停提示用的上下文摘要文案。 */
+export function contextUsageSummary(context: SessionContext): string {
+  const current = context.data?.state.current;
+  if (!current || current.tokens === null) return '上下文占用未知';
+  const ratio = usageRatio(current);
+  const pct = ratio !== null ? `（${percent(ratio)}）` : '';
+  return `已用 ${number(current.tokens)} / ${number(current.contextWindow)} token${pct}${context.stale ? '（已过期）' : ''}`;
+}
+
+/** 嵌入式上下文状态区块：放在模型选择弹层内，与模型配置合一呈现。 */
+export function ContextUsageSection({ context }: { context: SessionContext }) {
+  const current = context.data?.state.current;
+  const operation = context.operation;
+  const ratio = usageRatio(current);
+  const level = usageLevel(ratio);
+  const updated = current && since(current.measuredAt);
+  const meta = current && [current.model?.modelId, updated && `${updated}${/\d$/u.test(updated) ? ' ' : ''}更新`].filter(Boolean).join(' · ');
+  const note = context.error ?? (current?.stale || context.stale ? current?.staleReason ?? null : null) ?? current?.unavailableReason ?? null;
+
+  return <div className="context-embedded" data-level={level}>
+    <div className="context-panel-heading">
+      <strong>上下文</strong>
+      <span className="context-embedded-right">
+        {ratio !== null && <em>{percent(ratio, 1)}</em>}
+        <button type="button" className="context-icon-button" aria-label="刷新上下文状态" title="刷新状态" onClick={() => void context.refresh()} disabled={context.reading}>
+          <RefreshCw aria-hidden="true" className={context.reading ? 'spin' : undefined} />
+        </button>
+      </span>
+    </div>
+    {current ? <>
+      <div className="context-meter" role="meter" aria-label="上下文占用" aria-valuemin={0} aria-valuemax={100}
+        aria-valuenow={ratio === null ? undefined : Math.round(Math.min(ratio, 1) * 100)}><span style={{ width: ratio === null ? 0 : percent(ratio, 1) }} /></div>
+      <div className="context-embedded-meta">
+        <span>{current.tokens === null ? '—' : number(current.tokens)}{current.contextWindow !== null ? ` / ${number(current.contextWindow)}` : ''}</span>
+        {meta && <span title={current.model ? `${current.model.provider} / ${current.model.modelId}` : undefined}>{updated ? `${updated}更新` : ''}</span>}
+      </div>
+    </> : <p className="context-meta loading-reveal">正在读取…</p>}
+    {note && <p className="context-note" role={context.error ? 'alert' : undefined}>{note}</p>}
+    {operation && (operation.status === 'running' || operation.status === 'reconciliation-required') && (
+      <p className="context-operation" role="status" data-status={operation.status}>
+        {operationNames[operation.status]}{operation.error ? `：${operation.error.message}` : ''}
+      </p>
+    )}
+    <p className="context-hint"><SquareSlash aria-hidden="true" /><span>输入 <kbd>/compact</kbd> 压缩较早上下文</span></p>
+  </div>;
+}
+
 /** 入口圆环：用描边长度表示占用比例。 */
 function UsageRing({ ratio }: { ratio: number | null }) {
   const radius = 6;

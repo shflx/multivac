@@ -3,7 +3,7 @@ import { useSubagents } from '../subagents/subagent-activity.js';
 import { SubagentSessionView } from '../subagents/subagent-session-view.js';
 import { SUBAGENT_STATES, formatElapsed } from '../subagents/subagent-labels.js';
 import { FileDraftPreview, MessageFiles } from './file-input.js';
-import { CompactFeedback, ContextPanel } from './context-panel.js';
+import { CompactFeedback } from './context-panel.js';
 import { MessageActions } from './message-copy.js';
 import { QueuedMessages } from './queued-messages.js';
 import { CANCELLED_SEND_ERRORS } from './command-feedback.js';
@@ -1390,11 +1390,11 @@ function AssistantSessionView({
                     active={active}
                     running={runBusy || submitting}
                     onManage={onManageModels}
+                    context={contextEnabled ? sessionContext : undefined}
                     compact={variant !== 'page' || mobileTaskPrompts}
                     menuId={variant === 'page' ? 'assistant-model-menu'
                       : variant === 'sidebar' ? 'assistant-sidebar-model-menu' : `assistant-panel-model-menu-${panelMenuId}`}
                   />}
-                  {contextEnabled && <ContextPanel context={sessionContext} />}
                   {active && !taskId && (isCoordinator || allowSpeechInput) && <SpeechInputButton key={session.sessionId}
                     disabled={status !== 'ready' || !modelState.loaded || submitting}
                     onErrorChange={setSpeechError}

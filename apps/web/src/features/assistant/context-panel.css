@@ -19,6 +19,43 @@
 .context-ring-value { stroke: currentColor; stroke-linecap: round; transition: stroke-dashoffset .3s ease; }
 [data-level='normal'] > .context-ring .context-ring-value { stroke: var(--accent); }
 
+/* 模型入口圆饼：替代静态芯片图标，扇形面积直接反映上下文占用。 */
+.context-pie { width: 14px; height: 14px; flex-shrink: 0; }
+.context-pie-track { fill: var(--surface-strong); stroke: var(--line-strong); stroke-width: 1; }
+.context-pie-value { fill: var(--muted); transition: fill .2s ease; }
+.context-pie[data-level='normal'] .context-pie-value { fill: var(--accent); }
+.context-pie[data-level='warn'] .context-pie-value { fill: var(--warn-bright, var(--warn)); }
+.context-pie[data-level='warn'] .context-pie-track { stroke: var(--warn); }
+.context-pie[data-level='danger'] .context-pie-value { fill: var(--danger-bright, var(--danger)); }
+.context-pie[data-level='danger'] .context-pie-track { stroke: var(--danger); }
+.context-pie[data-stale] { opacity: .6; }
+
+/* 模型弹层内嵌的上下文状态区。 */
+.context-embedded {
+  display: grid;
+  gap: 6px;
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-xs);
+  line-height: 1.45;
+}
+.context-embedded p { margin: 0; }
+.context-embedded-right { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.context-embedded-right em { font-style: normal; font-weight: 600; color: var(--ink); }
+.context-embedded[data-level='warn'] .context-embedded-right em { color: var(--warn); }
+.context-embedded[data-level='danger'] .context-embedded-right em { color: var(--danger); }
+.context-embedded[data-level='warn'] .context-meter span { background: var(--warn-bright); }
+.context-embedded[data-level='danger'] .context-meter span { background: var(--danger-bright); }
+.context-embedded-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.context-embedded .context-hint { margin-top: 2px; padding: 5px 8px; }
+
 /* 弹层：数字、进度条、一行来源，其余收起。 */
 .context-panel-content {
   position: absolute; z-index: 30; bottom: calc(100% + 8px); right: 0;

@@ -247,7 +247,7 @@
   background: var(--surface-subtle);
 }
 
-:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar .model-selector-trigger > svg:first-child {
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar .model-selector-trigger > svg.model-selector-cpu {
   display: none;
 }
 

@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import type { CoordinatorThinkingLevel, ModelConnectionCheck } from '@multivac/contracts';
 import { THINKING_LEVEL_LABELS } from '../models/model-profile-view.js';
 import { TaskFilter } from '../tasks/task-filter.js';
+import { ContextPie, ContextUsageSection, contextUsageSummary } from './context-panel.js';
+import type { SessionContext } from './session-context.js';
 import { useSessionModel, type SessionModelChange } from './session-model.js';
 
 const connectionLabels: Record<ModelConnectionCheck['status'], string> = {
@@ -12,8 +14,10 @@ const connectionLabels: Record<ModelConnectionCheck['status'], string> = {
 };
 
 /** 会话模型选择器：只负责呈现与弹层交互，选模状态与命令来自共享的会话选模控制器。 */
-export function ModelSelector({ active, running, onManage, compact = false, portal = false, menuId = 'assistant-model-menu' }: {
+export function ModelSelector({ active, running, onManage, context, compact = false, portal = false, menuId = 'assistant-model-menu' }: {
   active: boolean; running: boolean; onManage?: (() => void) | undefined;
+  /** 传入会话上下文时，以实时占用圆饼替代静态芯片图标，并在弹层内展示上下文详情。 */
+  context?: SessionContext | undefined;
   /** 紧凑形态用于窄栏：触发器只显示模型名，推理等级收进弹层。 */
   compact?: boolean;
   /** 阅读等有裁切容器的嵌入场景，菜单挂到视口并跟随触发器定位。 */
@@ -93,6 +97,7 @@ export function ModelSelector({ active, running, onManage, compact = false, port
       }
     }}>
       <div className="model-selector-heading"><span>当前会话模型</span><strong title={title}>{title}</strong></div>
+      {context && <ContextUsageSection context={context} />}
       {selection?.source === 'base' && <p className="model-selector-note">内置模型 / {selection.provider} / {selection.modelId}</p>}
       {disabledReason && <p role="status" className="model-selector-note">{disabledReason}</p>}
       {(readError || error || selection?.availability.message) && <p role="alert" className="model-selector-error">{readError ?? error ?? selection?.availability.message}</p>}
@@ -140,17 +145,17 @@ export function ModelSelector({ active, running, onManage, compact = false, port
   return <div className={`model-selector${compact ? ' compact' : ''}`} ref={root} onKeyDown={(event) => {
     if (event.key === 'Escape') { setOpen(false); trigger.current?.focus({ preventScroll: true }); event.stopPropagation(); }
   }}>
-    <button type="button" ref={trigger} className="model-selector-trigger" aria-label="当前会话模型"
-      aria-expanded={open} aria-controls={menuId} title={disabledReason ?? title}
+    <button type="button" ref={trigger} className="model-selector-trigger" aria-label={context ? '当前会话模型与上下文' : '当前会话模型'}
+      aria-expanded={open} aria-controls={menuId} title={disabledReason ?? (context ? `${title} · ${contextUsageSummary(context)}` : title)}
       onPointerDown={() => { if (!open && document.activeElement instanceof HTMLElement) originalFocus.current = document.activeElement; }}
-      onClick={() => { setOpen((value) => !value); void refresh(); }}
+      onClick={() => { const next = !open; setOpen(next); void refresh(); if (next) void context?.refresh(); }}
       onKeyDown={event => {
         if (portal && open && event.key === 'Tab' && !event.shiftKey && popup.current) {
           const first = focusableWithin(popup.current)[0];
           if (first) { event.preventDefault(); first.focus({ preventScroll: true }); }
         }
       }}>
-      <Cpu aria-hidden="true" /><span className="model-selector-name">{title}</span>
+      {context ? <ContextPie context={context} /> : <Cpu className="model-selector-cpu" aria-hidden="true" />}<span className="model-selector-name">{title}</span>
       <small>{selection ? THINKING_LEVEL_LABELS[selection.thinkingLevel] : '未知'}</small><ChevronDown aria-hidden="true" />
     </button>
     {portal && menu ? createPortal(menu, document.body) : menu}
