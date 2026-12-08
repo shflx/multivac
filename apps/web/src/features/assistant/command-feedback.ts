@@ -99,6 +99,36 @@ export function runEndFeedback(
   return cancelledFeedback(authorizationExpired);
 }
 
+type RetryStartedData = Extract<AssistantPublicEvent, { type: 'assistant.retry.started' }>['data'];
+type RetryEndedData = Extract<AssistantPublicEvent, { type: 'assistant.retry.ended' }>['data'];
+
+const RETRY_REASON_TEXT: Record<NonNullable<RetryStartedData['reason']>, string> = {
+  network: '网络连接异常',
+  rate_limit: '模型服务限流或繁忙',
+  server: '模型服务暂时不可用',
+  unknown: '模型请求失败',
+};
+
+/** 说明重试的原因、等待时长与次数；早期事件缺少原因和等待时长时只说明次数。 */
+function retryStartedMessage(data: RetryStartedData): string {
+  const reason = RETRY_REASON_TEXT[data.reason ?? 'unknown'];
+  const subject = data.scope === 'summarization' ? `压缩上下文时${reason}` : reason;
+  const count = `第 ${data.attempt}/${data.maxAttempts} 次`;
+  if (data.delayMs === undefined) return `${subject}，正在进行${count}重试`;
+  const seconds = Math.max(1, Math.round(data.delayMs / 1000));
+  return `${subject}，${seconds} 秒后进行${count}重试`;
+}
+
+/** 重试结束按结果说明；最终失败时紧随的 run.failed 会给出具体失败原因。 */
+function retryEndedFeedback(data: RetryEndedData): RunFeedback {
+  switch (data.outcome) {
+    case 'succeeded': return { phase: 'processing', message: '重试成功，继续处理' };
+    case 'failed': return { phase: 'retry', message: `已重试 ${data.attempt} 次仍未成功` };
+    case 'cancelled': return { phase: 'processing', message: '重试已取消' };
+    case 'unknown': return { phase: 'processing', message: '重试结束，继续处理' };
+  }
+}
+
 /**
  * 运行中一轮的过程反馈：工具、授权结果、重试与上下文压缩。不属于这几类的事件返回 null。
  * notAuthorized：该工具调用的授权未获批准；它的结束事件不是执行失败，授权结果已给出状态说明。
@@ -121,9 +151,9 @@ export function progressFeedback(event: AssistantPublicEvent, notAuthorized = fa
       return null;
     }
     case 'assistant.retry.started':
-      return { phase: 'retry', message: `正在重试 ${event.data.attempt}/${event.data.maxAttempts}` };
+      return { phase: 'retry', message: retryStartedMessage(event.data) };
     case 'assistant.retry.ended':
-      return { phase: 'processing', message: '重试结束，继续处理' };
+      return retryEndedFeedback(event.data);
     case 'assistant.compaction.started':
       return { phase: 'compaction', message: '正在压缩会话上下文' };
     case 'assistant.compaction.ended':

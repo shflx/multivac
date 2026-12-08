@@ -74,6 +74,7 @@ export const COORDINATOR_EVENT_FIXTURES = {
       attempt: 1,
       maxAttempts: 3,
       delayMs: 500,
+      reason: 'network',
     },
     {
       ...eventBase(2),

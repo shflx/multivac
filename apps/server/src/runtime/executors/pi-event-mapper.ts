@@ -12,6 +12,7 @@ import {
   truncateAssistantToolInput,
 } from '@multivac/contracts';
 import { checkSchema as Check } from '../../modules/validation.js';
+import { classifyRetryReason } from './retry-reason.js';
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 
 export const IGNORED_PI_EVENT_TYPES = new Set([
@@ -362,6 +363,7 @@ export class PiCoordinatorEventMapper {
           attempt: event.attempt,
           maxAttempts: event.maxAttempts,
           delayMs: event.delayMs,
+          reason: classifyRetryReason(event.errorMessage),
         };
       case 'auto_retry_end':
         this.captureRetryOutcome(event.success, event.finalError);
@@ -381,6 +383,7 @@ export class PiCoordinatorEventMapper {
           attempt: event.attempt,
           maxAttempts: event.maxAttempts,
           delayMs: event.delayMs,
+          reason: classifyRetryReason(event.errorMessage),
         };
       case 'summarization_retry_finished':
         return {

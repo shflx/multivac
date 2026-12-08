@@ -86,7 +86,13 @@ function safeProjection(event: CoordinatorAdapterEvent): Projection | null {
     case 'coordinator.retry.started':
       return {
         type: 'assistant.retry.started',
-        data: { scope: event.scope, attempt: event.attempt, maxAttempts: event.maxAttempts },
+        data: {
+          scope: event.scope,
+          attempt: event.attempt,
+          maxAttempts: event.maxAttempts,
+          delayMs: event.delayMs,
+          reason: event.reason,
+        },
       };
     case 'coordinator.retry.ended':
       return {

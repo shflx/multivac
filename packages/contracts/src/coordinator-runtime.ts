@@ -272,6 +272,9 @@ interface CoordinatorEventBase {
 
 export type CoordinatorRetryOutcome = 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 
+/** 自动重试的原因类别：只公开分类，不公开 Provider 原始错误文本。 */
+export type CoordinatorRetryReason = 'network' | 'rate_limit' | 'server' | 'unknown';
+
 export type CoordinatorCompactionStatus = 'succeeded' | 'failed' | 'cancelled';
 
 export type CoordinatorCompactionErrorCode = 'COMPACTION_FAILED';
@@ -341,6 +344,7 @@ export type CoordinatorAdapterEvent =
       attempt: number;
       maxAttempts: number;
       delayMs: number;
+      reason: CoordinatorRetryReason;
     })
   | (CoordinatorEventBase & {
       type: 'coordinator.retry.ended';

@@ -210,7 +210,9 @@ function runtimeConfig(environment: NodeJS.ProcessEnv): CoordinatorRuntimeConfig
       modelId: environment.MULTIVAC_MODEL?.trim() || 'gpt-4.1-mini',
       thinkingLevel: 'off',
     },
-    retry: { enabled: true, maxRetries: 2, baseDelayMs: 250 },
+    // 指数退避 2s / 4s / 8s，约 14 秒窗口覆盖断网重连、网关断流与短时限流，与 Pi 默认一致；
+    // 亚秒级间隔会在故障恢复前耗尽重试预算。
+    retry: { enabled: true, maxRetries: 3, baseDelayMs: 2_000 },
     compaction: { enabled: true, reserveTokens: 8_000, keepRecentTokens: 12_000 },
   };
 }

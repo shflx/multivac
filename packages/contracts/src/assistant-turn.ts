@@ -233,6 +233,14 @@ export const AssistantPublicEventSchema = Type.Union([
     scope: Type.Union([Type.Literal('run'), Type.Literal('summarization')]),
     attempt: Type.Integer({ minimum: 0 }),
     maxAttempts: Type.Integer({ minimum: 0 }),
+    // 退避等待与原因类别；早期持久化的事件没有这两项，因此可缺省。
+    delayMs: Type.Optional(Type.Integer({ minimum: 0 })),
+    reason: Type.Optional(Type.Union([
+      Type.Literal('network'),
+      Type.Literal('rate_limit'),
+      Type.Literal('server'),
+      Type.Literal('unknown'),
+    ])),
   }),
   publicEvent('assistant.retry.ended', {
     scope: Type.Union([Type.Literal('run'), Type.Literal('summarization')]),
