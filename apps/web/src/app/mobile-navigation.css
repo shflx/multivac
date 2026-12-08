@@ -201,7 +201,7 @@
   line-height: 1.5;
 }
 
-/* 手机端工具栏强制单行不换行：左（+ / Skill / 精简模型胶囊）右（MCP 图标 / 上下文圆环 / 圆形发送钮）。 */
+/* 手机端工具栏强制单行不换行：左（+ / 能力）右（精简模型胶囊 / 上下文圆环 / 语音 / 圆形发送钮）。 */
 :is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar {
   flex-wrap: nowrap;
   align-items: center;
@@ -211,11 +211,11 @@
 
 :is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   gap: 4px;
 }
 
-:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar :is(.composer-image-add, .skill-invoke-button, .mcp-session-trigger) {
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar :is(.composer-image-add, .composer-capabilities-trigger, .skill-invoke-button, .mcp-session-trigger) {
   width: 32px;
   height: 32px;
   min-width: 32px;
@@ -225,13 +225,18 @@
   border-radius: 8px;
 }
 
-:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta > .model-selector {
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar .speech-input-action {
+  min-width: 32px;
+  min-height: 32px;
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar .model-selector {
   min-width: 0;
   flex: 0 1 136px;
   max-width: 136px;
 }
 
-:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta .model-selector-trigger {
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar .model-selector-trigger {
   height: 30px;
   min-height: 30px;
   min-width: 0;
@@ -242,12 +247,13 @@
   background: var(--surface-subtle);
 }
 
-:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta .model-selector-trigger > svg:first-child {
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-bar .model-selector-trigger > svg:first-child {
   display: none;
 }
 
 :is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-submit-actions {
-  flex: 0 0 auto;
+  min-width: 0;
+  flex: 0 1 auto;
   gap: 6px;
 }
 

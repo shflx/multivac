@@ -19,7 +19,7 @@ function browserRestriction(): string {
   return '';
 }
 
-export function SpeechInputButton({ disabled, onText }: { disabled: boolean; onText: (text: string) => void }) {
+export function SpeechInputButton({ disabled, onText, onErrorChange }: { disabled: boolean; onText: (text: string) => void; onErrorChange?: (error: string) => void }) {
   const restriction = browserRestriction();
   const [status, setStatus] = useState<Awaited<ReturnType<typeof getSpeechStatus>> | null>(null);
   const [statusError, setStatusError] = useState(false);
@@ -31,9 +31,15 @@ export function SpeechInputButton({ disabled, onText }: { disabled: boolean; onT
   const statusRequest = useRef<AbortController | null>(null);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
+  const onErrorChangeRef = useRef(onErrorChange);
+  onErrorChangeRef.current = onErrorChange;
   // 阶段切换会替换按钮；焦点原本在控件内时移到新阶段的主控件，避免落回页面开头。
   const root = useRef<HTMLDivElement>(null);
   const focusInside = useRef(false);
+
+  useEffect(() => {
+    onErrorChangeRef.current?.(error);
+  }, [error]);
 
   function refresh() {
     if (restriction) return;
@@ -150,6 +156,6 @@ export function SpeechInputButton({ disabled, onText }: { disabled: boolean; onT
       <button type="button" className="speech-input-action" aria-label={phase === 'transcribing' ? '取消转写' : '取消录音'}
         onClick={cancel}><X aria-hidden="true" /></button>
     </>}
-    {error && <span role="alert" className="speech-input-error" title={error}>{error}</span>}
+    {!onErrorChange && error && <span role="alert" className="speech-input-error" title={error}>{error}</span>}
   </div>;
 }

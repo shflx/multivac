@@ -7,13 +7,155 @@ import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider
 import { mcpApi, mcpCommand } from './mcp-api.js';
 import './mcp-session-tools.css';
 
-export function McpSessionTools({ sessionId, disabled }: { sessionId: string; disabled: boolean }) {
+export interface McpSessionStatusSummary {
+  hasEntries: boolean;
+  totalCount: number;
+  activeCount: number;
+  attention: boolean;
+}
+
+/** 读取并维护本会话的 MCP 服务状态，供能力面板与状态提醒点共用。 */
+export function useMcpSessionTools(sessionId: string, enabled: boolean) {
+  const [loading, setLoading] = useState(false), [error, setError] = useState('');
+  const [entries, setEntries] = useState<McpScopeEntry[]>([]), [busy, setBusy] = useState(false);
+  const generation = useRef(0);
+
+  async function load() {
+    if (!enabled) return;
+    const read = ++generation.current;
+    setLoading(true);
+    try {
+      const next = await mcpApi<McpScopeEntry[]>(`/scope?kind=session&id=${encodeURIComponent(sessionId)}`);
+      if (read === generation.current) { setEntries(next); setError(''); }
+    } catch (cause) {
+      if (read === generation.current) setError((cause as Error).message);
+    } finally {
+      if (read === generation.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!enabled) {
+      setEntries([]);
+      setError('');
+      setLoading(false);
+      return;
+    }
+    void load();
+    return () => { generation.current++; };
+  }, [sessionId, enabled]);
+
+  useOptionalWorkbenchEvents(event => {
+    if (enabled && ['mcp.changed', 'workbench.connected'].includes(event.type)) void load();
+  });
+
+  async function toggle(entry: McpScopeEntry, disabled: boolean) {
+    setBusy(true);
+    try {
+      await mcpApi('/rule', { commandId: mcpCommand(), serviceId: entry.service.serviceId, revision: entry.rule?.revision ?? 0,
+        target: { kind: 'session', sessionId, disabled } });
+      await load();
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  let activeCount = 0;
+  let attention = Boolean(error);
+  for (const entry of entries) {
+    const paused = entry.rule?.target.kind === 'session' && entry.rule.target.disabled;
+    const available = Boolean(entry.availability?.available);
+    if (!paused && available) activeCount += 1;
+    if (paused || !available) attention = true;
+  }
+
+  const summary: McpSessionStatusSummary = {
+    hasEntries: enabled && (entries.length > 0 || Boolean(error)),
+    totalCount: entries.length,
+    activeCount,
+    attention: enabled && attention,
+  };
+
+  return { entries, loading, error, busy, summary, load, toggle };
+}
+
+const CAP_GROUP_PREVIEW_LIMIT = 5;
+
+/** 嵌入式 MCP 服务列表：紧凑单行开关，已启用优先，超过 5 条自动折叠余项。 */
+export function McpSessionPanel({ sessionId, state }: {
+  sessionId: string;
+  state: ReturnType<typeof useMcpSessionTools>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => { void state.load(); }, [sessionId]);
+
+  const ordered = [
+    ...state.entries.filter(entry => !(entry.rule?.target.kind === 'session' && entry.rule.target.disabled) && Boolean(entry.availability?.available)),
+    ...state.entries.filter(entry => (entry.rule?.target.kind === 'session' && entry.rule.target.disabled) || !entry.availability?.available),
+  ];
+  const canToggle = ordered.length > CAP_GROUP_PREVIEW_LIMIT;
+  const visible = canToggle && !expanded ? ordered.slice(0, CAP_GROUP_PREVIEW_LIMIT) : ordered;
+
+  return <>
+    <div className="cap-heading">
+      <span>MCP</span>
+      {state.summary.attention && <i className="composer-capabilities-dot" aria-hidden="true" />}
+      {canToggle && (
+        <button type="button" className="cap-heading-action" onClick={() => setExpanded(value => !value)}>
+          {expanded ? '收起' : `全部 ${ordered.length}`}
+        </button>
+      )}
+    </div>
+    {state.error ? (
+      <div className="cap-error" role="alert"><CircleAlert aria-hidden="true" /><span>{state.error}</span></div>
+    ) : state.loading && !state.entries.length ? (
+      <p className="cap-empty">正在读取…</p>
+    ) : (
+      <div className="cap-list">
+        {visible.map(entry => {
+          const paused = entry.rule?.target.kind === 'session' && entry.rule.target.disabled;
+          const reason = entry.availability?.details.join('；') || entry.reason || '';
+          const status = paused ? 'paused' : !entry.availability?.available ? 'blocked' : entry.connected ? 'ready' : 'disconnected';
+          const label = { paused: '本会话已停用', blocked: reason.split('；')[0] || '不可用', ready: '已连接', disconnected: '等待按需连接' }[status];
+          return <div key={entry.service.serviceId} className={`cap-row cap-row-static ${status}`} title={reason ? `${label}：${reason}` : label}>
+            <span className={`mcp-session-dot ${status}`} aria-hidden="true" />
+            <span className="cap-title">{entry.service.name}</span>
+            {entry.editable ? <button type="button" role="switch" className="preference-switch" aria-checked={!paused}
+              aria-label={`在本会话${paused ? '启用' : '停用'} ${entry.service.name}`} disabled={state.busy} onClick={() => void state.toggle(entry, !paused)}><span aria-hidden="true" /></button>
+              : <span className="cap-meta">{label}</span>}
+          </div>;
+        })}
+      </div>
+    )}
+  </>;
+}
+
+export function McpSessionAuthorizationsHost({ sessionId, open, onClose }: { sessionId: string; open: boolean; onClose(): void }) {
+  if (!open) return null;
+  return <SessionAuthorizationsDialog sessionId={sessionId} title="全局 Multivac" onClose={onClose} />;
+}
+
+export function McpSessionTools({ sessionId, disabled, open: controlledOpen, onOpenChange, hideTrigger = false, onStatusChange }: {
+  sessionId: string;
+  disabled: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+  onStatusChange?: (summary: McpSessionStatusSummary) => void;
+}) {
   const openPage = usePageOpener();
-  const [open, setOpen] = useState(false), [loading, setLoading] = useState(false), [error, setError] = useState('');
+  const [internalOpen, setInternalOpen] = useState(false);
+  const [loading, setLoading] = useState(false), [error, setError] = useState('');
   const [entries, setEntries] = useState<McpScopeEntry[]>([]), [busy, setBusy] = useState(false);
   const [showAuthorization, setShowAuthorization] = useState(false);
   const menu = useRef<HTMLDivElement>(null), generation = useRef(0);
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
   const menuId = useId();
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
 
   async function load() {
     const read = ++generation.current;
@@ -30,11 +172,33 @@ export function McpSessionTools({ sessionId, disabled }: { sessionId: string; di
   useEffect(() => { void load(); return () => { generation.current++; }; }, [sessionId]);
   useOptionalWorkbenchEvents(event => { if (['mcp.changed', 'workbench.connected'].includes(event.type)) void load(); });
   useEffect(() => {
+    if (open) void load();
+  }, [open]);
+  useEffect(() => {
+    let activeCount = 0;
+    let attention = Boolean(error);
+    for (const entry of entries) {
+      const paused = entry.rule?.target.kind === 'session' && entry.rule.target.disabled;
+      const available = Boolean(entry.availability?.available);
+      if (!paused && available) activeCount += 1;
+      if (paused || !available) attention = true;
+    }
+    onStatusChangeRef.current?.({
+      hasEntries: entries.length > 0 || Boolean(error),
+      totalCount: entries.length,
+      activeCount,
+      attention,
+    });
+  }, [entries, error]);
+  useEffect(() => {
     if (!open) return;
-    const close = (event: PointerEvent) => { if (!menu.current?.parentElement?.contains(event.target as Node)) setOpen(false); };
+    const close = (event: PointerEvent) => {
+      const container = hideTrigger ? menu.current : menu.current?.parentElement;
+      if (!container?.contains(event.target as Node)) setOpen(false);
+    };
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
-  }, [open]);
+  }, [open, hideTrigger]);
 
   async function toggle(entry: McpScopeEntry, disabled: boolean) {
     setBusy(true);
@@ -47,11 +211,12 @@ export function McpSessionTools({ sessionId, disabled }: { sessionId: string; di
   }
 
   if (!entries.length && !loading && !error) return null;
+  if (hideTrigger && !open && !showAuthorization) return null;
   return <div className="mcp-session-tools">
-    <button type="button" className="mcp-session-trigger" aria-expanded={open} aria-controls={menuId} disabled={disabled}
-      title="本会话的 MCP 服务" onClick={() => { setOpen(value => !value); if (!open) void load(); }}>
+    {!hideTrigger && <button type="button" className="mcp-session-trigger" aria-expanded={open} aria-controls={menuId} disabled={disabled}
+      title="本会话的 MCP 服务" onClick={() => setOpen(!open)}>
       <Plug aria-hidden="true" /><span className="mcp-session-label">MCP</span>
-    </button>
+    </button>}
     {open && <div ref={menu} className="mcp-session-menu" id={menuId} role="dialog" aria-label="本会话的 MCP 工具"
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); } }}>
       <div className="mcp-session-heading"><strong>MCP 服务</strong></div>

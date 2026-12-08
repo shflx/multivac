@@ -9,9 +9,88 @@ import type { AssistantSession } from './assistant-session.js';
 
 export interface AgentPickerRequest { id: number; draft: string; offset: number }
 
+const CAP_GROUP_PREVIEW_LIMIT = 5;
+
+/** 嵌入式智能体列表：紧凑单行菜单项，超过 5 条自动折叠余项，键入筛选时全量展示。 */
+export function WorkSessionAgentPanel({ session, filter = '', onClose }: { session: AssistantSession; filter?: string; onClose(): void }) {
+  const { data: options, error, loading, load } = useAgentList();
+  const [expanded, setExpanded] = useState(false);
+  const locked = session.runBusy || session.submitting;
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const query = filter.trim().toLocaleLowerCase();
+  const filtered = options?.agents.filter(agent => !agent.fixed && agent.name.toLocaleLowerCase().includes(query)) ?? [];
+  const selectedId = session.pageState.agentId;
+  const candidates = selectedId
+    ? [...filtered.filter(agent => agent.agentId === selectedId), ...filtered.filter(agent => agent.agentId !== selectedId)]
+    : filtered;
+  const canToggle = !query && candidates.length > CAP_GROUP_PREVIEW_LIMIT;
+  const visible = canToggle && !expanded ? candidates.slice(0, CAP_GROUP_PREVIEW_LIMIT) : candidates;
+
+  const choose = (agentId: string) => {
+    if (locked || !options?.invocations?.[agentId]?.executor) return;
+    session.setAgentId(agentId);
+    onClose();
+  };
+
+  return <>
+    <div className="cap-heading">
+      <span>智能体</span>
+      {canToggle && (
+        <button type="button" className="cap-heading-action" onClick={() => setExpanded(value => !value)}>
+          {expanded ? '收起' : `全部 ${candidates.length}`}
+        </button>
+      )}
+    </div>
+    {error ? (
+      <div className="cap-error" role="alert">
+        <CircleAlert aria-hidden="true" />
+        <span>{error}</span>
+        <button type="button" onClick={() => void load()}><RefreshCw aria-hidden="true" /></button>
+      </div>
+    ) : loading && !candidates.length ? (
+      <p className="cap-empty">正在读取…</p>
+    ) : !candidates.length ? (
+      <p className="cap-empty">{query ? '没有匹配的智能体' : '暂无可用智能体'}</p>
+    ) : (
+      <div className="cap-list" role="listbox" aria-label="执行智能体" aria-busy={loading}>
+        {visible.map(agent => {
+          const invocation = options?.invocations?.[agent.agentId];
+          const available = !locked && Boolean(invocation?.executor);
+          const selected = agent.agentId === selectedId;
+          const detail = invocation?.executor
+            ? `${invocation.executor.modelName} · 推理${THINKING_LEVEL_LABELS[invocation.executor.thinkingLevel]}`
+            : invocation?.error ?? '模型无法核对';
+          return <button
+            key={agent.agentId}
+            type="button"
+            role="option"
+            className="cap-row"
+            aria-selected={selected}
+            aria-disabled={!available}
+            title={locked ? `${agent.name}（运行中暂不可切换）` : `${agent.name} · ${detail}`}
+            onClick={() => choose(agent.agentId)}
+          >
+            <MultivacIcon className="cap-icon" />
+            <span className="cap-title">{agent.name}</span>
+            {!invocation?.executor
+              ? <CircleAlert className="cap-warn" aria-label="模型待核对" />
+              : selected
+                ? <Check className="cap-check" aria-label="已选择" />
+                : <span className="cap-meta">{invocation.executor.modelName}</span>}
+          </button>;
+        })}
+      </div>
+    )}
+  </>;
+}
+
 /** 候选名称只用于搜索和展示；用户明确选择后才写入稳定 agentId。 */
-export function WorkSessionAgentPicker({ session, request, mentionTarget, focusComposer }: {
-  session: AssistantSession; request: AgentPickerRequest | null; mentionTarget: HTMLElement | null; focusComposer(): void;
+export function WorkSessionAgentPicker({ session, request, openRequest = 0, hideTrigger = false, mentionTarget, focusComposer }: {
+  session: AssistantSession; request: AgentPickerRequest | null; openRequest?: number; hideTrigger?: boolean; mentionTarget: HTMLElement | null; focusComposer(): void;
 }) {
   const { data: options, error, loading, load } = useAgentList();
   const [open, setOpen] = useState(false);
@@ -27,6 +106,10 @@ export function WorkSessionAgentPicker({ session, request, mentionTarget, focusC
     if (!request || locked) return;
     typedTrigger.current = request; setQuery(''); setIndex(0); setOpen(true); void load();
   }, [request?.id]);
+  useEffect(() => {
+    if (!openRequest || locked) return;
+    typedTrigger.current = null; setQuery(''); setIndex(0); setOpen(true); void load();
+  }, [openRequest]);
   useEffect(() => { if (locked) setOpen(false); }, [locked]);
   useLayoutEffect(() => {
     if (!open) return;
@@ -105,9 +188,9 @@ export function WorkSessionAgentPicker({ session, request, mentionTarget, focusC
         <button type="button" className="composer-agent-remove" aria-label="移除本轮智能体" title="移除智能体" disabled={locked} onClick={remove}><X aria-hidden="true" /></button>
       </div>, mentionTarget,
     )}
-    <div className="work-session-agent-picker">
-    <button type="button" className="agent-invoke-button" aria-label="选择本轮智能体" aria-expanded={open} aria-controls={menuId} title="选择本轮智能体" disabled={locked}
-      onMouseDown={event => { if (open) event.preventDefault(); }} onClick={toggle}><AtSign aria-hidden="true" /><span>智能体</span></button>
+    {(!hideTrigger || open) && <div className="work-session-agent-picker">
+    {!hideTrigger && <button type="button" className="agent-invoke-button" aria-label="选择本轮智能体" aria-expanded={open} aria-controls={menuId} title="选择本轮智能体" disabled={locked}
+      onMouseDown={event => { if (open) event.preventDefault(); }} onClick={toggle}><AtSign aria-hidden="true" /><span>智能体</span></button>}
     {open && <div ref={menu} className="agent-invoke-menu" id={menuId} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
       <div className="agent-invoke-heading"><strong>选择智能体</strong><span>后续消息沿用</span></div>
       <div className="agent-invoke-search">
@@ -137,6 +220,6 @@ export function WorkSessionAgentPicker({ session, request, mentionTarget, focusC
       {!loading && !error && !candidates.length && <div className="agent-invoke-empty"><SearchX aria-hidden="true" /><strong>{query.trim() ? '没有找到匹配的智能体' : '暂无可用智能体'}</strong><span>{query.trim() ? '试试其他名称或清空搜索' : '可在设置中添加执行智能体'}</span></div>}
       <div className="agent-invoke-footer"><span>沿用当前会话上下文</span><span className="agent-invoke-keys" aria-hidden="true"><span><kbd>↑↓</kbd>切换</span><span><kbd>↵</kbd>选择</span><span><kbd>esc</kbd>关闭</span></span></div>
     </div>}
-    </div>
+    </div>}
   </>;
 }

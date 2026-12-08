@@ -9,8 +9,9 @@ import { QueuedMessages } from './queued-messages.js';
 import { CANCELLED_SEND_ERRORS } from './command-feedback.js';
 import type { ComposerCommand } from '../skills/skill-picker.js';
 import type { SessionContext } from './session-context.js';
-import { McpSessionTools } from '../mcp/mcp-session-tools.js';
+import { McpSessionPanel, useMcpSessionTools } from '../mcp/mcp-session-tools.js';
 import { ComposerAddMenu } from './composer-add-menu.js';
+import { ComposerCapabilitiesMenu, type ComposerCapabilitySection } from './composer-capabilities-menu.js';
 import { useSkillPicker } from '../skills/skill-picker.js';
 import {
   ArrowRight,
@@ -42,7 +43,6 @@ import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../
 import {
   ASSISTANT_QUOTE_MAX_UTF8_BYTES,
   assistantQuoteWithinLimit,
-  type AssistantMcpQuote,
   type AssistantQuote,
   type SessionFileReference,
 } from '@multivac/contracts';
@@ -60,7 +60,7 @@ import {
   type QuoteSelectionCandidate,
 } from './message-quote';
 import { ModelSelector } from './model-selector';
-import { WorkSessionAgentPicker, type AgentPickerRequest } from './work-session-agent-picker.js';
+import { WorkSessionAgentPanel, WorkSessionAgentPicker, type AgentPickerRequest } from './work-session-agent-picker.js';
 import { ExecutorLabel } from './executor-label.js';
 import { messageBelongsToCommand, messageExecutor } from './message-executor.js';
 import { useRemoteConversation } from './remote-context.js';
@@ -318,6 +318,9 @@ function AssistantSessionView({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [agentPickerRequest, setAgentPickerRequest] = useState<AgentPickerRequest | null>(null);
   const [agentMentionTarget, setAgentMentionTarget] = useState<HTMLDivElement | null>(null);
+  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
+  const [capabilitiesFilter, setCapabilitiesFilter] = useState('');
+  const [speechError, setSpeechError] = useState('');
   const lastFocusRef = useRef<FocusReturn | null>(null);
   const activeRef = useRef(active);
   const mountedRef = useRef(false);
@@ -337,6 +340,11 @@ function AssistantSessionView({
   const [settledFeedback, setSettledFeedback] = useState<RunFeedback | null>(null);
 
   activeRef.current = active;
+
+  useEffect(() => {
+    setCapabilitiesOpen(false);
+    setSpeechError('');
+  }, [session.sessionId]);
 
   useEffect(() => {
     if (runFeedback.phase !== 'succeeded') return;
@@ -522,6 +530,33 @@ function AssistantSessionView({
     session.sessionId, pageState.draft, text => session.updateDraft(text),
     () => composerRef.current?.focus(), !remote, contextEnabled ? [compactCommand] : [],
   );
+  const mcpTools = useMcpSessionTools(session.sessionId, !remote && (isCoordinator || allowAgentSelection));
+  const closeCapabilities = useCallback(() => {
+    setCapabilitiesOpen(false);
+    setCapabilitiesFilter('');
+    composerRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (!capabilitiesOpen) setCapabilitiesFilter('');
+  }, [capabilitiesOpen]);
+  const capabilitySections: ComposerCapabilitySection[] = [
+    ...(allowAgentSelection && !isCoordinator && !remote ? [{
+      id: 'agent' as const,
+      label: '智能体',
+      content: <WorkSessionAgentPanel session={session} filter={capabilitiesFilter} onClose={closeCapabilities} />,
+    }] : []),
+    ...(!remote ? [{
+      id: 'skill' as const,
+      label: 'Skill',
+      content: skillPicker.renderEmbedded(closeCapabilities, capabilitiesFilter),
+    }] : []),
+    ...(mcpTools.summary.hasEntries ? [{
+      id: 'mcp' as const,
+      label: 'MCP',
+      attention: mcpTools.summary.attention,
+      content: <McpSessionPanel sessionId={session.sessionId} state={mcpTools} />,
+    }] : []),
+  ];
   const composerCollapsedNow = collapseComposer && !pageState.draft.trim() && !pageState.agentId && !pageState.quote;
   useLayoutEffect(() => {
     const expanded = wasCollapsedRef.current && !composerCollapsedNow;
@@ -1231,6 +1266,15 @@ function AssistantSessionView({
                 </div>
               )}
               {skillPicker.view}
+              {allowAgentSelection && !isCoordinator && !remote && (
+                <WorkSessionAgentPicker
+                  session={session}
+                  request={agentPickerRequest}
+                  hideTrigger
+                  mentionTarget={agentMentionTarget}
+                  focusComposer={() => composerRef.current?.focus()}
+                />
+              )}
               {compactNotice && sessionContext.operation && <CompactFeedback operation={sessionContext.operation} onDismiss={() => setCompactNotice(false)} />}
               {(isCoordinator || allowAgentSelection && session.pendingSubmission?.agentId) && session.pendingSubmission?.unknown && (
                 <div className="send-error" role="status">
@@ -1299,6 +1343,15 @@ function AssistantSessionView({
                     : variant === 'panel' ? '继续当前工作…' : '发送消息给 Multivac…'}
               />
               </div>
+              {speechError && (
+                <div className="save-error" role="alert">
+                  <CircleAlert aria-hidden="true" />
+                  <span>{speechError}</span>
+                  <button type="button" aria-label="关闭语音提示" onClick={() => setSpeechError('')}>
+                    <X aria-hidden="true" />
+                  </button>
+                </div>
+              )}
               {saveFeedback.phase === 'error' && (
                 <div className="save-error" role="alert">
                   <CircleAlert aria-hidden="true" />
@@ -1311,13 +1364,40 @@ function AssistantSessionView({
               )}
               <div className="composer-bar">
                 <div className="composer-meta">
-                  <ComposerAddMenu draft={session.imageDraft} {...(isCoordinator ? { files: { disabled: submitting || Boolean(session.pendingSubmission?.unknown), add: session.fileDraft.add } } : {})} {...(allowAgentSelection && !isCoordinator && !remote ? { mcpResources: {
-                    sessionId: session.sessionId, disabled: status !== 'ready' || runBusy || submitting,
-                    onQuote: (quote: AssistantMcpQuote) => { session.setQuote(quote); composerRef.current?.focus(); },
-                  } } : {})} />
-                  {/* 添加、Skill、智能体都是往本轮输入里插入内容，排在一起；模型是会话设置，放在最后。 */}
+                  <ComposerAddMenu
+                    draft={session.imageDraft}
+                    {...(isCoordinator ? { files: { disabled: submitting || Boolean(session.pendingSubmission?.unknown), add: session.fileDraft.add } } : {})}
+                  />
+                  <ComposerCapabilitiesMenu
+                    open={capabilitiesOpen}
+                    sections={capabilitySections}
+                    filter={capabilitiesFilter}
+                    attention={mcpTools.summary.attention}
+                    onToggle={() => {
+                      setCapabilitiesOpen(value => {
+                        if (!value) skillPicker.dismiss();
+                        return !value;
+                      });
+                    }}
+                    onFilterChange={setCapabilitiesFilter}
+                    onClose={closeCapabilities}
+                  />
+                  {remote && !modelState.available && <span role="status">当前模型不可用，请在本机配置。</span>}
+                </div>
+                {/* 模型、上下文、语音与发送集中在右侧，左侧保留“+”材料入口与“能力”入口。 */}
+                <div className="composer-submit-actions">
+                  {!remote && <ModelSelector
+                    active={active}
+                    running={runBusy || submitting}
+                    onManage={onManageModels}
+                    compact={variant !== 'page' || mobileTaskPrompts}
+                    menuId={variant === 'page' ? 'assistant-model-menu'
+                      : variant === 'sidebar' ? 'assistant-sidebar-model-menu' : `assistant-panel-model-menu-${panelMenuId}`}
+                  />}
+                  {contextEnabled && <ContextPanel context={sessionContext} />}
                   {active && !taskId && (isCoordinator || allowSpeechInput) && <SpeechInputButton key={session.sessionId}
                     disabled={status !== 'ready' || !modelState.loaded || submitting}
+                    onErrorChange={setSpeechError}
                     onText={text => {
                       const input = composerRef.current;
                       if (!input || input.disabled) return;
@@ -1330,22 +1410,6 @@ function AssistantSessionView({
                         input.setSelectionRange(offset + text.length, offset + text.length);
                       });
                     }} />}
-                  {skillPicker.trigger}
-                  {allowAgentSelection && !isCoordinator && !remote && <WorkSessionAgentPicker session={session} request={agentPickerRequest} mentionTarget={agentMentionTarget} focusComposer={() => composerRef.current?.focus()} />}
-                  {!remote && <ModelSelector
-                    active={active}
-                    running={runBusy || submitting}
-                    onManage={onManageModels}
-                    compact={variant !== 'page' || mobileTaskPrompts}
-                    menuId={variant === 'page' ? 'assistant-model-menu'
-                      : variant === 'sidebar' ? 'assistant-sidebar-model-menu' : `assistant-panel-model-menu-${panelMenuId}`}
-                  />}
-                  {remote && !modelState.available && <span role="status">当前模型不可用，请在本机配置。</span>}
-                </div>
-                {/* MCP、上下文与发送作为整体换行，避免夹在左侧操作的多行之间。 */}
-                <div className="composer-submit-actions">
-                  {!remote && (isCoordinator || allowAgentSelection) && <McpSessionTools key={session.sessionId} sessionId={session.sessionId} disabled={status !== 'ready'} />}
-                  {contextEnabled && <ContextPanel context={sessionContext} />}
                   {runActive && !canRetryUnknown ? (
                     <button type="button" className="composer-send-button stop" onClick={() => void session.cancelCurrentRun()}
                       disabled={cancelling} aria-label="取消当前处理" aria-keyshortcuts="Escape" title={cancelling ? '停止中' : '停止当前处理（Esc）'}>
