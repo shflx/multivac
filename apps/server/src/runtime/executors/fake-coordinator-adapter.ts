@@ -461,7 +461,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     const previous = session.model;
     const previousConfig = session.config;
     let activated = false;
-    return ok({ model, activate: () => {
+    return ok({ model, supportsImageInput: true, activate: () => {
       if (session.streaming || session.turnBaseModel) throw new Error('会话仍在运行。');
       session.turnBaseModel = previous;
       session.model = { ...model };
@@ -627,7 +627,8 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     }
     if (scenario === 'dailyContext') {
       this.emitUserMessage(session, promptNumber);
-      return this.completeWithReply(session, promptNumber, context?.kind === 'daily-items' ? context.items.map(item => item.title).join('；') : '本轮没有收到开发事项。');
+      const titles = context?.kind === 'daily-items' ? context.items.map(item => item.title).join('；') : '本轮没有收到开发事项。';
+      return this.completeWithReply(session, promptNumber, images?.length ? `${titles}（收到 ${images.length} 张图片）` : titles);
     }
     if (scenario === 'serverNotice') {
       this.emitUserMessage(session, promptNumber);

@@ -19,9 +19,10 @@ import {
   assistantExecutionError,
   type AssistantExecutionError,
   GLOBAL_ASSISTANT_SESSION_ID,
+  IMAGE_LIMITS,
 } from '@multivac/contracts';
 import type { AssistantSessionService } from './assistant-session-service.js';
-import type { CoordinatorAdapter, CoordinatorServerNotice, CoordinatorTurnPreparation } from '../modules/sessions/coordinator-adapter.js';
+import type { CoordinatorAdapter, CoordinatorImage, CoordinatorServerNotice, CoordinatorTurnPreparation } from '../modules/sessions/coordinator-adapter.js';
 import type {
   AssistantCommandRepository,
   AssistantAgentExecution,
@@ -30,8 +31,9 @@ import type {
 import { AssistantEventStream } from './assistant-event-stream.js';
 import { AssistantOperationLock } from './assistant-operation-lock.js';
 import { validateAssistantQuote } from '../modules/sessions/assistant-quote.js';
-import type { ImageService } from './image-service.js';
-import { IMAGE_LIMITS } from '@multivac/contracts';
+import { ImageError, type ImageService } from './image-service.js';
+import type { DailyImageService } from '../modules/daily/daily-images.js';
+import { DailyError } from '../modules/daily/repository.js';
 import { jsonSha256Fingerprint } from '../modules/fingerprint.js';
 
 export class AssistantTurnCommandServiceError extends Error {
@@ -53,6 +55,7 @@ export interface AssistantTurnCommandServiceOptions {
   resolveMcpQuote?: (quote: import('@multivac/contracts').AssistantMcpQuote) => import('@multivac/contracts').CoordinatorMcpQuote;
   assertMcpQuoteForDispatch?: (quote: import('@multivac/contracts').AssistantMcpQuote, commandId: string) => void;
   images?: ImageService;
+  dailyImages?: DailyImageService;
   attachments?: Pick<TaskAttachmentService, 'messageDraft' | 'sendMessageDraft'>;
   authorizeSend?: (command: SendAssistantMessageCommand) => void;
   /** 仅普通工作会话注入；在会话互斥区内解析并冻结服务端执行配置。 */
@@ -73,7 +76,7 @@ export interface AssistantTurnCommandServiceOptions {
    * 把上下文引用解析为交给模型的会话上下文；引用无效时抛出 INVALID_REQUEST。
    * 未提供时本会话不接受上下文引用。
    */
-  resolveContext?: (refs: readonly AssistantContextRef[]) => Promise<CoordinatorSessionContext | undefined>;
+  resolveContext?: (refs: readonly AssistantContextRef[]) => Promise<ResolvedAssistantContext | undefined>;
   /**
    * 读取跨会话引用的来源会话：会话名、Pi session 与可读历史。来源不存在或已归档时抛出
    * INVALID_REQUEST。未提供时本会话只接受同会话引用。
@@ -90,6 +93,11 @@ export interface AssistantTurnCommandServiceOptions {
    * 随发送交给适配器，最先落入会话；steer / followUp 并入进行中的一轮，不携带。未提供时本会话没有服务端通知。
    */
   takeServerNotice?: () => CoordinatorServerNotice | undefined;
+}
+
+interface ResolvedAssistantContext {
+  context: CoordinatorSessionContext;
+  dailyImageIds?: readonly string[];
 }
 
 /** 跨会话引用来源会话的快照。 */
@@ -286,18 +294,19 @@ export class AssistantTurnCommandService {
     if (existing) return this.replayOrConflict(existing, 'send', fingerprint);
     // 引用来源与上下文须在受理前核对：拒绝发生在建立回执之前，草稿与引用原样留在页面。
     let quote = await this.validateQuoteSource(command, binding.runtimeSessionId);
-    const images = await Promise.all((command.imageIds ?? []).map(async id => {
-      if (!this.options.images) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '图片输入不可用。');
-      const { image, data } = await this.options.images.read(command.assistantSessionId, id);
-      return { id, mimeType: image.mimeType, data: data.toString('base64'), bytes: data.length };
-    }));
-    if (images.reduce((sum, image) => sum + image.bytes, 0) > IMAGE_LIMITS.totalBytes) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '图片总大小超过 20 MiB。');
-    const checkImages = () => {
-      if (images.length && !(this.options.adapter.capabilities.imageInput && this.options.adapter.supportsImageInput(command.assistantSessionId))) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '当前模型不支持图片输入或能力未确定，请核对模型配置；图片未发送。');
+    const resolved = command.contextRefs.length ? await this.options.resolveContext!(command.contextRefs) : undefined;
+    let context = resolved?.context;
+    const dailyImageIds = resolved?.dailyImageIds ?? [];
+    const imageCount = (command.imageIds?.length ?? 0) + dailyImageIds.length;
+    if (imageCount > IMAGE_LIMITS.count) {
+      throw new AssistantTurnCommandServiceError('INVALID_REQUEST', `含事项图片共 ${imageCount} 张，超过每条消息 ${IMAGE_LIMITS.count} 张上限。`);
+    }
+    const checkImages = (preparation?: CoordinatorTurnPreparation) => {
+      if (imageCount && !(this.options.adapter.capabilities.imageInput && (preparation
+        ? preparation.supportsImageInput : this.options.adapter.supportsImageInput(command.assistantSessionId)))) {
+        throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '当前模型不支持图片输入或能力未确定，请核对模型配置；图片未发送。');
+      }
     };
-    let context = command.contextRefs.length > 0
-      ? await this.options.resolveContext!(command.contextRefs)
-      : undefined;
 
     if (command.attachmentDraftId) {
       if (command.assistantSessionId !== GLOBAL_ASSISTANT_SESSION_ID || !this.options.attachments) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '文件附件仅支持全局 Multivac 对话。');
@@ -318,6 +327,8 @@ export class AssistantTurnCommandService {
     };
     const dispatch = await this.withDispatchLock(command.assistantSessionId, async () => {
       signal?.throwIfAborted();
+      const existing = this.options.commandRepository.get(command.commandId);
+      if (existing) return { receipt: this.replayOrConflict(existing, 'send', fingerprint) };
       const inherited = this.initialContext(command);
       let agentExecution: AssistantAgentExecution | undefined;
       if (command.streamingBehavior) {
@@ -345,27 +356,40 @@ export class AssistantTurnCommandService {
       if (!agentExecution) {
         const prepared = await this.options.validateSelectionForSend?.();
         if (typeof prepared === 'function') assertPreparedSelection = prepared;
-        checkImages();
       }
+      checkImages(turnPreparation);
+      const images = imageCount ? await this.prepareImages(command.assistantSessionId, command.imageIds ?? [], dailyImageIds) : [];
+      const retainImages = () => this.options.images?.retain(command.assistantSessionId, images.map(image => image.id));
       // 模型与附件准备可能等待；来源引用在真正受理前再次核对，不沿用过期目录。
       if (command.quote?.sourceKind === 'file' && command.quote.quoteKind === 'source') quote = await this.validateQuoteSource(command, binding.runtimeSessionId);
       assertPreparedSelection?.();
       signal?.throwIfAborted();
-      const accepted = this.options.commandRepository.createAccepted({
-        ...(command.attachmentDraftId ? { onAccept: repository => {
-          const attachments = this.options.attachments!.sendMessageDraft(command.assistantSessionId, command.attachmentDraftId!, command.commandId, repository);
-          context = { ...(context ?? { kind: 'attachments' as const, title: '用户附加的文件' }), attachments };
-        } } : {}),
-        ...(agentExecution ? { agentExecution } : {}),
-        commandId: command.commandId,
-        assistantSessionId: command.assistantSessionId,
-        kind: 'send',
-        payloadFingerprint: fingerprint,
-        runtimeSessionId: binding.runtimeSessionId,
+      let acceptedHere = false;
+      const accept = (): AssistantCommandReceipt | undefined => {
+        if (acceptedHere) return;
+        const accepted = this.options.commandRepository.createAccepted({
+          ...(command.attachmentDraftId ? { onAccept: repository => {
+            const attachments = this.options.attachments!.sendMessageDraft(command.assistantSessionId, command.attachmentDraftId!, command.commandId, repository);
+            context = { ...(context ?? { kind: 'attachments' as const, title: '用户附加的文件' }), attachments };
+          } } : {}),
+          ...(agentExecution ? { agentExecution } : {}),
+          commandId: command.commandId,
+          assistantSessionId: command.assistantSessionId,
+          kind: 'send',
+          payloadFingerprint: fingerprint,
+          runtimeSessionId: binding.runtimeSessionId,
+        });
+        if (!accepted.event) return this.replayOrConflict(accepted.receipt, 'send', fingerprint);
+        acceptedHere = true;
+        this.options.eventStream.publish(accepted.event);
+      };
+      const rejectDispatch = (code: string, message: string) => ({
+        receipt: accept() ?? this.reject(command.commandId, code, message),
       });
-      this.options.eventStream.publish(accepted.event);
-      if (accepted.receipt.payloadFingerprint !== fingerprint || accepted.receipt.kind !== 'send') {
-        return { receipt: this.replayOrConflict(accepted.receipt, 'send', fingerprint) };
+      // 含图发送须等最终模型检查通过再受理，避免不支持图片时消费原草稿。
+      if (!imageCount) {
+        const replay = accept();
+        if (replay) return { receipt: replay };
       }
 
       const activePromptCommandId = this.activePromptCommandId;
@@ -375,38 +399,36 @@ export class AssistantTurnCommandService {
       const promptClaimed = activePromptCommandId !== null && activePrompt?.status !== 'terminal';
       const streaming = this.options.adapter.isStreaming(command.assistantSessionId);
       if (!streaming.ok) {
-        return { receipt: this.reject(command.commandId, streaming.error.code, streaming.error.message) };
+        return rejectDispatch(streaming.error.code, streaming.error.message);
       }
 
       // prompt 已占用但 Pi 尚未 streaming 时，队列动作还没有安全的接收点。
       if (promptClaimed && !streaming.value) {
-        return { receipt: this.reject(
-          command.commandId,
+        return rejectDispatch(
           'COMMAND_STATE_MISMATCH',
           '上一条消息已被 Pi 接受，但尚未进入可追加状态。',
-        ) };
+        );
       }
 
       if (!streaming.value && command.streamingBehavior) {
-        return { receipt: this.reject(
-          command.commandId,
+        return rejectDispatch(
           'COMMAND_STATE_MISMATCH',
           '会话空闲时不能使用 steer 或 followUp。',
-        ) };
+        );
       }
       if (streaming.value && !command.streamingBehavior) {
-        return { receipt: this.reject(
-          command.commandId,
+        return rejectDispatch(
           'COMMAND_STATE_MISMATCH',
           '会话运行中必须明确选择 steer 或 followUp。',
-        ) };
+        );
       }
 
       if (command.streamingBehavior) {
         const behavior = command.streamingBehavior;
         const dispatchQueue = (): { receipt: AssistantCommandReceipt } | { queue: ReturnType<CoordinatorAdapter['steer']> } => {
           assertPreparedSelection?.();
-          // 认证准入会等待；只能追加到原 prompt，最终复核到 Pi 入队之间不得 await。
+          signal?.throwIfAborted();
+          // 图片准备或认证可能等待；只能追加到原 prompt，最终复核到 Pi 入队之间不得 await。
           const currentPrompt = activePromptCommandId
             ? this.options.commandRepository.get(activePromptCommandId)
             : undefined;
@@ -417,13 +439,15 @@ export class AssistantTurnCommandService {
             currentPrompt?.kind !== 'send' || currentPrompt.status === 'terminal' ||
             !currentStreaming.ok || !currentStreaming.value
           ) {
-            return { receipt: this.reconcileFailure(command.commandId, 'COMMAND_STATE_MISMATCH',
+            return { receipt: accept() ?? this.reconcileFailure(command.commandId, 'COMMAND_STATE_MISMATCH',
               '原运行已结束或不再可追加，消息未入队；不会改派到新的运行。') };
           }
           const outgoing = this.options.prepareText?.(command.text,command.commandId) ?? { text: command.text };
           checkImages();
           if (command.quote?.sourceKind === 'mcp') this.options.assertMcpQuoteForDispatch?.(command.quote, command.commandId);
-          this.options.images?.retain(command.assistantSessionId, command.imageIds ?? []);
+          const replay = accept();
+          if (replay) return { receipt: replay };
+          retainImages();
           // 在任何交接事件和 adapter 调用前撤销，避免异步入队期间借用旧本机来源。
           if (!localPrompt) this.activePromptLocal = false;
           if (!terminalAccessAllowed) this.activePromptTerminalAccessAllowed = false;
@@ -445,7 +469,8 @@ export class AssistantTurnCommandService {
           if (this.options.commandRepository.get(command.commandId)?.dispatchMode === behavior) {
             return { receipt: this.reconcileFailure(command.commandId, 'RUNTIME_OPERATION_FAILED', detail?.message ?? '队列操作失败，原因未提供。') };
           }
-          return { receipt: this.reject(command.commandId, 'COMMAND_STATE_MISMATCH', (error instanceof SkillError ? error.message : detail?.message) ?? '模型配置或认证在 handoff 前变化，消息未发送。') };
+          if (!acceptedHere && error instanceof AssistantTurnCommandServiceError) throw error;
+          return rejectDispatch('COMMAND_STATE_MISMATCH', (error instanceof SkillError ? error.message : detail?.message) ?? '模型配置或认证在 handoff 前变化，消息未发送。');
         }
         if (!result.ok) {
           return { receipt: this.reconcileFailure(command.commandId, result.error.code, result.error.message) };
@@ -465,7 +490,9 @@ export class AssistantTurnCommandService {
         turnPreparation?.activate();
         checkImages();
         if (command.quote?.sourceKind === 'mcp') this.options.assertMcpQuoteForDispatch?.(command.quote, command.commandId);
-        this.options.images?.retain(command.assistantSessionId, command.imageIds ?? []);
+        const replay = accept();
+        if (replay) { turnPreparation?.restore(); return { receipt: replay }; }
+        retainImages();
         const outgoing = this.options.prepareText?.(command.text,command.commandId) ?? { text: command.text };
         const handed = this.options.commandRepository.markHandedToPi(command.commandId, 'prompt');
         this.options.eventStream.publish(handed.event);
@@ -497,11 +524,10 @@ export class AssistantTurnCommandService {
         const prompt = this.options.adapter.prompt(command.assistantSessionId, outgoing.text, quote, promptContext, notice, images, outgoing.skill)
           .finally(() => turnPreparation?.restore());
         this.capturePromptAnchor(command.commandId);
-        return prompt;
+        return { runPromise: prompt };
       };
-      let runPromise: ReturnType<CoordinatorAdapter['prompt']>;
       try {
-        runPromise = agentExecution && this.options.withAgentSelectionForSend
+        return agentExecution && this.options.withAgentSelectionForSend
           ? (await this.options.withAgentSelectionForSend(agentExecution, dispatchPrompt)).value
           : this.options.withSelectionForSend ? (await this.options.withSelectionForSend(dispatchPrompt)).value : dispatchPrompt();
       } catch (error) {
@@ -518,9 +544,9 @@ export class AssistantTurnCommandService {
           this.activePromptTerminalAccessAllowed = false;
           return { receipt: this.reconcileFailure(command.commandId, 'RUNTIME_OPERATION_FAILED', detail?.message ?? '执行失败，原因未提供。', runAnchor()) };
         }
-        return { receipt: this.reject(command.commandId, 'COMMAND_STATE_MISMATCH', (error instanceof SkillError ? error.message : detail?.message) ?? '模型配置或认证在 handoff 前变化，消息未发送。') };
+        if (!acceptedHere && failure instanceof AssistantTurnCommandServiceError) throw failure;
+        return rejectDispatch('COMMAND_STATE_MISMATCH', (error instanceof SkillError ? error.message : detail?.message) ?? '模型配置或认证在 handoff 前变化，消息未发送。');
       }
-      return { runPromise };
     });
 
     if ('receipt' in dispatch) return dispatch.receipt;
@@ -554,6 +580,35 @@ export class AssistantTurnCommandService {
         // 回执与 Pi 已收尾后再通知，读取方此时才能看到真实空闲。
         this.options.onRunningChanged?.();
       }
+    }
+  }
+
+  private async prepareImages(sessionId: string, imageIds: readonly string[], dailyImageIds: readonly string[]): Promise<CoordinatorImage[]> {
+    const images = this.options.images;
+    if (!images) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '图片输入不可用。');
+    const daily = this.options.dailyImages;
+    try {
+      const [manual, referenced] = await Promise.all([
+        Promise.all(imageIds.map(id => images.read(sessionId, id))),
+        Promise.all(dailyImageIds.map(async id => {
+          if (!daily) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '事项图片服务不可用，消息未发送。');
+          return daily.read(id);
+        })),
+      ]);
+      const bytes = [...manual, ...referenced].reduce((sum, { data }) => sum + data.length, 0);
+      if (bytes > IMAGE_LIMITS.totalBytes) {
+        const label = dailyImageIds.length ? '含事项图片的总大小' : '图片总大小';
+        throw new AssistantTurnCommandServiceError('INVALID_REQUEST', `${label}超过 20 MiB，超出 ${bytes - IMAGE_LIMITS.totalBytes} 字节。`);
+      }
+      // 事项副本不占用草稿图片额度；会话图片库按会话和内容去重。
+      const copied = [];
+      for (const { data } of referenced) copied.push({ image: await images.upload(sessionId, data, true), data });
+      return [...manual, ...copied].map(({ image, data }) => ({ id: image.id, mimeType: image.mimeType, data: data.toString('base64') }));
+    } catch (error) {
+      if (error instanceof DailyError || error instanceof ImageError) {
+        throw new AssistantTurnCommandServiceError('INVALID_REQUEST', `${error instanceof DailyError ? '事项图片：' : ''}${error.message}`);
+      }
+      throw error;
     }
   }
 

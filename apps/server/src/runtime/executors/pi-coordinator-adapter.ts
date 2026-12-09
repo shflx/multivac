@@ -588,6 +588,7 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
     };
     return ok({
       model: prepared.config,
+      supportsImageInput: prepared.model.input?.includes('image') === true,
       activate: () => {
         if (restored || active.turnBaseSelection || active.session.isStreaming || active.session.isIdle === false) throw new Error('运行状态已变化，消息未发送。');
         prepared.activate();
