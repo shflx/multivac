@@ -788,6 +788,7 @@ export function WorkspaceView({
               key={id}
               sessionId={id}
               workspaceId={workspaceId}
+              projectId={workspaces?.find(item => item.workspaceId === (sessionOf(id)?.workspaceId ?? workspaceId))?.project?.projectId ?? null}
               onReadingFocus={setReadingFocus}
               title={titleOf(id)}
               workingDirectory={sessionOf(id)?.workingDirectory ?? null}

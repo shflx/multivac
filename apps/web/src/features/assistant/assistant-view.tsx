@@ -10,6 +10,7 @@ import { CANCELLED_SEND_ERRORS } from './command-feedback.js';
 import type { ComposerCommand } from '../skills/skill-picker.js';
 import type { SessionContext } from './session-context.js';
 import { McpSessionPanel, useMcpSessionTools } from '../mcp/mcp-session-tools.js';
+import { DailyReferenceLabels, useDailyReferencePicker } from './daily-reference-picker.js';
 import { ComposerAddMenu } from './composer-add-menu.js';
 import { ComposerCapabilitiesMenu, type ComposerCapabilitySection } from './composer-capabilities-menu.js';
 import { useSkillPicker } from '../skills/skill-picker.js';
@@ -155,6 +156,7 @@ interface AssistantViewProps {
   focusRequest?: number;
   /** 事项交接时把光标放在可编辑的草稿末尾。 */
   draftCursorAtEnd?: boolean;
+  projectId?: string | null;
   onManageModels?: () => void;
 }
 
@@ -215,7 +217,7 @@ export function AssistantView({ sessionId = GLOBAL_ASSISTANT_SESSION_ID, ...prop
 function AssistantSessionView({
   session, active = true, variant = 'page', focusOnActivate = variant === 'page',
   mobileTaskPrompts = false, collapseComposer = false, composerLabel = 'Multivac', context = null, allowAgentSelection = false, allowSpeechInput = false, taskId = null,
-  onHandToMultivac, onDrillDown, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, draftCursorAtEnd = false, onManageModels,
+  onHandToMultivac, onDrillDown, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, draftCursorAtEnd = false, projectId = null, onManageModels,
   readCurrentView, sessionContext,
 }: Omit<AssistantViewProps, 'sessionId'> & {
   session: AssistantSession;
@@ -530,6 +532,7 @@ function AssistantSessionView({
     session.sessionId, pageState.draft, text => session.updateDraft(text),
     () => composerRef.current?.focus(), !remote, contextEnabled ? [compactCommand] : [],
   );
+  const dailyPicker = useDailyReferencePicker(active && !remote && !isCoordinator && !taskId ? projectId : null, session, composerRef, skillPicker.text, skillPicker.draftForText);
   const mcpTools = useMcpSessionTools(session.sessionId, !remote && (isCoordinator || allowAgentSelection));
   const closeCapabilities = useCallback(() => {
     setCapabilitiesOpen(false);
@@ -557,7 +560,7 @@ function AssistantSessionView({
       content: <McpSessionPanel sessionId={session.sessionId} state={mcpTools} />,
     }] : []),
   ];
-  const composerCollapsedNow = collapseComposer && !pageState.draft.trim() && !pageState.agentId && !pageState.quote;
+  const composerCollapsedNow = collapseComposer && !pageState.draft.trim() && !pageState.agentId && !pageState.quote && !pageState.dailyItems;
   useLayoutEffect(() => {
     const expanded = wasCollapsedRef.current && !composerCollapsedNow;
     wasCollapsedRef.current = composerCollapsedNow;
@@ -1067,6 +1070,7 @@ function AssistantSessionView({
                       </span>
                       <div className="chat-content">
                         <span className="message-author">{item.message.toolName ? `工具 · ${item.message.toolName}` : item.message.role === 'assistant' ? messageExecutor(item.message, session.runTraces, session.commandAnchors, session.executors)?.name ?? 'Multivac' : '你'}</span>
+                        {item.message.dailyItems && <DailyReferenceLabels items={item.message.dailyItems} />}
                         {item.message.attachments && <MessageFiles files={item.message.attachments} sessionId={session.sessionId} />}
                         {item.message.imageIds?.length ? <ImageGallery sources={item.message.imageIds.map((id, index) => ({ url: imageContentUrl(session.sessionId, id), alt: `图片 ${index + 1}` }))} /> : null}
                         {item.message.skill && (
@@ -1266,6 +1270,7 @@ function AssistantSessionView({
                 </div>
               )}
               {skillPicker.view}
+              {dailyPicker.view}
               {allowAgentSelection && !isCoordinator && !remote && (
                 <WorkSessionAgentPicker
                   session={session}
@@ -1287,6 +1292,7 @@ function AssistantSessionView({
               )}
               {isCoordinator && <FileDraftPreview draft={session.fileDraft} disabled={submitting || Boolean(session.pendingSubmission?.unknown)} />}
               <ImageDraftPreview draft={session.imageDraft} sessionId={session.sessionId} />
+              {dailyPicker.labels}
               <div className="composer-inline-input">
               {allowAgentSelection && !isCoordinator && !remote && <div className="composer-agent-slot" ref={setAgentMentionTarget} />}
               <textarea
@@ -1296,14 +1302,16 @@ function AssistantSessionView({
                 disabled={!modelState.loaded}
                 aria-invalid={saveFeedback.phase === 'error' || Boolean(quoteError)}
                 value={skillPicker.text}
-                onChange={(event) => skillPicker.update(event.target.value)}
+                {...dailyPicker.inputProps}
+                onChange={(event) => { dailyPicker.onChange(event); skillPicker.update(event.target.value); }}
+                onBlur={() => { if (dailyPicker.inputProps['aria-controls']) dailyPicker.dismiss(); }}
                 onPaste={event => {
                   const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
                   if (files.length) { event.preventDefault(); session.imageDraft.add(files); }
                 }}
                 onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
                 onKeyDown={(event) => {
-                  if (skillPicker.onKeyDown(event)) return;
+                  if (dailyPicker.onKeyDown(event) || skillPicker.onKeyDown(event)) return;
                   // 运行中在输入框按 Esc 停止当前处理；不再冒泡，避免外壳把同一次 Esc 当作收起侧栏或离开管理。
                   if (event.key === 'Escape' && runActive && !event.nativeEvent.isComposing) {
                     event.preventDefault();
@@ -1366,6 +1374,7 @@ function AssistantSessionView({
                 <div className="composer-meta">
                   <ComposerAddMenu
                     draft={session.imageDraft}
+                    daily={dailyPicker.openMenu}
                     {...(isCoordinator ? { files: { disabled: submitting || Boolean(session.pendingSubmission?.unknown), add: session.fileDraft.add } } : {})}
                   />
                   <ComposerCapabilitiesMenu

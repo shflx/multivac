@@ -1,7 +1,7 @@
 import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, type AssistantExecutor, type AssistantStreamingBehavior } from '@multivac/contracts';
 import type { RunFeedback } from './command-feedback.js';
 import { messagesWithEcho } from './local-echo.js';
-import { draftSizeBytes } from './page-state-saver.js';
+import { sameDailyItems, draftSizeBytes } from './page-state-saver.js';
 import { sameCommand } from './pending-command.js';
 import { displayedRunFeedback, QUEUED_SUBMISSIONS_MAX, type SessionState } from './session-controller.js';
 import type { SessionModelState } from './session-model.js';
@@ -48,7 +48,7 @@ export function deriveSessionView(
   const streamingBehavior = activePrompt && selection && sameCommand(selection, activePrompt) ? selection.behavior : '';
   const runBusy = runActive || ['reconciling', 'accepted', 'handed'].includes(state.runFeedback.phase);
   const pendingReconciliation = !runActive && state.reconcilingCommandId !== null && pendingCommand?.commandId === state.reconcilingCommandId;
-  const canRetryUnknown = pendingCommand?.unknown === true && pendingCommand.text === page.draft && pendingCommand.agentId === (page.agentId ?? undefined);
+  const canRetryUnknown = pendingCommand?.unknown === true && pendingCommand.text === page.draft && pendingCommand.agentId === (page.agentId ?? undefined) && sameDailyItems(pendingCommand.dailyItems, page.dailyItems);
   const hasExecutor = Boolean(page.agentId) || Boolean(activePrompt && history.executors[activePrompt.commandId]) || model.available;
   const contentReady = (Boolean(page.draft.trim()) || imageDraft.ids().length > 0 || Boolean(fileDraft.id())) && imageDraft.ready && fileDraft.ready &&
     draftSizeBytes(page.draft) <= ASSISTANT_DRAFT_MAX_UTF8_BYTES;

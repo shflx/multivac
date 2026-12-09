@@ -1,6 +1,6 @@
 import {
   parseSkillInvocation, skillRequestText,
-  type AssistantCommandAnchor, type AssistantContextRef, type AssistantMessageSkill, type AssistantQuote,
+  type AssistantCommandAnchor, type AssistantContextRef, type AssistantMessageSkill, type AssistantQuote, type DailyReferenceLabel,
 } from '@multivac/contracts';
 import { sameQuote } from './message-quote.js';
 import type { CommandIdentity } from './pending-command.js';
@@ -17,6 +17,7 @@ export interface LocalEcho extends CommandIdentity {
   imageIds?: string[];
   text: string;
   quote: AssistantQuote | null;
+  dailyItems?: DailyReferenceLabel[];
   contextRefs?: readonly AssistantContextRef[];
   omitQuote?: boolean;
   createdAt: string;
@@ -43,10 +44,12 @@ export function echoOccurrences(
   echo: Pick<LocalEcho, 'text' | 'quote' | 'contextRefs' | 'omitQuote' | 'imageIds' | 'attachmentDraftId'>,
 ): number {
   const reading = echo.omitQuote ? echo.contextRefs?.find(ref => ref.kind === 'book') : undefined;
+  const daily = echo.contextRefs?.find(ref => ref.kind === 'daily-items');
   const note = echo.contextRefs?.find(ref => ref.kind === 'note');
   const text = echoView(echo.text).text;
   return messages.filter((message) => message.role === 'user' &&
     message.streamCursor === undefined && message.text === text && message.attachments?.draftId === echo.attachmentDraftId &&
+    JSON.stringify(message.dailyItems?.map(item => item.id)) === JSON.stringify(daily?.itemIds) &&
     (note?.kind !== 'note' || message.noteContext?.id === note.snapshotId) &&
     (reading?.kind === 'book' ? JSON.stringify(message.readingReference) === JSON.stringify(reading.reference)
       : sameQuote(message.quote ?? null, echo.quote)) && JSON.stringify(message.imageIds ?? []) === JSON.stringify(echo.imageIds ?? [])).length;
@@ -81,6 +84,7 @@ export function messagesWithEcho(
     streamCursor: Number.MAX_SAFE_INTEGER,
     ...(echo.quote && !echo.omitQuote ? { quote: echo.quote } : {}),
     ...readingEchoSource(echo),
+    ...(echo.dailyItems ? { dailyItems: echo.dailyItems } : {}),
   };
   const index = messages.findIndex((message) => message.commandId === echo.commandId);
   return {

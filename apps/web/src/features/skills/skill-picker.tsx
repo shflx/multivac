@@ -367,8 +367,10 @@ export function useSkillPicker(
   );
   };
 
+  const draftForText = (value: string) => selected ? skillInvocation(selected.ref, selected.label) + value : value;
   return {
     text,
+    draftForText,
     onKeyDown,
     openMenu,
     dismiss: () => {
@@ -377,8 +379,7 @@ export function useSkillPicker(
     },
     renderEmbedded,
     trigger,
-    update: (value: string) =>
-      update(selected ? skillInvocation(selected.ref, selected.label) + value : value),
+    update: (value: string) => update(draftForText(value)),
     view: (
       <>
         {selected && (

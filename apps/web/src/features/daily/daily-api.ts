@@ -1,5 +1,5 @@
 import { Type } from 'typebox';
-import { DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
+import { DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
 
 const DailyProjectsResponseSchema = Type.Object({
@@ -18,6 +18,11 @@ const errors: JsonRequestErrors = {
 export function dailyPage(view: DailyView, zone: string, offset = 0, signal?: AbortSignal) {
   return requestJson(`/api/daily?${new URLSearchParams({ view, zone, offset: String(offset) })}`, DailyPageSchema,
     signal ? { signal } : undefined, errors);
+}
+
+export async function dailyReferenceCandidates(projectId: string, signal: AbortSignal) {
+  const response = await requestJson(`/api/daily/reference-candidates?${new URLSearchParams({ projectId })}`, DailyReferenceCandidatesSchema, { signal }, errors);
+  return response.items;
 }
 
 export async function dailyProjects(signal?: AbortSignal) {

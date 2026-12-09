@@ -19,6 +19,7 @@ import {
   type AssistantExecutor,
   type AssistantPageState,
   type AssistantQuote,
+  type DailyReferenceLabel,
   type AssistantStreamingBehavior,
   type ToolAuthorizationDecision,
   type ToolAuthorizationRequest,
@@ -82,6 +83,7 @@ export interface AssistantSession {
   pageState: AssistantPageState;
   saveFeedback: SaveFeedback;
   updateDraft(draft: string): void;
+  setDailyItems(items: DailyReferenceLabel[], draft?: string): void;
   setAgentId(agentId: string | null): void;
   executors: Readonly<Record<string, AssistantExecutor>>;
   commandAnchors: readonly AssistantCommandAnchor[];
@@ -193,6 +195,7 @@ function useAssistantSessionController(sessionId: string, modelState: SessionMod
     fileDraft,
     saveFeedback: state.saveFeedback,
     updateDraft: (draft) => controller.updateDraft(draft),
+    setDailyItems: (items, draft) => controller.setDailyItems(items, draft),
     setAgentId: (agentId) => controller.setAgentId(agentId),
     executors: state.history.executors,
     commandAnchors: state.history.commandAnchors,

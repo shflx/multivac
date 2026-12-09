@@ -1,6 +1,6 @@
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
-import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, AgentIdSchema, AssistantExecutorSchema, AssistantContextRefSchema, AssistantQuoteSchema, BookReferenceSchema, ReadingMessageSourceSchema, withRuntimeIdentityKeys } from '@multivac/contracts';
+import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, AgentIdSchema, DailyReferenceLabelsSchema, AssistantExecutorSchema, AssistantContextRefSchema, AssistantQuoteSchema, BookReferenceSchema, ReadingMessageSourceSchema, withRuntimeIdentityKeys } from '@multivac/contracts';
 
 /** 阅读选区沿用阅读引用长度限制，不借用 Multivac 的 4 KiB 引用槽。 */
 export const ReadingDraftQuoteSchema = Type.Object({ reference: BookReferenceSchema, sourceMessage: Type.Optional(ReadingMessageSourceSchema) }, { additionalProperties: false });
@@ -25,6 +25,7 @@ const FailedSubmissionSchema = Type.Object({
   createdAt: Type.String(),
   quote: Type.Union([AssistantQuoteSchema, Type.Null()]),
   readingQuote: Type.Union([ReadingDraftQuoteSchema, Type.Null()]),
+  dailyItems: Type.Optional(DailyReferenceLabelsSchema),
   contextRefs: Type.Array(AssistantContextRefSchema, { maxItems: 1 }),
   restoredDraftVersion: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
   error: Type.String(),

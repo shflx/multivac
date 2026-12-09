@@ -123,3 +123,13 @@ test('运行反馈：终态、对账与过程事件各自的说明', () => {
   // 未获授权的调用没有执行，结束事件不改写状态条。
   assert.equal(progressFeedback(ended, true), null);
 });
+
+test('结算清稿对比事项标签，不覆盖另一窗口只切换了引用的草稿', () => {
+  const dailyItems = [{ id: 'a', title: '旧引用' }];
+  const submitted = { draft: '同一正文', agentId: null, quote: null, dailyItems };
+  const input = { submitted, candidate: base, current: base, draftVersionUnchanged: true, localVersionUnchanged: true };
+  const original = { ...base, draft: submitted.draft, dailyItems };
+  assert.equal(conflictResolution({ ...input, remote: original }), 'retry');
+  assert.equal(conflictResolution({ ...input, remote: { ...original, dailyItems: [{ id: 'b', title: '新引用' }] } }), 'blocked');
+  assert.equal(conflictResolution({ ...input, remote: { ...base, dailyItems } }), 'blocked');
+});

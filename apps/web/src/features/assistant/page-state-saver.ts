@@ -1,4 +1,4 @@
-import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, type AssistantPageState, type AssistantQuote } from '@multivac/contracts';
+import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, type AssistantPageState, type AssistantQuote, type DailyReferenceLabel } from '@multivac/contracts';
 import { AssistantApiError } from '../../data/assistant-api.js';
 import { sameQuote } from './message-quote.js';
 
@@ -24,6 +24,7 @@ export interface SubmittedPageContent {
   draft: string;
   agentId: string | null;
   quote: AssistantQuote | null;
+  dailyItems?: DailyReferenceLabel[] | null;
 }
 
 export const INITIAL_PAGE_STATE: AssistantPageState = {
@@ -49,12 +50,16 @@ export function draftSizeBytes(draft: string): number {
   return textEncoder.encode(draft).byteLength;
 }
 
+export function sameDailyItems(left: SubmittedPageContent['dailyItems'], right: SubmittedPageContent['dailyItems']): boolean {
+  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+}
+
 export function sameContent(left: AssistantPageState, right: AssistantPageState): boolean {
   return left.draft === right.draft &&
     (left.agentId ?? null) === (right.agentId ?? null) &&
     left.anchorEntryId === right.anchorEntryId &&
     left.anchorOffsetPx === right.anchorOffsetPx &&
-    sameQuote(left.quote, right.quote);
+    sameQuote(left.quote, right.quote) && sameDailyItems(left.dailyItems, right.dailyItems);
 }
 
 /** 读取失败时给用户的说明。 */
@@ -93,17 +98,17 @@ export function conflictResolution(input: {
   localVersionUnchanged: boolean;
 }): ConflictResolution {
   const { submitted, candidate, remote, current } = input;
-  if (!submitted || candidate.draft !== '' || candidate.quote !== null) return 'blocked';
+  if (!submitted || candidate.draft !== '' || candidate.quote !== null || candidate.dailyItems) return 'blocked';
   if (
     remote.draft === submitted.draft &&
     (remote.agentId ?? null) === submitted.agentId &&
     (candidate.agentId ?? null) === submitted.agentId &&
-    sameQuote(remote.quote, submitted.quote) &&
+    sameQuote(remote.quote, submitted.quote) && sameDailyItems(remote.dailyItems, submitted.dailyItems) &&
     input.draftVersionUnchanged &&
-    current.draft === '' && (current.agentId ?? null) === submitted.agentId && current.quote === null
+    current.draft === '' && (current.agentId ?? null) === submitted.agentId && current.quote === null && !current.dailyItems
   ) return 'retry';
   if (
-    remote.draft === '' && (remote.agentId ?? null) === (candidate.agentId ?? null) && remote.quote === null &&
+    remote.draft === '' && (remote.agentId ?? null) === (candidate.agentId ?? null) && remote.quote === null && !remote.dailyItems &&
     input.localVersionUnchanged &&
     sameContent(current, { ...candidate, revision: remote.revision })
   ) return 'saved';

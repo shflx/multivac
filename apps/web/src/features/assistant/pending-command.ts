@@ -2,6 +2,7 @@ import { Check } from 'typebox/value';
 import { Type } from 'typebox';
 import {
   AgentIdSchema,
+  DailyReferenceLabelsSchema,
   AssistantContextRefSchema,
   AssistantQuoteSchema,
   type AssistantContextRef,
@@ -10,6 +11,7 @@ import {
   type AssistantStreamingBehavior,
   withRuntimeIdentityKeys,
 } from '@multivac/contracts';
+import { sameDailyItems } from './page-state-saver.js';
 import { sameQuote } from './message-quote.js';
 import { ReadingDraftQuoteSchema, type ReadingDraftQuote } from './submission-recovery.js';
 
@@ -29,6 +31,7 @@ export interface PendingCommand extends CommandIdentity {
   imageIds?: string[];
   text: string;
   quote: AssistantQuote | null;
+  dailyItems?: AssistantPageState['dailyItems'];
   /** 发送时附带的上下文引用，属于命令指纹；按原命令重试时必须原样带上。 */
   contextRefs: AssistantContextRef[];
   draftVersion: number;
@@ -51,6 +54,7 @@ export interface LegacyPendingCommand extends CommandIdentity {
   imageIds?: string[];
   text: string | null;
   quote: AssistantQuote | null;
+  dailyItems?: AssistantPageState['dailyItems'];
   contextRefs: AssistantContextRef[];
   draftVersion: number | null;
   cleared: boolean;
@@ -97,6 +101,7 @@ export function parsePendingCommand(stored: string): StoredPendingCommand | null
     !('commandId' in value) || !isCommandId(value.commandId) ||
     ('text' in value && typeof value.text !== 'string') ||
     ('attachmentDraftId' in value && !isCommandId(value.attachmentDraftId)) ||
+    ('dailyItems' in value && value.dailyItems !== null && !Check(DailyReferenceLabelsSchema, value.dailyItems)) ||
     ('agentId' in value && !Check(AgentIdSchema, value.agentId)) ||
     ('draftVersion' in value && !Number.isSafeInteger(value.draftVersion)) ||
     ('cleared' in value && typeof value.cleared !== 'boolean') ||
@@ -107,6 +112,7 @@ export function parsePendingCommand(stored: string): StoredPendingCommand | null
   return {
     commandId: value.commandId,
     ...('agentId' in value ? { agentId: value.agentId as string } : {}),
+    ...('dailyItems' in value && Check(DailyReferenceLabelsSchema, value.dailyItems) ? { dailyItems: value.dailyItems } : {}),
     generation: 'generation' in value ? value.generation as number : 0,
     text: 'text' in value ? value.text as string : null,
     ...('attachmentDraftId' in value ? { attachmentDraftId: value.attachmentDraftId as string } : {}),
@@ -142,15 +148,15 @@ export type PendingDraftRestoration =
  */
 export function pendingDraftRestoration(
   pending: PendingCommand,
-  state: Pick<AssistantPageState, 'draft' | 'agentId' | 'quote'>,
+  state: Pick<AssistantPageState, 'draft' | 'agentId' | 'quote' | 'dailyItems'>,
   context: { draftVersion: number; latestPrompt: CommandIdentity | null },
 ): PendingDraftRestoration {
   if (context.draftVersion !== pending.draftVersion) return { kind: 'keep' };
   if (
     pending.cleared && sameCommand(context.latestPrompt, pending) &&
-    pending.text === state.draft && (state.agentId ?? undefined) === pending.agentId && sameQuote(state.quote, pending.quote)
+    pending.text === state.draft && (state.agentId ?? undefined) === pending.agentId && sameQuote(state.quote, pending.quote) && sameDailyItems(state.dailyItems, pending.dailyItems)
   ) return { kind: 'clear' };
-  if (!pending.cleared && state.draft === '' && (!state.agentId || state.agentId === pending.agentId) && state.quote === null) return { kind: 'restore' };
+  if (!pending.cleared && state.draft === '' && (!state.agentId || state.agentId === pending.agentId) && state.quote === null && !state.dailyItems) return { kind: 'restore' };
   return { kind: 'keep' };
 }
 
@@ -158,7 +164,7 @@ export function pendingDraftRestoration(
 export interface DraftContext {
   /** 当前输入框的草稿版本；只随正文变化。 */
   draftVersion: number;
-  page: Pick<AssistantPageState, 'draft' | 'agentId' | 'quote'>;
+  page: Pick<AssistantPageState, 'draft' | 'agentId' | 'quote' | 'dailyItems'>;
   /** 书伴当前的阅读引用。 */
   readingQuote: ReadingDraftQuote | null;
   latestPrompt: CommandIdentity | null;
@@ -169,7 +175,7 @@ function draftStillSent(sent: PendingCommand, draftVersion: number, context: Dra
   return context.draftVersion === draftVersion &&
     context.page.draft === sent.text &&
     (context.page.agentId ?? undefined) === sent.agentId &&
-    sameQuote(context.page.quote, sent.quote);
+    sameQuote(context.page.quote, sent.quote) && sameDailyItems(context.page.dailyItems, sent.dailyItems);
 }
 
 /**
@@ -191,7 +197,7 @@ export function canRestoreUnsentDraft(pending: PendingCommand | null, owner: Com
   if (!pending || !sameCommand(pending, owner) || !pending.cleared) return false;
   if (context.draftVersion !== pending.draftVersion) return false;
   const { page } = context;
-  return page.draft === '' && (!page.agentId || page.agentId === pending.agentId) && page.quote === null && context.readingQuote === null;
+  return page.draft === '' && (!page.agentId || page.agentId === pending.agentId) && page.quote === null && !page.dailyItems && context.readingQuote === null;
 }
 
 /** 命令成功结算时能否清稿：尚未清稿、没有版本冲突，且输入框仍是这次发送的内容。 */

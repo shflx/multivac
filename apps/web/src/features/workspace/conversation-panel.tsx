@@ -19,6 +19,7 @@ import type { FileSelection } from './file-selection.js';
 interface ConversationPanelProps {
   sessionId: string;
   workspaceId: string;
+  projectId?: string | null;
   onReadingFocus: (reading: CurrentFileReading | null) => void;
   title: string;
   /** 会话的工作目录，取自会话记录；会话列表尚未读到时为空。 */
@@ -80,7 +81,7 @@ function activates(event: SyntheticEvent): boolean {
  * 消息、Markdown、运行轨迹、工具记录与输入区都复用 Multivac 首页的组件。
  */
 export function ConversationPanel({
-  sessionId, workspaceId, onReadingFocus, title, workingDirectory, visible, current, claimFocus = true, focusRequest, draftCursorAtEnd, focused, slotLabel = '', collapseComposer,
+  sessionId, workspaceId, projectId = null, onReadingFocus, title, workingDirectory, visible, current, claimFocus = true, focusRequest, draftCursorAtEnd, focused, slotLabel = '', collapseComposer,
   onActivate, onFocusMode, onReturnToParallel, onManageModels, onHandToMultivac, onDrillDown,
   stackPath = [], originText = null, onBackToParent, onMoveToProject, onArchive, taskId = null,
 }: ConversationPanelProps) {
@@ -240,6 +241,7 @@ export function ConversationPanel({
         allowAgentSelection={!taskView}
         allowSpeechInput={!taskView}
         taskId={taskId}
+        projectId={projectId}
         sessionId={sessionId}
         variant="panel"
         active={visible && !discussionHidden}

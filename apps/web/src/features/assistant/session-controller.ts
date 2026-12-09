@@ -8,6 +8,7 @@ import {
   type AssistantQuote,
   type AssistantStreamingBehavior,
   type CurrentViewSnapshot,
+  type DailyReferenceLabel,
   type ToolAuthorizationDecision,
   type ToolAuthorizationRequest,
 } from '@multivac/contracts';
@@ -32,7 +33,7 @@ import {
 } from './command-feedback.js';
 import { sameQuote } from './message-quote.js';
 import {
-  INITIAL_PAGE_STATE, PageStateSaver, draftSizeBytes, readErrorMessage,
+  INITIAL_PAGE_STATE, PageStateSaver, draftSizeBytes, readErrorMessage, sameDailyItems,
   type LocalChangeKind, type SaveFeedback, type SubmittedPageContent, type Timers,
 } from './page-state-saver.js';
 import {
@@ -425,6 +426,15 @@ export class AssistantSessionController {
     this.markLocalChange({ ...this.saver.page, agentId }, 'draft-intent');
   }
 
+  setDailyItems(items: DailyReferenceLabel[], draft = this.saver.page.draft): void {
+    this.markLocalChange({ ...this.saver.page, draft, dailyItems: items.length ? items : null }, 'draft-intent');
+  }
+
+  private draftContextRefs(contextRefs: readonly AssistantContextRef[] = []): AssistantContextRef[] {
+    const items = this.saver.page.dailyItems;
+    return items ? [{ kind: 'daily-items', itemIds: items.map(item => item.id) }] : [...contextRefs];
+  }
+
   updateDraft(draft: string): void {
     if (this.saver.page.draft === draft) return;
     this.update({ sendError: '' });
@@ -496,6 +506,7 @@ export class AssistantSessionController {
         localEcho: pending?.clearOnSubmit ? {
           commandId: pending.commandId, generation: pending.generation, text: pending.text,
           ...(pending.attachmentDraftId ? { attachmentDraftId: pending.attachmentDraftId } : {}), quote: pending.quote,
+          ...(pending.dailyItems ? { dailyItems: pending.dailyItems } : {}),
           contextRefs: pending.contextRefs, omitQuote: pending.omitQuote ?? false,
           createdAt: pending.echoCreatedAt ?? this.now(), baseline: pending.echoBaseline ?? echoOccurrences(page.messages, pending),
         } : null,
@@ -546,12 +557,12 @@ export class AssistantSessionController {
       this.saver.adoptDraftVersion(pending.draftVersion);
       const restoration = pendingDraftRestoration(pending, state, { draftVersion: this.saver.draftVersion, latestPrompt: this.latestPrompt });
       if (restoration.kind === 'clear') {
-        restoredState = { ...state, draft: '', quote: null };
+        restoredState = { ...state, draft: '', quote: null, dailyItems: null };
         this.imageDraft.clear(pending.imageIds ?? []);
         this.fileDraft.clear(pending.attachmentDraftId);
         restoredPendingDraft = true;
       } else if (restoration.kind === 'restore') {
-        restoredState = { ...state, draft: pending.text, agentId: pending.agentId ?? null, quote: pending.quote };
+        restoredState = { ...state, draft: pending.text, agentId: pending.agentId ?? null, quote: pending.quote, dailyItems: pending.dailyItems ?? null };
         const restoredVersion = this.saver.draftVersion;
         void this.imageDraft.restore(pending.imageIds ?? [], () => this.saver.draftVersion === restoredVersion);
         void this.fileDraft.restore(pending.attachmentDraftId, () => this.saver.draftVersion === restoredVersion);
@@ -563,7 +574,7 @@ export class AssistantSessionController {
       // 恢复过的失败记录跟随草稿进入新版本，仍可识别为同一份恢复内容。
       if (this.state.failedSubmissions.some((item) => item.restoredDraftVersion === previousDraftVersion)) {
         this.updateFailedSubmissions((current) => current.map((item) => item.restoredDraftVersion === previousDraftVersion &&
-          item.text === state.draft && sameQuote(item.quote, state.quote) && JSON.stringify(item.readingQuote) === JSON.stringify(this.state.readingQuote)
+          item.text === state.draft && sameDailyItems(item.dailyItems, state.dailyItems) && sameQuote(item.quote, state.quote) && JSON.stringify(item.readingQuote) === JSON.stringify(this.state.readingQuote)
           ? { ...item, restoredDraftVersion: this.saver.draftVersion } : item));
       }
     }
@@ -740,11 +751,11 @@ export class AssistantSessionController {
 
     // 只清理同版本的正文与引用；智能体选择作为会话默认保留，发送快照仍用于核对和恢复。
     if (pending.clearOnSubmit) this.updateReadingQuote(null);
-    this.markLocalChange({ ...this.saver.page, draft: '', quote: null }, 'command-settlement');
+    this.markLocalChange({ ...this.saver.page, draft: '', quote: null, dailyItems: null }, 'command-settlement');
     this.imageDraft.clear(pending.imageIds ?? []);
     this.fileDraft.clear(pending.attachmentDraftId);
     this.setPendingCommand({ ...pending, draftVersion: this.saver.draftVersion, cleared: true });
-    void this.saver.enqueue(false, false, { draft: pending.text, agentId: pending.agentId ?? null, quote: pending.quote });
+    void this.saver.enqueue(false, false, { draft: pending.text, agentId: pending.agentId ?? null, quote: pending.quote, dailyItems: pending.dailyItems ?? null });
   }
 
   private restoreUnsentCommandDraft(owner: CommandIdentity): boolean {
@@ -754,7 +765,7 @@ export class AssistantSessionController {
     // 属于会话事实（例如等待授权时服务重启、按中断结束的一轮，刷新后仍要看到这一轮的工具记录）。
     // 引用与正文一起回到输入区，用户不必重新选择来源。
     if (pending.clearOnSubmit) this.updateReadingQuote(pending.readingQuote ?? null);
-    this.markLocalChange({ ...this.saver.page, draft: pending.text, agentId: pending.agentId ?? null, quote: pending.quote }, 'command-settlement');
+    this.markLocalChange({ ...this.saver.page, draft: pending.text, agentId: pending.agentId ?? null, quote: pending.quote, dailyItems: pending.dailyItems ?? null }, 'command-settlement');
     const restoredVersion = this.saver.draftVersion;
     void this.imageDraft.restore(pending.imageIds ?? [], () => this.saver.draftVersion === restoredVersion);
     void this.fileDraft.restore(pending.attachmentDraftId, () => this.saver.draftVersion === restoredVersion);
@@ -772,6 +783,7 @@ export class AssistantSessionController {
       commandId: pending.commandId, text: pending.text, ...(pending.agentId ? { agentId: pending.agentId } : {}), omitQuote: pending.omitQuote ?? false,
       ...(pending.attachmentDraftId ? { attachmentDraftId: pending.attachmentDraftId } : {}),
       ...(pending.imageIds ? { imageIds: pending.imageIds } : {}), quote: pending.quote, readingQuote: pending.readingQuote ?? null, contextRefs: pending.contextRefs,
+      ...(pending.dailyItems ? { dailyItems: pending.dailyItems } : {}),
       createdAt: pending.echoCreatedAt ?? this.now(), restoredDraftVersion: restored ? this.saver.draftVersion : null, error,
     }]);
   }
@@ -820,9 +832,9 @@ export class AssistantSessionController {
     this.fileDraft.clear(submitted.attachmentDraftId);
     if (canClearSettledDraft(currentPending, submitted, { ...this.draftContext(), conflictBlocked: this.saver.blocked })) {
       // 命令成功只清理已发送内容，保留智能体选择，也不能覆盖冲突或下一条草稿。
-      this.markLocalChange({ ...this.saver.page, draft: '', quote: null }, 'command-settlement');
+      this.markLocalChange({ ...this.saver.page, draft: '', quote: null, dailyItems: null }, 'command-settlement');
       this.imageDraft.clear(submitted.imageIds ?? []);
-      await this.saver.enqueue(false, false, { draft: submitted.text, agentId: submitted.agentId ?? null, quote: submitted.quote });
+      await this.saver.enqueue(false, false, { draft: submitted.text, agentId: submitted.agentId ?? null, quote: submitted.quote, dailyItems: submitted.dailyItems ?? null });
     }
     return true;
   }
@@ -1111,7 +1123,8 @@ export class AssistantSessionController {
     const text = frozen?.text ?? page.draft;
     const quote = frozen ? frozen.quote : page.quote;
     const agentId = frozen ? frozen.agentId : active ? executors[active.commandId]?.agentId : page.agentId ?? undefined;
-    const contextRefs = [...(frozen?.contextRefs ?? hooks.contextRefs ?? [])];
+    const dailyItems = frozen ? frozen.dailyItems : page.dailyItems;
+    const contextRefs = frozen?.contextRefs ?? this.draftContextRefs(hooks.contextRefs);
     const running = active !== null;
     const currentBehaviorSelection = this.state.streamingBehaviorSelection;
     const ownedBehaviorSelection = running && currentBehaviorSelection && sameCommand(currentBehaviorSelection, active)
@@ -1152,6 +1165,7 @@ export class AssistantSessionController {
           ...(agentId ? { agentId } : {}),
           quote,
           contextRefs,
+          ...(dailyItems ? { dailyItems } : {}),
           draftVersion: recovery ? recovery.restoredDraftVersion ?? -1 : this.saver.draftVersion,
           cleared: false,
           unknown: false,
@@ -1173,6 +1187,7 @@ export class AssistantSessionController {
         imageIds: submitted.imageIds ?? [],
         quote: submitted.quote,
         contextRefs: submitted.contextRefs,
+        ...(submitted.dailyItems ? { dailyItems: submitted.dailyItems } : {}),
         omitQuote: submitted.omitQuote ?? false,
         createdAt: submitted.echoCreatedAt ?? this.now(),
         baseline: submitted.echoBaseline ?? echoOccurrences(this.state.history.messages, submitted),
@@ -1190,7 +1205,7 @@ export class AssistantSessionController {
       this.clearRunningCommandDraft(submitted, true);
       this.updateFailedSubmissions((current) => current.filter((item) =>
         item.commandId !== recovery?.commandId && !(item.restoredDraftVersion === submitted.draftVersion &&
-          item.text === submitted.text && sameQuote(item.quote, submitted.quote) &&
+          item.text === submitted.text && sameDailyItems(item.dailyItems, submitted.dailyItems) && sameQuote(item.quote, submitted.quote) &&
           JSON.stringify(item.readingQuote) === JSON.stringify(submitted.readingQuote))));
     }
 
@@ -1260,7 +1275,8 @@ export class AssistantSessionController {
       createdAt: this.now(),
       quote: page.quote,
       readingQuote: this.state.readingQuote,
-      contextRefs: [...(hooks.contextRefs ?? [])],
+      contextRefs: this.draftContextRefs(hooks.contextRefs),
+      ...(page.dailyItems ? { dailyItems: page.dailyItems } : {}),
       restoredDraftVersion: null,
       error: '',
     };
@@ -1268,7 +1284,7 @@ export class AssistantSessionController {
     this.updateQueuedSubmissions((current) => [...current, queued]);
     // 清空输入区但不删除已上传的图片与附件：它们已归这条排队消息所有。
     this.updateReadingQuote(null);
-    this.markLocalChange({ ...page, draft: '', quote: null }, 'draft-intent');
+    this.markLocalChange({ ...page, draft: '', quote: null, dailyItems: null }, 'draft-intent');
     this.imageDraft.clear(imageIds);
     this.fileDraft.clear(attachmentDraftId);
     return queued.commandId;
@@ -1307,11 +1323,11 @@ export class AssistantSessionController {
   editQueued(id: string): boolean {
     const item = this.state.queuedSubmissions.find((queued) => queued.commandId === id);
     const page = this.saver.page;
-    if (!item || page.draft !== '' || page.quote !== null || this.state.readingQuote !== null ||
+    if (!item || page.draft !== '' || page.quote !== null || page.dailyItems || this.state.readingQuote !== null ||
       this.imageDraft.ids().length || this.fileDraft.id()) return false;
     this.removeQueued(id);
     this.updateReadingQuote(item.readingQuote);
-    this.markLocalChange({ ...page, draft: item.text, agentId: item.agentId ?? page.agentId ?? null, quote: item.quote }, 'draft-intent');
+    this.markLocalChange({ ...page, draft: item.text, agentId: item.agentId ?? page.agentId ?? null, quote: item.quote, dailyItems: item.dailyItems ?? null }, 'draft-intent');
     const version = this.saver.draftVersion;
     void this.imageDraft.restore(item.imageIds ?? [], () => version === this.saver.draftVersion);
     void this.fileDraft.restore(item.attachmentDraftId, () => version === this.saver.draftVersion);
@@ -1344,9 +1360,9 @@ export class AssistantSessionController {
   restoreFailedSubmission(commandId: string): boolean {
     const failed = this.state.failedSubmissions.find((item) => item.commandId === commandId);
     const page = this.saver.page;
-    if (!failed || page.draft !== '' || (page.agentId && page.agentId !== failed.agentId) || page.quote !== null || this.state.readingQuote !== null) return false;
+    if (!failed || page.draft !== '' || (page.agentId && page.agentId !== failed.agentId) || page.quote !== null || page.dailyItems || this.state.readingQuote !== null) return false;
     this.updateReadingQuote(failed.readingQuote);
-    this.markLocalChange({ ...page, draft: failed.text, agentId: failed.agentId ?? null, quote: failed.quote }, 'draft-intent');
+    this.markLocalChange({ ...page, draft: failed.text, agentId: failed.agentId ?? null, quote: failed.quote, dailyItems: failed.dailyItems ?? null }, 'draft-intent');
     const version = this.saver.draftVersion;
     void this.imageDraft.restore(failed.imageIds ?? [], () => version === this.saver.draftVersion);
     void this.fileDraft.restore(failed.attachmentDraftId, () => version === this.saver.draftVersion);
@@ -1438,6 +1454,7 @@ function sameContextRefs(left: readonly AssistantContextRef[], right: readonly A
 }
 
 function sameContextRef(left: AssistantContextRef, right: AssistantContextRef | undefined): boolean {
+  if (left.kind === 'daily-items') return right?.kind === 'daily-items' && JSON.stringify(left.itemIds) === JSON.stringify(right.itemIds);
   if (left.kind === 'book') return right?.kind === 'book' && JSON.stringify(left) === JSON.stringify(right);
   if (left.kind === 'note') return right?.kind === 'note' && right.snapshotId === left.snapshotId;
   if (left.kind === 'project') return right?.kind === 'project' && right.projectId === left.projectId;
