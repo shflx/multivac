@@ -6,6 +6,7 @@ import { ToolExecutionGroup } from '../assistant/tool-execution.js';
 import { fetchJson } from '../../data/assistant-api.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
+import { useNarrowViewport } from '../../app/narrow-viewport.js';
 import { SUBAGENT_STATES } from './subagent-labels.js';
 import { delegationMarkdown, subagentOutcome, subagentTimeline } from './subagent-timeline.js';
 
@@ -50,9 +51,15 @@ function DelegationInput({ entry, item }: { entry: SubagentProcessEntry; item: S
 /**
  * 子智能体的只读会话：按普通对话呈现完整过程，输入区换成只读说明。
  * 子智能体会话是一次冻结委派，只由委派器推进，这里不提供发送入口。
+ *
+ * 桌面外壳里只覆盖全局顶栏以下的区域，顶栏仍可操作，因此按非模态对话框声明；
+ * 顶栏切换页面或模式使来源视图隐藏时随之关闭。窄屏与远程入口没有全局顶栏，仍整屏模态覆盖。
  */
 export function SubagentSessionView({ item, onClose }: { item: SubagentListItem; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null), previous = useRef(document.activeElement);
+  // 原位锚点：浮层挂到 body，借锚点找到来源视图所在的外壳与隐藏状态。
+  const anchor = useRef<HTMLSpanElement>(null), [inShell, setInShell] = useState(false);
+  const narrow = useNarrowViewport(), framed = inShell && !narrow;
   const scrollRef = useRef<HTMLDivElement>(null), followRef = useRef(false);
   const [page, setPage] = useState<SubagentProcessPage | null>(null), [error, setError] = useState('');
   const [loaded, setLoaded] = useState(100);
@@ -62,6 +69,22 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
     root.current?.querySelector<HTMLButtonElement>('button')?.focus();
     return () => { if (previous.current instanceof HTMLElement && previous.current.isConnected) previous.current.focus({ preventScroll: true }); };
   }, []);
+
+  useLayoutEffect(() => { setInShell(!!anchor.current?.closest('.app-shell')); }, []);
+
+  // 外壳各页面切换时只加 hidden 隐藏不卸载；来源视图被隐藏即说明已离开该页，关闭浮层。
+  // 观察器只随 framed 重建：若跟着父级重渲染重建，同一次提交里的 hidden 变化会随旧观察器断开而丢失。
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => { closeRef.current = onClose; });
+  useLayoutEffect(() => {
+    const source = anchor.current?.parentElement;
+    if (!framed || !source) return;
+    const sync = () => { if (source.closest('[hidden]')) closeRef.current(); };
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+    sync();
+    return () => observer.disconnect();
+  }, [framed]);
 
   useEffect(() => {
     let disposed = false, request: AbortController | null = null;
@@ -89,8 +112,8 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
   const timeline = subagentTimeline(item, page?.items ?? []);
   const outcome = subagentOutcome(item);
 
-  return createPortal(
-    <div className="subagent-session" ref={root} role="dialog" aria-modal="true" aria-label="子智能体会话"
+  return <><span ref={anchor} hidden />{createPortal(
+    <div className={`subagent-session${framed ? ' framed' : ''}`} ref={root} role="dialog" aria-modal={framed ? undefined : true} aria-label="子智能体会话"
       onPointerDown={event => event.stopPropagation()}
       onKeyDown={event => {
         event.stopPropagation();
@@ -129,5 +152,5 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
       </section>
     </div>,
     document.body,
-  );
+  )}</>;
 }

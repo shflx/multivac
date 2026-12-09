@@ -20,6 +20,8 @@
 
 /* 子智能体只读会话：整屏覆盖，主体就是普通会话时间线。 */
 .subagent-session { position: fixed; inset: 0; z-index: 1800; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--surface); color: var(--ink); }
+/* 桌面外壳保留全局顶栏：从 .app-shell 顶栏行（44px）下沿开始覆盖。 */
+.subagent-session.framed { top: 44px; }
 .subagent-session-header { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 20px; border-bottom: 1px solid var(--line); }
 .subagent-session-header > button { flex-shrink: 0; }
 .subagent-session-title { min-width: 0; overflow: hidden; font-size: var(--t-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }

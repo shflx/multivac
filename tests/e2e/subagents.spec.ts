@@ -50,6 +50,13 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   await expect(execution).toContainText("运行 printf '独立完整工具输出'");
   await expect(execution).toHaveClass(/succeeded/);
   await expect(view.locator('article').last()).toContainText('独立完整工具输出');
+  // 桌面保留全局顶栏：子智能体页从顶栏下沿起铺满其余区域，顶栏不被遮挡。
+  const shellHeader = page.locator('.shell-header');
+  await expect(shellHeader).toBeVisible();
+  const headerBox = (await shellHeader.boundingBox())!, viewBox = (await view.boundingBox())!, viewport = page.viewportSize()!;
+  expect(viewBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
+  expect(viewBox).toEqual({ x: 0, y: viewBox.y, width: viewport.width, height: viewport.height - viewBox.y });
+  expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.shell-header'), { x: headerBox.x + headerBox.width / 2, y: headerBox.y + headerBox.height / 2 })).toBe(true);
   await page.screenshot({ path: 'artifacts/subagent-session-desktop.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(view).toBeVisible();
@@ -58,6 +65,11 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   await view.getByRole('button', { name: '关闭子智能体会话' }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator('.app-shell')).not.toHaveClass(/narrow/);
+  // 点 Logo 切回 Multivac 首页后，子智能体页不再覆盖新页面。
+  await execute.click(); await expect(view).toBeVisible();
+  await page.getByRole('button', { name: '回到 Multivac' }).click();
+  await expect(view).toHaveCount(0);
+  await expect(page.getByLabel('Multivac 草稿').first()).toBeVisible();
   await page.getByRole('banner').getByRole('button', { name: '快捷键', exact: true }).focus();
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
