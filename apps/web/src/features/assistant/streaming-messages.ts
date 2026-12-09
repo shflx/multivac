@@ -56,7 +56,7 @@ export async function loadStreamingHistory(
   }
   const requiredIndices = messages.flatMap((message, index) =>
     message.id === oldest?.id || pending.has(messageIdentity(message)) ? [index] : []);
-  const start = requiredIndices.length ? Math.min(...requiredIndices) : 0;
+  const start = oldest && requiredIndices.length ? Math.min(...requiredIndices) : 0;
   const covered = messages.slice(start);
   const hasMore = start > 0 || page.hasMore;
   return {
