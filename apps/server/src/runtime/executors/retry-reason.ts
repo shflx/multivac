@@ -10,9 +10,9 @@ import type { CoordinatorRetryReason } from '@multivac/contracts';
 
 const RATE_LIMIT_PATTERN = /rate.?limit|too many requests|(?<![a-z0-9])429(?![a-z0-9])|concurrency.?limit|overloaded|server_busy|currently busy|at capacity|high demand|ResourceExhausted/i;
 
-const NETWORK_PATTERN = /network|connection|socket|fetch failed|ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|getaddrinfo|timed? out|timeout|other side closed|stream was interrupted|stream_read_error|http\/?2|stream (?:ended|disconnected)|ended without|reset before headers|websocket|terminated/i;
+const NETWORK_PATTERN = /network|connection|socket|fetch failed|ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|getaddrinfo|timed? out|timeout|other side closed|stream was interrupted|stream_read_error|http\/?2|stream (?:ended|disconnected)|ended without|reset before headers|websocket|terminated|request to \S+ failed, reason:|upstream.?connect|cut short after the reply had begun|pending stream has been canceled/i;
 
-const SERVER_PATTERN = /(?<![a-z0-9])5\d\d(?![a-z0-9])|server.?error|internal.?error|service.?(?:is.?)?(?:temporarily.?)?unavailable|temporarily unavailable|upstream|provider.?returned/i;
+const SERVER_PATTERN = /(?<![a-z0-9])5\d\d(?![a-z0-9])|server.?error|internal.?error|service.?(?:is.?)?(?:temporarily.?)?unavailable|temporarily unavailable|upstream|provider.?returned|subscription_sharing_(?:usage|user)_unavailable/i;
 
 export function classifyRetryReason(errorMessage: string | undefined): CoordinatorRetryReason {
   if (!errorMessage) return 'unknown';
