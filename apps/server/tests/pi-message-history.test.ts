@@ -122,3 +122,19 @@ test('旧 Pi 图片记录回读时保留既有的条目 ID 和调用 ID', () => 
   assert.equal(image?.toolCallId, 'read-call');
   assert.equal(image?.imageIds?.length, 1);
 });
+
+test('开发事项标题快照只归属于紧随上下文的用户消息', () => {
+  const dailyItems = [{ id: 'bug-1', title: '发送时标题' }];
+  const context = entry({ type: 'custom_message', id: 'context', parentId: null, timestamp,
+    customType: 'multivac.context', content: '不公开的原话', display: false,
+    details: { version: 1, kind: 'daily-items', dailyItems } });
+  const skill = entry({ type: 'custom_message', id: 'skill', parentId: 'context', timestamp,
+    customType: 'multivac.skill', content: '使用的 Skill', display: false,
+    details: { skillId: 'skill', version: '1', label: '技能' } });
+  const message = (id: string, role: 'user' | 'assistant', parentId: string) => entry({ type: 'message', id, parentId, timestamp,
+    message: { role, timestamp: 1, content: [{ type: 'text', text: id }] } });
+  const history = mapPiActiveBranch('pi', [context, skill, message('第一问', 'user', 'skill'), message('回答', 'assistant', '第一问'), message('第二问', 'user', '回答')]);
+  assert.deepEqual(history.map(message => [message.text, message.dailyItems]), [
+    ['第一问', dailyItems], ['回答', undefined], ['第二问', undefined],
+  ]);
+});

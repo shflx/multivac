@@ -1,12 +1,13 @@
-import type { AssistantContextRef, CoordinatorRuntimeConfig, CoordinatorSessionContext, SendAssistantMessageCommand, TaskRun } from '@multivac/contracts';
+import { DailyReferenceIdsSchema, truncateUtf8, type AssistantContextRef, type CoordinatorRuntimeConfig, type CoordinatorSessionContext, type DailyItem, type SendAssistantMessageCommand, type TaskRun } from '@multivac/contracts';
 import type { AssistantSessionRuntimeOptions } from './assistant-session-runtime.js';
+import { checkSchema } from '../modules/validation.js';
 import { AssistantTurnCommandServiceError } from './assistant-turn-command-service.js';
 
 /**
  * 一种会话宿主的固定策略：运行时配置、实际开放的内部工具、发送校验与上下文解析集中在一处。
  * 会话运行时的通用部分（工作目录、引用来源、初始上下文等）由装配方统一提供，不在策略中重复。
  */
-export type SessionPolicy = Pick<AssistantSessionRuntimeOptions, 'runtimeConfig' | 'prepareText' | 'internalTools' | 'authorizeSend' | 'resolveContext' | 'resolveAgentExecution'> & {
+export type SessionPolicy = Pick<AssistantSessionRuntimeOptions, 'runtimeConfig' | 'prepareText' | 'internalTools' | 'authorizeSend' | 'resolveContext' | 'resolveAgentExecution' | 'allowDailyDraft'> & {
   /** 新建 Pi 会话时采用的配置；缺省时按全局默认模型与本策略的运行时配置解析。 */
   resolveNewSessionRuntimeConfig?: () => Promise<CoordinatorRuntimeConfig>;
 };
@@ -113,12 +114,31 @@ export function workSessionPolicy(input: {
   runtimeConfig: CoordinatorRuntimeConfig;
   internalTools: InternalTools; prepareText: PrepareText;
   resolveAgentExecution: NonNullable<AssistantSessionRuntimeOptions['resolveAgentExecution']>;
+  currentProjectId: () => string | undefined;
+  getDailyItem: (id: string) => DailyItem | undefined;
 }): SessionPolicy {
   return {
     runtimeConfig: input.runtimeConfig,
     internalTools: input.internalTools,
     prepareText: input.prepareText,
     resolveAgentExecution: input.resolveAgentExecution,
+    allowDailyDraft: true,
+    resolveContext: async ([ref, ...rest]) => {
+      if (!ref) return undefined;
+      if (ref.kind !== 'daily-items') rejected('工作会话只接受开发事项上下文引用。');
+      if (rest.length || !checkSchema(DailyReferenceIdsSchema, ref.itemIds)) rejected('每条消息可引用 1 至 10 个不同的开发事项。');
+      const projectId = input.currentProjectId();
+      if (!projectId) rejected('只有归属于项目的工作会话可以引用开发事项。');
+      return { kind: 'daily-items', items: ref.itemIds.map(id => {
+        const item = input.getDailyItem(id);
+        if (!item) rejected('引用的事项已不存在，消息未发送。');
+        if (item.projectId !== projectId) rejected('只能引用当前项目的开发事项，消息未发送。');
+        if (item.kind !== 'bug') rejected(`「${item.title}」不是开发事项，消息未发送。`);
+        if (item.completedAt !== null) rejected(`「${item.title}」已完成，消息未发送。`);
+        const { title, date, time, deadline, important, taskId, source } = item;
+        return { id, title, date, time, deadline, important, taskId, quote: source ? truncateUtf8(source.quote, 2048) : null };
+      }) };
+    },
   };
 }
 

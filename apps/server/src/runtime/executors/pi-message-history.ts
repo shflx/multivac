@@ -1,4 +1,4 @@
-import { MessageAttachmentsSchema, type MessageAttachments } from '@multivac/contracts';
+import { DailyReferenceLabelsSchema, type DailyReferenceLabel, MessageAttachmentsSchema, type MessageAttachments } from '@multivac/contracts';
 import { NoteSnapshotSchema, type NoteSnapshot, BookReferenceSchema, ReadingReferenceKindSchema, type ReadingReferenceKind, type BookReference, type AssistantMessageSkill, type AssistantMessageView } from '@multivac/contracts';
 import { checkSchema as Check } from '../../modules/validation.js';
 import { createHash } from 'node:crypto';
@@ -60,6 +60,7 @@ export function mapPiActiveBranch(
   const quotesByEntryId = new Map<string, PiQuoteDetails | PiFileQuoteDetails | PiBookQuoteDetails | PiMcpQuoteDetails>();
   let pendingQuote: PiQuoteDetails | PiFileQuoteDetails | PiBookQuoteDetails | PiMcpQuoteDetails | undefined;
   // Skill entry 可能与用户消息之间隔着引用 entry；归属紧随其后的第一条用户消息。
+  let pendingDailyItems: DailyReferenceLabel[] | undefined;
   let pendingAttachments: MessageAttachments | undefined;
   let pendingSkill: AssistantMessageSkill | undefined;
   let noteContext: NoteSnapshot | undefined;
@@ -76,7 +77,8 @@ export function mapPiActiveBranch(
       // appendContext 将来源直接写入 details；新上下文无有效来源时也不能沿用上一轮。
       const files = (entry.details as { attachments?: unknown } | undefined)?.attachments;
       pendingAttachments = Check(MessageAttachmentsSchema, files) ? files : undefined;
-      const details = entry.details as { kind?: string; snapshot?: unknown; reference?: unknown; currentPage?: unknown; referenceKind?: unknown } | undefined;
+      const details = entry.details as { kind?: string; dailyItems?: unknown; snapshot?: unknown; reference?: unknown; currentPage?: unknown; referenceKind?: unknown } | undefined;
+      pendingDailyItems = details?.kind === 'daily-items' && Check(DailyReferenceLabelsSchema, details.dailyItems) ? details.dailyItems : undefined;
       noteContext = details?.kind === 'note' && Check(NoteSnapshotSchema, details.snapshot) ? details.snapshot : undefined;
       readingReference = details?.kind === 'reading' && Check(BookReferenceSchema, details.reference)
         ? details.reference : undefined;
@@ -126,6 +128,7 @@ export function mapPiActiveBranch(
       role: entry.message.role === 'user' ? 'user' : 'assistant',
       ...(entry.message.role === 'toolResult' ? { toolName: entry.message.toolName, ...(entry.message.toolCallId ? { toolCallId: entry.message.toolCallId } : {}) } : {}),
       text: text ?? '',
+      ...(entry.message.role === 'user' && pendingDailyItems ? { dailyItems: pendingDailyItems } : {}),
       ...(entry.message.role === 'user' && pendingAttachments ? { attachments: pendingAttachments } : {}),
       ...(imageIds.length ? { imageIds } : {}),
       createdAt: entry.timestamp,
@@ -149,7 +152,10 @@ export function mapPiActiveBranch(
           }
         : {}),
     });
-    if (entry.message.role === 'user') pendingAttachments = undefined;
+    if (entry.message.role === 'user') {
+      pendingDailyItems = undefined;
+      pendingAttachments = undefined;
+    }
   }
 
   return messages;

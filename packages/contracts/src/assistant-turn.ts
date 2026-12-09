@@ -1,4 +1,5 @@
 import { AgentIdSchema, AssistantExecutorSchema } from './agent.js';
+import { DailyReferenceIdsSchema } from './daily-reference.js';
 import { NoteIdSchema } from './notes.js';
 import { Type, type TProperties } from 'typebox';
 import { AssistantExecutionErrorSchema } from './assistant-error.js';
@@ -39,6 +40,7 @@ const EventCursor = Type.String({ minLength: 1, pattern: '^(0|[1-9][0-9]*)$' });
  */
 const ContextRefId = Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' });
 export const AssistantContextRefSchema = Type.Union([
+  Type.Object({ kind: Type.Literal('daily-items'), itemIds: DailyReferenceIdsSchema }, { additionalProperties: false }),
   Type.Object({ kind: Type.Literal('note'), snapshotId: NoteIdSchema }, { additionalProperties: false }),
   Type.Object({ kind: Type.Literal('book'), reference: BookReferenceSchema, pageReference: Type.Optional(BookReferenceSchema), referenceKind: Type.Optional(ReadingReferenceKindSchema), adjacentPages: Type.Optional(ReadingAdjacentPagesSchema), sourceMessage: Type.Optional(ReadingMessageSourceSchema) }, { additionalProperties: false }),
   Type.Object({ kind: Type.Literal('task'), taskId: ContextRefId }, { additionalProperties: false }),

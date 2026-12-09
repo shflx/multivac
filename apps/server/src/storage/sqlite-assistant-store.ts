@@ -103,6 +103,8 @@ const PERFORMANCE_INDEX_MIGRATION = `
     ON tool_authorization_request (assistant_id, tool_call_id, created_at);
 `;
 
+const DAILY_REFERENCE_DRAFT_MIGRATION = 'SELECT 1; -- daily reference draft';
+
 const MIGRATIONS = [
   ASSISTANT_SESSION_BINDING_MIGRATION,
   ASSISTANT_COMMAND_RECEIPT_MIGRATION,
@@ -392,6 +394,7 @@ const MIGRATIONS = [
   BASH_AUTHORIZATION_MIGRATION,
   MCP_CALL_POLICY_MIGRATION,
   PERFORMANCE_INDEX_MIGRATION,
+  DAILY_REFERENCE_DRAFT_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -412,6 +415,7 @@ const RUNTIME_IDENTITY_MIGRATION_INDEX = MIGRATIONS.indexOf(RUNTIME_IDENTITY_MIG
  * 列定义缺省为可空 TEXT，definition 给出时按它补充（需带默认值，存量行随之取默认值）。
  */
 const COLUMN_MIGRATIONS: Readonly<Record<number, readonly { table: string; columns: readonly string[]; definition?: string }[]>> = {
+  [MIGRATIONS.indexOf(DAILY_REFERENCE_DRAFT_MIGRATION)]: [{ table: 'assistant_page_state', columns: ['daily_items_json'] }],
   [MIGRATIONS.indexOf(NOTE_PROTECTION_MIGRATION)]: [{ table: 'app_note_command', columns: ['note_id'] }],
   [MIGRATIONS.indexOf(NOTE_ENCRYPTION_REPAIR_MIGRATION)]: [{ table: 'app_note_command', columns: ['note_id'] }],
   [MIGRATIONS.indexOf(SESSION_INITIAL_MODEL_MIGRATION)]: [{

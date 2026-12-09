@@ -51,7 +51,7 @@ import { judgeToolCall } from './pi-tool-boundary.js';
  * serverNotice 把这一轮随发送收到的服务端通知（提议的结果）原样写进回复，用来观察通知是否送达。
  */
 type FakePromptScenario =
-  keyof typeof COORDINATOR_EVENT_FIXTURES | 'outsideWrite' | 'outsideRead' | 'internalTools' | 'serverNotice' | 'bash' | 'steerTools';
+  keyof typeof COORDINATOR_EVENT_FIXTURES | 'outsideWrite' | 'outsideRead' | 'internalTools' | 'serverNotice' | 'dailyContext' | 'bash' | 'steerTools';
 
 /** 消息中按脚本调用的一次内部工具。 */
 export interface ScriptedInternalToolCall {
@@ -611,6 +611,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     if (context?.kind === 'note') session.noteContext = structuredClone(context);
     else delete session.noteContext;
     this.appendHistory(session, 'user', text, `prompt-${promptNumber}-user`, quote, skill);
+    if (context?.kind === 'daily-items') session.history.at(-1)!.dailyItems = context.items.map(({ id, title }) => ({ id, title }));
     if (context?.attachments) session.history[session.history.length - 1]!.attachments = structuredClone(context.attachments);
     if (images?.length) session.history[session.history.length - 1]!.imageIds = images.map(image => image.id);
     if (scenario === 'outsideWrite' || scenario === 'outsideRead') {
@@ -620,6 +621,10 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     if (scenario === 'steerTools') return this.runSteerTools(session, promptNumber, generation);
     if (scenario === 'internalTools') {
       return this.runInternalTools(session, promptNumber, generation, parseScriptedInternalToolCalls(text));
+    }
+    if (scenario === 'dailyContext') {
+      this.emitUserMessage(session, promptNumber);
+      return this.completeWithReply(session, promptNumber, context?.kind === 'daily-items' ? context.items.map(item => item.title).join('；') : '本轮没有收到开发事项。');
     }
     if (scenario === 'serverNotice') {
       this.emitUserMessage(session, promptNumber);

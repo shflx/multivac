@@ -51,6 +51,7 @@ export interface AssistantSessionRuntimeDependencies {
 
 export interface AssistantSessionRuntimeOptions {
   beforeModelMutation?: () => void;
+  allowDailyDraft?: boolean;
   canReadContent?: () => boolean;
   supportsContextManagement?: () => boolean;
   prepareText?: (text: string, commandId: string) => { text: string; skill?: CoordinatorSkill };
@@ -121,6 +122,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
       selectionRepository: dependencies.selectionRepository,
       assistantSessionId: options.sessionId,
       kind: options.kind,
+      ...(options.allowDailyDraft ? { allowDailyDraft: true } : {}),
       ...(dependencies.fileSources ? { fileSources: dependencies.fileSources } : {}),
       ...(options.sessionDir ? { sessionDir: options.sessionDir } : {}),
       ...(options.internalTools ? { internalTools: options.internalTools } : {}),

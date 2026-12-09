@@ -33,6 +33,7 @@ export function createSessionContextResolver(options: CoordinatorContextResolver
   return async (refs: readonly AssistantContextRef[]): Promise<CoordinatorSessionContext | undefined> => {
     const ref = refs[0];
     if (!ref) return undefined;
+    if (ref.kind === 'daily-items') throw invalid('仅项目工作会话可以引用开发事项。');
     if (ref.kind === 'note') throw invalid('笔记正文快照仅可由当前笔记梳理助手读取。');
     if (ref.kind === 'book') {
       if (!options.resolveBook) throw invalid('当前会话尚未开放书籍上下文。');

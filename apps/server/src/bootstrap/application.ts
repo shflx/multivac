@@ -917,10 +917,15 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         return { run: current, task: current ? tasks.get(current.taskId) : null };
       },
     });
+    const currentProjectId = () => {
+      const current = sessionRegistry.get(record.sessionId);
+      return current && store.workspaces.get(current.workspaceId)?.project?.projectId;
+    };
     return workSessionPolicy({
+      currentProjectId, getDailyItem: id => store.daily.get(id),
       runtimeConfig: workConfig, internalTools: delegationTools(workSessionTaskTools, record.sessionId), prepareText: prepareSkillText(record.sessionId),
       resolveAgentExecution: (agentId: string) => {
-        const projectId = store.workspaces.get(record.workspaceId)?.project?.projectId;
+        const projectId = currentProjectId();
         return resolveWorkSessionAgent({
           agentId, agents, settings: modelSettingsService, base: workConfig,
           conventions: {

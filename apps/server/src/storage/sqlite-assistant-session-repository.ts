@@ -2,7 +2,7 @@ import { noteCodecFor } from './note-record-codec.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { runInTransaction } from './sqlite-transaction.js';
 import type { AssistantPageState, AssistantQuote, CoordinatorSessionBinding } from '@multivac/contracts';
-import { AssistantQuoteSchema } from '@multivac/contracts';
+import { AssistantQuoteSchema, DailyReferenceLabelsSchema } from '@multivac/contracts';
 import { checkSchema as Check } from '../modules/validation.js';
 import {
   AssistantPageStateRevisionConflictError,
@@ -32,6 +32,7 @@ interface PageStateRow {
   anchor_entry_id: string | null;
   anchor_offset_px: number;
   quote_json: string | null;
+  daily_items_json: string | null;
   revision: number;
 }
 
@@ -57,12 +58,11 @@ function bindingFromRow(row: BindingRow): CoordinatorSessionBinding {
   };
 }
 
-/** 旧记录没有 quote 列，损坏或不符合契约的内容同样按空引用读取，不阻断现场恢复。 */
-function quoteFromColumn(value: string | null): AssistantQuote | null {
+/** 损坏或不符合契约的引用数据不阻断草稿恢复。 */
+function readJsonColumn(value: string | null): unknown {
   if (!value) return null;
   try {
-    const parsed: unknown = JSON.parse(value);
-    return Check(AssistantQuoteSchema, parsed) ? parsed : null;
+    return JSON.parse(value);
   } catch {
     return null;
   }
@@ -88,12 +88,15 @@ function pageStateFromRow(row: PageStateRow | undefined): AssistantPageState {
   if (!row) {
     return { draft: '', anchorEntryId: null, anchorOffsetPx: 0, quote: null, revision: 0 };
   }
+  const quote = readJsonColumn(row.quote_json);
+  const dailyItems = readJsonColumn(row.daily_items_json);
   return {
     draft: row.draft,
+    ...(Check(DailyReferenceLabelsSchema, dailyItems) ? { dailyItems } : {}),
     ...(row.agent_id ? { agentId: row.agent_id } : {}),
     anchorEntryId: row.anchor_entry_id,
     anchorOffsetPx: row.anchor_offset_px,
-    quote: quoteFromColumn(row.quote_json),
+    quote: Check(AssistantQuoteSchema, quote) ? quote : null,
     revision: row.revision,
   };
 }
@@ -154,7 +157,7 @@ export class SqliteAssistantPageStateRepository implements AssistantPageStateRep
 
   get(assistantSessionId: string): AssistantPageState {
     const row = this.database.prepare(`
-      SELECT draft, agent_id, anchor_entry_id, anchor_offset_px, quote_json, revision
+      SELECT draft, agent_id, anchor_entry_id, anchor_offset_px, quote_json, daily_items_json, revision
       FROM assistant_page_state
       WHERE assistant_id = ?
     `).get(assistantSessionId) as unknown as PageStateRow | undefined;
@@ -177,6 +180,7 @@ export class SqliteAssistantPageStateRepository implements AssistantPageStateRep
         (current.agentId ?? null) === (state.agentId ?? null) &&
         current.anchorEntryId === state.anchorEntryId &&
         current.anchorOffsetPx === state.anchorOffsetPx &&
+        JSON.stringify(current.dailyItems ?? null) === JSON.stringify(state.dailyItems ?? null) &&
         sameQuote(current.quote, state.quote)
       ) {
         return current;
@@ -192,19 +196,21 @@ export class SqliteAssistantPageStateRepository implements AssistantPageStateRep
         next.anchorEntryId,
         next.anchorOffsetPx,
         next.quote ? protectedState ? codec!.encode(owner!, 'page-quote', assistantSessionId, next.quote) : JSON.stringify(next.quote) : null,
+        next.dailyItems ? JSON.stringify(next.dailyItems) : null,
         next.revision,
         this.now(),
       ];
       this.database.prepare(`
         INSERT INTO assistant_page_state (
-          assistant_id, draft, agent_id, anchor_entry_id, anchor_offset_px, quote_json, revision, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          assistant_id, draft, agent_id, anchor_entry_id, anchor_offset_px, quote_json, daily_items_json, revision, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (assistant_id) DO UPDATE SET
           draft = excluded.draft,
           agent_id = excluded.agent_id,
           anchor_entry_id = excluded.anchor_entry_id,
           anchor_offset_px = excluded.anchor_offset_px,
           quote_json = excluded.quote_json,
+          daily_items_json = excluded.daily_items_json,
           revision = excluded.revision,
           updated_at = excluded.updated_at
       `).run(...values);

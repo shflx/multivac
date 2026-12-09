@@ -2,7 +2,7 @@ import type { DailySessionLifecycle } from '../../application/daily-session-life
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { checkSchema as Check } from '../../modules/validation.js';
-import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, DailyCommandSchema, DailyConvertSchema, DailyImageUploadSchema, DailyOpenSessionSchema, DailyPreviewInputSchema, DailyViewSchema, IMAGE_LIMITS, truncateUtf8, WORKSPACE_SESSION_TITLE_MAX_LENGTH } from '@multivac/contracts';
+import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, DailyReferenceIdSchema, DailyCommandSchema, DailyConvertSchema, DailyImageUploadSchema, DailyOpenSessionSchema, DailyPreviewInputSchema, DailyViewSchema, IMAGE_LIMITS, truncateUtf8, WORKSPACE_SESSION_TITLE_MAX_LENGTH } from '@multivac/contracts';
 import { DailyError, type DailyRepository } from '../../modules/daily/repository.js';
 import type { DailyImageService } from '../../modules/daily/daily-images.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
@@ -35,7 +35,7 @@ export function createDailyRequestHandler(
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const imageMatch = /^\/api\/daily\/images\/([^/]+)$/u.exec(url.pathname);
-    if (!imageMatch && !['/api/daily', '/api/daily/projects', '/api/daily/preview', '/api/daily/convert', '/api/daily/session', '/api/daily/images'].includes(url.pathname)) return false;
+    if (!imageMatch && !['/api/daily', '/api/daily/projects', '/api/daily/reference-candidates', '/api/daily/preview', '/api/daily/convert', '/api/daily/session', '/api/daily/images'].includes(url.pathname)) return false;
     const send = (status: number, data: unknown) => {
       response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       response.end(JSON.stringify(data));
@@ -53,6 +53,11 @@ export function createDailyRequestHandler(
         });
         response.end(data);
         return true;
+      } else if (url.pathname === '/api/daily/reference-candidates') {
+        if (request.method !== 'GET') throw new DailyError('不支持的事项列表操作。', 405);
+        const projectId = url.searchParams.get('projectId');
+        if (!Check(DailyReferenceIdSchema, projectId)) throw new DailyError('项目参数无效。');
+        send(200, { items: daily.referenceCandidates(projectId) });
       } else if (url.pathname === '/api/daily/projects') {
         if (request.method !== 'GET') throw new DailyError('不支持的项目列表操作。', 405);
         // 仅返回日常归属所需的稳定项目 ID 与名称，不暴露目录路径或工作区配置。

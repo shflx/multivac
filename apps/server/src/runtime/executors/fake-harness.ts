@@ -87,6 +87,7 @@ export const createFakeHarness: HarnessFactory<FakeHarnessRuntime> = (context) =
       if (text.startsWith('内部工具：')) return 'internalTools';
       if (text.includes('bash执行：')) return 'bash';
       if (text.includes('内部工具：')) return 'internalTools';
+      if (text.includes('复述本轮开发事项')) return 'dailyContext';
       // 把这一轮随发送收到的服务端通知（提议的结果）原样写进回复，用来观察通知是否送达。
       if (text.includes('复述服务端通知')) return 'serverNotice';
       if (text.includes('越界写入场景')) return 'outsideWrite';

@@ -89,6 +89,7 @@ export interface CoordinatorSkill {
  */
 export type CoordinatorSessionContext = (
   | { kind: 'attachments'; title: string }
+  | { kind: 'daily-items'; items: import('./daily-reference.js').DailyReferenceContextItem[] }
   | { kind: 'note'; title: string; body: string; snapshot: import('./note-assistant.js').NoteSnapshot; topic: import('./note-assistant.js').NoteDiscussion['topic'] }
   | { kind: 'reading'; title: string; reference: import('./reading.js').BookReference; excerpt: string; boundary: import('./reading.js').BookPosition | null; truncated: boolean; discussionExcerpt?: string; referenceKind?: import('./reading.js').ReadingReferenceKind; pageTools?: { contextId: string; previousAvailable: boolean; nextAvailable: boolean }; currentPage?: import('./reading.js').BookReference }
   | { kind: 'focused-task'; taskId: string; title: string; excerpt: string }

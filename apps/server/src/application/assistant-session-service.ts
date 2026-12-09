@@ -52,6 +52,7 @@ export interface AssistantSessionServiceOptions {
   adapter: CoordinatorAdapter;
   bindingRepository: AssistantSessionBindingRepository;
   pageStateRepository: AssistantPageStateRepository;
+  allowDailyDraft?: boolean;
   runtimeConfig: CoordinatorRuntimeConfig;
   /** 栈式子会话首次初始化必须与创建快照一致；恢复既有绑定时忽略。 */
   initialModel?: CoordinatorRuntimeConfig['model'];
@@ -291,6 +292,9 @@ export class AssistantSessionService {
 
   async putPageState(input: AssistantPageStatePut): Promise<AssistantPageState> {
     await this.initialize();
+    if (input.dailyItems && !this.options.allowDailyDraft) {
+      throw new AssistantSessionServiceError('INVALID_REQUEST', '当前会话不接受开发事项草稿。');
+    }
     // 旧客户端不带 quote 字段；缺省一律按空引用保存，不保留上一次的残留引用。
     const state: AssistantPageState = { ...input, quote: input.quote ?? null };
     try {

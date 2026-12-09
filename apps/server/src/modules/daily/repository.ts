@@ -1,7 +1,7 @@
 import type { TaskService } from '../../application/task-service.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyDraft, type DailyImage, type DailyItem, type DailyView } from '@multivac/contracts';
+import { dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 import { databaseReadVersion } from '../../storage/sqlite-statement-cache.js';
@@ -103,10 +103,20 @@ export class DailyRepository {
     return result;
   }
 
-  require(id: string, revision: number): DailyItem {
+  referenceCandidates(projectId: string): DailyReferenceLabel[] {
+    return this.db.prepare(`SELECT id, json_extract(data, '$.title') AS title FROM app_daily_item
+      WHERE ${membership.bugs} AND json_extract(data, '$.projectId') = ? ORDER BY position, id`)
+      .all(projectId).map(row => ({ id: String(row.id), title: String(row.title) }));
+  }
+
+  get(id: string): DailyItem | undefined {
     const row = this.db.prepare('SELECT data FROM app_daily_item WHERE id = ?').get(id);
-    if (!row) throw new DailyError('事项不存在。', 404);
-    const item = JSON.parse(String(row.data)) as DailyItem;
+    return row ? JSON.parse(String(row.data)) as DailyItem : undefined;
+  }
+
+  require(id: string, revision: number): DailyItem {
+    const item = this.get(id);
+    if (!item) throw new DailyError('事项不存在。', 404);
     if (item.revision !== revision) throw new DailyError('事项已更新，请核对最新内容。', 409, item);
     return item;
   }

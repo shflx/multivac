@@ -1,3 +1,4 @@
+import { DailyReferenceLabelsSchema } from './daily-reference.js';
 import { MessageAttachmentsSchema } from './task-attachment.js';
 import { AgentIdSchema, AssistantExecutorSchema } from './agent.js';
 import { NoteSnapshotSchema } from './note-assistant.js';
@@ -102,6 +103,7 @@ export const AssistantMessageViewSchema = Type.Object(
     role: Type.Union([Type.Literal('user'), Type.Literal('assistant')]),
     text: Type.String(),
     attachments: Type.Optional(MessageAttachmentsSchema),
+    dailyItems: Type.Optional(DailyReferenceLabelsSchema),
     imageIds: Type.Optional(Type.Array(Type.String(), { maxItems: 4 })),
     imageReferences: Type.Optional(Type.Array(MessageImageReferenceSchema, { maxItems: 20 })),
     toolName: Type.Optional(Type.String()),
@@ -459,6 +461,7 @@ export const AssistantPageStateSchema = Type.Object(
     draft: Draft,
     /** 会话默认选择的执行智能体，发送后保留；null 表示未选择。 */
     agentId: Type.Optional(Type.Union([AgentIdSchema, Type.Null()])),
+    dailyItems: Type.Optional(Type.Union([DailyReferenceLabelsSchema, Type.Null()])),
     anchorEntryId: NullableEntryId,
     anchorOffsetPx: Type.Number(),
     /** 未发送引用与草稿同属页面现场；旧记录没有该字段时按空引用读取。 */
@@ -474,6 +477,7 @@ export const AssistantPageStatePutSchema = Type.Object(
   {
     draft: Draft,
     agentId: Type.Optional(Type.Union([AgentIdSchema, Type.Null()])),
+    dailyItems: Type.Optional(Type.Union([DailyReferenceLabelsSchema, Type.Null()])),
     anchorEntryId: NullableEntryId,
     anchorOffsetPx: Type.Number(),
     quote: Type.Optional(Type.Union([AssistantQuoteSchema, Type.Null()])),
