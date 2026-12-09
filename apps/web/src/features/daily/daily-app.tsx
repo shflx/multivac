@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { dailyDate, type DailyItem, type DailyView, type WorkspaceSession } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { useNarrowViewport } from '../../app/narrow-viewport.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { projectsOf } from '../projects/project-directories.js';
@@ -149,7 +150,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
     event.preventDefault();
     event.stopPropagation();
     drag.current = null;
-    if (item.id !== beforeId) void mutate({ kind: 'sort', id: item.id, revision: item.revision, commandId: crypto.randomUUID(), ...(date !== undefined ? { date } : {}), beforeId });
+    if (item.id !== beforeId) void mutate({ kind: 'sort', id: item.id, revision: item.revision, commandId: newCommandId(), ...(date !== undefined ? { date } : {}), beforeId });
   }
 
   const row = (item: DailyItem, options: { draggable?: boolean; soon?: boolean; overdue?: boolean } = {}) => <DailyRow

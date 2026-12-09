@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Globe, Info } from 'lucide-react';
 import { TaskFilter } from '../tasks/task-filter.js';
 import type { WebSettings } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { SettingsCard, SettingsRow } from '../../components/settings-card.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { AssistantApiError } from '../../data/assistant-api.js';
@@ -52,7 +53,7 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
   const disabled = busy || loading || locked || Boolean(pending) || stale;
   async function save(clearKey = false) {
     if (!snapshot || disabled) return;
-    const command = { commandId: crypto.randomUUID(), revision: clearKey ? snapshot.revision : base };
+    const command = { commandId: newCommandId(), revision: clearKey ? snapshot.revision : base };
     const apiKey = key.trim();
     generation.current++; setLoading(false); setBusy(true); setError(''); setNotice(''); setPending(command); setKey('');
     try {

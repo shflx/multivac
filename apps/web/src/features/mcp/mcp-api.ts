@@ -1,4 +1,5 @@
 import type { McpCallPolicy, McpManagementList, McpService } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 
 export class McpRequestError extends Error {
   constructor(message: string, readonly unknown: boolean) { super(message); }
@@ -15,7 +16,7 @@ export async function mcpApi<T>(path = '', input?: unknown): Promise<T> {
   }
   return body as T;
 }
-export const mcpCommand = () => crypto.randomUUID();
+export const mcpCommand = () => newCommandId();
 export async function listMcpServices(): Promise<McpService[]> {
   const result: McpService[] = [];
   let offset: number | null = 0;

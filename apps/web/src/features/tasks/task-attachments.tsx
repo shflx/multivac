@@ -5,6 +5,7 @@ import { formatBytes } from '../workspace/temp-retention.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { useEffect, useRef, useState } from 'react';
 import type { TaskAttachment } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 
 const capability = { text: '可读取文本', image: '可读取图片（需模型支持）', download: '仅保存与下载' };
 const capabilityIcon = { text: FileText, image: Image, download: File };
@@ -66,7 +67,7 @@ export function TaskAttachments({ taskId, draftId, editable = false, disabled = 
     finally { if (alive.current) setRemoving(null); }
   }
   function add(files: FileList | File[]) {
-    const entries = Array.from(files).map(file => ({ id: crypto.randomUUID(), file, busy: true, error: '' }));
+    const entries = Array.from(files).map(file => ({ id: newCommandId(), file, busy: true, error: '' }));
     setUploads(values => [...values, ...entries]);
     for (const entry of entries) void upload(entry);
   }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Layers } from 'lucide-react';
+import { newCommandId } from '../../data/command-id.js';
 import { InfoTip } from '../../components/info-tip.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { skillApi, skillsStore } from './skills-store.js';
@@ -65,7 +66,7 @@ export function ProjectSkillsScope({ projectId, active = true }: { projectId: st
     setError('');
     try {
       await skillApi('/preference', {
-        commandId: crypto.randomUUID(),
+        commandId: newCommandId(),
         skillId,
         projectId,
         sessionId: null,

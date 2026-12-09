@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, MessageCircle, Trash2 } from 'lucide-react';
 import { dailyDate, type DailyConvert, type DailyItem } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { useTasks } from '../tasks/tasks-provider.js';
 import { convertDailyDevelopment } from './daily-api.js';
 import { DailyItemImages } from './daily-image-thumbnail.js';
@@ -28,7 +29,7 @@ function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask }: {
     if (!canCreate || !projectId || (start && !store)) return;
     const previous = command.current;
     const next = previous?.projectId === projectId && previous.title === title.trim() ? previous
-      : { commandId: crypto.randomUUID(), id: item.id, revision: item.revision, title: title.trim(), projectId };
+      : { commandId: newCommandId(), id: item.id, revision: item.revision, title: title.trim(), projectId };
     command.current = next;
     setBusy(true);
     setError('');
@@ -98,7 +99,7 @@ function DevelopmentCard({ item, day, timeText, openingSession, mutate, onOpenSe
   const deleteArea = useRef<HTMLDivElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
-  const version = () => ({ commandId: crypto.randomUUID(), id: item.id, revision: item.revision });
+  const version = () => ({ commandId: newCommandId(), id: item.id, revision: item.revision });
 
   function cancelDelete(restoreFocus = false) {
     setConfirmingDelete(false);

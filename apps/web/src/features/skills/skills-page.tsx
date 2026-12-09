@@ -38,6 +38,7 @@ import {
   type SkillUseView,
   type Workspace,
 } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { ConfirmCard, useConfirm } from '../../components/confirm-card.js';
 import { listWorkspaces } from '../../data/workspace-api.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -256,7 +257,7 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
       displayName: target.record.displayName,
       body: target.body,
       initialBody: target.body,
-      commandId: crypto.randomUUID(),
+      commandId: newCommandId(),
     });
     requestAnimationFrame(() => document.getElementById('skill-body-editor')?.focus());
   }
@@ -302,7 +303,7 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
         ? await skillApi<SkillPreview>('/preview-upload', { ...common, label: upload.label, content: upload.content } satisfies SkillUpload)
         : await skillApi<SkillPreview>('/preview', { ...common, source } satisfies SkillImport);
       setPreview(result);
-      setCommandId(crypto.randomUUID());
+      setCommandId(newCommandId());
     });
   }
 
@@ -316,7 +317,7 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
   }
 
   async function changeState(record: SkillRecord, action: 'enable' | 'disable' | 'remove') {
-    const commandId = crypto.randomUUID();
+    const commandId = newCommandId();
     await confirm({
       title: `${action === 'remove' ? '移除' : action === 'disable' ? '停用' : '启用'}「${record.displayName}」？`,
       description: '只影响后续发现和加载，已进入历史的内容仍保留。源文件不会删除。',
@@ -444,7 +445,7 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
             onStartEdit={() => startInlineEdit(detail)}
             onChangeBody={(body) =>
               setInlineDraft((current) =>
-                current ? { ...current, body, commandId: crypto.randomUUID() } : current,
+                current ? { ...current, body, commandId: newCommandId() } : current,
               )
             }
             onCancelEdit={() => void cancelInlineEdit()}

@@ -3,6 +3,7 @@ import { Folder, SquareTerminal } from 'lucide-react';
 import { TaskFilter } from '../tasks/task-filter.js';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { terminalWorkspaceId, type ProjectTerminal, type TerminalPreset, type Workspace } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { ConfirmCard } from '../../components/confirm-card.js';
 import { createTerminal, listTerminals, terminalAvailable } from '../../data/terminal-api.js';
 import { updatePreferences } from '../../data/preferences-api.js';
@@ -165,7 +166,7 @@ function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCr
         preset = { kind, executable, argv };
       } else preset = { kind, argv: args };
       if (savePreset && preset.kind === 'custom' && !saved.some(item => joinCommandLine([item.command.executable, ...item.command.argv]) === joinCommandLine([preset.executable, ...preset.argv]))) {
-        await updatePreferences({ terminalCommandPresets: [...saved, { presetId: crypto.randomUUID(), title: joinCommandLine([preset.executable, ...preset.argv]).slice(0, 80), command: preset }] });
+        await updatePreferences({ terminalCommandPresets: [...saved, { presetId: newCommandId(), title: joinCommandLine([preset.executable, ...preset.argv]).slice(0, 80), command: preset }] });
       }
       onCreated(await createTerminal({ workspaceId: workspace.workspaceId, ...(directory ? { directory } : {}), preset, size: { cols: 80, rows: 24 } }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : '终端启动失败。'); setBusy(false); }

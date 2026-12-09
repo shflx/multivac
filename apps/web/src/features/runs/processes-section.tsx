@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleStop, FileText, LoaderCircle, Server } from 'lucide-react';
 import { isActiveManagedProcess, ProcessPreviewSchema, ProcessLogSchema, ProcessStopReceiptSchema, ProcessSessionStopReceiptSchema, type ProcessPreview, type ProcessLog, type ProcessListItem } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { fetchJson } from '../../data/assistant-api.js';
 import { useProcesses } from './runs-provider.js';
 import { durationLabel } from './run-presentation.js';
@@ -97,7 +98,7 @@ export function ProcessesSection({ active, onOpenTask, onOpenSession }: { active
     lock.current = true; stopTrigger.current = trigger; setPending(item.processId); setFailure(''); setConfirmation(null);
     try {
       const preview = await fetchJson(`/api/processes/${item.processId}/stop-preview`, undefined, ProcessPreviewSchema);
-      const input = { processId: item.processId, name: item.name, sourceTitle: item.taskTitle ?? '来源任务', preview, commandId: crypto.randomUUID(), error: '' };
+      const input = { processId: item.processId, name: item.name, sourceTitle: item.taskTitle ?? '来源任务', preview, commandId: newCommandId(), error: '' };
       if (preview.needsConfirmation) setConfirmation(input);
       else { await submitStop(input); restoreFocus(item.processId); }
     } catch (error) { setFailure(error instanceof Error ? error.message : '停止结果尚未确认。'); }
@@ -106,7 +107,7 @@ export function ProcessesSection({ active, onOpenTask, onOpenSession }: { active
   function requestSessionStop(item: ProcessListItem, trigger: HTMLButtonElement) {
     if (lock.current) return;
     stopTrigger.current = trigger; setFailure('');
-    setConfirmation({ processId: item.processId, name: item.sessionTitle ?? '工作会话', commandId: crypto.randomUUID(), error: '', scope: 'session',
+    setConfirmation({ processId: item.processId, name: item.sessionTitle ?? '工作会话', commandId: newCommandId(), error: '', scope: 'session',
       preview: { process: item, taskRevision: null, needsConfirmation: true, impact: '这将结束该会话当前执行，并停止该会话全部托管进程。其他会话不受影响。' } });
   }
   async function confirmStop(input: StopConfirmation) {

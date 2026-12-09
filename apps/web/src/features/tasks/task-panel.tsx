@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useRef, type CSSProperties } from 'react';
 import { UserRound, Columns3, List, Search, Plus, X, Play, Pause, CircleX, Trash2, ChevronDown, ChevronUp, Folder, CircleDashed, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight, ArrowLeft, CornerDownRight } from 'lucide-react';
 import { type Task, type TaskDetail, type TaskControl, type TaskViewStatus, type HumanRequest } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
@@ -177,7 +178,7 @@ export function TaskPanel({ active, onOpenSession, onSelectionChange }: { active
     } finally { setProgressLoading((current) => current === taskId ? null : current); }
   }
   async function removeTask(task: Task) {
-    const commandId = crypto.randomUUID();
+    const commandId = newCommandId();
     await confirm({
       title: `删除「${task.title}」`, tone: 'danger', icon: Trash2,
       description: '任务将从任务列表中移除，会话与成果保留。', confirmLabel: '删除任务',

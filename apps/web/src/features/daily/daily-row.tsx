@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import type { DailyCommand, DailyItem } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { Check, MessageCircle, Pencil, Star, Trash2 } from 'lucide-react';
 import { DailyItemImages } from './daily-image-thumbnail.js';
 import { DailyFields } from './daily-tags.js';
@@ -22,7 +23,7 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
   const [patch, setPatch] = useState<Partial<ReturnType<typeof dailyDraft>>>({});
   const draft = dailyDraft(item);
   const edited = { ...draft, ...patch };
-  const version = () => ({ commandId: crypto.randomUUID(), id: item.id, revision: item.revision });
+  const version = () => ({ commandId: newCommandId(), id: item.id, revision: item.revision });
   const project = projects.find(p => p.projectId === item.projectId);
   const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
   const openTags = () => { setConfirmingDelete(false); setPatch({}); setTags(open => !open); };

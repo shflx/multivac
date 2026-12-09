@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check } from 'typebox/value';
 import { ReadingNoteDraftSchema, hasUnsavedReadingNote, normalizeReadingNote, type ReadingNoteDraft, type ReadingNotesCommand, type ReadingNotesState } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { getReadingNotes, mutateReadingNotes } from '../../data/reading-api.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 
@@ -78,32 +79,32 @@ export function useReadingNotes(bookId: string) {
   }
   useEffect(() => {
     if (!loaded || busy || error || pending || equal(draft, state.draft)) return;
-    const timer = setTimeout(() => { void execute({ commandId: crypto.randomUUID(), expectedRevision: stateRef.current.revision, action: 'draft', draft: draftRef.current }, false); }, 400);
+    const timer = setTimeout(() => { void execute({ commandId: newCommandId(), expectedRevision: stateRef.current.revision, action: 'draft', draft: draftRef.current }, false); }, 400);
     return () => clearTimeout(timer);
   }, [draft, state, loaded, busy, error, pending]);
   async function flush(): Promise<boolean> {
     if (sending.current || pending || error) return false;
     if (equal(draftRef.current, stateRef.current.draft)) return true;
-    return execute({ commandId: crypto.randomUUID(), expectedRevision: stateRef.current.revision, action: 'draft', draft: draftRef.current });
+    return execute({ commandId: newCommandId(), expectedRevision: stateRef.current.revision, action: 'draft', draft: draftRef.current });
   }
   async function request(candidate: ReadingNoteDraft) {
     candidate = normalizeReadingNote(candidate);
     if (!loaded || sending.current || pending || error) return false;
     if (hasUnsavedReadingNote(stateRef.current, draftRef.current) && !equal(candidate, draftRef.current)) { setTarget(candidate); return true; }
     if (!await flush()) return false;
-    return execute({ commandId: crypto.randomUUID(), expectedRevision: stateRef.current.revision, action: 'draft', draft: candidate });
+    return execute({ commandId: newCommandId(), expectedRevision: stateRef.current.revision, action: 'draft', draft: candidate });
   }
   async function save(nextDraft: ReadingNoteDraft | null = null) {
     setLocked(true);
     try {
       if (!await flush()) return false;
-      const ok = await execute({ commandId: crypto.randomUUID(), expectedRevision: stateRef.current.revision, action: 'save', nextDraft });
+      const ok = await execute({ commandId: newCommandId(), expectedRevision: stateRef.current.revision, action: 'save', nextDraft });
       if (ok) setTarget(null); return ok;
     } finally { setLocked(false); }
   }
   async function discard(nextDraft: ReadingNoteDraft | null = null) {
     if (pending || sending.current) return false;
-    const ok = await execute({ commandId: crypto.randomUUID(), expectedRevision: stateRef.current.revision, action: 'draft', draft: nextDraft, discardExisting: true });
+    const ok = await execute({ commandId: newCommandId(), expectedRevision: stateRef.current.revision, action: 'draft', draft: nextDraft, discardExisting: true });
     if (ok) setTarget(null); return ok;
   }
   return { state, draft, target, loaded, loading, loadError, busy, locked, error, pending, change: (next: ReadingNoteDraft | null) => { ++editVersion.current; local(next); }, request, save, discard, continueDraft: () => setTarget(null),
@@ -111,10 +112,10 @@ export function useReadingNotes(bookId: string) {
       if (sending.current || pendingRef.current) { setError(message => message || '草稿仍在保存或等待结果核对，请稍后重试删除。'); return false; }
       if (conflicted.current || stateRef.current.notes.find(note => note.id === id)?.revision !== revision) { setError('笔记已在其他窗口修改，请核对后再删除。'); return false; }
       setLocked(true);
-      try { return await execute({ commandId: crypto.randomUUID(), expectedRevision: stateRef.current.revision, action: 'delete', id, discardDraft: true }); }
+      try { return await execute({ commandId: newCommandId(), expectedRevision: stateRef.current.revision, action: 'delete', id, discardDraft: true }); }
       finally { setLocked(false); }
     },
     retry: () => pending && void execute(pending.command, pending.replaceLocal, pending.editVersion), refresh,
-    resolveLocal: async () => { setPending(null); setError(''); await refresh(); conflicted.current = false; await execute({ commandId: crypto.randomUUID(), expectedRevision: stateRef.current.revision, action: 'draft', draft: draftRef.current, discardExisting: true }); },
+    resolveLocal: async () => { setPending(null); setError(''); await refresh(); conflicted.current = false; await execute({ commandId: newCommandId(), expectedRevision: stateRef.current.revision, action: 'draft', draft: draftRef.current, discardExisting: true }); },
   };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Task } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { Plus } from 'lucide-react';
 import { AssistantApiError } from '../../data/assistant-api.js';
 import { useTasks } from './tasks-provider.js';
@@ -68,7 +69,7 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
   async function save() {
     if (!store || !editing || submitting.current || conflict || (!retryable && (!ready || facts?.editReason || invalid || parentInvalid || editing.revision !== task.revision))) return;
     submitting.current = true; setBusy(true); setError('');
-    if (command.current?.key !== key) command.current = { key, commandId: crypto.randomUUID() };
+    if (command.current?.key !== key) command.current = { key, commandId: newCommandId() };
     try { await store.update(editing, patch, command.current.commandId); end(); }
     catch (failure) {
       setError(failure instanceof Error ? failure.message : '关系未保存。');

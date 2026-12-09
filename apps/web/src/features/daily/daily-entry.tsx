@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { createPortal } from 'react-dom';
 import { Pencil, Plus, Star } from 'lucide-react';
 import { IMAGE_LIMITS, type DailyCommand, type DailyDraft, type DailyImage } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { ImagePreview } from '../assistant/image-gallery.js';
 import { uploadDailyImage, type DailyAnalysisInput } from './daily-api.js';
 import { DailyImageThumbnail } from './daily-image-thumbnail.js';
@@ -165,7 +166,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
       setError('支持静态 PNG、JPEG、WebP 和 GIF 图片。');
       return;
     }
-    setImages([...images, ...files.map(file => ({ id: crypto.randomUUID(), file, url: URL.createObjectURL(file) }))]);
+    setImages([...images, ...files.map(file => ({ id: newCommandId(), file, url: URL.createObjectURL(file) }))]);
     setAnalysis(null);
     setError('');
     entry.current?.focus();
@@ -199,7 +200,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
         nextItems = items.map(item => ({ ...item, images: persisted }));
       }
       const command = pending.current && JSON.stringify(pending.current.items) === JSON.stringify(nextItems) ? pending.current
-        : { kind: 'create' as const, commandId: crypto.randomUUID(), items: nextItems };
+        : { kind: 'create' as const, commandId: newCommandId(), items: nextItems };
       pending.current = command;
       if (await mutate(command)) {
         pending.current = null;

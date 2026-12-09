@@ -4,6 +4,7 @@ import { useReadingTextPreview } from './use-reading-text-preview.js';
 import { ArrowLeft, NotebookPen, Pencil, Quote, Save, Trash2, X } from 'lucide-react';
 import { TaskFilter } from '../tasks/task-filter.js';
 import { bookLocation, readingNoteLocation, hasUnsavedReadingNote, type BookReference, type ReadingNoteDraft, type ReadingNote } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import type { useReadingNotes } from './use-reading-notes.js';
 import { useReadingFloating } from './reading-floating.js';
 
@@ -52,7 +53,7 @@ export function ReadingNotesPanel({ book, pageReference, notes, locate, edit }: 
     {notes.draft && <button className="reading-resume-note reading-tool" onClick={() => edit(notes.draft!)}><i className="reading-draft-dot" />继续草稿<Pencil size={13} /></button>}
     {notes.loading && <p className="reading-notes-status loading-reveal" role="status">正在加载阅读笔记…</p>}
     {notes.loadError && <div role="alert">{notes.loadError}<button className="reading-tool" onClick={() => void notes.refresh()}>重试加载笔记</button></div>}
-    {notes.loaded && !notes.loading && !notes.loadError && !notes.state.notes.length && <div className="reading-notes-empty"><span className="reading-notes-empty-icon" aria-hidden="true"><Pencil size={20} /></span><strong>暂无阅读笔记</strong><p>阅读时随时记下想法，也可在正文选中文字写笔记。</p><button className="reading-command" disabled={!pageReference} onClick={() => pageReference && edit({ id: crypto.randomUUID(), body: '', location: bookLocation(pageReference), origin: 'user' })}>记下第一条笔记</button></div>}
+    {notes.loaded && !notes.loading && !notes.loadError && !notes.state.notes.length && <div className="reading-notes-empty"><span className="reading-notes-empty-icon" aria-hidden="true"><Pencil size={20} /></span><strong>暂无阅读笔记</strong><p>阅读时随时记下想法，也可在正文选中文字写笔记。</p><button className="reading-command" disabled={!pageReference} onClick={() => pageReference && edit({ id: newCommandId(), body: '', location: bookLocation(pageReference), origin: 'user' })}>记下第一条笔记</button></div>}
     {sorted.map(note => <ReadingNoteItem key={note.id} book={book} note={note} pageReference={pageReference} locate={locate} edit={edit} />)}
   </aside>;
 }

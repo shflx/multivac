@@ -17,6 +17,7 @@ import type {
   SaveModelSettings,
   SetDefaultModel,
 } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import {
   ModelSettingsApiError,
   getModelSettings,
@@ -334,7 +335,7 @@ export function ModelSettingsPage({
     const pending = retry ?? {
       kind: 'save' as const,
       command: {
-        commandId: crypto.randomUUID(),
+        commandId: newCommandId(),
         revision: draftRevisionRef.current,
         profile: structuredClone(draft!),
       },
@@ -404,7 +405,7 @@ export function ModelSettingsPage({
     const pending = retry ?? {
       kind: 'default' as const,
       command: {
-        commandId: crypto.randomUUID(),
+        commandId: newCommandId(),
         revision: snapshot.revision,
         profileId: selected.profileId,
       },

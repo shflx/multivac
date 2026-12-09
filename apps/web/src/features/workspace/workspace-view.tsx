@@ -39,6 +39,7 @@ import {
   type WorkspaceSession,
   type WorkspaceViewMode,
 } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { AssistantApiError } from '../../data/assistant-api.js';
 import { windowId } from '../../data/window-id.js';
 import {
@@ -578,7 +579,7 @@ export function WorkspaceView({
     setActionError('');
     try {
       // 子会话由服务端放在父会话所在的工作区（即本工作区）。
-      const child = await createWorkspaceSession(crypto.randomUUID(), stackChildTitle(quote.text), {
+      const child = await createWorkspaceSession(newCommandId(), stackChildTitle(quote.text), {
         parent: { sessionId: parentId, quote },
       });
       upsert(child);
@@ -897,7 +898,7 @@ function CreationDialog({ workspaceId, workspaceName, project, onCancel, onCreat
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   // 同一次填写的重试沿用同一个 id，服务端据此幂等，不会重复新建。
-  const sessionIdRef = useRef(crypto.randomUUID());
+  const sessionIdRef = useRef(newCommandId());
   const triggerRef = useRef<Element | null>(document.activeElement);
   // 取消时把焦点还给打开对话框的按钮；创建成功后焦点交给新会话的输入区。
   const restoreFocusRef = useRef(true);

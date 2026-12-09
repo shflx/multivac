@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { NotificationChannel, NotificationDelivery, NotificationDeliveryState, WechatNotificationStatus } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { SettingsCard, SettingsRow } from '../../components/settings-card.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
@@ -90,7 +91,7 @@ function ChannelSettings({ channel, active, reload }: { channel: NotificationCha
 
   async function mutate(target: SavedTarget, operation: (input: { commandId: string; version: number }) => Promise<unknown>) {
     if (lock.current || pending) return;
-    const commandId = crypto.randomUUID(); lock.current = true; setBusy(true); setError(''); setNotice(''); setPending(commandId);
+    const commandId = newCommandId(); lock.current = true; setBusy(true); setError(''); setNotice(''); setPending(commandId);
     try { await operation({ commandId, version: channel.version }); setPending(null); saved.flash(target); setOffset(0); await reload(); await load(); }
     catch (cause) {
       if (cause instanceof AssistantApiError && cause.status >= 400 && cause.status < 500) setPending(null);

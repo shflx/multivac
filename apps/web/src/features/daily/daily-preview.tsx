@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Star } from 'lucide-react';
 import { validDailyDate, type DailyCommand, type DailyDraft, type DailyPreviewResult } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { dailyPreview, type DailyAnalysisInput } from './daily-api.js';
 import type { DailyMutate } from './daily-row.js';
 import { DailyFields } from './daily-tags.js';
@@ -56,7 +57,7 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
     if (!selected.length || invalid || saving) return;
     const items = selected.map(({ item }) => item);
     const command = pending.current && JSON.stringify(pending.current.items) === JSON.stringify(items) ? pending.current
-      : { kind: 'create' as const, commandId: crypto.randomUUID(), items };
+      : { kind: 'create' as const, commandId: newCommandId(), items };
     pending.current = command;
     onSavingChange(true); setError('');
     try {

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Upload, BookOpen, Trash2 } from 'lucide-react';
 import { useConfirm } from '../../components/confirm-card.js';
 import { BOOK_SOURCE_LIMIT_BYTES, type AssistantBookQuote, type BookReference, type BookPosition, type BookSummary, type BookUpload, type ImportBook } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { deleteBook, getBookIndex, uploadBook, importBook, listBooks } from '../../data/reading-api.js';
 import './reading.css';
 import { ReadingReader } from './reading-reader.js';
@@ -106,7 +107,7 @@ export function ReadingApp({ active, request: navigationRequest, onHandover, onR
     try {
       const extension = file.name.split('.').at(-1)?.toLowerCase();
       if (!['txt', 'md', 'pdf', 'epub'].includes(extension ?? '')) throw new Error('请选择 TXT、Markdown、PDF 或 EPUB 文件。');
-      const metadata = { commandId: crypto.randomUUID(), title: title.trim() || file.name.replace(/\.[^.]+$/u, ''), author: author.trim() };
+      const metadata = { commandId: newCommandId(), title: title.trim() || file.name.replace(/\.[^.]+$/u, ''), author: author.trim() };
       let saved: BookSummary;
       if (extension === 'pdf' || extension === 'epub') {
         pendingUpload.current ??= { ...metadata, format: extension };

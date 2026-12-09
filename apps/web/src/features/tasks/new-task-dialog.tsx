@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleAlert, Folder, LoaderCircle, Plus, X } from 'lucide-react';
 import { taskAcceptanceDefaults, type Task } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
 import { useTasks } from './tasks-provider.js';
 import { TaskFilter } from './task-filter.js';
@@ -32,7 +33,7 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
   const acceptance = parentTaskId ? (separateAcceptance ? true : undefined) : topLevelAcceptance;
   const { acceptanceMode } = taskAcceptanceDefaults({ parentTaskId, humanOnly, ...(acceptance !== undefined ? { acceptance } : {}) });
   const [busy, setBusy] = useState(false);
-  const [attachmentDraftId] = useState(() => crypto.randomUUID());
+  const [attachmentDraftId] = useState(() => newCommandId());
   const [attachmentsBlocked, setAttachmentsBlocked] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
@@ -74,7 +75,7 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
         ...(!humanOnly && acceptance !== undefined ? { acceptance, acceptanceCriteria: acceptance ? '' : '非空文本' } : {}),
       };
       const key = JSON.stringify(input);
-      if (creation.current?.key !== key) creation.current = { key, commandId: crypto.randomUUID() };
+      if (creation.current?.key !== key) creation.current = { key, commandId: newCommandId() };
       onCreated(await store.create({ ...input, commandId: creation.current.commandId }));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '任务创建失败，请重试');

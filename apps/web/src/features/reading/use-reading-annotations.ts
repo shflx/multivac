@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AnnotationCommand, ReadingAnnotation } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { AssistantApiError } from '../../data/assistant-api.js';
 import { annotateBook, listAnnotations } from '../../data/reading-api.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -53,7 +54,7 @@ export function useReadingAnnotations(bookId: string) {
   }
   function undoRemove() {
     if (!removedHighlight || sending.current || pendingRef.current) return;
-    const command: AnnotationCommand = { commandId: crypto.randomUUID(), id: crypto.randomUUID(), expectedRevision: 0, action: 'save', kind: 'highlight', reference: removedHighlight.reference, remark: removedHighlight.remark };
+    const command: AnnotationCommand = { commandId: newCommandId(), id: newCommandId(), expectedRevision: 0, action: 'save', kind: 'highlight', reference: removedHighlight.reference, remark: removedHighlight.remark };
     // 使用新身份恢复，避免删除前的旧版本命令作用于恢复后的标注；未知结果仍重试同一命令。
     restoreCommandId.current = command.commandId;
     void execute(command);

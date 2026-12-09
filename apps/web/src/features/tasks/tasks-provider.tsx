@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { TaskListSchema, TaskReceiptSchema, TaskDetailSchema, TaskRelationsSchema, type TaskRelationSummary, type Task, type TaskDetail, type TaskList, type TaskControl, type CreateTask, type UpdateTask, type TaskQuery } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { AssistantApiError, fetchJson } from '../../data/assistant-api.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { matchesTask } from './task-panel-state.js';
@@ -265,10 +266,10 @@ export class TasksStore {
   create = async (input: CreateTask) => {
     const result = await fetchJson('/api/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) }, TaskReceiptSchema); this.apply(result.task); this.reconcile(); return result.task;
   };
-  update = async (task: Task, patch: UpdateTask['patch'], commandId: string = crypto.randomUUID()) => {
+  update = async (task: Task, patch: UpdateTask['patch'], commandId: string = newCommandId()) => {
     const result = await fetchJson(`/api/tasks/${encodeURIComponent(task.taskId)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId, revision: task.revision, patch }) }, TaskReceiptSchema); this.apply(result.task); this.reconcile(); return result.task;
   };
-  remove = async (task: Task, commandId = crypto.randomUUID()) => {
+  remove = async (task: Task, commandId = newCommandId()) => {
     const result = await fetchJson(`/api/tasks/${encodeURIComponent(task.taskId)}`, {
       method: 'DELETE', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ commandId, revision: task.revision }),
@@ -278,12 +279,12 @@ export class TasksStore {
     return result.task;
   };
   confirmHumanCompletion = async (task: Task) => {
-    const result = await fetchJson(`/api/tasks/${task.taskId}/confirm-completion`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId: crypto.randomUUID(), revision: task.revision }) }, TaskReceiptSchema);
+    const result = await fetchJson(`/api/tasks/${task.taskId}/confirm-completion`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId: newCommandId(), revision: task.revision }) }, TaskReceiptSchema);
     this.apply(result.task); this.reconcile(); return result.task;
   };
   control = async (task: Pick<Task, 'taskId' | 'revision'>, action: TaskControl['action']) => {
     try {
-      const result = await fetchJson(`/api/tasks/${encodeURIComponent(task.taskId)}/control`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId: crypto.randomUUID(), revision: task.revision, action }) }, TaskReceiptSchema); this.apply(result.task);
+      const result = await fetchJson(`/api/tasks/${encodeURIComponent(task.taskId)}/control`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId: newCommandId(), revision: task.revision, action }) }, TaskReceiptSchema); this.apply(result.task);
     } finally { const detail = await this.detail(task.taskId); this.apply(detail.task); this.reconcile(); }
   };
 }

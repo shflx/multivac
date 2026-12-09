@@ -1,6 +1,7 @@
 import { AlertCircle, Cable, CheckCircle2, KeyRound, LoaderCircle, RefreshCw, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { MODEL_CHECK_TTL_MS, type ModelAccessCommand, type ModelAccessSnapshot, type ModelConnectionCheck, type ModelProfile } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import {
   cancelModelCheck, configureModelApiKey, getModelAccessReceipt,
   MODEL_ACCESS_MESSAGES, ModelAccessApiError, revokeModelApiKey, startModelCheck,
@@ -88,7 +89,7 @@ export function ModelAccessPanel({ profile, profileRevision, active, locked, edi
     if (action === 'check' && (checking || !availability?.authenticated)) return;
     const secret = action === 'configure' ? apiKey : '';
     setApiKey('');
-    const command = { commandId: crypto.randomUUID(), profileId: profile.profileId,
+    const command = { commandId: newCommandId(), profileId: profile.profileId,
       revision: profileRevision, accessRevision: snapshot.accessRevision };
     setBusy(true); setIssue(null); setNotice(null);
     if (action !== 'check') setPendingId(command.commandId);

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { CircleAlert, Layers, Search, SearchX, SlidersHorizontal, SquareSlash, X } from 'lucide-react';
 import { parseSkillInvocation, skillInvocation, type SkillAvailability } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { skillApi } from './skills-store.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import './skill-picker.css';
@@ -188,7 +189,7 @@ export function useSkillPicker(
         `/preference?skillId=${encodeURIComponent(item.record.skillId)}&sessionId=${encodeURIComponent(sessionId)}`,
       );
       await skillApi('/preference', {
-        commandId: crypto.randomUUID(),
+        commandId: newCommandId(),
         skillId: item.record.skillId,
         sessionId,
         projectId: null,

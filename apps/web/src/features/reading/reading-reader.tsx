@@ -2,6 +2,7 @@ import { positionRank, validBookReference, blockPosition, indexedPosition, type 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react';
 import { ArrowLeft, ArrowRight, List, Bookmark, Highlighter, X, MessageSquare, Pencil, Library, MoreHorizontal, Plus } from 'lucide-react';
 import { bookLocation, readingNoteLocation, assistantQuoteWithinLimit, type ReadingNoteDraft, type AssistantBookQuote, type BookReference, type Book, type BookPosition } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 import { captureBookSelection, createPositionRanker, measureReadingPages, pageForPosition, type ReadingPage } from './reading-layout.js';
 import { useReadingAnnotations } from './use-reading-annotations.js';
 import { ReadingAnnotations, highlightedParagraphs } from './reading-annotations.js';
@@ -235,7 +236,7 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
   }
   async function deepenSelection(reference: import('@multivac/contracts').BookReference) {
     const root = companionId ? { sessionId: companionId } : await ensureBookCompanion(book.id);
-    await deepen({ commandId: crypto.randomUUID(), sessionId: `reading-discussion-${crypto.randomUUID()}`, parentSessionId: root.sessionId, source: { kind: 'selection', reference } });
+    await deepen({ commandId: newCommandId(), sessionId: `reading-discussion-${newCommandId()}`, parentSessionId: root.sessionId, source: { kind: 'selection', reference } });
   }
   async function editNote(candidate: import('@multivac/contracts').ReadingNoteDraft) {
     noteOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -245,7 +246,7 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
   }
   function newNote(reference?: BookReference) {
     if (!pageReady || !page) return;
-    void editNote({ id: crypto.randomUUID(), body: '', location: bookLocation(reference ?? page.reference), ...(reference ? { reference } : {}), origin: 'user' });
+    void editNote({ id: newCommandId(), body: '', location: bookLocation(reference ?? page.reference), ...(reference ? { reference } : {}), origin: 'user' });
   }
   function closeNoteCard() {
     setCardOpen(false);
@@ -329,7 +330,7 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
   }
   function toggleBookmark() {
     if (!pageReady || !page || disabled) return;
-    void annotations.execute(bookmarked ? { commandId: crypto.randomUUID(), id: bookmarked.id, expectedRevision: bookmarked.revision, action: 'delete', kind: 'bookmark' } : { commandId: crypto.randomUUID(), id: crypto.randomUUID(), expectedRevision: 0, action: 'save', kind: 'bookmark', reference: page.reference });
+    void annotations.execute(bookmarked ? { commandId: newCommandId(), id: bookmarked.id, expectedRevision: bookmarked.revision, action: 'delete', kind: 'bookmark' } : { commandId: newCommandId(), id: newCommandId(), expectedRevision: 0, action: 'save', kind: 'bookmark', reference: page.reference });
   }
   function locate(position: BookPosition) { if (positionRank(book, position) < 0) { setError('原位置已失效。'); return; } void move(position, true); }
   function locateNote(note: ReadingNoteDraft) {
@@ -427,7 +428,7 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
     <div className="reading-status" role="status" aria-live="polite">{error || notes.error || annotations.error || (loadingContent ? <span className="loading-reveal">正在读取正文…</span> : '')}</div>
     {pagination.error && <div className="reading-pagination-error" role="alert">{pagination.error}<button className="reading-command" onClick={pagination.retry}>重试排版</button></div>}
     {annotations.pending && annotations.error && <button className="reading-retry" onClick={() => void annotations.execute(annotations.pending!)}>重试原标注命令</button>}
-    {selection && <div {...selectionFloating} className="reading-selection-toolbar" role="toolbar" aria-label="选区操作" onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }}><span title={selection.reference.text}>「{selection.reference.text.slice(0,36)}」</span><div><button className="reading-command" aria-label="问书伴" onClick={() => { setCompanionQuote(selection.reference); clearSelection(); void openCompanion(); }}><MessageSquare size={15} />问书伴</button><button className="reading-command" aria-label="划线" disabled={disabled} onClick={() => { void annotations.execute({ commandId: crypto.randomUUID(), id: crypto.randomUUID(), expectedRevision: 0, action: 'save', kind: 'highlight', reference: selection.reference }); clearSelection(); }}><Highlighter size={15} />划线</button><button className="reading-command" aria-label="写笔记" disabled={!notes.loaded || notes.busy} onClick={() => { newNote(selection.reference); clearSelection(); }}><Pencil size={15} />写笔记</button><button className="reading-icon" title="更多选区操作" aria-label="更多选区操作" aria-haspopup="menu" aria-expanded={Boolean(moreAnchor)} onClick={event => setMoreAnchor(event.currentTarget)}><MoreHorizontal size={15} /></button><button className="reading-icon" title="清除选区" aria-label="清除选区" onClick={clearSelection}><X size={15} /></button></div></div>}
+    {selection && <div {...selectionFloating} className="reading-selection-toolbar" role="toolbar" aria-label="选区操作" onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }}><span title={selection.reference.text}>「{selection.reference.text.slice(0,36)}」</span><div><button className="reading-command" aria-label="问书伴" onClick={() => { setCompanionQuote(selection.reference); clearSelection(); void openCompanion(); }}><MessageSquare size={15} />问书伴</button><button className="reading-command" aria-label="划线" disabled={disabled} onClick={() => { void annotations.execute({ commandId: newCommandId(), id: newCommandId(), expectedRevision: 0, action: 'save', kind: 'highlight', reference: selection.reference }); clearSelection(); }}><Highlighter size={15} />划线</button><button className="reading-command" aria-label="写笔记" disabled={!notes.loaded || notes.busy} onClick={() => { newNote(selection.reference); clearSelection(); }}><Pencil size={15} />写笔记</button><button className="reading-icon" title="更多选区操作" aria-label="更多选区操作" aria-haspopup="menu" aria-expanded={Boolean(moreAnchor)} onClick={event => setMoreAnchor(event.currentTarget)}><MoreHorizontal size={15} /></button><button className="reading-icon" title="清除选区" aria-label="清除选区" onClick={clearSelection}><X size={15} /></button></div></div>}
     {selection && moreAnchor && <ReadingActionsMenu root={root} anchor={moreAnchor} close={() => setMoreAnchor(null)} label="选区更多操作" actions={[
       { label: '单独讨论选区', run: () => { void deepenSelection(selection.reference).catch(e => setError((e as Error).message)); clearSelection(); } },
       { label: '交给 Multivac', run: () => { handover({ sourceKind: 'book', sourceBook: selection.reference, text: selection.reference.text, sourceTitle: book.title }); clearSelection(); } },

@@ -3,6 +3,7 @@ import { useReadingTextPreview } from './use-reading-text-preview.js';
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, Highlighter, Trash2, ArrowLeft, Save, Pencil, X } from 'lucide-react';
 import { bookParagraphs, type AnnotationCommand, type Book, type BookReference, type ReadingAnnotation, type ReadingNote } from '@multivac/contracts';
+import { newCommandId } from '../../data/command-id.js';
 
 function annotationParts(text: string, ranges: { start: number; end: number; noteId?: string; located?: boolean }[]) {
   const cuts = [...new Set([0, text.length, ...ranges.flatMap(r => [r.start, r.end])])].sort((a, b) => a - b);
@@ -36,9 +37,9 @@ function AnnotationItem({ book, record, disabled, execute, locate }: { book: Rea
   useEffect(() => { setRemark(current => current === previous.current ? record.remark : current); previous.current = record.remark; }, [record.remark]);
   const available = validBookReference(book, record.reference);
   return <article className="reading-record"><button className="reading-record-location" disabled={!available} onClick={() => locate(record.reference)}><blockquote>{book.format === 'pdf' && record.reference.text === '\uFFFC' ? '原页书签（本页无可提取文字）' : record.reference.text}</blockquote><small>{available ? (book.index?.chapters ?? book.chapters).find(c => c.id === record.reference.start.chapterId)?.title : '原位置已失效 · 摘录已保留'}</small>{record.remark && <p>{record.remark}</p>}</button>
-    <div className="reading-record-actions"><button className="reading-command" title="定位原文" aria-label="定位原文" disabled={!available} onClick={() => locate(record.reference)}><ArrowLeft size={16} /></button><button className="reading-command" title={record.kind === 'bookmark' ? '删除书签' : '移除划线'} aria-label={record.kind === 'bookmark' ? '删除书签' : '移除划线'} disabled={disabled} onClick={() => execute({ commandId: crypto.randomUUID(), id: record.id, expectedRevision: record.revision, kind: record.kind, action: 'delete' })}><Trash2 size={16} /></button></div>
+    <div className="reading-record-actions"><button className="reading-command" title="定位原文" aria-label="定位原文" disabled={!available} onClick={() => locate(record.reference)}><ArrowLeft size={16} /></button><button className="reading-command" title={record.kind === 'bookmark' ? '删除书签' : '移除划线'} aria-label={record.kind === 'bookmark' ? '删除书签' : '移除划线'} disabled={disabled} onClick={() => execute({ commandId: newCommandId(), id: record.id, expectedRevision: record.revision, kind: record.kind, action: 'delete' })}><Trash2 size={16} /></button></div>
     {record.kind === 'bookmark' && <button className="reading-tool reading-edit-remark" aria-expanded={editing} onClick={() => setEditing(v => !v)}><Pencil size={13} />{editing ? '收起备注' : '编辑备注'}</button>}
-    {record.kind === 'bookmark' && editing && <form onSubmit={event => { event.preventDefault(); execute({ commandId: crypto.randomUUID(), id: record.id, expectedRevision: record.revision, kind: record.kind, action: 'save', reference: record.reference, remark }); }}><label>书签备注<input maxLength={2000} value={remark} onChange={event => setRemark(event.target.value)} /></label><button className="reading-icon" title="保存备注" aria-label="保存备注" disabled={disabled || remark === record.remark || !available}><Save size={16} /></button></form>}
+    {record.kind === 'bookmark' && editing && <form onSubmit={event => { event.preventDefault(); execute({ commandId: newCommandId(), id: record.id, expectedRevision: record.revision, kind: record.kind, action: 'save', reference: record.reference, remark }); }}><label>书签备注<input maxLength={2000} value={remark} onChange={event => setRemark(event.target.value)} /></label><button className="reading-icon" title="保存备注" aria-label="保存备注" disabled={disabled || remark === record.remark || !available}><Save size={16} /></button></form>}
   </article>;
 }
 function HighlightItem({ book, record, pageReference, disabled, noteDisabled, execute, locate, onNote }: {
@@ -52,7 +53,7 @@ function HighlightItem({ book, record, pageReference, disabled, noteDisabled, ex
   return <article className="reading-record reading-highlight-record">
     <div className="reading-note-meta reading-highlight-meta">
       <div className="reading-highlight-location"><span>{chapter?.title || '原文章节不可用'}</span>{onPage && <small>· 本页</small>}</div>
-      <button className="reading-icon reading-highlight-remove" title="移除划线" aria-label="移除划线" disabled={disabled} onClick={() => execute({ commandId: crypto.randomUUID(), id: record.id, expectedRevision: record.revision, kind: 'highlight', action: 'delete' })}><Trash2 size={14} aria-hidden="true" /></button>
+      <button className="reading-icon reading-highlight-remove" title="移除划线" aria-label="移除划线" disabled={disabled} onClick={() => execute({ commandId: newCommandId(), id: record.id, expectedRevision: record.revision, kind: 'highlight', action: 'delete' })}><Trash2 size={14} aria-hidden="true" /></button>
     </div>
     <p id={id} ref={element} className={`reading-highlight-excerpt${expanded ? '' : ' reading-highlight-preview'}`}>{record.reference.text}</p>
     {!available && <small className="reading-note-unavailable">原文位置已失效，摘录已保留</small>}
