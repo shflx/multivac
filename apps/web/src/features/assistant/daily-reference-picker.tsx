@@ -1,13 +1,16 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react';
 import { Hash, Search, X } from 'lucide-react';
 import { DAILY_REFERENCE_LIMIT, type DailyReferenceLabel } from '@multivac/contracts';
 import { dailyReferenceCandidates } from '../daily/daily-api.js';
 import type { AssistantSession } from './assistant-session.js';
-import { advanceDailyTrigger, dailyMatches, dailyTriggerAtSelection, removeDailyTrigger, type DailyTrigger } from './daily-reference-query.js';
+import { advanceDailyTrigger, consumeDailyTrigger, dailyMatches, dailyTriggerAtSelection, type DailyTrigger, type DailyTriggerReplacement } from './daily-reference-query.js';
 import './daily-reference-picker.css';
 
 type Picker = { kind: 'closed' } | { kind: 'menu'; query: string } | { kind: 'typed'; trigger: DailyTrigger };
 type Candidates = { kind: 'loading' } | { kind: 'ready'; items: DailyReferenceLabel[] } | { kind: 'error'; message: string };
+type DraftEdit =
+  | { kind: 'type'; text: string; trigger: DailyTrigger | null; loadCandidates: boolean }
+  | ({ kind: 'choose' } & DailyTriggerReplacement);
 const CLOSED: Picker = { kind: 'closed' };
 const LOADING: Candidates = { kind: 'loading' };
 
@@ -15,6 +18,7 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
   const [picker, setPicker] = useState<Picker>(CLOSED);
   const [result, setResult] = useState<Candidates>(LOADING);
   const [index, setIndex] = useState(0);
+  const pendingEdit = useRef<DraftEdit | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
@@ -27,6 +31,22 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
   const options = result.kind === 'ready' ? dailyMatches(result.items, selected, query) : [];
   const position = Math.min(index, options.length - 1);
   const activeId = position >= 0 ? `${listId}-${position}` : undefined;
+
+  // 会话宿主在布局 effect 中发布草稿。若弹层先重渲染，受控输入框会被写回旧值，导致光标跳到末尾。
+  useLayoutEffect(() => {
+    const edit = pendingEdit.current;
+    pendingEdit.current = null;
+    if (!edit || edit.text !== inputText) return;
+    if (edit.kind === 'choose') {
+      composer.current?.setSelectionRange(edit.caret, edit.caret);
+    } else if (edit.trigger) {
+      if (edit.loadCandidates) setResult(LOADING);
+      setIndex(0);
+      setPicker({ kind: 'typed', trigger: edit.trigger });
+    } else {
+      setPicker(CLOSED);
+    }
+  }, [inputText, composer]);
 
   useEffect(() => { setPicker(CLOSED); }, [projectId, disabled]);
   useEffect(() => {
@@ -63,9 +83,10 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
     const input = composer.current;
     let draft: string | undefined;
     if (typedTrigger) {
-      if (!input || !dailyTriggerAtSelection(typedTrigger, input)) { setPicker(CLOSED); return; }
-      draft = draftForText(removeDailyTrigger(input.value, typedTrigger));
-      requestAnimationFrame(() => input.setSelectionRange(typedTrigger.start, typedTrigger.start));
+      const replacement = input && consumeDailyTrigger(input, typedTrigger);
+      if (!replacement) { setPicker(CLOSED); return; }
+      draft = draftForText(replacement.text);
+      pendingEdit.current = { kind: 'choose', ...replacement };
     }
     session.setDailyItems([...selected, item], draft);
     setPicker(CLOSED);
@@ -93,13 +114,9 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
     const after = event.currentTarget.value;
     const caret = event.currentTarget.selectionStart;
     const input = event.nativeEvent;
-    const trigger = advanceDailyTrigger(picker.kind === 'typed' ? picker.trigger : null, inputText, after, caret,
+    const trigger = advanceDailyTrigger(typedTrigger, inputText, after, caret,
       input instanceof InputEvent && input.data === '#' && input.inputType === 'insertText');
-    if (trigger) {
-      if (!open) setResult(LOADING);
-      setIndex(0);
-      setPicker({ kind: 'typed', trigger });
-    } else if (picker.kind === 'typed') setPicker(CLOSED);
+    if (trigger || typedTrigger) pendingEdit.current = { kind: 'type', text: after, trigger, loadCandidates: !open };
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { advanceDailyTrigger, dailyMatches, dailyTriggerAtSelection, removeDailyTrigger } from '../src/features/assistant/daily-reference-query.js';
+import { advanceDailyTrigger, consumeDailyTrigger, dailyMatches, dailyTriggerAtSelection } from '../src/features/assistant/daily-reference-query.js';
 
-test('输入 # 和筛选词时保留正文；选中只移除当前触发片段', () => {
+test('只消费正文中间的 # 筛选片段，并返回原插入位置', () => {
+  const trigger = { start: 2, end: 5, query: '测试' };
   const start = advanceDailyTrigger(null, '先 后', '先 #后', 3, true);
   assert.deepEqual(start, { start: 2, end: 3, query: '' });
-  const typed = advanceDailyTrigger(start, '先 #后', '先 #测试后', 5, false);
-  assert.deepEqual(typed, { start: 2, end: 5, query: '测试' });
-  assert.equal(removeDailyTrigger('先 #测试后', typed!), '先 后');
+  assert.deepEqual(advanceDailyTrigger(start, '先 #后', '先 #测试后', 5, false), trigger);
+  const input = { value: '先 #测试后', selectionStart: 5, selectionEnd: 5 };
+  assert.deepEqual(consumeDailyTrigger(input, trigger), { text: '先 后', caret: 2 });
+  assert.equal(consumeDailyTrigger({ ...input, selectionStart: 6, selectionEnd: 6 }, trigger), null);
 });
 
 test('筛选无结果或 Esc 后不会因为继续写原文而重开；新输入 # 可以重开', () => {
