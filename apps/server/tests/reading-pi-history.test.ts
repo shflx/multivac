@@ -33,7 +33,7 @@ test('真实 Pi：阅读来源随各轮上下文持久化，恢复后用户与�
     assert.deepEqual(created.value.activeToolNames, []);
     for (const source of [reference, nextReference]) {
       model.script({ text: `解释：${source.text}` });
-      const run = await adapter.prompt('reading', '请解释', undefined, { kind: 'reading', title: '书', reference: source, referenceKind: source === reference ? 'selection' : 'current-page', currentPage: nextReference, excerpt: source.text, boundary: null, truncated: false });
+      const run = await adapter.prompt('reading', '请解释', undefined, { current: { kind: 'reading', title: '书', reference: source, referenceKind: source === reference ? 'selection' : 'current-page', currentPage: nextReference, excerpt: source.text, boundary: null, truncated: false } });
       assert.ok(run.ok, JSON.stringify(run));
       assert.equal(run.value.status, 'completed');
     }

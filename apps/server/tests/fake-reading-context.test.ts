@@ -12,8 +12,8 @@ test('阅读夹具历史按轮次保留引用类型和当前页，后续选区�
   const reference: BookReference = { bookId: 'book', version: 'version', start: { chapterId: 'c', paragraphId: 'p', offset: 0 }, end: { chapterId: 'c', paragraphId: 'p', offset: 2 }, text: '选区' };
   const page: BookReference = { ...reference, end: { ...reference.end, offset: 5 }, text: '选区与页面' };
   const first: CoordinatorSessionContext = { kind: 'reading', title: '测试书', reference, currentPage: page, referenceKind: 'selection', excerpt: reference.text, boundary: null, truncated: false };
-  await adapter.prompt('reading-context-fixture', '本次引用。', undefined, first);
-  await adapter.prompt('reading-context-fixture', '下一轮回到当前页。', undefined, { ...first, reference: page, referenceKind: 'current-page' });
+  await adapter.prompt('reading-context-fixture', '本次引用。', undefined, { current: first });
+  await adapter.prompt('reading-context-fixture', '下一轮回到当前页。', undefined, { current: { ...first, reference: page, referenceKind: 'current-page' } });
   const history = await adapter.readActiveBranch('reading-context-fixture'); assert.equal(history.ok, true);
   if (!history.ok) throw new Error(history.error.message);
   const messages = history.value.messages.filter(message => ['本次引用。', '下一轮回到当前页。'].includes(message.text));

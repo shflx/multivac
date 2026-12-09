@@ -9,6 +9,11 @@ export function advanceDailyTrigger(current: DailyTrigger | null, before: string
   return query.includes('\n') ? null : { start: current.start, end: caret, query };
 }
 
+export function dailyTriggerAtSelection(trigger: DailyTrigger, input: { value: string; selectionStart: number; selectionEnd: number }): boolean {
+  return input.selectionStart === trigger.end && input.selectionEnd === trigger.end &&
+    input.value.slice(trigger.start, trigger.end) === `#${trigger.query}`;
+}
+
 export function removeDailyTrigger(draft: string, trigger: DailyTrigger): string {
   return draft.slice(0, trigger.start) + draft.slice(trigger.end);
 }

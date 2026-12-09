@@ -504,10 +504,11 @@ test('全局会话发送时附带焦点会话上下文：服务端读取标题�
     const sent = await sendGlobal('context-ok', [{ kind: 'workspace-session', sessionId: 'focus-a' }]);
     assert.equal(sent.status, 200);
     const prompt = adapter.calls.filter((call) => call.method === 'prompt' && call.assistantSessionId === GLOBAL_ASSISTANT_SESSION_ID).at(-1);
-    assert.ok(prompt && 'context' in prompt && prompt.context?.kind === 'focused-session');
-    assert.equal(prompt.context.sessionId, 'focus-a');
-    assert.equal(prompt.context.title, '梳理导航结构');
-    assert.match(prompt.context.excerpt, /用户：先看顶栏的信息层级/u);
+    assert.ok(prompt?.method === 'prompt' && prompt.context?.current?.kind === 'focused-session');
+    const { current } = prompt.context;
+    assert.equal(current.sessionId, 'focus-a');
+    assert.equal(current.title, '梳理导航结构');
+    assert.match(current.excerpt, /用户：先看顶栏的信息层级/u);
 
     // 不带上下文时不附加任何上下文。
     await sendGlobal('context-none', []);
@@ -624,7 +625,17 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
   };
   const { port, app } = await start();
   try {
-    await httpJson(port, '/api/sessions', 'POST', { sessionId: 'stack-parent', title: '导航结构' });
+    const project = await httpJson(port, '/api/projects', 'POST', { name: '导航项目' });
+    assert.equal(project.status, 201);
+    const { project: { projectId }, workspace: { workspaceId } } = project.body;
+    assert.equal((await httpJson(port, '/api/sessions', 'POST', { sessionId: 'stack-parent', title: '导航结构', workspaceId })).status, 201);
+    const daily = await httpJson(port, '/api/daily', 'POST', {
+      kind: 'create', commandId: 'stack-daily', items: [{
+        kind: 'bug', title: '调整顶栏', projectId, source: null, date: null, time: null, deadline: null, important: false,
+      }],
+    });
+    assert.equal(daily.status, 200);
+    const { id: dailyId, title: dailyTitle } = daily.body.items[0];
     await httpJson(port, '/api/sessions/stack-parent/turns', 'POST', sendBody('stack-parent', 'stack-seed', '顶栏只保留两个入口吗'));
     const parentPage = await httpJson(port, '/api/sessions/stack-parent/session');
     const reply = parentPage.body.messages.find((message: { role: string }) => message.role === 'assistant');
@@ -639,11 +650,8 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
     assert.equal(child.status, 201);
     assert.equal(child.body.parentSessionId, 'stack-parent');
     assert.equal(child.body.originText, '已处理当前消息');
-    // 子会话有自己的临时工作目录，与父会话不同。
-    const parentSession = (await httpJson(port, '/api/sessions')).body.sessions
-      .find((session: { sessionId: string }) => session.sessionId === 'stack-parent');
-    assert.equal(child.body.workingDirectory.kind, 'session-temp');
-    assert.notEqual(child.body.workingDirectory.path, parentSession.workingDirectory.path);
+    assert.equal(child.body.workspaceId, workspaceId);
+    assert.equal(child.body.workingDirectory.kind, 'project-managed');
     assert.equal(statSync(child.body.workingDirectory.path).isDirectory(), true);
     // 选中内容作为来自父会话的引用放进子会话输入区。
     const seeded = await httpJson(port, '/api/sessions/stack-child/page-state');
@@ -670,14 +678,17 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
       assert.equal(rejected.status, 400, sessionId);
     }
 
-    // 子会话首轮附带父会话背景与选中内容；之后的发送不再附带。
-    await httpJson(port, '/api/sessions/stack-child/turns', 'POST', sendBody('stack-child', 'child-1', '展开讲讲'));
-    const first = adapter.calls.filter((call) => call.method === 'prompt' && call.assistantSessionId === 'stack-child')[0];
-    assert.ok(first && 'context' in first && first.context);
-    assert.equal(first.context.kind, 'parent-session');
-    assert.equal(first.context.title, '导航结构');
-    assert.equal(first.context.selection, '已处理当前消息');
-    assert.match(first.context.excerpt, /用户：顶栏只保留两个入口吗/u);
+    // 子会话首轮同时附带继承背景和显式引用；之后的发送不再附带。
+    assert.equal((await httpJson(port, '/api/sessions/stack-child/turns', 'POST', {
+      ...sendBody('stack-child', 'child-1', '展开讲讲'), contextRefs: [{ kind: 'daily-items', itemIds: [dailyId] }],
+    })).status, 200);
+    const first = adapter.calls.find((call) => call.method === 'prompt' && call.assistantSessionId === 'stack-child');
+    assert.ok(first?.method === 'prompt' && first.context?.inherited, '首轮必须收到父会话背景');
+    assert.equal(first.context.inherited.title, '导航结构');
+    assert.equal(first.context.inherited.selection, '已处理当前消息');
+    assert.match(first.context.inherited.excerpt, /用户：顶栏只保留两个入口吗/u);
+    assert.ok(first.context.current?.kind === 'daily-items');
+    assert.deepEqual(first.context.current.items.map(({ id, title }) => ({ id, title })), [{ id: dailyId, title: dailyTitle }]);
     await httpJson(port, '/api/sessions/stack-child/turns', 'POST', sendBody('stack-child', 'child-2', '继续'));
     const second = adapter.calls.filter((call) => call.method === 'prompt' && call.assistantSessionId === 'stack-child')[1];
     assert.ok(second && !('context' in second && second.context));
@@ -698,7 +709,7 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
       },
     });
     assert.equal(grandchild.status, 201);
-    const listed = await httpJson(port, '/api/sessions');
+    const listed = await httpJson(port, `/api/sessions?workspace=${workspaceId}`);
     assert.deepEqual(
       listed.body.sessions.map((session: { sessionId: string; parentSessionId: string | null }) =>
         [session.sessionId, session.parentSessionId]),
@@ -716,7 +727,7 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
   const address = restarted.server.address();
   assert.ok(address && typeof address === 'object');
   try {
-    const listed = await httpJson(address.port, '/api/sessions');
+    const listed = await httpJson(address.port, '/api/sessions?workspace=all');
     const child = listed.body.sessions.find((session: { sessionId: string }) => session.sessionId === 'stack-child');
     assert.equal(child.parentSessionId, 'stack-parent');
     assert.equal(child.originText, '已处理当前消息');
@@ -724,6 +735,38 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
   } finally {
     await new Promise<void>((resolve) => restarted.server.close(() => resolve()));
     restarted.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('开发事项草稿只允许项目工作会话写入，拒绝同 ID 的不同标题', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-daily-draft-'));
+  const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
+  await app.ready;
+  await new Promise<void>((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const address = app.server.address();
+  assert.ok(address && typeof address === 'object');
+  const { port } = address;
+  try {
+    const project = await httpJson(port, '/api/projects', 'POST', { name: '草稿项目' });
+    assert.equal(project.status, 201);
+    const { workspace: { workspaceId } } = project.body;
+    assert.equal((await httpJson(port, '/api/sessions', 'POST', { sessionId: 'project-draft', title: '项目会话', workspaceId })).status, 201);
+    assert.equal((await httpJson(port, '/api/sessions', 'POST', { sessionId: 'personal-draft', title: '个人会话' })).status, 201);
+    const label = { id: 'daily', title: '修复'.repeat(100) };
+    const draft = { draft: '本轮讨论', anchorEntryId: null, anchorOffsetPx: 0, revision: 0 };
+    const put = (sessionId: string, dailyItems: unknown) => httpJson(port, `/api/sessions/${sessionId}/page-state`, 'PUT', { ...draft, dailyItems });
+    assert.equal((await put('personal-draft', [label])).status, 400, '个人会话不能写开发事项草稿');
+    assert.equal((await put('personal-draft', null)).status, 200);
+    assert.equal((await put('project-draft', [label, { ...label, title: '同 ID 的不同标题' }])).status, 400);
+    assert.equal((await put('project-draft', [{ ...label, title: `${label.title}长` }])).status, 400);
+    assert.equal((await put('project-draft', [])).status, 400);
+    assert.equal((await put('project-draft', [null])).status, 400);
+    assert.equal((await put('project-draft', [label, { id: 'another', title: label.title }])).status, 200);
+    assert.deepEqual((await httpJson(port, '/api/sessions/project-draft/page-state')).body.dailyItems, [label, { id: 'another', title: label.title }]);
+  } finally {
+    await new Promise<void>((resolve) => app.server.close(() => resolve()));
+    app.close();
     await rm(root, { recursive: true, force: true });
   }
 });

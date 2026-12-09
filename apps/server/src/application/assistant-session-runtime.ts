@@ -20,7 +20,7 @@ import type { SessionSelectionRepository } from '../modules/sessions/session-mod
 import { AssistantEventProjector } from './assistant-event-projector.js';
 import type { AssistantEventStream } from './assistant-event-stream.js';
 import { AssistantOperationLock } from './assistant-operation-lock.js';
-import { AssistantSessionService, AssistantSessionServiceError } from './assistant-session-service.js';
+import { AssistantSessionService, AssistantSessionServiceError, type AssistantSessionServiceOptions } from './assistant-session-service.js';
 import { AssistantTurnCommandService, type AssistantTurnCommandServiceOptions, type QuoteSourceSession } from './assistant-turn-command-service.js';
 import type { ModelAccessService } from './model-access-service.js';
 import type { ModelSettingsService } from './model-settings-service.js';
@@ -51,7 +51,7 @@ export interface AssistantSessionRuntimeDependencies {
 
 export interface AssistantSessionRuntimeOptions {
   beforeModelMutation?: () => void;
-  allowDailyDraft?: boolean;
+  allowDailyDraft?: AssistantSessionServiceOptions['allowDailyDraft'];
   canReadContent?: () => boolean;
   supportsContextManagement?: () => boolean;
   prepareText?: (text: string, commandId: string) => { text: string; skill?: CoordinatorSkill };
@@ -77,7 +77,7 @@ export interface AssistantSessionRuntimeOptions {
   assertMcpQuoteForDispatch?: (quote: import('@multivac/contracts').AssistantMcpQuote, commandId: string) => void;
   resolveFileQuote?: (quote: import('@multivac/contracts').AssistantFileQuote) => Promise<import('@multivac/contracts').CoordinatorFileQuote>;
   /** 会话首轮附带的上下文（栈式深入承接父会话背景）。 */
-  resolveInitialContext?: () => Promise<CoordinatorSessionContext | undefined>;
+  resolveInitialContext?: AssistantTurnCommandServiceOptions['resolveInitialContext'];
   /** 服务端内部工具：按会话种类传入实际开放的集合。 */
   internalTools?: CoordinatorInternalTools;
   /** 待告诉模型的服务端通知（提议的处理结果）：只给全局 Multivac，在它开始新的一轮时随发送写入。 */
@@ -122,7 +122,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
       selectionRepository: dependencies.selectionRepository,
       assistantSessionId: options.sessionId,
       kind: options.kind,
-      ...(options.allowDailyDraft ? { allowDailyDraft: true } : {}),
+      ...(options.allowDailyDraft ? { allowDailyDraft: options.allowDailyDraft } : {}),
       ...(dependencies.fileSources ? { fileSources: dependencies.fileSources } : {}),
       ...(options.sessionDir ? { sessionDir: options.sessionDir } : {}),
       ...(options.internalTools ? { internalTools: options.internalTools } : {}),

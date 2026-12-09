@@ -81,6 +81,14 @@ export interface CoordinatorSkill {
   content: string;
 }
 
+export interface CoordinatorParentSessionContext {
+  kind: 'parent-session';
+  sessionId: string;
+  title: string;
+  excerpt: string;
+  selection?: string;
+}
+
 /**
  * 发送时附带的上下文，作为用户数据交给模型：
  * - focused-session：Multivac 侧栏正在看的会话（工作区的焦点会话），用于理解“这个”；
@@ -93,14 +101,8 @@ export type CoordinatorSessionContext = (
   | { kind: 'note'; title: string; body: string; snapshot: import('./note-assistant.js').NoteSnapshot; topic: import('./note-assistant.js').NoteDiscussion['topic'] }
   | { kind: 'reading'; title: string; reference: import('./reading.js').BookReference; excerpt: string; boundary: import('./reading.js').BookPosition | null; truncated: boolean; discussionExcerpt?: string; referenceKind?: import('./reading.js').ReadingReferenceKind; pageTools?: { contextId: string; previousAvailable: boolean; nextAvailable: boolean }; currentPage?: import('./reading.js').BookReference }
   | { kind: 'focused-task'; taskId: string; title: string; excerpt: string }
-  | {
-    kind: 'focused-session' | 'parent-session';
-    sessionId: string;
-    title: string;
-    excerpt: string;
-    /** parent-session：用户在父会话中选中的内容。 */
-    selection?: string;
-  }
+  | { kind: 'focused-session'; sessionId: string; title: string; excerpt: string }
+  | CoordinatorParentSessionContext
   | {
     kind: 'focused-project';
     projectId: string;

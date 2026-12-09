@@ -32,6 +32,7 @@ import type {
   CoordinatorAdapter,
   CoordinatorHistorySnapshot,
   CoordinatorInternalTools,
+  CoordinatorPromptContext,
   CoordinatorServerNotice,
   CoordinatorToolAuthorizationDecision,
   CoordinatorToolAuthorizer,
@@ -143,13 +144,14 @@ export type FakeCoordinatorCall =
   | { method: 'continueSession'; input: ContinueCoordinatorSessionInput }
   | { method: 'readActiveBranch'; assistantSessionId: string }
   | {
-      method: 'prompt' | 'steer' | 'followUp';
+      method: 'prompt';
       assistantSessionId: string;
       text: string;
       quote?: CoordinatorQuote;
-      context?: CoordinatorSessionContext;
+      context?: CoordinatorPromptContext;
       notice?: CoordinatorServerNotice;
     }
+  | { method: 'steer' | 'followUp'; assistantSessionId: string; text: string; quote?: CoordinatorQuote; context?: CoordinatorSessionContext }
   | { method: 'abort' | 'disposeSession' | 'subscribe'; assistantSessionId: string }
   | { method: 'setModel'; assistantSessionId: string; model: CoordinatorModelConfig }
   | { method: 'setThinkingLevel'; assistantSessionId: string; level: CoordinatorThinkingLevel }
@@ -558,7 +560,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     assistantSessionId: string,
     text: string,
     quote?: CoordinatorQuote,
-    context?: CoordinatorSessionContext,
+    context?: CoordinatorPromptContext,
     notice?: CoordinatorServerNotice,
     images?: readonly CoordinatorImage[],
     skill?: CoordinatorSkill,
@@ -579,13 +581,13 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     assistantSessionId: string,
     text: string,
     quote?: CoordinatorQuote,
-    context?: CoordinatorSessionContext,
+    promptContext?: CoordinatorPromptContext,
     notice?: CoordinatorServerNotice,
     images?: readonly CoordinatorImage[],
     skill?: CoordinatorSkill,
   ): Promise<CoordinatorResult<CoordinatorRunResult>> {
     this.calls.push({
-      method: 'prompt', assistantSessionId, text, ...(quote ? { quote } : {}), ...(context ? { context } : {}),
+      method: 'prompt', assistantSessionId, text, ...(quote ? { quote } : {}), ...(promptContext ? { context: promptContext } : {}),
       ...(notice ? { notice } : {}),
     });
     const session = this.sessions.get(assistantSessionId);
@@ -607,6 +609,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     this.nextStreamingOptions = {};
     const failed = scenario === 'failure' || scenario === 'failureWithReason' || scenario === 'toolFailureThenFailure' ||
       scenario === 'compactionFailureThenFailure';
+    const context = promptContext?.current;
     if (context?.kind === 'reading') session.readingContext = structuredClone(context);
     if (context?.kind === 'note') session.noteContext = structuredClone(context);
     else delete session.noteContext;

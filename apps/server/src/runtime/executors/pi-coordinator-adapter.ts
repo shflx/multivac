@@ -42,6 +42,7 @@ import type {
   CoordinatorHistorySnapshot,
   CoordinatorInternalTools,
   CoordinatorImage,
+  CoordinatorPromptContext,
   CoordinatorServerNotice,
   CoordinatorToolAuthorizer,
   CoordinatorProjectFileScope,
@@ -613,7 +614,7 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
     assistantSessionId: string,
     text: string,
     quote?: CoordinatorQuote,
-    context?: CoordinatorSessionContext,
+    context?: CoordinatorPromptContext,
     notice?: CoordinatorServerNotice,
     images?: readonly CoordinatorImage[],
     skill?: CoordinatorSkill,
@@ -629,7 +630,8 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
       // 服务端通知最先落入会话；上下文与引用随后，再发正文：引用紧挨正文，正文 entry 的父节点即引用 entry，
       // 恢复时无需解析正文。
       if (notice) await this.appendNotice(active, notice);
-      if (context) await this.appendContext(active, context);
+      if (context?.inherited) await this.appendContext(active, context.inherited);
+      if (context?.current) await this.appendContext(active, context.current);
       if (skill) await this.appendSkill(active, skill);
       if (quote) await this.appendQuote(active, quote);
       if (images?.length && !this.supportsImageInput(assistantSessionId)) return failure({ code: 'RUNTIME_OPERATION_FAILED', message: '当前模型不支持图片输入或图片能力未确定。' });

@@ -29,7 +29,7 @@ test('真实Pi：笔记每轮快照随用户与回答写盘并恢复，模型无
     assert.deepEqual(created.value.activeToolNames, []);
     for (const snapshot of [first, second]) {
       model.script({ text: `讨论正文v${snapshot.revision}` });
-      const run = await adapter.prompt('note-session', '解释这篇笔记', undefined, { kind: 'note', title: '当前笔记', body: snapshot.revision === 1 ? '第一原文。' : '后来修改的正文。', snapshot, topic: null });
+      const run = await adapter.prompt('note-session', '解释这篇笔记', undefined, { current: { kind: 'note', title: '当前笔记', body: snapshot.revision === 1 ? '第一原文。' : '后来修改的正文。', snapshot, topic: null } });
       assert.ok(run.ok, JSON.stringify(run)); assert.equal(run.value.status, 'completed');
     }
     const active = adapter.readActiveBranch('note-session');

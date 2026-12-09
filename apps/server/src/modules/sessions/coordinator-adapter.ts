@@ -5,6 +5,7 @@ import type {
   CoordinatorHarnessId,
   CoordinatorModelConfig,
   CoordinatorModelUpdate,
+  CoordinatorParentSessionContext,
   CoordinatorQuote,
   CoordinatorResult,
   CoordinatorRunResult,
@@ -224,6 +225,11 @@ export interface CoordinatorToolGuard {
   acquire(sessionId: string, toolName: string, targetPath?: string): (succeeded?: boolean) => void;
 }
 
+export interface CoordinatorPromptContext {
+  inherited?: CoordinatorParentSessionContext | undefined;
+  current?: CoordinatorSessionContext | undefined;
+}
+
 export interface CoordinatorAdapter {
   /** 执行器标识。创建的绑定带上它；续接与读取持久历史只接受同一 harness 的身份，其他身份以 SESSION_BINDING_MISMATCH 拒绝。 */
   readonly harness: CoordinatorHarnessId;
@@ -275,7 +281,7 @@ export interface CoordinatorAdapter {
    * skill 是用户明确选择的 Skill 正文，同样以用户数据落在引用之前，正文只保留本次请求。
    */
   prompt(
-    assistantSessionId: string, text: string, quote?: CoordinatorQuote, context?: CoordinatorSessionContext,
+    assistantSessionId: string, text: string, quote?: CoordinatorQuote, context?: CoordinatorPromptContext,
     notice?: CoordinatorServerNotice,
     images?: readonly CoordinatorImage[],
     skill?: CoordinatorSkill,

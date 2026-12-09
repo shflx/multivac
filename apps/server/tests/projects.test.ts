@@ -537,10 +537,11 @@ test('会话按工作区区分：项目中新建的会话以项目主目录为�
     });
     assert.equal(projectContext.status, 200);
     const projectPrompt = running.adapter.calls.filter((call) => call.method === 'prompt').at(-1);
-    assert.ok(projectPrompt && 'context' in projectPrompt && projectPrompt.context?.kind === 'focused-project');
-    assert.equal(projectPrompt.context.projectId, research.projectId);
-    assert.equal(projectPrompt.context.title, '技术研究');
-    assert.equal(projectPrompt.context.excerpt, [
+    assert.ok(projectPrompt?.method === 'prompt' && projectPrompt.context?.current?.kind === 'focused-project');
+    const { current } = projectPrompt.context;
+    assert.equal(current.projectId, research.projectId);
+    assert.equal(current.title, '技术研究');
+    assert.equal(current.excerpt, [
       '目录：', `- 托管 ${research.directories[0]!.path}（主目录）`, `默认约束：${research.defaultConstraints || '（未设置）'}`,
     ].join('\n'));
     const missingProject = await httpJson(running.port, '/api/assistant/turns', 'POST', {

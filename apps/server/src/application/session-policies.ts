@@ -1,4 +1,4 @@
-import { DailyReferenceIdsSchema, truncateUtf8, type AssistantContextRef, type CoordinatorRuntimeConfig, type CoordinatorSessionContext, type DailyItem, type SendAssistantMessageCommand, type TaskRun } from '@multivac/contracts';
+import { DAILY_REFERENCE_LIMIT, DailyReferenceIdsSchema, truncateUtf8, type AssistantContextRef, type CoordinatorRuntimeConfig, type CoordinatorSessionContext, type DailyItem, type SendAssistantMessageCommand, type TaskRun } from '@multivac/contracts';
 import type { AssistantSessionRuntimeOptions } from './assistant-session-runtime.js';
 import { checkSchema } from '../modules/validation.js';
 import { AssistantTurnCommandServiceError } from './assistant-turn-command-service.js';
@@ -122,11 +122,11 @@ export function workSessionPolicy(input: {
     internalTools: input.internalTools,
     prepareText: input.prepareText,
     resolveAgentExecution: input.resolveAgentExecution,
-    allowDailyDraft: true,
+    allowDailyDraft: () => Boolean(input.currentProjectId()),
     resolveContext: async ([ref, ...rest]) => {
       if (!ref) return undefined;
       if (ref.kind !== 'daily-items') rejected('工作会话只接受开发事项上下文引用。');
-      if (rest.length || !checkSchema(DailyReferenceIdsSchema, ref.itemIds)) rejected('每条消息可引用 1 至 10 个不同的开发事项。');
+      if (rest.length || !checkSchema(DailyReferenceIdsSchema, ref.itemIds)) rejected(`每条消息可引用 1 至 ${DAILY_REFERENCE_LIMIT} 个不同的开发事项。`);
       const projectId = input.currentProjectId();
       if (!projectId) rejected('只有归属于项目的工作会话可以引用开发事项。');
       return { kind: 'daily-items', items: ref.itemIds.map(id => {

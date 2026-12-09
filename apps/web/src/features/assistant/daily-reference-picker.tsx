@@ -3,7 +3,7 @@ import { Hash, Search, X } from 'lucide-react';
 import { DAILY_REFERENCE_LIMIT, type DailyReferenceLabel } from '@multivac/contracts';
 import { dailyReferenceCandidates } from '../daily/daily-api.js';
 import type { AssistantSession } from './assistant-session.js';
-import { advanceDailyTrigger, dailyMatches, removeDailyTrigger, type DailyTrigger } from './daily-reference-query.js';
+import { advanceDailyTrigger, dailyMatches, dailyTriggerAtSelection, removeDailyTrigger, type DailyTrigger } from './daily-reference-query.js';
 import './daily-reference-picker.css';
 
 type Picker = { kind: 'closed' } | { kind: 'menu'; query: string } | { kind: 'typed'; trigger: DailyTrigger };
@@ -22,7 +22,8 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
   const selected = session.pageState.dailyItems ?? [];
   const disabled = session.submitting || selected.length >= DAILY_REFERENCE_LIMIT;
   const open = Boolean(projectId) && !disabled && picker.kind !== 'closed';
-  const query = picker.kind === 'typed' ? picker.trigger.query : picker.kind === 'menu' ? picker.query : '';
+  const typedTrigger = picker.kind === 'typed' ? picker.trigger : null;
+  const query = typedTrigger?.query ?? (picker.kind === 'menu' ? picker.query : '');
   const options = result.kind === 'ready' ? dailyMatches(result.items, selected, query) : [];
   const position = Math.min(index, options.length - 1);
   const activeId = position >= 0 ? `${listId}-${position}` : undefined;
@@ -48,13 +49,27 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
   }, [picker.kind, result.kind, options.length]);
   useEffect(() => { activeOption.current?.scrollIntoView({ block: 'nearest' }); }, [activeId, query]);
 
+  useEffect(() => {
+    const input = composer.current;
+    if (!open || !typedTrigger || !input) return;
+    const closeOnSelectionChange = () => {
+      if (!dailyTriggerAtSelection(typedTrigger, input)) setPicker(CLOSED);
+    };
+    input.addEventListener('selectionchange', closeOnSelectionChange);
+    return () => input.removeEventListener('selectionchange', closeOnSelectionChange);
+  }, [open, typedTrigger, composer]);
+
   function choose(item: DailyReferenceLabel) {
-    const trigger = picker.kind === 'typed' ? picker.trigger : null;
-    if (trigger && inputText.slice(trigger.start, trigger.end) !== `#${trigger.query}`) { setPicker(CLOSED); return; }
-    session.setDailyItems([...selected, item], trigger ? draftForText(removeDailyTrigger(inputText, trigger)) : undefined);
+    const input = composer.current;
+    let draft: string | undefined;
+    if (typedTrigger) {
+      if (!input || !dailyTriggerAtSelection(typedTrigger, input)) { setPicker(CLOSED); return; }
+      draft = draftForText(removeDailyTrigger(input.value, typedTrigger));
+      requestAnimationFrame(() => input.setSelectionRange(typedTrigger.start, typedTrigger.start));
+    }
+    session.setDailyItems([...selected, item], draft);
     setPicker(CLOSED);
-    composer.current?.focus();
-    if (trigger) requestAnimationFrame(() => composer.current?.setSelectionRange(trigger.start, trigger.start));
+    input?.focus();
   }
 
   function remove(item: DailyReferenceLabel) {
@@ -91,7 +106,7 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
     if (event.nativeEvent.isComposing || event.keyCode === 229) return false;
     if (open && picker.kind === 'typed') {
       if (pickerKeys(event, () => setPicker(CLOSED))) return true;
-      if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Tab', '@'].includes(event.key)) setPicker(CLOSED);
+      if (event.key === '@') setPicker(CLOSED);
     }
     if (!session.submitting && event.key === 'Backspace' && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0) {
       const last = selected.at(-1);

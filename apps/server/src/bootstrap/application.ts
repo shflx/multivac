@@ -109,7 +109,7 @@ import {
   COORDINATOR_AGENT_ID,
   GLOBAL_ASSISTANT_SESSION_ID,
   type CoordinatorRuntimeConfig,
-  type CoordinatorSessionContext,
+  type CoordinatorParentSessionContext,
   type Workspace,
 } from '@multivac/contracts';
 import type { SessionRecord, SessionRegistryRepository } from '../modules/sessions/session-registry.js';
@@ -224,7 +224,7 @@ function runtimeConfig(environment: NodeJS.ProcessEnv): CoordinatorRuntimeConfig
 function parentContext(
   registry: SessionRegistryRepository,
   sessionId: string,
-): CoordinatorSessionContext | undefined {
+): CoordinatorParentSessionContext | undefined {
   const record = registry.get(sessionId);
   if (!record?.parentSessionId || !record.origin) return undefined;
   return {
@@ -961,7 +961,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         resolveMcpQuote: quote => mcpResources.quote(record.sessionId, quote),
         assertMcpQuoteForDispatch: (quote, commandId) => { mcpResources.quote(record.sessionId, quote, commandId); },
         resolveFileQuote: (quote) => sessionFiles.validateQuote(quote),
-        resolveInitialContext: async () => parentContext(sessionRegistry, record.sessionId),
+        resolveInitialContext: () => parentContext(sessionRegistry, record.sessionId),
         ...(!record.host && !store.taskRuns.bySession(record.sessionId) ? {
           onPromptStarted: (commandId, text, model) => {
             if (!model && harness.summarizeSessionProgress && !options.coordinatorAdapter) {

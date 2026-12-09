@@ -7,6 +7,7 @@ import type {
   AssistantCommandTerminalOutcome,
   AssistantContextRef,
   CancelAssistantTurnCommand,
+  CoordinatorParentSessionContext,
   CoordinatorQuote,
   CoordinatorSessionContext,
   CoordinatorSkill,
@@ -83,7 +84,7 @@ export interface AssistantTurnCommandServiceOptions {
    * 会话首轮附带的上下文（栈式深入的子会话承接父会话背景）。只在会话还没有用户消息
    * 时随 prompt 附带一次，之后的发送不再重复。
    */
-  resolveInitialContext?: () => Promise<CoordinatorSessionContext | undefined>;
+  resolveInitialContext?: () => CoordinatorParentSessionContext | undefined;
   /**
    * 取出本会话待告诉模型的服务端通知（提议的处理结果），取出即记为已告诉。只在开始新的一轮（prompt）时
    * 随发送交给适配器，最先落入会话；steer / followUp 并入进行中的一轮，不携带。未提供时本会话没有服务端通知。
@@ -296,7 +297,7 @@ export class AssistantTurnCommandService {
     };
     let context = command.contextRefs.length > 0
       ? await this.options.resolveContext!(command.contextRefs)
-      : await this.initialContext(command);
+      : undefined;
 
     if (command.attachmentDraftId) {
       if (command.assistantSessionId !== GLOBAL_ASSISTANT_SESSION_ID || !this.options.attachments) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '文件附件仅支持全局 Multivac 对话。');
@@ -317,6 +318,7 @@ export class AssistantTurnCommandService {
     };
     const dispatch = await this.withDispatchLock(command.assistantSessionId, async () => {
       signal?.throwIfAborted();
+      const inherited = this.initialContext(command);
       let agentExecution: AssistantAgentExecution | undefined;
       if (command.streamingBehavior) {
         const active = this.activePromptCommandId ? this.options.commandRepository.get(this.activePromptCommandId) : undefined;
@@ -491,7 +493,8 @@ export class AssistantTurnCommandService {
         try { this.options.onPromptStarted?.(command.commandId, command.text, turnPreparation?.model); }
         catch { /* 本轮继续执行。 */ }
         // 调用发生在 SQLite 事务外；Promise 在释放 dispatch lock 后等待 settled。
-        const prompt = this.options.adapter.prompt(command.assistantSessionId, outgoing.text, quote, context, notice, images, outgoing.skill)
+        const promptContext = inherited || context ? { inherited, current: context } : undefined;
+        const prompt = this.options.adapter.prompt(command.assistantSessionId, outgoing.text, quote, promptContext, notice, images, outgoing.skill)
           .finally(() => turnPreparation?.restore());
         this.capturePromptAnchor(command.commandId);
         return prompt;
@@ -687,7 +690,7 @@ export class AssistantTurnCommandService {
   }
 
   /** 会话还没有用户消息且以 prompt 发送时，取得首轮上下文。 */
-  private async initialContext(command: SendAssistantMessageCommand): Promise<CoordinatorSessionContext | undefined> {
+  private initialContext(command: SendAssistantMessageCommand): CoordinatorParentSessionContext | undefined {
     if (!this.options.resolveInitialContext || command.streamingBehavior) return undefined;
     const snapshot = this.options.adapter.readActiveBranch(command.assistantSessionId);
     if (!snapshot.ok || snapshot.value.messages.some((message) => message.role === 'user')) return undefined;

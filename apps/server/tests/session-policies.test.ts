@@ -79,7 +79,7 @@ test('项目工作会话的开发事项校验区分丢失、跨项目、普通�
   await assert.rejects(resolve('plain'), /不是开发事项/);
   await assert.rejects(resolve('completed'), /已完成/);
   await assert.rejects(resolve('daily', 'daily'), /不同的开发事项/);
-  await assert.rejects(resolve(...Array.from({ length: 11 }, (_, i) => `${i}`)), /1 至 10/);
+  await assert.rejects(resolve(...Array.from({ length: DAILY_REFERENCE_LIMIT + 1 }, (_, i) => `${i}`)), new RegExp(`1 至 ${DAILY_REFERENCE_LIMIT}`));
   await assert.rejects(policy.resolveContext!([{ kind: 'project', projectId }]), /只接受开发事项/);
   const context = await resolve('daily');
   assert.equal(context?.kind, 'daily-items');

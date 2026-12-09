@@ -1,6 +1,7 @@
 import { Type, type Static } from 'typebox';
 import { IMAGE_LIMITS, ImageAttachmentSchema } from './images.js';
 import { WorkspaceSessionSchema } from './workspace-session.js';
+import { DailyTitleSchema } from './daily-title.js';
 
 const id = Type.String({ minLength: 1, maxLength: 128 });
 const day = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
@@ -22,7 +23,7 @@ export const DailyImageUploadSchema = Type.Object({
 }, { additionalProperties: false });
 export type DailyImageUpload = Static<typeof DailyImageUploadSchema>;
 const fields = {
-  title: Type.String({ minLength: 1, maxLength: 200 }),
+  title: DailyTitleSchema,
   // bug 是开发事项沿用的存储及接口值，兼容已有记录。
   kind: Type.Union([Type.Literal('item'), Type.Literal('bug')]),
   date: nullable(day),

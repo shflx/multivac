@@ -62,7 +62,7 @@ test('真实 Pi 书伴只声明相邻页工具，按需收到原文且不能执�
     assert.ok(created.ok, JSON.stringify(created));
     assert.deepEqual([...created.value.activeToolNames].sort(), ['read_next_page', 'read_previous_page']);
     model.script({ toolCalls: [{ name: 'read_previous_page', arguments: { contextId: h.context.pageTools!.contextId } }, { name: 'read_next_page', arguments: { contextId: h.context.pageTools!.contextId } }] }, { toolCalls: [{ name: 'read', arguments: { path: 'secret.txt' } }] }, { text: '完整句子已补齐。' });
-    const outcome = await adapter.prompt(h.discussion.sessionId, '请补全跨页句子', undefined, h.context);
+    const outcome = await adapter.prompt(h.discussion.sessionId, '请补全跨页句子', undefined, { current: h.context });
     assert.ok(outcome.ok, JSON.stringify(outcome));
     const results = model.takeToolResults().join('\n');
     assert.ok(results.includes(h.previous.text)); assert.ok(results.includes(h.next.text));

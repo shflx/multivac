@@ -2,8 +2,6 @@ import { expect, test, type Page } from '@playwright/test';
 import type { DailyDraft } from '@multivac/contracts';
 import { ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, workspaceRail } from './test-state.js';
 
-const screenshot = (page: Page, name: string) => page.screenshot({ path: `output/daily-ref/${name}.png`, animations: 'disabled' });
-
 async function switchWorkspace(page: Page, name: string) {
   await ensureWorkspaceRail(page);
   await workspaceRail(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
@@ -42,7 +40,6 @@ test('项目工作会话可以从 + 和 # 引用多个开发事项，刷新后�
   await expect(draft).toBeEditable();
   await panel.getByRole('button', { name: '添加材料' }).click();
   await expect(panel.getByRole('menuitem', { name: /添加图片/ })).toBeVisible();
-  await screenshot(page, 'desktop-plus');
   await panel.getByRole('menuitem', { name: /关联开发事项/ }).click();
   await expect(list.getByRole('option')).toHaveCount(2);
   await panel.getByRole('textbox', { name: '搜索开发事项' }).fill('焦点');
@@ -60,14 +57,20 @@ test('项目工作会话可以从 + 和 # 引用多个开发事项，刷新后�
   await expect(draft).toHaveValue('复述本轮开发事项 #');
   await draft.press('Backspace');
   await draft.press('#');
+  await expect(list.getByRole('option', { name: '完善窄屏标签' })).toBeVisible();
+  await draft.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(0, 0));
+  await expect(list).toBeHidden();
+  await expect(draft).toHaveValue('复述本轮开发事项 #');
+  await expect(tags.getByText('完善窄屏标签')).toHaveCount(0);
+  await draft.press('End');
+  await draft.press('Backspace');
+  await draft.press('#');
   await page.keyboard.insertText('窄屏');
   await expect(list.getByRole('option')).toHaveCount(1);
-  await screenshot(page, 'desktop-hash');
   await draft.press('ArrowDown');
   await draft.press('Enter');
   await expect(tags.getByText('完善窄屏标签')).toBeVisible();
   await expect(draft).toHaveValue('复述本轮开发事项 ');
-  await screenshot(page, 'desktop-tags');
   await expect.poll(async () => (await (await request.get(`${work}/page-state`)).json()).dailyItems?.length).toBe(2);
   await page.reload();
   await expect(page.locator('.assistant-composer:visible').first()).toBeVisible();
@@ -81,7 +84,6 @@ test('项目工作会话可以从 + 和 # 引用多个开发事项，刷新后�
   await expect(sent.getByText('完善窄屏标签')).toBeVisible();
   await expect(panel.locator('.chat-row.assistant').last()).toContainText('修复搜索框焦点；完善窄屏标签');
   await expect(tags).toBeHidden();
-  await screenshot(page, 'desktop-sent');
   await page.reload();
   await expect(page.locator('.assistant-composer:visible').first()).toBeVisible();
   await openWork();
@@ -96,10 +98,8 @@ test('项目工作会话可以从 + 和 # 引用多个开发事项，刷新后�
   const bounds = (await list.boundingBox())!;
   expect(bounds.x).toBeGreaterThanOrEqual(0);
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(800);
-  await screenshot(page, 'narrow-list');
   await list.getByRole('option', { name: '修复搜索框焦点' }).click();
   await expect(tags.getByText('修复搜索框焦点')).toBeVisible();
-  await screenshot(page, 'narrow-tags');
   await draft.press('Backspace');
   await expect(tags).toBeHidden();
 });

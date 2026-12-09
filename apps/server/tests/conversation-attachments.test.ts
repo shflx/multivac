@@ -49,7 +49,7 @@ test('会话草稿随消息发送并持久展示；命令重试幂等、不同�
     assert.equal(user.attachments.attachments[0].name, '需求.md');
     assert.equal(user.attachments.attachments[0].bytes, Buffer.byteLength('# 需求\n核对码=7391'));
     const prompt = f.adapter.calls.findLast(call => call.method === 'prompt');
-    assert.equal(prompt?.method === 'prompt' ? prompt.context?.attachments?.draftId : null, draftId);
+    assert.equal(prompt?.method === 'prompt' ? prompt.context?.current?.attachments?.draftId : null, draftId);
   } finally { await f.close(); }
 });
 

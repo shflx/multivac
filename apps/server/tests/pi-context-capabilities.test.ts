@@ -649,7 +649,7 @@ test('Pi 1.5.2 恢复 0.85.1 会话后发送和追加图片，压缩后继续对
   } finally { gate.resolve(); await f.close(); }
 });
 
-test('Pi 真实请求携带开发事项，重新打开 JSONL 后只回显发出时的标题', async () => {
+test('Pi 首轮同时收到父会话选区、摘录与开发事项，重开只回显发出时的事项标题', async () => {
   const f = await fixture();
   const adapter = new PiCoordinatorAdapter({ sessionFactory: fixedResources(f.resources) });
   try {
@@ -657,11 +657,14 @@ test('Pi 真实请求携带开发事项，重新打开 JSONL 后只回显发出�
       workingDirectory: { kind: 'session-temp', path: f.cwd } })).ok);
     const label = { id: 'bug-1', title: '发送时事项标题' };
     const quote = { text: '给模型的事项原话', truncated: false };
-    assert.ok((await adapter.prompt('controlled', '讨论本轮事项', undefined, { kind: 'daily-items', items: [
-      { ...label, quote, date: null, time: null, deadline: null, important: false, taskId: null },
-    ] })).ok);
+    assert.ok((await adapter.prompt('controlled', '讨论本轮事项', undefined, {
+      inherited: { kind: 'parent-session', sessionId: 'parent', title: '父会话', selection: '父会话选区正文', excerpt: '父会话摘录正文' },
+      current: { kind: 'daily-items', items: [
+        { ...label, quote, date: null, time: null, deadline: null, important: false, taskId: null },
+      ] },
+    })).ok);
     const request = f.contexts.at(-1)!;
-    assert.match(JSON.stringify(request.messages), /发送时事项标题.*给模型的事项原话/);
+    assert.match(JSON.stringify(request.messages), /父会话选区正文.*父会话摘录正文.*发送时事项标题.*给模型的事项原话.*讨论本轮事项/);
     assert.doesNotMatch(request.systemPrompt ?? '', /给模型的事项原话/);
     adapter.dispose();
     const reopened = await f.reopen();
