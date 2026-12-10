@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import type { DailyDraft } from '@multivac/contracts';
-import { ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, workspaceRail } from './test-state.js';
+import { ensureWorkspaceRail, expectTurnRunning, expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, workspaceRail } from './test-state.js';
 
 async function switchWorkspace(page: Page, name: string) {
   await ensureWorkspaceRail(page);
@@ -128,6 +128,51 @@ test('项目工作会话可以从 + 和 # 引用多个开发事项，刷新后�
   await expect(tags.getByText('修复搜索框焦点')).toBeVisible();
   await draft.press('Backspace');
   await expect(tags).toBeHidden();
+
+  await test.step('运行中立即插入被拒绝，草稿与手贴图刷新后仍在', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await draft.fill('运行中调整场景：等待追加');
+    await draft.press('Enter');
+    await expectTurnRunning(panel);
+    await expect(panel.locator('[data-tool-call-id^="steer-first-"]')).toBeVisible();
+
+    const text = '保留拒绝的追加草稿';
+    await draft.fill(text);
+    await panel.getByRole('button', { name: '添加材料' }).click();
+    await panel.getByRole('menuitem', { name: /关联开发事项/ }).click();
+    await list.getByRole('option', { name: '修复搜索框焦点' }).click();
+    const upload = page.waitForResponse(response => response.url() === `${work}/images` && response.request().method() === 'POST');
+    await draft.evaluate((element, base64) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], '手贴截图.png', { type: 'image/png' }));
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+    }, png.toString('base64'));
+    const imageResponse = await upload;
+    expect(imageResponse.ok()).toBe(true);
+    const { id: imageId } = await imageResponse.json();
+    const tile = panel.getByRole('button', { name: '查看图片 手贴截图.png', exact: true });
+    await expect(tile).toBeVisible();
+
+    const message = '当前模型不支持图片输入或能力未确定，请核对模型配置；图片未发送。';
+    // Fake 支持图片；在 HTTP 边界模拟真实拒绝，不把追加送到服务端创建回执。
+    await page.route(`${work}/turns`, route => route.fulfill({ status: 400, json: { error: { code: 'INVALID_REQUEST', message } } }), { times: 1 });
+    const rejection = page.waitForResponse(response => response.url() === `${work}/turns` && response.status() === 400);
+    await draft.press('ControlOrMeta+Enter');
+    const command = (await rejection).request().postDataJSON();
+    expect(command).toMatchObject({ text, streamingBehavior: 'steer', imageIds: [imageId], contextRefs: [{ kind: 'daily-items', itemIds: [items[0].id] }] });
+    await expect(panel.getByText(message, { exact: true })).toBeVisible();
+    await expect(draft).toHaveValue(text);
+    await expect(tags.getByText('修复搜索框焦点')).toBeVisible();
+    await expect(tile).toBeVisible();
+
+    await page.reload();
+    await expect(page.locator('.assistant-composer:visible').first()).toBeVisible();
+    await openWork();
+    await expect(draft).toHaveValue(text);
+    await expect(tags.getByText('修复搜索框焦点')).toBeVisible();
+    await expect(tile).toBeVisible();
+    await expect.poll(() => tile.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(24);
+  });
 });
 
 test('不属于项目的工作会话没有开发事项入口，# 仍是普通字符', async ({ page, request }) => {

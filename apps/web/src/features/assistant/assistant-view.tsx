@@ -686,12 +686,15 @@ function AssistantSessionView({
 
   /**
    * 运行中发送按钮是停止，继续发送只走快捷键：回车排在输入框上方、本轮完成后发送；
-   * ⌘/Ctrl+回车排队后立即插入当前轮。
+   * ⌘/Ctrl+回车直接插入当前轮，收到成功回执后才清理输入区。
    */
   function submitDraft(immediately = false): Promise<void> {
     if (runActive && !canRetryUnknown) {
-      const queued = canQueue ? session.queueDraft(sendContext()) : null;
-      return queued && immediately ? session.sendQueued(queued, followHooks) : Promise.resolve();
+      if (!canQueue) return Promise.resolve();
+      const context = sendContext();
+      if (immediately) return session.steerDraft({ ...context, ...followHooks });
+      session.queueDraft(context);
+      return Promise.resolve();
     }
     return session.submitDraft({ ...sendContext(), ...followHooks });
   }

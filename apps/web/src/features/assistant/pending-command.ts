@@ -174,7 +174,8 @@ export interface DraftContext {
 function draftStillSent(sent: PendingCommand, draftVersion: number, context: DraftContext): boolean {
   return context.draftVersion === draftVersion &&
     context.page.draft === sent.text &&
-    (context.page.agentId ?? undefined) === sent.agentId &&
+    // 运行中追加沿用原轮的执行者，不使用草稿的智能体选择。
+    (sent.streamingBehavior !== null || (context.page.agentId ?? undefined) === sent.agentId) &&
     sameQuote(context.page.quote, sent.quote) && sameDailyItems(context.page.dailyItems, sent.dailyItems);
 }
 

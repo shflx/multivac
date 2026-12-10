@@ -832,9 +832,10 @@ export class AssistantSessionController {
     this.fileDraft.clear(submitted.attachmentDraftId);
     if (canClearSettledDraft(currentPending, submitted, { ...this.draftContext(), conflictBlocked: this.saver.blocked })) {
       // 命令成功只清理已发送内容，保留智能体选择，也不能覆盖冲突或下一条草稿。
-      this.markLocalChange({ ...this.saver.page, draft: '', quote: null, dailyItems: null }, 'command-settlement');
+      const page = this.saver.page;
+      this.markLocalChange({ ...page, draft: '', quote: null, dailyItems: null }, 'command-settlement');
       this.imageDraft.clear(submitted.imageIds ?? []);
-      await this.saver.enqueue(false, false, { draft: submitted.text, agentId: submitted.agentId ?? null, quote: submitted.quote, dailyItems: submitted.dailyItems ?? null });
+      await this.saver.enqueue(false, false, { draft: page.draft, agentId: page.agentId ?? null, quote: page.quote, dailyItems: page.dailyItems ?? null });
     }
     return true;
   }
@@ -1112,6 +1113,12 @@ export class AssistantSessionController {
   }
 
   // ── 发送、取消与授权 ────────────────────────────────────────────
+
+  async steerDraft(hooks: Omit<SubmitHooks, 'clearOnSubmit' | 'omitQuote'> = {}): Promise<void> {
+    if (!this.state.activePrompt) return;
+    this.selectStreamingBehavior('steer');
+    await this.submitDraft(hooks);
+  }
 
   async submitDraft(hooks: SubmitHooks = {}, recovery?: FailedSubmission, resendUnknown = false): Promise<void> {
     const lifecycle = this.lifecycle;

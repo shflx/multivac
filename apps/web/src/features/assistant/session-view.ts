@@ -21,7 +21,7 @@ export interface SessionView {
   runBusy: boolean;
   streamingBehavior: AssistantStreamingBehavior | '';
   canSubmit: boolean;
-  /** 运行中能否把输入区内容排进队列（运行中的发送都先排队）。 */
+  /** 运行中能否把输入区内容排进队列。 */
   canQueue: boolean;
   canRetryUnknown: boolean;
   pendingSubmission: { commandId: string; agentId: string | undefined; unknown: boolean; confirmed: boolean; checking: boolean } | null;

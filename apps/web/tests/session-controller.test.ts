@@ -298,6 +298,63 @@ test('事项图片能力拒绝保留正文、引用和已有贴图，发送只�
   } finally { controller.dispose(); }
 });
 
+for (const behavior of ['steer', 'followUp'] as const) test(`运行中 ${behavior} 遇到无回执的 400 时保留正文、事项引用和贴图`, async () => {
+  const opening = deferred<AssistantCommandReceipt>();
+  const error = '当前模型不支持图片输入或能力未确定，请核对模型配置；图片未发送。';
+  let rejected = true;
+  const { controller, feeds, remote, sent } = harness({
+    send: async (command) => {
+      if (!command.streamingBehavior) return opening.promise;
+      if (rejected) throw new AssistantApiError('INVALID_REQUEST', error, 400);
+      return receipt(command.commandId, 'terminal', 'accepted');
+    },
+  });
+  await ready(controller);
+  controller.setAgentId('reviewer');
+  controller.updateDraft('开始');
+  const running = controller.submitDraft();
+  try {
+    feeds[0]!.handlers.deliver({ cursor: '2', eventId: 'processing', assistantSessionId: 'session', commandId: 'command-1', occurredAt: '2026-10-18T00:00:00.000Z', type: 'assistant.run.processing', data: {} });
+    assert.ok(controller.getState().activePrompt);
+    let images = ['manual'];
+    controller.imageDraft = { ids: () => images, ready: true, clear: () => { images = []; }, restore: async ids => { images = [...ids]; } };
+    const dailyItems = [{ id: 'issue', title: '任务截图' }];
+    controller.setDailyItems(dailyItems, ' 核对截图 ');
+    const send = () => {
+      if (behavior === 'steer') return controller.steerDraft();
+      controller.selectStreamingBehavior(behavior);
+      return controller.submitDraft();
+    };
+    await send();
+    await settle();
+    const state = controller.getState();
+    assert.equal(sent[1]?.streamingBehavior, behavior);
+    assert.deepEqual(sent[1]?.contextRefs, [{ kind: 'daily-items', itemIds: ['issue'] }]);
+    assert.deepEqual(sent[1]?.imageIds, ['manual']);
+    assert.equal(state.sendError, error);
+    assert.equal(state.pendingCommand, null);
+    assert.equal(state.page.draft, ' 核对截图 ');
+    assert.deepEqual(state.page.dailyItems, dailyItems);
+    assert.deepEqual(images, ['manual']);
+    assert.equal(remote().draft, ' 核对截图 ');
+    assert.deepEqual(remote().dailyItems, dailyItems);
+
+    if (behavior === 'steer') {
+      rejected = false;
+      await send();
+      assert.equal(controller.getState().page.draft, '');
+      assert.equal(controller.getState().page.dailyItems, null);
+      assert.deepEqual(images, []);
+      assert.equal(remote().draft, '');
+      assert.equal(remote().agentId, 'reviewer');
+    }
+  } finally {
+    opening.resolve(receipt('command-1', 'terminal', 'succeeded'));
+    await running;
+    controller.dispose();
+  }
+});
+
 test('历史补回事项图片时替换本地回显，不覆盖另一次贴图', { timeout: 5_000 }, () => {
   const dailyItems = [{ id: 'issue', title: '任务截图' }];
   const row = (id: string, imageIds: string[]): AssistantSessionPageResponse['messages'][number] => ({

@@ -123,7 +123,7 @@ export interface AssistantSession {
   retryUnknownSubmission(): Promise<void>;
   checkPendingSubmission(): Promise<void>;
   dismissFailedSubmission(commandId: string): void;
-  selectStreamingBehavior(behavior: AssistantStreamingBehavior): void;
+  steerDraft(hooks?: Omit<SubmitHooks, 'clearOnSubmit' | 'omitQuote'>): Promise<void>;
   submitDraft(hooks?: SubmitHooks): Promise<void>;
   cancelCurrentRun(): Promise<void>;
 }
@@ -223,7 +223,7 @@ function useAssistantSessionController(sessionId: string, modelState: SessionMod
     retryUnknownSubmission: () => controller.retryUnknownSubmission(),
     checkPendingSubmission: () => controller.checkPendingSubmission(),
     dismissFailedSubmission: (commandId) => controller.dismissFailedSubmission(commandId),
-    selectStreamingBehavior: (behavior) => controller.selectStreamingBehavior(behavior),
+    steerDraft: (hooks) => controller.steerDraft(hooks),
     submitDraft: (hooks) => controller.submitDraft(hooks),
     cancelCurrentRun: () => controller.cancelCurrentRun(),
   };
