@@ -132,8 +132,22 @@ test('HTTP：列出、新建、修改与删除智能体，错误码与状态码�
     assert.equal((await call('PATCH', `/api/agents/${COORDINATOR_AGENT_ID}`, { commandId: 'http-coordinator', revision: 1, patch: { name: '改名' } })).status, 400);
     assert.equal((await call('PATCH', `/api/agents/${agentId}`, { commandId: 'http-stale', revision: 9, patch: { name: '周报2' } })).status, 409);
     assert.equal((await call('PATCH', `/api/agents/${agentId}`, { commandId: 'http-rename', revision: 1, patch: { name: '周报2' } })).body.agent.name, '周报2');
+    for (const invalidAgent of ['missing-agent', COORDINATOR_AGENT_ID]) {
+      const invalid = await call('PATCH', '/api/preferences', { defaultTaskAgentId: invalidAgent });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error.code, 'INVALID_REQUEST');
+    }
+    assert.equal((await call('PATCH', '/api/preferences', { defaultTaskAgentId: agentId })).body.preferences.defaultTaskAgentId, agentId);
+    const taskInput = { commandId: 'http-create-task', title: '本周周报', goal: '整理发布事项' };
+    const task = (await call('POST', '/api/tasks', taskInput)).body.task;
+    assert.equal(task.agentId, agentId);
+    assert.equal((await call('DELETE', `/api/agents/${agentId}`, { commandId: 'http-delete-in-use', revision: 2 })).status, 400);
+    assert.equal((await call('GET', '/api/preferences')).body.preferences.defaultTaskAgentId, agentId);
+    assert.equal((await call('PATCH', `/api/tasks/${task.taskId}`, { commandId: 'http-task-agent-change', revision: task.revision, patch: { agentId: DEFAULT_AGENT_ID } })).status, 200);
     assert.equal((await call('DELETE', `/api/agents/${agentId}`, { commandId: 'http-delete', revision: 2 })).status, 200);
     assert.equal((await call('GET', `/api/agents/${agentId}`)).status, 404);
+    assert.equal((await call('GET', '/api/preferences')).body.preferences.defaultTaskAgentId, null);
+    assert.equal((await call('POST', '/api/tasks', { ...taskInput, commandId: 'http-after-delete' })).body.task.agentId, DEFAULT_AGENT_ID);
     assert.equal((await call('POST', '/api/agents', { commandId: 'bad', name: '' })).status, 400);
   } finally {
     app.server.closeAllConnections();

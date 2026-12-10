@@ -20,6 +20,7 @@ test('偏好：临时目录保留 7 / 30 / 90 天或从不，默认 30 天；更
     executionDiagnosticsEnabled: true,
     showDailyQuote: false,
     sessionSummaryModelProfileId: null,
+    defaultTaskAgentId: null,
   });
   for (const days of [7, 30, 90, null]) {
     assert.equal(Check(PreferencesSchema, { tempRetentionDays: days }), true);
@@ -55,6 +56,17 @@ test('会话摘要模型接受合法配置 ID 或 null，兼容未带该字段�
   }
   for (const invalid of ['', ' fast', '-bad', 'openai/gpt-4.1', 'a'.repeat(129), 123, true]) {
     assert.equal(Check(UpdatePreferencesSchema, { sessionSummaryModelProfileId: invalid }), false);
+  }
+  assert.equal(Check(PreferencesSchema, { tempRetentionDays: 30 }), true);
+});
+
+test('默认任务智能体接受智能体 ID 或 null，兼容未带该字段的旧偏好', () => {
+  for (const defaultTaskAgentId of [null, 'general', 'agent:writing']) {
+    assert.equal(Check(UpdatePreferencesSchema, { defaultTaskAgentId }), true);
+    assert.equal(Check(PreferencesSchema, { tempRetentionDays: 30, defaultTaskAgentId }), true);
+  }
+  for (const defaultTaskAgentId of ['', 'bad/id', 'a'.repeat(129), 123]) {
+    assert.equal(Check(UpdatePreferencesSchema, { defaultTaskAgentId }), false);
   }
   assert.equal(Check(PreferencesSchema, { tempRetentionDays: 30 }), true);
 });

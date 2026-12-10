@@ -1,0 +1,141 @@
+import { expect, test } from '@playwright/test';
+import { pickOption, selectTrigger, triggerOptions } from './select-helpers.js';
+import { expandTaskDetail, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+
+test('偏好可选择并恢复新建任务的默认智能体，任务表单可覆盖，删除时说明并清除偏好', async ({ page, request }) => {
+  await resetE2eState(request);
+  const created = await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: 'review-agent', name: '资料核对' } });
+  expect(created.ok()).toBe(true);
+  const { agent } = await created.json();
+  await page.goto('/');
+  await openPanel(page, 'management');
+  const nav = page.getByRole('complementary', { name: '管理导航' });
+  const preferencesButton = nav.getByRole('button', { name: '偏好', exact: true });
+  await preferencesButton.click();
+  const preference = selectTrigger(page.getByRole('main', { name: '偏好' }), '新建任务的默认执行智能体');
+  await expect(preference).toHaveAccessibleName('新建任务的默认执行智能体：通用执行（默认）');
+  await expect(await triggerOptions(preference)).toHaveText(['通用执行（默认）', '资料核对']);
+  await page.keyboard.press('Escape');
+  await pickOption(preference, '资料核对');
+  await expect(preference).toHaveAccessibleName('新建任务的默认执行智能体：资料核对');
+  expect((await (await request.get(`${fakeApiRoot}/api/preferences`)).json()).preferences.defaultTaskAgentId).toBe(agent.agentId);
+  await pickOption(preference, '通用执行（默认）');
+  await expect(preference).toHaveAccessibleName('新建任务的默认执行智能体：通用执行（默认）');
+  expect((await (await request.get(`${fakeApiRoot}/api/preferences`)).json()).preferences.defaultTaskAgentId).toBeNull();
+  await pickOption(preference, '资料核对');
+  await expect(preference).toHaveAccessibleName('新建任务的默认执行智能体：资料核对');
+
+  await nav.getByRole('button', { name: '任务', exact: true }).click();
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  const form = page.getByRole('dialog', { name: '创建任务' });
+  const picker = selectTrigger(form, '执行智能体');
+  await expect(picker).toHaveAccessibleName('执行智能体：资料核对');
+  await pickOption(picker, '通用执行');
+  await form.getByLabel('任务名称').fill('明确使用通用执行');
+  await form.getByLabel('目标说明').fill('核对最终选择');
+  await form.getByRole('button', { name: '创建任务', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const tasks = await (await request.get(`${fakeApiRoot}/api/tasks`)).json();
+  expect(tasks.tasks).toMatchObject([{ title: '明确使用通用执行', agentId: 'general' }]);
+
+  const otherWindow = await page.context().newPage();
+  await otherWindow.goto('/');
+  await openPanel(otherWindow, 'management');
+  await otherWindow.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '偏好', exact: true }).click();
+  const otherPreference = selectTrigger(otherWindow.getByRole('main', { name: '偏好' }), '新建任务的默认执行智能体');
+  await expect(otherPreference).toHaveAccessibleName('新建任务的默认执行智能体：资料核对');
+
+  await nav.getByRole('button', { name: '智能体', exact: true }).click();
+  const agents = page.getByRole('main', { name: '智能体' });
+  await agents.getByRole('list', { name: '智能体列表' }).getByRole('button', { name: /资料核对/ }).click();
+  await agents.getByRole('button', { name: '删除', exact: true }).click();
+  const deletion = page.getByRole('dialog', { name: '删除智能体「资料核对」' });
+  await expect(deletion).toContainText('这是新建任务的默认执行智能体，删除后该偏好将恢复为通用执行。');
+  await deletion.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(deletion).toHaveCount(0);
+  await expect(otherPreference).toHaveAccessibleName('新建任务的默认执行智能体：通用执行（默认）');
+  await otherWindow.close();
+});
+
+test('创建任务回执丢失后，偏好变化不改变打开表单的智能体或重试命令', async ({ page, request }) => {
+  await resetE2eState(request);
+  const created = await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: 'new-default', name: '新默认智能体' } });
+  expect(created.ok()).toBe(true);
+  const { agent } = await created.json();
+  await page.goto('/');
+  await openPanel(page, 'management');
+  const nav = page.getByRole('complementary', { name: '管理导航' });
+  await nav.getByRole('button', { name: '偏好', exact: true }).click();
+  const preference = page.locator('[data-management-page="preferences"] button[aria-label^="新建任务的默认执行智能体："]');
+  await expect(preference).toHaveAttribute('aria-label', '新建任务的默认执行智能体：通用执行（默认）');
+  await nav.getByRole('button', { name: '任务', exact: true }).click();
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  const form = page.getByRole('dialog', { name: '创建任务' });
+  const picker = selectTrigger(form, '执行智能体');
+  await expect(picker).toBeEnabled();
+  await expect(picker).toHaveAccessibleName('执行智能体：通用执行');
+  await form.getByLabel('任务名称').fill('带附件的重试任务');
+  await form.getByLabel('目标说明').fill('只创建一次');
+  await form.getByLabel('添加任务附件').setInputFiles({ name: 'input.txt', mimeType: 'text/plain', buffer: Buffer.from('固定材料') });
+  await expect(form.locator('.task-attachment-row')).toContainText('input.txt');
+
+  const attempts: { body: unknown; status: number; receipt: unknown }[] = [];
+  await page.route('**/api/tasks', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    attempts.push({ body: route.request().postDataJSON(), status: response.status(), receipt: await response.json() });
+    if (attempts.length === 1) await route.abort('failed');
+    else await route.fulfill({ response });
+  });
+  const submit = form.getByRole('button', { name: '创建任务', exact: true });
+  await submit.click();
+  await expect(form.locator('.task-create-error')).toBeVisible();
+  expect(attempts[0]?.status).toBe(200);
+
+  expect((await request.patch(`${fakeApiRoot}/api/preferences`, { data: { defaultTaskAgentId: agent.agentId } })).ok()).toBe(true);
+  // 等本窗口收到偏好事件，再重试尚未关闭的表单。
+  await expect(preference).toHaveAttribute('aria-label', '新建任务的默认执行智能体：新默认智能体');
+  const displayedAgent = await picker.getAttribute('aria-label');
+  await submit.click();
+  await expect.poll(() => attempts.map(({ status }) => status)).toEqual([200, 200]);
+  expect(attempts[1]).toEqual(attempts[0]);
+  expect(displayedAgent).toBe('执行智能体：通用执行');
+  await expect(form).toHaveCount(0);
+  const { tasks } = await (await request.get(`${fakeApiRoot}/api/tasks?query=带附件的重试任务`)).json();
+  expect(tasks).toMatchObject([{ title: '带附件的重试任务', agentId: 'general' }]);
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await expect(picker).toHaveAccessibleName('执行智能体：新默认智能体');
+});
+
+test('已删除父任务的智能体时，子任务表单显示并使用当前默认智能体', async ({ page, request }) => {
+  await resetE2eState(request);
+  const retiredResponse = await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: 'retired', name: '旧智能体' } });
+  expect(retiredResponse.ok()).toBe(true);
+  const { agent: retired } = await retiredResponse.json();
+  const parentResponse = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: 'parent', title: '历史父任务', goal: '已整理', humanOnly: true, agentId: retired.agentId } });
+  expect(parentResponse.ok()).toBe(true);
+  const { task: parent } = await parentResponse.json();
+  expect((await request.post(`${fakeApiRoot}/api/tasks/${parent.taskId}/confirm-completion`, { data: { commandId: 'complete-parent', revision: parent.revision } })).ok()).toBe(true);
+  expect((await request.delete(`${fakeApiRoot}/api/agents/${retired.agentId}`, { data: { commandId: 'delete-retired', revision: retired.revision } })).ok()).toBe(true);
+  const preferredResponse = await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: 'preferred', name: '现用智能体' } });
+  expect(preferredResponse.ok()).toBe(true);
+  const { agent: preferred } = await preferredResponse.json();
+  expect((await request.patch(`${fakeApiRoot}/api/preferences`, { data: { defaultTaskAgentId: preferred.agentId } })).ok()).toBe(true);
+  await page.goto('/');
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill(parent.title);
+  await page.getByRole('button', { name: `查看任务：${parent.title}`, exact: true }).click();
+  await expandTaskDetail(page);
+  await page.getByRole('complementary', { name: '任务详情' }).getByRole('button', { name: '创建子任务', exact: true }).click();
+  const form = page.getByRole('dialog', { name: '创建任务' });
+  const picker = selectTrigger(form, '执行智能体');
+  await expect(picker).toHaveAccessibleName('执行智能体：现用智能体');
+  await expect(picker).toBeDisabled();
+  await form.getByLabel('任务名称').fill('历史父任务的新增子任务');
+  await form.getByLabel('目标说明').fill('按当前设置选用执行智能体');
+  await form.getByRole('button', { name: '创建任务', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const { tasks } = await (await request.get(`${fakeApiRoot}/api/tasks?parentTaskId=${parent.taskId}`)).json();
+  expect(tasks).toMatchObject([{ title: '历史父任务的新增子任务', agentId: preferred.agentId }]);
+});

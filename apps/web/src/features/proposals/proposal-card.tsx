@@ -65,19 +65,16 @@ function sentence(text: string): string {
   return /[。！？.!?]$/u.test(text) ? text : `${text}。`;
 }
 
-/** 没有实时条件的种类：此刻总可以确认（仍以服务端重新校验为准）。 */
-function noBlocker(): string | null {
-  return null;
+/** 远程或没有实时条件的提议只使用卡上选择及预览。 */
+function useDefaultChoice(_proposal: Proposal, selection: ProposalOptions | null, suggested: ProposalOptions | null) {
+  return { options: selection ?? suggested, blocker: null };
 }
 
 function PendingProposalCard({ proposal, view, decision, onDecide }: ProposalCardProps & { view: ProposalKindView }) {
-  // 卡上的选择从种类给出的默认值开始（模型的参数至多决定默认值），之后只由用户修改。
-  const [options, setOptions] = useState<ProposalOptions | null>(() => view.initialOptions?.(proposal) ?? null);
-  // 每种提议的卡片在整个生命周期内固定调用同一个（hook）：kind 不会变化。
+  const [selection, setSelection] = useState<ProposalOptions | null>(null);
   const remote = useRemoteConversation();
-  // 远程不读取其他会话运行状态；确认时仍由服务端核对当前业务条件。
-  const useBlocker = remote ? noBlocker : view.useBlocker ?? noBlocker;
-  const blocker = useBlocker(proposal, options);
+  const useChoice = remote ? useDefaultChoice : view.useChoice ?? useDefaultChoice;
+  const { options, blocker } = useChoice(proposal, selection, view.initialOptions?.(proposal) ?? null);
   const submitting = decision?.submitting ?? null;
   const Icon = view.icon;
   const Body = view.Body;
@@ -91,7 +88,7 @@ function PendingProposalCard({ proposal, view, decision, onDecide }: ProposalCar
         </div>
       </div>
       <dl className={view.fieldsClassName}>
-        <Body proposal={proposal} options={options} onOptionsChange={setOptions} disabled={submitting !== null} />
+        <Body proposal={proposal} options={options} onOptionsChange={setSelection} disabled={submitting !== null} />
       </dl>
       {proposal.problem && (
         <p className="proposal-problem" role="note">

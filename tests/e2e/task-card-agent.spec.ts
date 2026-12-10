@@ -13,7 +13,7 @@ test('任务确认卡默认通用执行，可改选执行智能体；模型待�
   const createAgent = async (name: string, modelProfileId: string) =>
     (await (await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: crypto.randomUUID(), name, modelProfileId, thinkingLevel: null, instructions: '' } })).json()).agent;
   const writer = await createAgent('写作', 'fixture-openai');
-  await createAgent('失效', 'fixture-anthropic');
+  const broken = await createAgent('失效', 'fixture-anthropic');
   // 让“失效”引用的模型变为未认证：智能体保留引用，模型状态变为待核对。
   const settings = await (await request.get(`${fakeApiRoot}/api/model-settings`)).json();
   const anthropic = settings.profiles.find((profile: { profileId: string }) => profile.profileId === 'fixture-anthropic');
@@ -66,4 +66,23 @@ test('任务确认卡默认通用执行，可改选执行智能体；模型待�
   await page.reload();
   await expect(page.locator('.proposal-card.executed').filter({ hasText: title })).toContainText('执行智能体「写作」');
   expect((await (await request.get(`${fakeApiRoot}/api/tasks/${listed[0].taskId}`)).json()).task.agentId).toBe(writer.agentId);
+
+  // 默认智能体的模型待核对不阻止记录新任务；用户未改选时也提交卡上显示的身份。
+  expect((await request.patch(`${fakeApiRoot}/api/preferences`, { data: { defaultTaskAgentId: broken.agentId } })).ok()).toBe(true);
+  const preferredTitle = '先登记待核对的任务';
+  await composer.fill(`内部工具：propose_create_task#preferred-agent ${JSON.stringify({ title: preferredTitle, goal: '启动前再修复模型' })}`);
+  await composer.press('Enter');
+  const preferredCard = page.locator('.proposal-card').filter({ hasText: preferredTitle });
+  await expect(selectTrigger(preferredCard, '执行智能体')).toHaveAccessibleName('执行智能体：失效');
+  await expect(preferredCard.locator('.receipt-agent-summary')).toContainText('模型待核对');
+  await preferredCard.getByRole('button', { name: '创建任务', exact: true }).click();
+  await expect(preferredCard).toHaveAttribute('data-status', 'executed');
+  const preferredTasks = (await (await request.get(`${fakeApiRoot}/api/tasks?query=${preferredTitle}`)).json()).tasks;
+  expect(preferredTasks).toMatchObject([{ agentId: broken.agentId, status: 'idle', currentRunId: null }]);
+
+  const explicitTitle = '提议明确指定通用执行';
+  await composer.fill(`内部工具：propose_create_task#explicit-general ${JSON.stringify({ title: explicitTitle, goal: '保留提议选择', agentId: 'general' })}`);
+  await composer.press('Enter');
+  const explicitCard = page.locator('.proposal-card').filter({ hasText: explicitTitle });
+  await expect(selectTrigger(explicitCard, '执行智能体')).toHaveAccessibleName('执行智能体：通用执行');
 });

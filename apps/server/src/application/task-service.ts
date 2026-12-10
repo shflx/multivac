@@ -53,7 +53,9 @@ export interface TaskServiceOptions {
   newId?: () => string;
   /** 新建任务时未指定预算采用的默认值（执行时长跟随偏好）；缺省用固定默认值。 */
   defaultBudget?: () => TaskBudget;
-  /** 校验执行智能体存在且可被任务选用；不存在或不可选时抛错。 */
+  /** 新建任务未显式指定且没有可继承的智能体时采用的默认值。 */
+  defaultAgentId?: () => string | null;
+  /** 校验执行智能体是否可被任务选用；不存在或不可选时抛出对应的任务错误。 */
   requireAgent?: (agentId: string) => unknown;
 }
 
@@ -195,11 +197,11 @@ export class TaskService {
       acceptanceCriteria: input.acceptanceCriteria?.trim() ?? '', groupId: input.groupId ?? null,
       parentTaskId: input.parentTaskId ?? null, dependencyIds: [...(input.dependencyIds ?? [])].sort(),
       budget: input.budget ?? this.options.defaultBudget?.() ?? DEFAULT_TASK_BUDGET,
-      agentId: input.agentId ?? DEFAULT_AGENT_ID,
     };
-    // 未标记“我来处理”、使用默认执行智能体与旧版缺省语义一致，保持升级前创建命令的重放指纹。
-    const { humanOnly, agentId, acceptanceMode, ...boundaryFields } = fields;
-    const command = { kind: 'create', ...(input.attachmentDraftId ? { attachmentDraftId: input.attachmentDraftId } : {}), ...boundaryFields, ...(humanOnly ? { humanOnly: true } : {}), ...(agentId === DEFAULT_AGENT_ID ? {} : { agentId }) };
+    // 不把解析后的智能体写入指纹；显式通用执行仍沿用旧版指纹。
+    const { humanOnly, acceptanceMode, ...boundaryFields } = fields;
+    const { agentId } = input;
+    const command = { kind: 'create', ...(input.attachmentDraftId ? { attachmentDraftId: input.attachmentDraftId } : {}), ...boundaryFields, ...(humanOnly ? { humanOnly: true } : {}), ...(agentId === undefined || agentId === DEFAULT_AGENT_ID ? {} : { agentId }) };
     const mode = acceptanceMode ?? (input.parentTaskId && !humanOnly && input.acceptance === true ? 'separate' : undefined);
     const legacyKey = fingerprint(command);
     const key = mode ? fingerprint({ ...command, acceptanceMode: mode }) : legacyKey;
@@ -208,15 +210,21 @@ export class TaskService {
       // 升级前省略验收设置的子任务命令仍返回原记录。
       const saved = mode ? this.options.facts.tasks.command(input.commandId) : null;
       const replay = this.replay<Task>(input.commandId, saved?.fingerprint === legacyKey ? legacyKey : key);
-      if (replay) return replay;
+      if (replay) {
+        if (agentId === DEFAULT_AGENT_ID && (replay.agentId ?? DEFAULT_AGENT_ID) !== agentId) {
+          throw new TaskServiceError('COMMAND_ID_CONFLICT', '同一个命令 ID 不能用于不同操作。');
+        }
+        return replay;
+      }
       const at = this.now();
+      const effectiveAgentId = this.resolveCreateAgent(input);
       const task: Task = {
-        taskId: this.newId(), ...fields, status: 'idle', revision: 1,
+        taskId: this.newId(), ...fields, agentId: effectiveAgentId, status: 'idle', revision: 1,
         sessionId: null, currentRunId: null, reason: fields.humanOnly ? '由你处理，等待完成确认。' : '尚未启动执行。', nextStep: fields.humanOnly ? '处理后标记完成。' : '启动任务。',
         createdAt: at, updatedAt: at, completedAt: null,
       };
       this.validate(task);
-      this.options.requireAgent?.(task.agentId!);
+      this.options.requireAgent?.(effectiveAgentId);
       this.options.facts.tasks.save(task, null);
       if (input.attachmentDraftId) {
         if (!this.options.attachmentInputs) invalid('任务附件服务不可用。');
@@ -230,11 +238,13 @@ export class TaskService {
     if (changed) this.committed(task, origin);
     return { commandId: input.commandId, task };
   }
+
   preview(input: Omit<CreateTask, 'commandId'>, attachmentSessionId?: string) {
     const at = this.now();
-    const task: Task = { ...(input.skill ? { skill: input.skill } : {}), humanOnly: input.humanOnly ?? false, agentId: input.agentId ?? DEFAULT_AGENT_ID, taskId: randomUUID(), title: input.title.trim(), goal: input.goal.trim(), scope: input.scope?.trim() ?? '', projectId: input.projectId ?? null, groupId: input.groupId ?? null, parentTaskId: input.parentTaskId ?? null, dependencyIds: input.dependencyIds ?? [], priority: input.priority ?? 'medium', ...taskAcceptanceDefaults(input), acceptanceCriteria: input.acceptanceCriteria ?? '', status: 'idle', revision: 1, sessionId: null, currentRunId: null, reason: '', nextStep: '', createdAt: at, updatedAt: at, completedAt: null };
+    const agentId = this.resolveCreateAgent(input);
+    const task: Task = { ...(input.skill ? { skill: input.skill } : {}), humanOnly: input.humanOnly ?? false, agentId, taskId: randomUUID(), title: input.title.trim(), goal: input.goal.trim(), scope: input.scope?.trim() ?? '', projectId: input.projectId ?? null, groupId: input.groupId ?? null, parentTaskId: input.parentTaskId ?? null, dependencyIds: input.dependencyIds ?? [], priority: input.priority ?? 'medium', ...taskAcceptanceDefaults(input), acceptanceCriteria: input.acceptanceCriteria ?? '', status: 'idle', revision: 1, sessionId: null, currentRunId: null, reason: '', nextStep: '', createdAt: at, updatedAt: at, completedAt: null };
     this.validate(task);
-    this.options.requireAgent?.(task.agentId!);
+    this.options.requireAgent?.(agentId);
     const project = task.projectId ? this.options.describeProject?.(task.projectId) : undefined;
     const parent = task.parentTaskId ? this.get(task.parentTaskId) : null;
     const dependencies = task.dependencyIds.length ? this.options.facts.tasks.list({ ids: task.dependencyIds, limit: 100 }).tasks : [];
@@ -242,7 +252,7 @@ export class TaskService {
     return {
       ...(input.attachmentDraftId ? { attachments: this.options.attachmentInputs!.preview(input.attachmentDraftId, attachmentSessionId) } : {}),
       ...(task.skill ? { skill: task.skill } : {}),
-      projectId: task.projectId, projectName: project?.name ?? (task.projectId ?? '日常'),
+      agentId, projectId: task.projectId, projectName: project?.name ?? (task.projectId ?? '日常'),
       sourceDirectory: project?.directories[0]?.path ?? null, constraints: project?.defaultConstraints ?? '',
       scope: task.scope, acceptance: task.acceptance, ...(task.acceptanceMode ? { acceptanceMode: task.acceptanceMode } : {}), title: task.title, goal: task.goal,
       parentTaskId: task.parentTaskId, dependencyIds: task.dependencyIds, parentTitle: parent?.title ?? null,
@@ -448,6 +458,20 @@ export class TaskService {
     const group = this.options.facts.tasks.group(groupId);
     if (!group) throw new TaskServiceError('NOT_FOUND', '任务分组不存在。');
     return group;
+  }
+
+  private resolveCreateAgent(input: Pick<CreateTask, 'agentId' | 'parentTaskId'>): string {
+    if (input.agentId !== undefined) return input.agentId;
+    if (input.parentTaskId) {
+      const parentAgentId = this.get(input.parentTaskId).agentId ?? DEFAULT_AGENT_ID;
+      try {
+        this.options.requireAgent?.(parentAgentId);
+        return parentAgentId;
+      } catch (error) {
+        if (!(error instanceof TaskServiceError) || (error.code !== 'NOT_FOUND' && error.code !== 'INVALID_REQUEST')) throw error;
+      }
+    }
+    return this.options.defaultAgentId?.() ?? DEFAULT_AGENT_ID;
   }
 
   private validate(task: Task): void {

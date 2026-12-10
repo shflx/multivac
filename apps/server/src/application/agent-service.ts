@@ -6,6 +6,7 @@ import {
 } from '@multivac/contracts';
 import { checkSchema as Check } from '../modules/validation.js';
 import { agentNameKey, presetAgents, type AgentRepository } from '../modules/agents/agent.js';
+import type { PreferencesService } from './preferences-service.js';
 import type { WorkbenchEventPublisher } from './workbench-events.js';
 import { fingerprint } from './task-service.js';
 
@@ -36,6 +37,7 @@ export interface AgentServiceOptions {
   /** 当前模型配置快照（含可用性与可选推理等级）；与模型页同一个服务。 */
   modelSettings: { getSnapshot(): Promise<ModelSettingsSnapshot> };
   events?: WorkbenchEventPublisher;
+  preferences?: Pick<PreferencesService, 'clearDefaultTaskAgent' | 'notifyChanged'>;
   /** 仍被未结束任务引用时返回说明，拒绝删除；未接入任务时不限制。 */
   usage?: (agentId: string) => string | null;
   /** 协调者当前注册的内部工具名；未接入时为空。 */
@@ -175,6 +177,7 @@ export class AgentService {
     if (!Check(DeleteAgentSchema, input)) invalid('删除智能体参数无效。');
     const key = fingerprint({ kind: 'delete-agent', agentId, revision: input.revision });
     let deleted = false;
+    let clearedDefault = false;
     const agent = this.options.repository.transaction(() => {
       const replay = this.replay(input.commandId, key);
       if (replay) return replay;
@@ -183,10 +186,12 @@ export class AgentService {
       const usage = this.options.usage?.(agentId);
       if (usage) invalid(usage);
       this.options.repository.delete(agentId, current.revision);
+      clearedDefault = this.options.preferences?.clearDefaultTaskAgent(agentId) ?? false;
       this.options.repository.saveCommand({ commandId: input.commandId, fingerprint: key, result: current });
       deleted = true;
       return current;
     });
+    if (clearedDefault) this.options.preferences?.notifyChanged();
     if (deleted) this.options.events?.publish({ type: 'agent.changed', origin, change: 'deleted', agent });
     return { commandId: input.commandId, agent };
   }

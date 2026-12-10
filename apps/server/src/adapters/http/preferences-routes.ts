@@ -7,6 +7,7 @@ import {
   type TempDirectoryUsage,
 } from '@multivac/contracts';
 import { checkSchema as Check } from '../../modules/validation.js';
+import { AgentServiceError } from '../../application/agent-service.js';
 import type { PreferencesService } from '../../application/preferences-service.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
 
@@ -77,6 +78,8 @@ export function createPreferencesRequestHandler(options: PreferencesRoutesOption
         writeError(response, 413, 'BODY_TOO_LARGE', '请求体超过大小限制。');
       } else if (error instanceof SyntaxError) {
         writeError(response, 400, 'INVALID_REQUEST', '请求体不是有效 JSON。');
+      } else if (error instanceof AgentServiceError && (error.code === 'NOT_FOUND' || error.code === 'INVALID_REQUEST')) {
+        writeError(response, 400, 'INVALID_REQUEST', error.message);
       } else {
         writeError(response, 500, 'INTERNAL_ERROR', '服务处理请求时发生内部错误。');
       }

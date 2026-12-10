@@ -1,7 +1,8 @@
-import { AlertCircle, History, LoaderCircle, RefreshCw, Sparkles, Timer, Trash2 } from 'lucide-react';
+import { AlertCircle, Bot, History, LoaderCircle, RefreshCw, Sparkles, Timer, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   RECENT_DAY_OPTIONS,
+  DEFAULT_AGENT_ID,
   DEFAULT_RECENT_DAYS,
   DEFAULT_TASK_BUDGET_MILLIS,
   DEFAULT_PREFERENCES,
@@ -12,6 +13,8 @@ import {
   type TaskBudgetMillis,
 } from '@multivac/contracts';
 import { usePreferences } from './use-preferences.js';
+import { useAgentList } from '../agents/use-agents.js';
+import { buildDefaultTaskAgentView } from './default-task-agent.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
 import { SettingsCard, SettingsRow } from '../../components/settings-card.js';
 import { NotePasswordCard } from '../notes/note-password-card.js';
@@ -45,15 +48,17 @@ function errorText(error: unknown, fallback: string): string {
  */
 export function PreferencesPage({ active }: PreferencesPageProps) {
   const { preferences, setPreferences } = usePreferences();
+  const agentList = useAgentList();
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [recentSaveError, setRecentSaveError] = useState('');
   const [summaryModelSaveError, setSummaryModelSaveError] = useState('');
+  const [defaultTaskAgentSaveError, setDefaultTaskAgentSaveError] = useState('');
   const [budgetSaveError, setBudgetSaveError] = useState('');
   const [diagnosticsSaveError, setDiagnosticsSaveError] = useState('');
   const [quoteSaveError, setQuoteSaveError] = useState('');
-  const saved = useSavedFlash<'retention' | 'recent' | 'summaryModel' | 'budget' | 'diagnostics' | 'quote'>();
+  const saved = useSavedFlash<'retention' | 'recent' | 'summaryModel' | 'defaultTaskAgent' | 'budget' | 'diagnostics' | 'quote'>();
   const [modelSnapshot, setModelSnapshot] = useState<ModelSettingsSnapshot | null>(null);
   const [modelLoadError, setModelLoadError] = useState('');
   const modelRequest = useRef(0);
@@ -66,6 +71,8 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
   const summaryModelLabelId = useId();
   const summaryModelHintId = useId();
   const summaryModelErrorId = useId();
+  const defaultTaskAgentHintId = useId();
+  const defaultTaskAgentErrorId = useId();
   const budgetLabelId = useId();
   const budgetHintId = useId();
   const budgetErrorId = useId();
@@ -110,6 +117,7 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     setRecentSaveError('');
     setSummaryModelSaveError('');
     setBudgetSaveError('');
+    setDefaultTaskAgentSaveError('');
     setDiagnosticsSaveError('');
     setQuoteSaveError('');
     void measure();
@@ -145,6 +153,17 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function changeDefaultTaskAgent(agentId: string): Promise<void> {
+    setSaving(true);
+    setDefaultTaskAgentSaveError('');
+    try {
+      setPreferences(await updatePreferences({ defaultTaskAgentId: agentId === DEFAULT_AGENT_ID ? null : agentId }));
+      saved.flash('defaultTaskAgent');
+    } catch (error) {
+      setDefaultTaskAgentSaveError(errorText(error, '偏好保存失败，请重试。'));
+    } finally { setSaving(false); }
   }
 
   async function changeBudget(millis: TaskBudgetMillis): Promise<void> {
@@ -222,6 +241,8 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     modelSnapshot,
   );
   const summaryModelMessage = summaryModelSaveError || summaryModelView.warning || modelLoadError;
+  const defaultTaskAgentView = buildDefaultTaskAgentView(preferences.defaultTaskAgentId ?? null, agentList.data);
+  const defaultTaskAgentMessage = defaultTaskAgentSaveError || defaultTaskAgentView.warning || agentList.error;
 
   return (
     <div className="preferences-page" data-management-page="preferences">
@@ -333,8 +354,18 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
       <SettingsCard
         title="任务执行"
         description="任务在共享预算内运行，预算耗尽时暂停并说明原因。"
-        details="任务执行使用独立目录。这里只调整执行时长，任务树共享的运行次数与输出字节沿用固定上限。"
+        details="任务执行使用独立目录。任务树共享的运行次数与输出字节沿用固定上限。"
       >
+        <SettingsRow label="新建任务的默认执行智能体"
+          hint="未指定智能体且无法从父任务继承时使用，不改变已有任务。"
+          hintId={defaultTaskAgentHintId} error={defaultTaskAgentMessage} errorId={defaultTaskAgentErrorId}>
+          <SavedMark saved={saved} target="defaultTaskAgent" />
+          {!agentList.data && agentList.error && <button type="button" className="secondary-button" onClick={() => void agentList.load()}>重试</button>}
+          <TaskFilter label="新建任务的默认执行智能体" name="新建任务的默认执行智能体" icon={Bot} appearance="field" className="compact-select" portal
+            disabled={saving || !agentList.data} invalid={Boolean(defaultTaskAgentSaveError || defaultTaskAgentView.warning)}
+            describedBy={defaultTaskAgentMessage ? `${defaultTaskAgentHintId} ${defaultTaskAgentErrorId}` : defaultTaskAgentHintId}
+            value={defaultTaskAgentView.value} options={defaultTaskAgentView.options} onChange={(id) => void changeDefaultTaskAgent(id)} />
+        </SettingsRow>
         <SettingsRow label="执行时长上限" labelId={budgetLabelId} hint={taskBudgetHint()} details={taskBudgetDetails()} hintId={budgetHintId} error={budgetSaveError} errorId={budgetErrorId}>
           <SavedMark saved={saved} target="budget" />
           <TaskFilter label="执行时长上限" name="执行时长上限" icon={Timer} appearance="field" className="compact-select" portal disabled={saving}

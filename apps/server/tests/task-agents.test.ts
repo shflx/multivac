@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { COORDINATOR_AGENT_ID, DEFAULT_AGENT_ID, type ModelSettingsSnapshot, type Task } from '@multivac/contracts';
-import { AgentService } from '../src/application/agent-service.js';
+import { AgentService, AgentServiceError } from '../src/application/agent-service.js';
+import { PreferencesService } from '../src/application/preferences-service.js';
 import { AssistantEventStream } from '../src/application/assistant-event-stream.js';
 import { TaskExecutionService } from '../src/application/task-execution-service.js';
 import { TaskService } from '../src/application/task-service.js';
+import { TaskServiceError } from '../src/modules/tasks/task-error.js';
 import { readWorkingDirectoryAgentsFile, renderTaskConventions, splitTaskConventions, TASK_AGENTS_FILE_MAX_BYTES } from '../src/application/task-agent-runtime.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 
@@ -32,12 +35,19 @@ function services(root: string) {
   let current = snapshot();
   // 先建任务服务，再接入智能体服务的校验与删除限制，与应用装配顺序一致。
   let agents!: AgentService;
-  const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: () => {}, requireAgent: (id) => agents.requireExecutable(id) });
+  const preferences = new PreferencesService(store.preferences, (id) => agents.requireExecutable(id));
+  const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: () => {}, defaultAgentId: () => preferences.defaultTaskAgentId(), requireAgent: (id) => {
+    try { return agents.requireExecutable(id); }
+    catch (error) {
+      if (error instanceof AgentServiceError) throw new TaskServiceError(error.code, error.message);
+      throw error;
+    }
+  } });
   agents = new AgentService({
-    repository: store.agents, modelSettings: { getSnapshot: async () => current },
+    repository: store.agents, preferences, modelSettings: { getSnapshot: async () => current },
     usage: (id) => tasks.list({ agentId: id, viewStatus: 'unfinished', limit: 1 }).total ? '仍有未完成的任务使用这个智能体。' : null,
   });
-  return { store, tasks, agents, setSnapshot: (next: ModelSettingsSnapshot) => { current = next; } };
+  return { store, tasks, agents, preferences, setSnapshot: (next: ModelSettingsSnapshot) => { current = next; } };
 }
 
 test('任务绑定执行智能体：缺省通用执行、旧记录兼容、校验与按智能体筛选', async () => {
@@ -79,9 +89,114 @@ test('任务绑定执行智能体：缺省通用执行、旧记录兼容、校�
   }
 });
 
+test('新建与预览使用任务智能体偏好，显式选择优先，重放与子任务不随偏好变化', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-task-agent-default-'));
+  const { store, tasks, agents, preferences } = services(root);
+  try {
+    const preferred = (await agents.create({ commandId: 'agent-preferred', name: '偏好智能体' })).agent.agentId;
+    const other = (await agents.create({ commandId: 'agent-other', name: '另一个智能体' })).agent.agentId;
+    const draft = { title: '新任务', goal: '整理' };
+    const command = { ...draft, commandId: 'default' };
+    assert.equal(tasks.preview(draft).agentId, DEFAULT_AGENT_ID);
+    preferences.update({ defaultTaskAgentId: preferred });
+    assert.equal(tasks.preview(draft).agentId, preferred);
+    const created = tasks.create(command).task;
+    assert.equal(created.agentId, preferred);
+    assert.throws(() => tasks.create({ ...command, agentId: DEFAULT_AGENT_ID }), /同一个命令 ID/);
+    for (const agentId of [DEFAULT_AGENT_ID, other]) {
+      assert.equal(tasks.preview({ ...draft, agentId }).agentId, agentId);
+      assert.equal(tasks.create({ ...draft, agentId, commandId: `explicit:${agentId}` }).task.agentId, agentId);
+    }
+    preferences.update({ defaultTaskAgentId: other });
+    assert.deepEqual(tasks.create(command).task, created);
+    assert.equal(tasks.get(created.taskId).agentId, preferred);
+    const child = { ...draft, parentTaskId: created.taskId };
+    assert.equal(tasks.preview(child).agentId, preferred);
+    assert.equal(tasks.create({ ...child, commandId: 'child' }).task.agentId, preferred);
+    assert.equal(tasks.create({ ...child, commandId: 'child-explicit', agentId: other }).task.agentId, other);
+    const legacy = { ...created, taskId: 'legacy-parent' };
+    delete legacy.agentId;
+    store.tasks.save(legacy, null);
+    assert.equal(tasks.create({ ...child, parentTaskId: legacy.taskId, commandId: 'legacy-child' }).task.agentId, DEFAULT_AGENT_ID);
+    preferences.update({ defaultTaskAgentId: null });
+    assert.equal(tasks.create({ ...draft, commandId: 'cleared' }).task.agentId, DEFAULT_AGENT_ID);
+  } finally {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('父任务的智能体已删除时，子任务预览和新建回退到偏好或通用执行', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-task-agent-deleted-parent-'));
+  const { store, tasks, agents, preferences } = services(root);
+  try {
+    const retired = (await agents.create({ commandId: 'retired', name: '旧执行智能体' })).agent;
+    const preferred = (await agents.create({ commandId: 'preferred', name: '当前偏好智能体' })).agent;
+    const parent = tasks.create({ commandId: 'parent', title: '父任务', goal: '整理', humanOnly: true, agentId: retired.agentId }).task;
+    tasks.confirmHumanCompletion(parent.taskId, { commandId: 'complete', revision: parent.revision });
+    agents.remove(retired.agentId, { commandId: 'delete-retired', revision: retired.revision });
+    assert.equal(tasks.get(parent.taskId).agentId, retired.agentId);
+
+    const draft = { title: '子任务', goal: '复核', parentTaskId: parent.taskId };
+    for (const defaultTaskAgentId of [preferred.agentId, null]) {
+      preferences.update({ defaultTaskAgentId });
+      const expectedAgentId = defaultTaskAgentId ?? DEFAULT_AGENT_ID;
+      assert.equal(tasks.preview(draft).agentId, expectedAgentId);
+      assert.equal(tasks.create({ ...draft, commandId: `child:${expectedAgentId}` }).task.agentId, expectedAgentId);
+    }
+    assert.throws(() => tasks.preview({ ...draft, agentId: retired.agentId }), /不存在或已删除/);
+    assert.throws(() => tasks.create({ ...draft, agentId: retired.agentId, commandId: 'child-explicit-deleted' }), /不存在或已删除/);
+  } finally {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('默认执行智能体偏好持久化并校验引用；删除时清除偏好并通知订阅者', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-task-agent-preference-'));
+  const { store, agents, preferences, tasks } = services(root);
+  try {
+    const preferred = (await agents.create({ commandId: 'preferred', name: '偏好智能体' })).agent;
+    assert.equal(preferences.get().defaultTaskAgentId, null);
+    assert.equal(preferences.update({ defaultTaskAgentId: DEFAULT_AGENT_ID }).defaultTaskAgentId, null);
+    assert.equal(preferences.update({ defaultTaskAgentId: preferred.agentId }).defaultTaskAgentId, preferred.agentId);
+    assert.equal(new PreferencesService(store.preferences, id => agents.requireExecutable(id)).get().defaultTaskAgentId, preferred.agentId);
+    assert.throws(() => preferences.update({ defaultTaskAgentId: COORDINATOR_AGENT_ID }), /不能用于执行任务/);
+    assert.throws(() => preferences.update({ defaultTaskAgentId: 'missing-agent' }), /不存在/);
+    assert.equal(preferences.get().defaultTaskAgentId, preferred.agentId);
+    for (const invalid of ['missing-agent', COORDINATOR_AGENT_ID]) {
+      store.preferences.set('defaultTaskAgentId', invalid);
+      assert.equal(preferences.get().defaultTaskAgentId, null);
+    }
+    preferences.update({ defaultTaskAgentId: preferred.agentId });
+    const changes: (string | null | undefined)[] = [];
+    preferences.onChanged(current => {
+      assert.throws(() => agents.get(preferred.agentId), /不存在/);
+      changes.push(current.defaultTaskAgentId);
+    });
+    const deletion = { commandId: 'delete-preferred', revision: preferred.revision };
+    const db = new DatabaseSync(join(root, 'db.sqlite'));
+    try {
+      db.exec(`CREATE TRIGGER reject_delete_receipt BEFORE INSERT ON agent_command BEGIN SELECT RAISE(ABORT, 'injected'); END;`);
+      assert.throws(() => agents.remove(preferred.agentId, deletion), /injected/);
+      assert.equal(agents.get(preferred.agentId).agentId, preferred.agentId);
+      assert.equal(preferences.get().defaultTaskAgentId, preferred.agentId);
+      assert.deepEqual(changes, []);
+      db.exec('DROP TRIGGER reject_delete_receipt');
+    } finally { db.close(); }
+    assert.deepEqual(agents.remove(preferred.agentId, deletion), agents.remove(preferred.agentId, deletion));
+    assert.deepEqual(changes, [null]);
+    assert.equal(store.preferences.get('defaultTaskAgentId'), null);
+    assert.equal(tasks.preview({ title: '预览', goal: '删除后回退' }).agentId, DEFAULT_AGENT_ID);
+  } finally {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('启动前核对智能体模型，运行记录保存选定的智能体，已执行的任务不能更换智能体', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-agent-exec-'));
-  const { store, tasks, agents, setSnapshot } = services(root);
+  const { store, tasks, agents, preferences, setSnapshot } = services(root);
   const execution = new TaskExecutionService({ settleArtifacts: async () => {},
     tasks, runs: store.taskRuns, events: new AssistantEventStream(),
     prepare: async () => { throw new Error('测试不准备目录'); },
@@ -90,12 +205,14 @@ test('启动前核对智能体模型，运行记录保存选定的智能体，�
   });
   try {
     const offline = (await agents.create({ commandId: 'agent', name: '离线模型', modelProfileId: 'model-off' })).agent;
-    const task = tasks.create({ commandId: 'task', title: '执行', goal: '整理', agentId: offline.agentId }).task;
 
     // 模型在保存后变为不可用：启动被拒绝，任务保持未执行，没有运行记录。
     const broken = snapshot();
     broken.availability[1] = { ...broken.availability[1]!, available: false, message: '认证已失效。' };
     setSnapshot(broken);
+    preferences.update({ defaultTaskAgentId: offline.agentId });
+    const task = tasks.create({ commandId: 'task', title: '执行', goal: '整理' }).task;
+    assert.equal(task.agentId, offline.agentId);
     await assert.rejects(execution.control(task.taskId, { commandId: 'start-blocked', revision: task.revision, action: 'start' }), /模型待核对：认证已失效/);
     assert.equal(tasks.get(task.taskId).status, 'idle');
     assert.equal(store.taskRuns.list(task.taskId).length, 0);

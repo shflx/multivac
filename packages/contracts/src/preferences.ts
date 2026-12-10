@@ -1,4 +1,5 @@
 import { Type } from 'typebox';
+import { AgentIdSchema } from './agent.js';
 import { MODEL_PROFILE_ID_MAX_LENGTH } from './model-settings.js';
 import { TerminalCommandPresetsSchema } from './terminal.js';
 
@@ -45,6 +46,8 @@ export const SessionSummaryModelProfileIdSchema = Type.Union([
 ]);
 export type SessionSummaryModelProfileId = Type.Static<typeof SessionSummaryModelProfileIdSchema>;
 
+export const DefaultTaskAgentIdSchema = Type.Union([AgentIdSchema, Type.Null()]);
+
 export const PreferencesSchema = Type.Object(
   {
     /** 会话归档（或归入项目后留下的临时目录）之后，临时目录保留的天数；到期移到废纸篓。 */
@@ -58,6 +61,7 @@ export const PreferencesSchema = Type.Object(
     showDailyQuote: Type.Optional(Type.Boolean()),
     /** 会话进展摘要所用的模型配置 ID；null 或缺失时跟随当前会话模型。 */
     sessionSummaryModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
+    defaultTaskAgentId: Type.Optional(DefaultTaskAgentIdSchema),
     /** 仅保存自定义命令预设，不保存终端输入或输出。 */
     terminalCommandPresets: Type.Optional(TerminalCommandPresetsSchema),
   },
@@ -71,6 +75,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   executionDiagnosticsEnabled: true,
   showDailyQuote: false,
   sessionSummaryModelProfileId: null,
+  defaultTaskAgentId: null,
 };
 
 /** 更新偏好：只改给出的字段，至少给出一项。 */
@@ -82,6 +87,7 @@ export const UpdatePreferencesSchema = Type.Object(
     executionDiagnosticsEnabled: Type.Optional(Type.Boolean()),
     showDailyQuote: Type.Optional(Type.Boolean()),
     sessionSummaryModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
+    defaultTaskAgentId: Type.Optional(DefaultTaskAgentIdSchema),
     terminalCommandPresets: Type.Optional(TerminalCommandPresetsSchema),
   },
   { additionalProperties: false, minProperties: 1 },

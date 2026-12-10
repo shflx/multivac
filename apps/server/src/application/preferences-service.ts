@@ -1,7 +1,9 @@
 import {
+  DEFAULT_AGENT_ID,
   DEFAULT_PREFERENCES,
   DEFAULT_RECENT_DAYS,
   DEFAULT_TASK_BUDGET,
+  DefaultTaskAgentIdSchema,
   RECENT_DAY_OPTIONS,
   SessionSummaryModelProfileIdSchema,
   TaskBudgetMillisSchema,
@@ -15,6 +17,7 @@ import {
   type UpdatePreferences,
 } from '@multivac/contracts';
 import { checkSchema as Check } from '../modules/validation.js';
+import { AgentServiceError } from './agent-service.js';
 
 /** 偏好的持久化：按键保存 JSON 值。 */
 export interface PreferenceRepository {
@@ -29,6 +32,7 @@ const TASK_BUDGET_MILLIS_KEY = 'taskBudgetMillis';
 const EXECUTION_DIAGNOSTICS_KEY = 'executionDiagnosticsEnabled';
 const DAILY_QUOTE_KEY = 'showDailyQuote';
 const SESSION_SUMMARY_MODEL_KEY = 'sessionSummaryModelProfileId';
+const DEFAULT_TASK_AGENT_KEY = 'defaultTaskAgentId';
 const TERMINAL_PRESETS_KEY = 'terminalCommandPresets';
 
 /**
@@ -38,7 +42,7 @@ const TERMINAL_PRESETS_KEY = 'terminalCommandPresets';
 export class PreferencesService {
   private readonly listeners = new Set<(preferences: Preferences) => void>();
 
-  constructor(private readonly repository: PreferenceRepository) {}
+  constructor(private readonly repository: PreferenceRepository, private readonly requireTaskAgent?: (id: string) => void) {}
 
   get(): Preferences {
     const days = this.repository.get('recentDays');
@@ -49,6 +53,7 @@ export class PreferencesService {
       executionDiagnosticsEnabled: this.executionDiagnosticsEnabled(),
       showDailyQuote: this.showDailyQuote(),
       sessionSummaryModelProfileId: this.sessionSummaryModelProfileId(),
+      defaultTaskAgentId: this.defaultTaskAgentId(),
       terminalCommandPresets: this.terminalCommandPresets(),
     };
   }
@@ -74,6 +79,25 @@ export class PreferencesService {
     return Check(SessionSummaryModelProfileIdSchema, stored)
       ? stored
       : DEFAULT_PREFERENCES.sessionSummaryModelProfileId!;
+  }
+
+  defaultTaskAgentId(): string | null {
+    const stored = this.repository.get(DEFAULT_TASK_AGENT_KEY);
+    if (!Check(DefaultTaskAgentIdSchema, stored) || stored === null || stored === DEFAULT_AGENT_ID || !this.requireTaskAgent) return null;
+    try {
+      this.requireTaskAgent(stored);
+      return stored;
+    } catch (error) {
+      if (error instanceof AgentServiceError && (error.code === 'NOT_FOUND' || error.code === 'INVALID_REQUEST')) return null;
+      throw error;
+    }
+  }
+
+  /** 与智能体删除同事务写入，提交后再通知偏好订阅者。 */
+  clearDefaultTaskAgent(agentId: string): boolean {
+    if (this.repository.get(DEFAULT_TASK_AGENT_KEY) !== agentId) return false;
+    this.repository.set(DEFAULT_TASK_AGENT_KEY, null);
+    return true;
   }
 
   terminalCommandPresets(): TerminalCommandPresets {
@@ -102,6 +126,12 @@ export class PreferencesService {
       const ids = patch.terminalCommandPresets.map(preset => preset.presetId);
       if (new Set(ids).size !== ids.length) throw new Error('自定义终端命令预设的 ID 不能重复。');
     }
+    const defaultAgentId = patch.defaultTaskAgentId;
+    if (defaultAgentId !== undefined && defaultAgentId !== null) {
+      if (!Check(DefaultTaskAgentIdSchema, defaultAgentId) || !this.requireTaskAgent) throw new AgentServiceError('INVALID_REQUEST', '新建任务的默认执行智能体无效。');
+      this.requireTaskAgent(defaultAgentId);
+    }
+    if (defaultAgentId !== undefined) this.repository.set(DEFAULT_TASK_AGENT_KEY, defaultAgentId === DEFAULT_AGENT_ID ? null : defaultAgentId);
     if (patch.tempRetentionDays !== undefined) this.repository.set(TEMP_RETENTION_KEY, patch.tempRetentionDays);
     if (patch.recentDays !== undefined) this.repository.set('recentDays', patch.recentDays);
     if (patch.taskBudgetMillis !== undefined) this.repository.set(TASK_BUDGET_MILLIS_KEY, patch.taskBudgetMillis);
@@ -109,6 +139,10 @@ export class PreferencesService {
     if (patch.showDailyQuote !== undefined) this.repository.set(DAILY_QUOTE_KEY, patch.showDailyQuote);
     if (patch.sessionSummaryModelProfileId !== undefined) this.repository.set(SESSION_SUMMARY_MODEL_KEY, patch.sessionSummaryModelProfileId);
     if (patch.terminalCommandPresets !== undefined) this.repository.set(TERMINAL_PRESETS_KEY, patch.terminalCommandPresets);
+    return this.notifyChanged();
+  }
+
+  notifyChanged(): Preferences {
     const preferences = this.get();
     for (const listener of this.listeners) listener(preferences);
     return preferences;
@@ -121,6 +155,6 @@ export class PreferencesService {
 
   resetForTest(): void {
     this.repository.clearForTest();
-    for (const listener of this.listeners) listener(this.get());
+    this.notifyChanged();
   }
 }

@@ -22,7 +22,7 @@ test('转换与任务创建共同回滚，原命令重放只返回一个未启�
   try {
     const projectId = 'project-1';
     store.projects.create({ projectId, name: 'multivac', defaultConstraints: '', createdAt: new Date().toISOString(), directories: [{ kind: 'managed', path: root }] });
-    const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: id => assert.equal(id, projectId) });
+    const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: id => assert.equal(id, projectId), defaultAgentId: () => 'reviewer' });
     const [bug] = store.daily.command({ kind: 'create', commandId: 'new-bug', items: [{ kind: 'bug', title: '空行丢失',
       date: null, time: null, deadline: null, important: false, projectId: null, source: { label: '微信', quote: '空行全没了' } }] }).items;
     assert.ok(bug);
@@ -39,6 +39,7 @@ test('转换与任务创建共同回滚，原命令重放只返回一个未启�
     assert.ok(converted?.taskId);
     const task = tasks.get(converted.taskId);
     assert.equal(task.status, 'idle');
+    assert.equal(task.agentId, 'reviewer');
     assert.equal(task.currentRunId, null);
     assert.equal(task.projectId, projectId);
     assert.equal(task.goal, '空行丢失\n\n原话：空行全没了');

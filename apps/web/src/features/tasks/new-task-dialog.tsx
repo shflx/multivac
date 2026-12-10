@@ -2,9 +2,12 @@ import { TaskAttachments } from './task-attachments.js';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleAlert, Folder, LoaderCircle, Plus, X } from 'lucide-react';
-import { taskAcceptanceDefaults, type Task } from '@multivac/contracts';
+import { DEFAULT_AGENT_ID, taskAcceptanceDefaults, type Task } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
+import { executableAgents, TaskAgentPicker } from '../agents/task-agent-picker.js';
+import { useAgentList } from '../agents/use-agents.js';
+import { usePreferences } from '../preferences/use-preferences.js';
 import { useTasks } from './tasks-provider.js';
 import { TaskFilter } from './task-filter.js';
 import { TaskRelationshipFields } from './task-relationship-fields.js';
@@ -19,6 +22,11 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
   onCreated: (task: Task) => void;
 }) {
   const { store, tasks } = useTasks();
+  const { preferences, error: preferencesError } = usePreferences();
+  const { data: agents, error: agentsError } = useAgentList();
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  // 仅用首次读到的偏好初始化可编辑字段，保证回执丢失后的重试不随偏好变化。
+  if (selectedAgentId === null && preferences) setSelectedAgentId(preferences.defaultTaskAgentId ?? DEFAULT_AGENT_ID);
   const [parentTaskId, setParentTaskId] = useState<string | null>(parentTask?.taskId ?? null);
   const [dependencyIds, setDependencyIds] = useState<string[]>([]);
   useEffect(() => { if (parentTask) store?.cache([parentTask]); }, [store, parentTask]);
@@ -58,20 +66,29 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
   useEffect(() => {
     if (parentTask && currentParentProject !== undefined) setProjectId(currentParentProject ?? '');
   }, [parentTask, currentParentProject]);
+  const parentAgentId = parentTaskId ? (cache.get(parentTaskId) ?? parentTask)?.agentId ?? DEFAULT_AGENT_ID : null;
+  const followsParent = parentAgentId !== null && agents !== null && executableAgents(agents).some((agent) => agent.agentId === parentAgentId);
+  // 子任务不提交显式智能体，这里用与服务端相同的规则预览当前继承结果。
+  const childAgentId = followsParent ? parentAgentId : agents && preferences ? preferences.defaultTaskAgentId ?? DEFAULT_AGENT_ID : null;
+  const childAgentReadError = agents ? preferencesError : agentsError;
+  const needsAgentPreference = !humanOnly && !parentTaskId && selectedAgentId === null;
+  const needsChildAgent = !humanOnly && !!parentTaskId && childAgentId === null && !childAgentReadError;
   const invalidRelations = [parentTaskId, ...dependencyIds].some((id) => id && (!cache.has(id) || cache.get(id)!.projectId !== (projectId || null)));
+  const canSubmit = !attachmentsBlocked && !needsAgentPreference && !needsChildAgent && !!name.trim() && !!goal.trim() && !invalidRelations;
 
   useEffect(() => {
     if (error && !busy) dialog.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
   }, [error, busy]);
 
   async function submit() {
-    if (!store || submitting.current || attachmentsBlocked || !name.trim() || !goal.trim() || invalidRelations) return;
+    if (!store || submitting.current || !canSubmit) return;
     submitting.current = true;
     setBusy(true);
     setError('');
     try {
       const input = { attachmentDraftId, humanOnly, title: name.trim(), goal: goal.trim(), scope: scope.trim(), priority,
         projectId: projectId || null, parentTaskId, dependencyIds: [...dependencyIds].sort(),
+        ...(!humanOnly && !parentTaskId && selectedAgentId !== null ? { agentId: selectedAgentId } : {}),
         ...(!humanOnly && acceptance !== undefined ? { acceptance, acceptanceCriteria: acceptance ? '' : '非空文本' } : {}),
       };
       const key = JSON.stringify(input);
@@ -116,6 +133,13 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
         <TaskAttachments draftId={attachmentDraftId} editable disabled={busy} onBlocked={setAttachmentsBlocked} />
         {invalidRelations && <p className="task-create-error" role="alert">关系已失效或不属于当前项目，请核对任务关系后重新选择。</p>}
         <label className="task-create-acceptance"><input type="checkbox" checked={humanOnly} disabled={busy} onChange={(event) => setHumanOnly(event.target.checked)} /><span>我来处理</span></label><p className="task-create-hint">选中后由你完成，Agent 不会执行。</p>
+        {!humanOnly && <div className="task-create-field">
+          <span>执行智能体{parentTaskId && childAgentId !== null && <small>{followsParent ? '跟随父任务' : '使用新建任务的默认智能体'}</small>}</span>
+          {parentTaskId && childAgentId === null
+            ? <small>{childAgentReadError ? '无法读取执行智能体，将在创建时确定。' : '正在读取执行智能体…'}</small>
+            : <TaskAgentPicker value={(parentTaskId ? childAgentId : selectedAgentId) ?? DEFAULT_AGENT_ID} disabled={busy || !!parentTaskId || (needsAgentPreference && !preferencesError)} onChange={(id) => { setSelectedAgentId(id); setError(''); }} />}
+          {needsAgentPreference && <small>{preferencesError ? '偏好读取失败，请选择执行智能体。' : '正在读取默认执行智能体…'}</small>}
+        </div>}
         {!humanOnly && (parentTaskId
           ? <label className="task-create-acceptance"><input type="checkbox" disabled={busy} checked={separateAcceptance} onChange={(event) => setSeparateAcceptance(event.target.checked)} /><span>单独验收</span></label>
           : <label className="task-create-acceptance"><input type="checkbox" disabled={busy} checked={topLevelAcceptance} onChange={(event) => setTopLevelAcceptance(event.target.checked)} /><span>完成后需要我验收</span></label>)}
@@ -123,7 +147,7 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
         {!humanOnly && acceptance === false && <p className="task-create-hint">无需人工验收时，会检查成果内容非空。</p>}
         {error && <p className="task-create-error" role="alert">{error}</p>}
       </div>
-      <footer><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={busy || attachmentsBlocked || !name.trim() || !goal.trim() || invalidRelations}>{busy ? <LoaderCircle className="spin" /> : <Plus />}创建任务</button></footer>
+      <footer><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={busy || !canSubmit}>{busy ? <LoaderCircle className="spin" /> : <Plus />}创建任务</button></footer>
     </form>
   </div>, document.body);
 }

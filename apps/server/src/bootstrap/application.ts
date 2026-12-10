@@ -278,7 +278,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   store.noteCodec.bind(noteSecurity);
   const protectedFiles = new SqliteProtectedTranscripts(store.noteCodec);
   const eventStream = new AssistantEventStream();
-  const preferencesService = new PreferencesService(store.preferences);
+  const preferencesService = new PreferencesService(store.preferences, (id) => agents.requireExecutable(id));
   const executionDiagnostics = new ExecutionDiagnostics(join(paths.dataDir, 'diagnostics'), sessionId => {
     const run = store.taskRuns.bySession(sessionId);
     return { sessionId, executionId: sessionRuntimes.get(sessionId)?.commands.currentPromptCommandId() ?? null,
@@ -639,7 +639,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         },
       }),
       createTaskKind({ preview: (input) => tasks.preview(input, GLOBAL_ASSISTANT_SESSION_ID), create: (input, origin) => tasks.create(input, origin, GLOBAL_ASSISTANT_SESSION_ID) }, {
-        check: (id) => agents.admit(id).then(() => null, (error: unknown) => error instanceof Error ? error.message : '执行智能体无法核对。'),
+        check: async (id) => id === preferencesService.defaultTaskAgentId() ? null : agents.admit(id).then(() => null, (error: unknown) => error instanceof Error ? error.message : '执行智能体无法核对。'),
         name: (id) => agents.get(id).name,
       }),
       createProjectKind(projectProposalDependencies),
@@ -1153,7 +1153,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     artifacts.afterTaskCommit(task);
     if (task.status === 'cancelled') gitPublish.invalidateTask(task.taskId);
     taskScheduler.wake();
-  }, requireProject: (id) => projectService.getProject(id), describeProject: (id) => projectService.getProject(id), events: workbenchEvents, defaultBudget: () => preferencesService.defaultTaskBudget(), requireAgent: (id): unknown => { try { return agents.requireExecutable(id); } catch (error) { return toTaskError(error); } } });
+  }, requireProject: (id) => projectService.getProject(id), describeProject: (id) => projectService.getProject(id), events: workbenchEvents, defaultBudget: () => preferencesService.defaultTaskBudget(), defaultAgentId: () => preferencesService.defaultTaskAgentId(), requireAgent: (id): unknown => { try { return agents.requireExecutable(id); } catch (error) { return toTaskError(error); } } });
   const taskAttachments = new TaskAttachmentService(store.taskAttachments, join(paths.dataDir, 'task-inputs'), tasks, store.taskRuns, taskId => workbenchEvents.publish({ type: 'task-attachments.changed', taskId, origin: UNKNOWN_CHANGE_ORIGIN }), (sessionId, commandId) => {
     const command = commandRepository.get(commandId);
     return command?.assistantSessionId === sessionId && command.kind === 'send' && command.dispatchMode !== null && command.terminalOutcome !== 'rejected';
@@ -1168,7 +1168,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const initialAttachmentCleanup = attachmentCleanup();
   const attachmentMaintenance = setInterval(() => { void attachmentCleanup(); }, 60 * 60 * 1000);
   attachmentMaintenance.unref();
-  const agents: AgentService = new AgentService({ repository: store.agents, modelSettings: modelSettingsService, events: workbenchEvents,
+  const agents: AgentService = new AgentService({ repository: store.agents, preferences: preferencesService, modelSettings: modelSettingsService, events: workbenchEvents,
     executionPreview: (agent, snapshot) => previewWorkSessionAgent(agent, snapshot, workConfig.model),
     coordinatorTools: () => internalTools.specs.map((spec) => spec.name),
     usage: (id): string | null => store.subagents.unsettled().some(record => record.run.agent.agentId === id) ? '仍有未确认停止的子智能体引用此配置。' : tasks.list({ agentId: id, viewStatus: 'unfinished', limit: 1 }).total ? '仍有未完成的任务使用这个智能体，请先更换这些任务的智能体或等它们结束。' : null });

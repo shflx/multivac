@@ -15,13 +15,16 @@ test('任务创建提议只读预览，项目目录变化使预览过期，确�
   const store = new SqliteAssistantStore(join(root, 'db.sqlite'));
   let project = { name: '研究', directories: [{ path: '/research' }], defaultConstraints: '仅文本' };
   store.projects.create({ projectId: 'project', ...project, directories: [{ kind: 'mounted', path: '/research' }], createdAt: new Date().toISOString() });
-  const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: () => project, describeProject: () => project });
+  let preferred = 'writer';
+  const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: () => project, describeProject: () => project, defaultAgentId: () => preferred });
   const kind = createTaskKind(tasks, { check: async () => null, name: () => '通用执行' });
   const payload = { title: '调研', goal: '比较资料', projectId: 'project' };
   const options = { agentId: 'general' };
   try {
     const draft = await kind.prepare(payload);
     assert.equal(tasks.list().total, 0);
+    assert.equal((draft.preview as ReturnType<TaskService['preview']>).agentId, 'writer');
+    preferred = 'reviewer';
     assert.equal(await kind.revalidate(payload, draft.preview, options), null);
     project = { ...project, directories: [{ path: '/new-directory' }] };
     assert.match((await kind.revalidate(payload, draft.preview, options))!, /已变化/);
@@ -65,7 +68,8 @@ test('任务确认卡按用户选择的执行智能体核对并创建，模型�
 test('同一轮直接创建整组任务与父子依赖，无确认卡、不启动，重放不重复创建', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-tools-'));
   const store = new SqliteAssistantStore(join(root, 'db.sqlite'));
-  const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: () => undefined });
+  let preferred = 'writer';
+  const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: () => undefined, defaultAgentId: () => preferred });
   const service = new InternalToolService({
     tools: MULTIVAC_INTERNAL_TOOLS,
     // 本用例仅调用任务管理工具，不接入提议服务，确保创建不依赖确认卡。
@@ -89,7 +93,10 @@ test('同一轮直接创建整组任务与父子依赖，无确认卡、不启�
   };
   try {
     const parent = await create('parent', { title: '上线报告系统', goal: '交付完整报告流程' });
+    assert.equal(parent.agentId, 'writer');
+    preferred = 'reviewer';
     const first = await create('first', { title: '整理数据', goal: '准备输入数据', parentTaskId: parent.taskId });
+    assert.equal(first.agentId, 'writer');
     const parallel = await create('parallel', { title: '设计模板', goal: '完成报告模板', parentTaskId: parent.taskId });
     const finalInput = { title: '生成报告', goal: '合并数据与模板', parentTaskId: parent.taskId, dependencyIds: [first.taskId, parallel.taskId] };
     const final = await create('final', finalInput);

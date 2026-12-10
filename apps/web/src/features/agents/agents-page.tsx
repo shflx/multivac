@@ -14,6 +14,7 @@ import { getModelSettings } from '../../data/model-settings-api.js';
 import { useAssistantSession } from '../assistant/assistant-session.js';
 import { THINKING_LEVEL_LABELS } from '../models/model-profile-view.js';
 import { AgentModelField, type AgentModelValue } from './agent-model-field.js';
+import { usePreferences } from '../preferences/use-preferences.js';
 import { reloadAgents, useAgents } from './use-agents.js';
 
 function errorText(error: unknown, fallback: string): string {
@@ -38,6 +39,7 @@ interface AgentsPageProps {
  */
 export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
   const agents = useAgents();
+  const { preferences } = usePreferences();
   const [selectedId, setSelectedId] = useState<string>(DEFAULT_AGENT_ID);
   const [creating, setCreating] = useState(false);
   const [snapshot, setSnapshot] = useState<ModelSettingsSnapshot | null>(null);
@@ -103,7 +105,7 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
         ) : selected.fixed ? (
           <CoordinatorDetail key={selected.agentId} agent={selected} coordinatorTools={agents.coordinatorTools} />
         ) : (
-          <AgentDetail key={selected.agentId} agent={selected} modelState={agents.modelStates[selected.agentId] ?? null} snapshot={snapshot} modelSettingsError={modelError}
+          <AgentDetail key={selected.agentId} agent={selected} isDefaultTaskAgent={preferences?.defaultTaskAgentId === selected.agentId} modelState={agents.modelStates[selected.agentId] ?? null} snapshot={snapshot} modelSettingsError={modelError}
             onManageModels={onManageModels} onDirtyChange={reportDirty}
             onDeleted={() => { setSelectedId(DEFAULT_AGENT_ID); reloadAgents(); newButtonRef.current?.focus(); }} />
         )}
@@ -187,8 +189,8 @@ function CoordinatorDetail({ agent, coordinatorTools }: { agent: Agent; coordina
 type SavedPart = 'name' | 'model' | 'instructions';
 
 /** 可编辑的智能体：名称与用途、模型与推理（即改即存）、指令（保存 / 还原）与删除。 */
-function AgentDetail({ agent: listed, modelState, snapshot, modelSettingsError, onManageModels, onDirtyChange, onDeleted }: {
-  agent: Agent; modelState: AgentModelState | null; snapshot: ModelSettingsSnapshot | null; modelSettingsError: string;
+function AgentDetail({ agent: listed, isDefaultTaskAgent, modelState, snapshot, modelSettingsError, onManageModels, onDirtyChange, onDeleted }: {
+  agent: Agent; isDefaultTaskAgent: boolean; modelState: AgentModelState | null; snapshot: ModelSettingsSnapshot | null; modelSettingsError: string;
   onManageModels: () => void; onDirtyChange: (dirty: boolean) => void; onDeleted: () => void;
 }) {
   const confirm = useConfirm();
@@ -279,7 +281,10 @@ function AgentDetail({ agent: listed, modelState, snapshot, modelSettingsError, 
     await confirm({
       title: `删除智能体「${agent.name}」`,
       description: '删除后不能再在任务确认卡上选择它。',
-      details: ['已经结束的任务保留原记录；仍有未完成的任务使用它时不能删除。'],
+      details: [
+        ...(isDefaultTaskAgent ? ['这是新建任务的默认执行智能体，删除后该偏好将恢复为通用执行。'] : []),
+        '已经结束的任务保留原记录；仍有未完成的任务使用它时不能删除。',
+      ],
       icon: Trash2,
       tone: 'danger',
       confirmLabel: '删除',
