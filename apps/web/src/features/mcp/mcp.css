@@ -4,6 +4,10 @@
 .capabilities-page > [hidden] { display: none; }
 .capabilities-page .projects-page { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: 0; }
 .capabilities-page .web-settings-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 36px 40px; }
+/* 大屏上内置能力设置同样铺满滚动、内容居中，卡片保持 688px（原 760px 减去内边距）。 */
+@container (min-width: 1480px) {
+  .capabilities-page .web-settings-panel { max-width: none; padding-inline: max(36px, calc((100% - 688px) / 2)); }
+}
 .capabilities-builtin-detail { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .capabilities-builtin-detail[hidden] { display: none; }
 .capability-tabs { margin: 0; }
@@ -76,6 +80,11 @@
 
 /* 详情：独立滚动，留足上下左右呼吸空间。 */
 .mcp-detail-pane { min-width: 0; min-height: 0; max-width: 920px; padding: 24px 36px 40px; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+/* 大屏上滚动区铺满详情栏（滚动条贴右缘），正文保持原 868px 可读宽度并居中；
+   需压过 .project-detail 的同级内边距，因此带上页面前缀。 */
+@container (min-width: 1480px) {
+  .mcp-page .mcp-detail-pane { max-width: none; padding-inline: max(26px, calc((100% - 868px) / 2)); }
+}
 .mcp-head .project-title { flex-wrap: wrap; align-items: center; gap: 10px 10px; }
 .mcp-head .project-title h2 { margin: 0; }
 .mcp-head-kind { color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }

@@ -3045,6 +3045,13 @@ svg {
   max-width: 880px;
 }
 
+/* 大屏上限宽正文在页面内居中，避免右侧留出大块空白；常见宽度仍与页头左对齐。 */
+@container (min-width: 1480px) {
+  .management-page-body[data-width="limited"] {
+    margin-inline: auto;
+  }
+}
+
 /* 页头操作位的按钮按原型 .page-actions：36px、正文字号、图标 17px。 */
 .management-page-actions .primary-button,
 .management-page-actions .secondary-button {
@@ -6939,6 +6946,14 @@ svg {
 .agents-page .agent-detail {
   max-width: 800px;
   padding: 8px 0 20px;
+}
+
+/* 大屏上详情保持可读宽度并在详情栏内居中，避免右侧大块空白。 */
+@container (min-width: 1480px) {
+  .agents-page .agent-detail {
+    width: 100%;
+    margin-inline: auto;
+  }
 }
 
 .agent-detail .project-title { flex-wrap: wrap; gap: 12px; }

@@ -131,6 +131,14 @@
   overflow-wrap: anywhere;
 }
 
+/* 大屏上与 MCP 详情一致：滚动区铺满详情栏，正文保持原 868px 可读宽度并居中。 */
+@container (min-width: 1480px) {
+  .skills-page .skills-detail-pane {
+    max-width: none;
+    padding-inline: max(26px, calc((100% - 868px) / 2));
+  }
+}
+
 .skills-detail-pane .project-title { flex-wrap: wrap; align-items: center; gap: 10px 10px; }
 .skills-detail-pane .project-title h2 { margin: 0; }
 .skills-detail-pane .project-title-note { margin: 8px 0 0; padding-left: 52px; color: var(--muted); font-size: var(--t-sm); line-height: 1.6; }
