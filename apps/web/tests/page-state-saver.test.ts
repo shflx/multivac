@@ -4,7 +4,7 @@ import type { AssistantPageState } from '@multivac/contracts';
 import { AssistantApiError } from '../src/data/assistant-api.js';
 import { PageStateSaver, conflictResolution, type PageStateSaverOptions } from '../src/features/assistant/page-state-saver.js';
 import {
-  canClearRunningDraft, canClearSettledDraft, type DraftContext, type PendingCommand,
+  canClearRunningDraft, settledDraftCleanup, type DraftContext, type PendingCommand,
 } from '../src/features/assistant/pending-command.js';
 import {
   cancelledFeedback, progressFeedback, reconciledFeedback, terminalFeedback, unsuccessfulSendError,
@@ -103,9 +103,9 @@ test('清稿归属：运行中只清同版本的普通发送；结算时冲突�
   assert.equal(canClearRunningDraft(pending, pending, context), true);
   assert.equal(canClearRunningDraft(pending, pending, { ...context, draftVersion: 4 }), false);
   assert.equal(canClearRunningDraft({ ...pending, streamingBehavior: 'steer' }, pending, context), false);
-  assert.equal(canClearSettledDraft(pending, pending, { ...context, conflictBlocked: false }), true);
-  assert.equal(canClearSettledDraft(pending, pending, { ...context, conflictBlocked: true }), false);
-  assert.equal(canClearSettledDraft(pending, pending, { ...context, page: { draft: '问题，补充', quote: null }, conflictBlocked: false }), false);
+  assert.deepEqual(settledDraftCleanup(pending, pending, { ...context, conflictBlocked: false }), { page: { draft: '', quote: null, dailyItems: null }, imageIds: [] });
+  assert.equal(settledDraftCleanup(pending, pending, { ...context, conflictBlocked: true }), null);
+  assert.equal(settledDraftCleanup(pending, pending, { ...context, page: { draft: '问题，补充', quote: null }, conflictBlocked: false }), null);
 });
 
 test('运行反馈：终态、对账与过程事件各自的说明', () => {

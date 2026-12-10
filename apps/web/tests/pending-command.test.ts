@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  canClearRunningDraft, canClearSettledDraft, canRestoreUnsentDraft, isPendingCommand, parsePendingCommand, pendingDraftRestoration, sameCommand,
+  canClearRunningDraft, canRestoreUnsentDraft, isPendingCommand, parsePendingCommand, pendingDraftRestoration, sameCommand, settledDraftCleanup,
   type PendingCommand,
 } from '../src/features/assistant/pending-command.js';
 
@@ -76,7 +76,10 @@ test('明确未发送才恢复已清草稿，输入框已有新内容时不覆�
 
   const sent = pending({ cleared: false });
   const filled = { ...empty, page: { draft: '你好', agentId: null, quote: null }, conflictBlocked: false };
-  assert.equal(canClearSettledDraft(sent, sent, filled), true);
-  assert.equal(canClearSettledDraft(sent, sent, { ...filled, conflictBlocked: true }), false);
-  assert.equal(canClearSettledDraft(pending(), sent, filled), false);
+  assert.deepEqual(settledDraftCleanup(sent, sent, filled), { page: { draft: '', quote: null, dailyItems: null }, imageIds: [] });
+  assert.equal(settledDraftCleanup(sent, sent, { ...filled, conflictBlocked: true }), null);
+  assert.equal(settledDraftCleanup(pending(), sent, filled), null);
+
+  const queued = { ...sent, clearOnSubmit: true, streamingBehavior: 'steer' } as const;
+  assert.equal(settledDraftCleanup(queued, queued, { ...filled, draftVersion: 6 }), null);
 });

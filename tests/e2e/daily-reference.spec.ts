@@ -173,6 +173,50 @@ test('项目工作会话可以从 + 和 # 引用多个开发事项，刷新后�
     await expect(tile).toBeVisible();
     await expect.poll(() => tile.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(24);
   });
+
+  await test.step('立即插入在途只改正文，下一条不再发送已接受的事项和贴图', async () => {
+    await expectTurnRunning(panel);
+    const firstText = '立即插入带图的事项';
+    const nextText = '在途编辑的下一句';
+    const turns = `${work}/turns`;
+    const release = Promise.withResolvers<void>();
+    let accepted = false;
+    // 真实交给 fake 执行器，只延后向页面交付成功回执。
+    await page.route(turns, async route => {
+      const response = await route.fetch();
+      accepted = response.ok() && (await response.json()).terminalOutcome === 'accepted';
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await draft.fill(firstText);
+    const steer = page.waitForResponse(response => response.url() === turns && response.request().postDataJSON()?.text === firstText);
+    try {
+      await draft.press('ControlOrMeta+Enter');
+      await expect.poll(() => accepted).toBe(true);
+      await draft.fill(nextText);
+    } finally {
+      release.resolve();
+    }
+    const first = await steer;
+    expect(first.request().postDataJSON()).toMatchObject({
+      streamingBehavior: 'steer',
+      contextRefs: [{ kind: 'daily-items', itemIds: [items[0].id] }],
+      imageIds: [expect.any(String)],
+    });
+    await expect(panel.locator('.chat-row.assistant').last()).toContainText(`已按调整处理：${firstText}`);
+    await expect(panel.getByRole('button', { name: '取消当前处理', exact: true })).toHaveCount(0);
+    await expect(draft).toHaveValue(nextText);
+    const sending = page.waitForResponse(response => response.url() === turns && response.request().postDataJSON()?.text === nextText);
+    await draft.press('Enter');
+    const next = await sending;
+    expect(next.ok()).toBe(true);
+    expect(next.request().postDataJSON()).toMatchObject({ contextRefs: [], imageIds: [] });
+    await expectTurnSettled(panel);
+    const nextMessage = panel.locator('.chat-row.user').filter({ hasText: nextText });
+    await expect(nextMessage).toHaveCount(1);
+    await expect(nextMessage.getByRole('group', { name: '引用的开发事项' })).toHaveCount(0);
+    await expect(nextMessage.locator('.message-image')).toHaveCount(0);
+  });
 });
 
 test('不属于项目的工作会话没有开发事项入口，# 仍是普通字符', async ({ page, request }) => {

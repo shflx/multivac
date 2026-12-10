@@ -37,8 +37,8 @@ import {
   type LocalChangeKind, type SaveFeedback, type SubmittedPageContent, type Timers,
 } from './page-state-saver.js';
 import {
-  canClearRunningDraft, canClearSettledDraft, canRestoreUnsentDraft,
-  isPendingCommand, pendingDraftRestoration, sameCommand,
+  canClearRunningDraft, canRestoreUnsentDraft,
+  isPendingCommand, pendingDraftRestoration, sameCommand, settledDraftCleanup,
   type CommandIdentity, type DraftContext, type LegacyPendingCommand, type PendingCommand,
 } from './pending-command.js';
 import {
@@ -830,11 +830,11 @@ export class AssistantSessionController {
     this.setPendingCommand(null);
     // 附件按独立草稿身份结算；输入新正文不应保留已经发送的旧附件。
     this.fileDraft.clear(submitted.attachmentDraftId);
-    if (canClearSettledDraft(currentPending, submitted, { ...this.draftContext(), conflictBlocked: this.saver.blocked })) {
-      // 命令成功只清理已发送内容，保留智能体选择，也不能覆盖冲突或下一条草稿。
+    const cleanup = settledDraftCleanup(currentPending, submitted, { ...this.draftContext(), conflictBlocked: this.saver.blocked });
+    if (cleanup?.imageIds.length) this.imageDraft.clear(cleanup.imageIds);
+    if (cleanup?.page) {
       const page = this.saver.page;
-      this.markLocalChange({ ...page, draft: '', quote: null, dailyItems: null }, 'command-settlement');
-      this.imageDraft.clear(submitted.imageIds ?? []);
+      this.markLocalChange({ ...page, ...cleanup.page }, 'command-settlement');
       await this.saver.enqueue(false, false, { draft: page.draft, agentId: page.agentId ?? null, quote: page.quote, dailyItems: page.dailyItems ?? null });
     }
     return true;

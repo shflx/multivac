@@ -355,6 +355,53 @@ for (const behavior of ['steer', 'followUp'] as const) test(`运行中 ${behavio
   }
 });
 
+const sentSteerItem = { id: 'old-item', title: '已发事项' };
+const newSteerItem = { id: 'new-item', title: '新增事项' };
+const editedSteerItem = { ...sentSteerItem, title: '修改后的事项' };
+
+for (const scenario of [
+  { name: '只改正文', draft: '接着问', remainingDraft: '接着问' },
+  { name: '追加贴图', images: ['old-image', 'new-image'], remainingImages: ['new-image'] },
+  { name: '追加事项引用', items: [sentSteerItem, newSteerItem], remainingItems: [newSteerItem] },
+  { name: '修改事项引用', items: [editedSteerItem], remainingItems: [editedSteerItem] },
+  { name: '不编辑', remainingDraft: '' },
+]) test(`steer 成功按发送快照清理草稿：在途${scenario.name}`, async () => {
+  const opening = deferred<AssistantCommandReceipt>();
+  const steer = deferred<AssistantCommandReceipt>();
+  const { controller, feeds, remote, sent } = harness({ send: command => command.streamingBehavior === 'steer' ? steer.promise : opening.promise });
+  await ready(controller);
+  controller.updateDraft('开始');
+  const running = controller.submitDraft();
+  try {
+    feeds[0]!.handlers.deliver({ cursor: '2', eventId: 'processing', assistantSessionId: 'session', commandId: 'command-1', occurredAt: '2026-10-18T00:00:00.000Z', type: 'assistant.run.processing', data: {} });
+    let images = ['old-image'];
+    controller.imageDraft = { ids: () => images, ready: true, clear: ids => { images = images.filter(id => !ids.includes(id)); }, restore: async () => {} };
+    controller.setDailyItems([sentSteerItem], '立即补充');
+    const steering = controller.steerDraft();
+    assert.deepEqual(sent[1]?.contextRefs, [{ kind: 'daily-items', itemIds: [sentSteerItem.id] }]);
+    assert.deepEqual(sent[1]?.imageIds, ['old-image']);
+    if (scenario.draft) controller.updateDraft(scenario.draft);
+    if (scenario.items) controller.setDailyItems(scenario.items);
+    if (scenario.images) {
+      images = scenario.images;
+      controller.imageDraftChanged();
+    }
+    steer.resolve(receipt('command-2', 'terminal', 'accepted'));
+    await steering;
+
+    const remainingDraft = scenario.remainingDraft ?? '';
+    const remainingItems = scenario.remainingItems ?? null;
+    const draft = controller.getState().page;
+    assert.deepEqual({ text: draft.draft, items: draft.dailyItems, images }, { text: remainingDraft, items: remainingItems, images: scenario.remainingImages ?? [] });
+    assert.equal(remote().draft, remainingDraft);
+    assert.deepEqual(remote().dailyItems, remainingItems);
+  } finally {
+    opening.resolve(receipt('command-1', 'terminal', 'succeeded'));
+    await running;
+    controller.dispose();
+  }
+});
+
 test('历史补回事项图片时替换本地回显，不覆盖另一次贴图', { timeout: 5_000 }, () => {
   const dailyItems = [{ id: 'issue', title: '任务截图' }];
   const row = (id: string, imageIds: string[]): AssistantSessionPageResponse['messages'][number] => ({

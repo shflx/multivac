@@ -162,7 +162,7 @@ export function pendingDraftRestoration(
 
 /** 判断草稿归属时读取的本地现场。 */
 export interface DraftContext {
-  /** 当前输入框的草稿版本；只随正文变化。 */
+  /** 当前输入框的草稿版本；草稿意图与命令清稿都会推进，滚动不会。 */
   draftVersion: number;
   page: Pick<AssistantPageState, 'draft' | 'agentId' | 'quote' | 'dailyItems'>;
   /** 书伴当前的阅读引用。 */
@@ -201,7 +201,26 @@ export function canRestoreUnsentDraft(pending: PendingCommand | null, owner: Com
   return page.draft === '' && (!page.agentId || page.agentId === pending.agentId) && page.quote === null && !page.dailyItems && context.readingQuote === null;
 }
 
-/** 命令成功结算时能否清稿：尚未清稿、没有版本冲突，且输入框仍是这次发送的内容。 */
-export function canClearSettledDraft(pending: PendingCommand, submitted: PendingCommand, context: DraftContext & { conflictBlocked: boolean }): boolean {
-  return !pending.cleared && !context.conflictBlocked && draftStillSent(submitted, pending.draftVersion, context);
+interface SettledDraftCleanup {
+  page: Pick<DraftContext['page'], 'draft' | 'quote' | 'dailyItems'> | null;
+  imageIds: readonly string[];
+}
+
+/** 成功结算时，直接 steer 按发送快照逐项清理；独立排队快照仍走整份草稿的版本检查。 */
+export function settledDraftCleanup(pending: PendingCommand, submitted: PendingCommand, context: DraftContext & { conflictBlocked: boolean }): SettledDraftCleanup | null {
+  if (pending.cleared || context.conflictBlocked) return null;
+  const imageIds = submitted.imageIds ?? [];
+  if (submitted.streamingBehavior !== 'steer' || submitted.clearOnSubmit) {
+    return draftStillSent(submitted, pending.draftVersion, context)
+      ? { page: { draft: '', quote: null, dailyItems: null }, imageIds }
+      : null;
+  }
+
+  const { page } = context;
+  const draft = page.draft === submitted.text ? '' : page.draft;
+  const quote = sameQuote(page.quote, submitted.quote) ? null : page.quote;
+  const remaining = (page.dailyItems ?? []).filter(item =>
+    !submitted.dailyItems?.some(sent => sent.id === item.id && sent.title === item.title));
+  const changed = draft !== page.draft || quote !== page.quote || remaining.length !== (page.dailyItems?.length ?? 0);
+  return { page: changed ? { draft, quote, dailyItems: remaining.length ? remaining : null } : null, imageIds };
 }
