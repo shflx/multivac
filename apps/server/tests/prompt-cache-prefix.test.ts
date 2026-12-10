@@ -141,12 +141,21 @@ test('Anthropic OAuth 路径保留身份块与原断点数量，非 Anthropic �
   assert.equal(oauthSystem[2]!.text, '<cwd>\n/tmp/a\n</cwd>\n\n角色指令');
   assert.equal(oauthSystem[2]!.cache_control, undefined);
 
-  // OpenAI Responses 路径：清理内部边界标记，不泄漏给上游
-  await runtime.completeSimple(openai, context, { apiKey: 'controlled', maxRetries: 0, fetch: captureFetch });
+  // OpenAI Responses 路径：清理内部边界标记，默认启用 24h 缓存保留，且尊重显式 cacheRetention
+  await runtime.completeSimple(openai, context, { apiKey: 'sk-test-placeholder', maxRetries: 0, fetch: captureFetch });
   const openaiBody = JSON.stringify(bodies[1]);
   assert.doesNotMatch(openaiBody, new RegExp(MULTIVAC_SYSTEM_DYNAMIC_BOUNDARY));
   assert.match(openaiBody, /公共系统前缀/);
   assert.match(openaiBody, /角色指令/);
+  assert.equal(bodies[1]!.prompt_cache_retention, '24h');
+
+  await runtime.completeSimple(openai, context, { apiKey: 'sk-test-placeholder', cacheRetention: 'none', maxRetries: 0, fetch: captureFetch });
+  assert.equal(bodies[2]!.prompt_cache_retention, undefined);
+
+  // Anthropic 路径保持默认 short（不自动升级为 1h 缓存写入）
+  await runtime.completeSimple(claude, context, { apiKey: 'offline-placeholder', maxRetries: 0, fetch: captureFetch });
+  const claudeSystem = bodies[3]!.system as Array<{ cache_control?: { ttl?: string } }>;
+  assert.equal(claudeSystem[0]?.cache_control?.ttl, undefined);
 });
 
 test('子智能体不同 writeScope 共享 system[0] 公共前缀，且 writeScope 仍保留在 system[1] 系统指令层', async t => {

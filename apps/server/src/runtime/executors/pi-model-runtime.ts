@@ -82,7 +82,12 @@ function protocolOptions<T extends StreamOptions>(api: string, options: T | unde
     }
     return replacement;
   };
-  return Object.assign({}, options, { onPayload });
+  // OpenAI Responses 24h 缓存保留无额外写入溢价，调用方未显式指定 cacheRetention 时默认启用 long；
+  // Anthropic 1h 缓存有写溢价，保持 SDK 默认 short。
+  const defaultRetention = RESPONSES_APIS.has(api) && options?.cacheRetention === undefined
+    ? { cacheRetention: 'long' as const }
+    : {};
+  return Object.assign({}, options, defaultRetention, { onPayload });
 }
 
 export async function createPiModelRuntime(options: CreateModelRuntimeOptions): Promise<ModelRuntime> {
