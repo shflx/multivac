@@ -40,10 +40,11 @@ export async function startScriptedModel() {
   const toolResults: string[][] = [];
   const requests: ScriptedModelRequest[] = [];
   let calls = 0;
+  let nextReply: { received: () => void; released: Promise<void> } | undefined;
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-    request.on('end', () => {
+    request.on('end', async () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
         model: string;
         reasoning_effort?: string;
@@ -81,6 +82,16 @@ export async function startScriptedModel() {
                 function: { name: call.name, arguments: JSON.stringify(call.arguments) },
               })),
             }), chunk({}, 'tool_calls')];
+      const pause = nextReply;
+      nextReply = undefined;
+      if (pause) {
+        const closed = Promise.withResolvers<void>();
+        response.once('close', closed.resolve);
+        pause.received();
+        await Promise.race([pause.released, closed.promise]);
+        response.off('close', closed.resolve);
+        if (response.destroyed) return;
+      }
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       for (const frame of [...thinking, ...frames]) response.write(`data: ${JSON.stringify(frame)}\n\n`);
       response.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: 'scripted', choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`);
@@ -91,13 +102,20 @@ export async function startScriptedModel() {
   return {
     endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     script: (...next: ScriptedStep[]) => { steps.push(...next); },
+    pauseNextReply() {
+      const received = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      nextReply = { received: received.resolve, released: released.promise };
+      return { received: received.promise, release: released.resolve };
+    },
     /** 最近一轮 prompt 中各次请求回传的工具结果，按请求顺序展开。 */
     takeToolResults: () => toolResults.splice(0).flat(),
     /** 取出目前收到的请求（声明的工具、系统提示词与 user 消息）。 */
     takeRequests: () => requests.splice(0),
     close: async () => {
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await closed;
     },
   };
 }

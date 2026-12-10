@@ -47,12 +47,16 @@ export function echoOccurrences(
   const daily = echo.contextRefs?.find(ref => ref.kind === 'daily-items');
   const note = echo.contextRefs?.find(ref => ref.kind === 'note');
   const text = echoView(echo.text).text;
+  const imageIds = echo.imageIds ?? [];
   return messages.filter((message) => message.role === 'user' &&
     message.streamCursor === undefined && message.text === text && message.attachments?.draftId === echo.attachmentDraftId &&
     JSON.stringify(message.dailyItems?.map(item => item.id)) === JSON.stringify(daily?.itemIds) &&
     (note?.kind !== 'note' || message.noteContext?.id === note.snapshotId) &&
     (reading?.kind === 'book' ? JSON.stringify(message.readingReference) === JSON.stringify(reading.reference)
-      : sameQuote(message.quote ?? null, echo.quote)) && JSON.stringify(message.imageIds ?? []) === JSON.stringify(echo.imageIds ?? [])).length;
+      : sameQuote(message.quote ?? null, echo.quote)) &&
+    // 服务端把事项图片追加在客户端贴图之后，回显只知道贴图这一段。
+    (daily || (message.imageIds?.length ?? 0) === imageIds.length) &&
+    imageIds.every((id, index) => message.imageIds?.[index] === id)).length;
 }
 
 /**

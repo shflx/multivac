@@ -7,6 +7,7 @@ import { AssistantApiError } from '../src/data/assistant-api.js';
 import type { SessionFeedHandlers } from '../src/features/events/event-router.js';
 import { AssistantSessionController, type SessionApi } from '../src/features/assistant/session-controller.js';
 import { SessionPersistence, type KeyValueStorage } from '../src/features/assistant/session-persistence.js';
+import { echoOccurrences, messagesWithEcho, type LocalEcho } from '../src/features/assistant/local-echo.js';
 import { deriveSessionView } from '../src/features/assistant/session-view.js';
 
 /** 会话控制器在 node 中运行：服务端、事件流、浏览器存储与计时器都替换为内存实现。 */
@@ -275,6 +276,39 @@ test('服务端明确拒绝：输入保留，说明拒绝原因，状态条显�
   assert.equal(state.pendingCommand, null);
   assert.equal(state.sendError, '当前模型不可用。');
   assert.equal(state.runFeedback.phase, 'failed');
+});
+
+test('事项图片能力拒绝保留正文、引用和已有贴图，发送只包含引用 ID', { timeout: 5_000 }, async () => {
+  const message = '当前模型不支持图片输入或能力未确定，请核对模型配置；图片未发送。';
+  const { controller, sent } = harness({ send: async () => { throw new AssistantApiError('INVALID_REQUEST', message, 400); } });
+  try {
+    await ready(controller);
+    let images = ['manual'];
+    controller.imageDraft = { ids: () => images, ready: true, clear: () => { images = []; }, restore: async ids => { images = [...ids]; } };
+    const dailyItems = [{ id: 'issue', title: '任务截图' }];
+    controller.setDailyItems(dailyItems, '核对截图');
+    await controller.submitDraft();
+    const state = controller.getState();
+    assert.equal(state.sendError, message);
+    assert.equal(state.page.draft, '核对截图');
+    assert.deepEqual(state.page.dailyItems, dailyItems);
+    assert.deepEqual(images, ['manual']);
+    assert.deepEqual(sent[0]?.contextRefs, [{ kind: 'daily-items', itemIds: ['issue'] }]);
+    assert.deepEqual(sent[0]?.imageIds, ['manual']);
+  } finally { controller.dispose(); }
+});
+
+test('历史补回事项图片时替换本地回显，不覆盖另一次贴图', { timeout: 5_000 }, () => {
+  const dailyItems = [{ id: 'issue', title: '任务截图' }];
+  const row = (id: string, imageIds: string[]): AssistantSessionPageResponse['messages'][number] => ({
+    id, runtimeEntryId: id, runtimeSessionId: 'pi', text: '核对截图', role: 'user', dailyItems, imageIds,
+    createdAt: '2026-10-18T00:00:00.000Z',
+  });
+  const content = { text: '核对截图', quote: null, dailyItems, imageIds: ['manual'], contextRefs: [{ kind: 'daily-items' as const, itemIds: ['issue'] }] };
+  const previous = row('previous', ['manual', 'old-daily']);
+  const echo: LocalEcho = { ...content, commandId: 'command-1', generation: 1, createdAt: previous.createdAt, baseline: echoOccurrences([previous], content) };
+  assert.equal(messagesWithEcho([previous, row('other', ['different', 'daily'])], echo).echoId, 'pending:command-1');
+  assert.equal(messagesWithEcho([previous, row('sent', ['manual', 'daily'])], echo).echoId, null);
 });
 
 test('事件按游标去重：快照已包含的事件被忽略，之后的按序应用', async () => {
