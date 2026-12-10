@@ -67,7 +67,7 @@ test('真实 Pi：任务执行会话按智能体选模型与推理等级，系�
 
     assert.equal(request.model, 'scripted-b');
     assert.equal(request.reasoningEffort, 'high');
-    const parts = ['## 本任务的执行约定', '### 执行智能体「代码审查」的指令\n先列出风险，再给结论。', '### 项目默认约束\n只改 docs 目录。', '### 工作目录的 AGENTS.md\n# 仓库约定\n提交前运行 npm test。'];
+    const parts = ['## 本任务的执行约定', '### 项目默认约束\n只改 docs 目录。', '### 工作目录的 AGENTS.md\n# 仓库约定\n提交前运行 npm test。', '### 执行智能体「代码审查」的指令\n先列出风险，再给结论。'];
     const positions = parts.map((part) => request.systemPrompt.indexOf(part));
     assert.ok(positions.every((position) => position >= 0), request.systemPrompt);
     assert.deepEqual([...positions].sort((a, b) => a - b), positions);

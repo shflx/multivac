@@ -61,7 +61,7 @@ test('受控 ResourceLoader 只提供内置的目录边界扩展，访问范围�
     const { extensions, errors } = empty.getExtensions();
     assert.deepEqual(errors, []);
     assert.deepEqual(extensions.map((extension) => extension.path), ['<inline:multivac-tool-boundary>']);
-    assert.deepEqual([...extensions[0]!.handlers.keys()], ['tool_call', 'context']);
+    assert.deepEqual([...extensions[0]!.handlers.keys()], ['tool_call', 'before_agent_start', 'context']);
     assert.equal(extensions[0]!.tools.size, 0);
     assert.equal(extensions[0]!.commands.size, 0);
 

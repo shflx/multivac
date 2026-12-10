@@ -19,12 +19,17 @@ import {
 } from '../../modules/internal-tools/internal-tool.js';
 import { createToolBoundaryExtension, type ToolBoundaryExtensionOptions } from './pi-tool-boundary.js';
 
+/** 共享系统前缀与动态系统尾部（<cwd>、智能体指令、子智能体范围）的分界标记；由协议适配层按需拆块或清理。 */
+export const MULTIVAC_SYSTEM_DYNAMIC_BOUNDARY = '<!-- multivac:dynamic-boundary -->';
+
 export interface ControlledResourceLoaderInput {
   skills?: PiSkills;
   readingOnly?: boolean | undefined;
   taskIsolation?: boolean | undefined;
   settingsManager: SettingsManager;
   systemPrompt: string;
+  /** 置于共享系统前缀与 <cwd> 之后的动态系统后缀（如任务智能体专属指令）。 */
+  dynamicSystemPrompt?: string | undefined;
   /** 在 Pi 请求前合并本轮冻结指令，避免 SDK 重建基础提示时覆盖内存设置。 */
   getTurnInstructions?: () => string | undefined;
   beforeCompact?: (event: SessionBeforeCompactEvent) => void;
@@ -93,12 +98,69 @@ class ControlledResourceLoader implements ResourceLoader {
     if (input.beforeCompact) {
       boundary.handlers.set('session_before_compact', [async event => input.beforeCompact?.(event as SessionBeforeCompactEvent)]);
     }
-    if (input.getTurnInstructions) {
+    const subagentScopeNote = input.toolBoundary.subagent
+      ? `本次方式：${input.toolBoundary.subagent.mode}；文件写入范围：${JSON.stringify(input.toolBoundary.subagent.writeScope)}。文件工具逐次核对真实路径与父级当前范围；执行方式的 bash 与父级同规则，不受 writeScope 路径强制限制，执行独占不提供沙箱。执行验证后本地提交只列出委派相关文件，先核对差异，不使用 git add -A，不推送；无改动不提交；结果未知由父级只读对账。`
+      : undefined;
+
+    if (!input.readingOnly) {
+      // 在每轮发送前动态拼装：Skills 按当前会话实时生成并前移至 <cwd> 之前，
+      // <cwd>、子智能体写入范围、任务/本轮智能体专属指令统一留在动态边界之后。
+      const assembleSystemPrompt = (async (event: {
+        systemPrompt: string;
+        systemPromptOptions?: { appendSystemPrompt?: string };
+      }) => {
+        if (input.skills) {
+          const skillsPrompt = input.skills.prompt();
+          if (skillsPrompt && event.systemPromptOptions) {
+            const current = event.systemPromptOptions.appendSystemPrompt ?? '';
+            event.systemPromptOptions.appendSystemPrompt = current ? `${current}\n\n${skillsPrompt}` : skillsPrompt;
+          }
+        }
+        let prompt = event.systemPrompt;
+        if (input.skills && !event.systemPromptOptions) {
+          const skillsPrompt = input.skills.prompt();
+          if (skillsPrompt) {
+            const cwdIndex = prompt.indexOf('\n\n<cwd>\n');
+            prompt = cwdIndex >= 0
+              ? `${prompt.slice(0, cwdIndex)}\n\n${skillsPrompt}${prompt.slice(cwdIndex)}`
+              : `${prompt}\n\n${skillsPrompt}`;
+          }
+        }
+        if (!prompt.includes(MULTIVAC_SYSTEM_DYNAMIC_BOUNDARY)) {
+          const cwdIndex = prompt.indexOf('\n\n<cwd>\n');
+          if (cwdIndex >= 0) {
+            prompt = `${prompt.slice(0, cwdIndex)}\n\n${MULTIVAC_SYSTEM_DYNAMIC_BOUNDARY}${prompt.slice(cwdIndex)}`;
+          }
+        }
+        const dynamicTail = [
+          subagentScopeNote,
+          input.dynamicSystemPrompt?.trim(),
+          input.getTurnInstructions?.()?.trim(),
+        ].filter((part): part is string => Boolean(part));
+        if (dynamicTail.length > 0) {
+          if (!prompt.includes(MULTIVAC_SYSTEM_DYNAMIC_BOUNDARY)) {
+            prompt = `${prompt}\n\n${MULTIVAC_SYSTEM_DYNAMIC_BOUNDARY}`;
+          }
+          for (const section of dynamicTail) {
+            const suffix = `\n\n${section}`;
+            if (!prompt.endsWith(suffix)) {
+              prompt = `${prompt}${suffix}`;
+            }
+          }
+        }
+        return { systemPrompt: prompt };
+      }) as (...args: unknown[]) => Promise<unknown>;
+      boundary.handlers.set('before_agent_start', [...(boundary.handlers.get('before_agent_start') ?? []), assembleSystemPrompt]);
+    } else if (input.getTurnInstructions || input.dynamicSystemPrompt) {
       const appendTurnInstructions = (async (event: { systemPrompt: string }) => {
-        const instructions = input.getTurnInstructions?.();
-        if (!instructions) return;
-        const suffix = `\n\n${instructions}`;
-        return { systemPrompt: event.systemPrompt.endsWith(suffix) ? event.systemPrompt : `${event.systemPrompt}${suffix}` };
+        const parts = [input.dynamicSystemPrompt?.trim(), input.getTurnInstructions?.()?.trim()].filter((part): part is string => Boolean(part));
+        if (!parts.length) return;
+        let prompt = event.systemPrompt;
+        for (const section of parts) {
+          const suffix = `\n\n${section}`;
+          if (!prompt.endsWith(suffix)) prompt = `${prompt}${suffix}`;
+        }
+        return { systemPrompt: prompt };
       }) as (...args: unknown[]) => Promise<unknown>;
       boundary.handlers.set('before_agent_start', [...(boundary.handlers.get('before_agent_start') ?? []), appendTurnInstructions]);
     }
@@ -126,19 +188,16 @@ class ControlledResourceLoader implements ResourceLoader {
         return { messages: event.messages.filter((message, index) => !isReadingContext(message) || index === latest) };
       }) as (...args: unknown[]) => Promise<unknown>]);
     }
-    if (input.skills && !input.readingOnly) {
-      boundary.handlers.set('before_agent_start', [...(boundary.handlers.get('before_agent_start') ?? []), (async (event: { systemPrompt: string }) => ({ systemPrompt: event.systemPrompt + '\n\n' + input.skills!.prompt() })) as (...args: unknown[]) => Promise<unknown>]);
-    }
     this.extensions = {
       extensions: [boundary],
       errors: [],
       runtime: createExtensionRuntime(),
     };
     // 内部工具说明由实际注入的工具生成，与目录边界说明放在一起，只列出本会话实际提供的工具。
+    // 子智能体的静态约束留在公共前缀，动态的 mode 与 writeScope 置于动态系统尾部（仍属系统指令层）。
     this.appendSystemPrompt = [
       ...(input.toolBoundary.subagent ? [
         '你是深度 1 的独立子智能体，只处理本次自包含委派。不继承父级完整对话，不再次委派。只使用实际注入的工具。禁止 MCP、Skill、人工授权、Inbox、外发、成果登记和推送。遇到缺少资料或权限时将阻碍写入结论，由父级处理。',
-        `本次方式：${input.toolBoundary.subagent.mode}；文件写入范围：${JSON.stringify(input.toolBoundary.subagent.writeScope)}。文件工具逐次核对真实路径与父级当前范围；执行方式的 bash 与父级同规则，不受 writeScope 路径强制限制，执行独占不提供沙箱。执行验证后本地提交只列出委派相关文件，先核对差异，不使用 git add -A，不推送；无改动不提交；结果未知由父级只读对账。`,
       ] : []),
       ...(input.toolBoundary.subagent ? [] : input.readingOnly ? ['本会话只处理阅读数据，仅可使用实际列出的相邻页只读工具，没有文件或命令工具，不具备工作目录的读取和写入能力。'] : renderAuthorizedContext(input.authorizedContext, input.taskIsolation ?? false)),
       ...(input.internalTools?.length ? [renderInternalToolsPrompt(input.internalTools)] : []),

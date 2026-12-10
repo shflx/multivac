@@ -8,7 +8,7 @@ import { AgentService } from '../src/application/agent-service.js';
 import { AssistantEventStream } from '../src/application/assistant-event-stream.js';
 import { TaskExecutionService } from '../src/application/task-execution-service.js';
 import { TaskService } from '../src/application/task-service.js';
-import { readWorkingDirectoryAgentsFile, renderTaskConventions, TASK_AGENTS_FILE_MAX_BYTES } from '../src/application/task-agent-runtime.js';
+import { readWorkingDirectoryAgentsFile, renderTaskConventions, splitTaskConventions, TASK_AGENTS_FILE_MAX_BYTES } from '../src/application/task-agent-runtime.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 
 /** 一个可用模型（model-a，支持 high）与一个不可用模型（model-off）的配置快照。 */
@@ -117,21 +117,35 @@ test('启动前核对智能体模型，运行记录保存选定的智能体，�
   }
 });
 
-test('执行约定按智能体指令、项目默认约束、AGENTS.md 的顺序并列，空的部分省略', async () => {
+test('执行约定按项目默认约束、AGENTS.md、智能体指令的顺序并列，空的部分省略且可拆分共享与动态段', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-conventions-'));
   try {
     assert.equal(renderTaskConventions({ agentName: '通用执行', instructions: '  ', projectConstraints: '', agentsFile: null }), '');
+    assert.deepEqual(splitTaskConventions({ agentName: '通用执行', instructions: '  ', projectConstraints: '', agentsFile: null }), { shared: '', dynamic: '' });
 
     await writeFile(join(root, 'AGENTS.md'), '# 仓库约定\n提交前运行测试。\n');
-    const text = renderTaskConventions({
+    const conventionsInput = {
       agentName: '代码审查', instructions: '先列风险。', projectConstraints: '只改 docs 目录。',
       agentsFile: readWorkingDirectoryAgentsFile(root),
-    });
-    const order = ['## 本任务的执行约定', '### 执行智能体「代码审查」的指令\n先列风险。', '### 项目默认约束\n只改 docs 目录。', '### 工作目录的 AGENTS.md\n# 仓库约定\n提交前运行测试。'];
+    };
+    const text = renderTaskConventions(conventionsInput);
+    const order = ['## 本任务的执行约定', '### 项目默认约束\n只改 docs 目录。', '### 工作目录的 AGENTS.md\n# 仓库约定\n提交前运行测试。', '### 执行智能体「代码审查」的指令\n先列风险。'];
     const positions = order.map((part) => text.indexOf(part));
     assert.ok(positions.every((position) => position >= 0), text);
     assert.deepEqual([...positions].sort((a, b) => a - b), positions);
     assert.match(text, /不扩大工具、目录与授权边界/);
+
+    const split = splitTaskConventions(conventionsInput);
+    assert.match(split.shared, /### 项目默认约束/);
+    assert.match(split.shared, /### 工作目录的 AGENTS\.md/);
+    assert.doesNotMatch(split.shared, /执行智能体「/);
+    assert.equal(split.dynamic, '### 执行智能体「代码审查」的指令\n先列风险。');
+
+    const onlyAgent = splitTaskConventions({ agentName: '代码审查', instructions: '先列风险。', projectConstraints: '', agentsFile: null });
+    assert.equal(onlyAgent.shared, '');
+    assert.match(onlyAgent.dynamic, /## 本任务的执行约定/);
+    assert.match(onlyAgent.dynamic, /不扩大工具、目录与授权边界/);
+    assert.match(onlyAgent.dynamic, /### 执行智能体「代码审查」的指令\n先列风险。/);
 
     const onlyProject = renderTaskConventions({ agentName: '通用执行', instructions: '', projectConstraints: '只读。', agentsFile: null });
     assert.doesNotMatch(onlyProject, /执行智能体|AGENTS\.md/);

@@ -37,23 +37,48 @@ export function readWorkingDirectoryAgentsFile(directory: string): TaskConventio
   }
 }
 
+const CONVENTIONS_HEADING = '## 本任务的执行约定';
+const CONVENTIONS_NOTE = '以下各部分同时适用、互不覆盖，只约定做法，不扩大工具、目录与授权边界；与系统规则冲突时以系统规则为准。';
+
+export interface SplitTaskConventions {
+  /** 同项目可跨智能体复用的共享约定（项目默认约束、项目资料、工作目录 AGENTS.md）。 */
+  shared: string;
+  /** 智能体专属指令，置于共享前缀与 <cwd> 之后，避免打断公共前缀匹配。 */
+  dynamic: string;
+}
+
 /**
- * 任务执行会话的执行约定：智能体指令、项目默认约束、项目资料、工作目录 AGENTS.md 依次并列，互不覆盖。
- * 空的部分省略；全部为空时返回空字符串。
+ * 将执行约定拆分为“项目共享段”与“智能体专属段”，同时保留“各项约定并列适用、互不覆盖”的语义：
+ * - 两者都有时：标题与并列说明随共享段前置，专属指令紧跟动态系统尾部；
+ * - 仅有专属指令时：标题与并列说明随专属指令输出，不留空节；
+ * - 全部为空时返回双空字符串。
  */
-export function renderTaskConventions(input: TaskConventions): string {
-  const sections = [
-    input.instructions.trim() && `### 执行智能体「${input.agentName}」的指令\n${input.instructions.trim()}`,
+export function splitTaskConventions(input: TaskConventions): SplitTaskConventions {
+  const sharedSections = [
     input.projectConstraints.trim() && `### 项目默认约束\n${input.projectConstraints.trim()}`,
     input.projectResources?.trim(),
     input.agentsFile && `### 工作目录的 AGENTS.md\n${input.agentsFile.content}${input.agentsFile.truncated ? `\n\n（文件超过 ${TASK_AGENTS_FILE_MAX_BYTES / 1024} KB，以上为开头部分；需要时可直接读取原文件。）` : ''}`,
   ].filter(Boolean);
-  if (!sections.length) return '';
-  return [
-    '## 本任务的执行约定',
-    '以下各部分同时适用、互不覆盖，只约定做法，不扩大工具、目录与授权边界；与系统规则冲突时以系统规则为准。',
-    ...sections,
-  ].join('\n\n');
+  const agentSection = input.instructions.trim()
+    ? `### 执行智能体「${input.agentName}」的指令\n${input.instructions.trim()}`
+    : '';
+  if (!sharedSections.length && !agentSection) return { shared: '', dynamic: '' };
+  if (!sharedSections.length) {
+    return { shared: '', dynamic: [CONVENTIONS_HEADING, CONVENTIONS_NOTE, agentSection].join('\n\n') };
+  }
+  return {
+    shared: [CONVENTIONS_HEADING, CONVENTIONS_NOTE, ...sharedSections].join('\n\n'),
+    dynamic: agentSection,
+  };
+}
+
+/**
+ * 任务执行会话的执行约定：项目默认约束、项目资料、工作目录 AGENTS.md、智能体指令依次并列，互不覆盖。
+ * 共享内容前置，智能体专属指令后置；空的部分省略，全部为空时返回空字符串。
+ */
+export function renderTaskConventions(input: TaskConventions): string {
+  const { shared, dynamic } = splitTaskConventions(input);
+  return [shared, dynamic].filter(Boolean).join('\n\n');
 }
 
 /** 执行会话的模型：智能体跟随全局默认时返回 null；引用的模型不可用时抛错，不回退到其他模型。 */
@@ -71,16 +96,21 @@ export async function resolveTaskAgentModel(
   }
 }
 
-/** 任务执行会话的运行配置：系统提示追加执行约定；新建 Pi 会话时按智能体选模型，跟随默认时沿用新会话默认模型。 */
+/** 任务执行会话的运行配置：共享约定前置到 systemPrompt，智能体专属指令后置到 dynamicSystemPrompt。 */
 export function taskAgentRuntimeConfig(input: {
   base: CoordinatorRuntimeConfig;
   settings: ModelSettingsService;
   agent: Agent;
-  conventions: string;
+  conventions: string | SplitTaskConventions;
 }): { runtimeConfig: CoordinatorRuntimeConfig; resolveNewSessionRuntimeConfig: () => Promise<CoordinatorRuntimeConfig> } {
-  const runtimeConfig = input.conventions
-    ? { ...input.base, systemPrompt: `${input.base.systemPrompt}\n\n${input.conventions}` }
-    : input.base;
+  const { shared, dynamic } = typeof input.conventions === 'string'
+    ? { shared: input.conventions, dynamic: '' }
+    : input.conventions;
+  const runtimeConfig: CoordinatorRuntimeConfig = {
+    ...input.base,
+    ...(shared ? { systemPrompt: `${input.base.systemPrompt}\n\n${shared}` } : {}),
+    ...(dynamic ? { dynamicSystemPrompt: input.base.dynamicSystemPrompt ? `${input.base.dynamicSystemPrompt}\n\n${dynamic}` : dynamic } : {}),
+  };
   const followDefault = createNewSessionRuntimeConfigResolver(input.settings, runtimeConfig);
   return {
     runtimeConfig,

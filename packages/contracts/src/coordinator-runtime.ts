@@ -154,6 +154,8 @@ export interface CoordinatorRuntimeConfig {
   /** 分析本使用独立的只读工具清单。 */
   analysisOnly?: boolean;
   systemPrompt: string;
+  /** 置于共享系统前缀与 <cwd> 之后的动态系统后缀（如任务智能体专属指令），便于跨智能体复用公共前缀。 */
+  dynamicSystemPrompt?: string;
   authorizedContext: CoordinatorAuthorizedContext[];
   model: CoordinatorModelConfig;
   retry: CoordinatorRetryConfig;

@@ -670,6 +670,7 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
         getTurnInstructions: () => turnInstructions,
         ...(prefix ? { beforeCompact: prefix.beforeCompact } : {}),
         systemPrompt: input.config.systemPrompt,
+        ...(input.config.dynamicSystemPrompt ? { dynamicSystemPrompt: input.config.dynamicSystemPrompt } : {}),
         authorizedContext: input.config.authorizedContext,
         retry: input.config.retry,
         compaction: input.config.compaction,

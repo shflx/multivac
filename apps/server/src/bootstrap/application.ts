@@ -126,7 +126,7 @@ import { DailySessionLifecycle } from '../application/daily-session-lifecycle.js
 import { DailyImageService } from '../modules/daily/daily-images.js';
 import { createNewSessionRuntimeConfigResolver } from '../application/new-session-runtime-config.js';
 import { AgentService, AgentServiceError } from '../application/agent-service.js';
-import { readWorkingDirectoryAgentsFile, renderTaskConventions, taskAgentRuntimeConfig } from '../application/task-agent-runtime.js';
+import { readWorkingDirectoryAgentsFile, splitTaskConventions, taskAgentRuntimeConfig } from '../application/task-agent-runtime.js';
 import { AssistantEventStream } from '../application/assistant-event-stream.js';
 import { WorkbenchEvents } from '../application/workbench-events.js';
 import type { AssistantTurnCommandService } from '../application/assistant-turn-command-service.js';
@@ -872,7 +872,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const projectId = run.projectId ?? task.projectId;
     return taskAgentRuntimeConfig({
       base: workConfig, settings: modelSettingsService, agent,
-      conventions: renderTaskConventions({
+      conventions: splitTaskConventions({
         agentName: agent.name, instructions: agent.instructions,
         projectConstraints: projectId ? projectService.getProject(projectId).defaultConstraints : '',
         projectResources: projectId ? projectResources.context(projectId) : '',
@@ -1272,10 +1272,12 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       modelSettingsService.assertReadVersion(version);
       const parent = store.sessions.get(record.run.parentSessionId)!;
       const projectId = store.workspaces.get(parent.workspaceId)?.project?.projectId;
-      const instructions = renderTaskConventions({ agentName: agent.name, instructions: agent.instructions,
+      const conventions = splitTaskConventions({ agentName: agent.name, instructions: agent.instructions,
         projectConstraints: projectId ? projectService.getProject(projectId).defaultConstraints : '', projectResources: '',
         agentsFile: readWorkingDirectoryAgentsFile(record.workingDirectory.path) });
-      return { execution: { executor, model, instructions }, config: { ...workConfig, authorizedContext: [], model,
+      return { execution: { executor, model, instructions: conventions.dynamic }, config: { ...workConfig,
+        systemPrompt: conventions.shared ? `${workConfig.systemPrompt}\n\n${conventions.shared}` : workConfig.systemPrompt,
+        authorizedContext: [], model,
         subagent: { mode: record.run.mode, writeScope: record.run.writeScope } } };
     },
     runtime: record => subagentRuntimes.acquire(record),
