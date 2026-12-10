@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import sharp from 'sharp';
 import type { DailyDraft } from '@multivac/contracts';
 import { ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, workspaceRail } from './test-state.js';
 
@@ -18,12 +17,8 @@ test('项目工作会话可以从 + 和 # 引用多个开发事项，刷新后�
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, workspaceId, title: '事项引用工作会话' } })).status()).toBe(201);
   const work = `${fakeApiRoot}/api/sessions/${sessionId}`;
   const item: DailyDraft = { kind: 'bug', title: '修复搜索框焦点', projectId, date: '2026-05-01', time: null, deadline: null, important: true, source: { label: '原话', quote: '搜索时焦点不要跳走。' } };
-  const png = await sharp({ create: { width: 24, height: 16, channels: 3, background: '#f97316' } }).png().toBuffer();
-  const uploaded = await request.post(`${fakeApiRoot}/api/daily/images`, { data: { name: '焦点截图.png', data: png.toString('base64') } });
-  expect(uploaded.ok()).toBe(true);
-  const dailyImage = await uploaded.json();
   const daily = (data: unknown) => request.post(`${fakeApiRoot}/api/daily`, { data });
-  const create = await daily({ commandId: crypto.randomUUID(), kind: 'create', items: [{ ...item, images: [dailyImage] },
+  const create = await daily({ commandId: crypto.randomUUID(), kind: 'create', items: [item,
     { ...item, title: '完善窄屏标签' }, { ...item, title: '其他项目不应显示', projectId: 'another' },
     { ...item, title: '普通事项不应显示', kind: 'item' }, { ...item, title: '已完成不应显示' },
   ] });
@@ -99,22 +94,13 @@ test('项目工作会话可以从 + 和 # 引用多个开发事项，刷新后�
   const sent = panel.locator('.chat-row.user').getByRole('group', { name: '引用的开发事项' });
   await expect(sent.getByText('修复搜索框焦点')).toBeVisible();
   await expect(sent.getByText('完善窄屏标签')).toBeVisible();
-  await expect(panel.locator('.chat-row.assistant').last()).toContainText('修复搜索框焦点；完善窄屏标签（收到 1 张图片）');
-  const historyImage = panel.locator('.chat-row.user .message-image img');
-  await expect(historyImage).toHaveCount(1);
-  const src = await historyImage.getAttribute('src');
-  expect(src).toMatch(new RegExp(`/api/sessions/${sessionId}/images/[a-f0-9]{64}/content`));
-  const content = await request.get(`${fakeApiRoot}${src}`);
-  expect(content.ok()).toBe(true);
-  expect(await content.body()).toEqual(png);
+  await expect(panel.locator('.chat-row.assistant').last()).toContainText('修复搜索框焦点；完善窄屏标签');
   await expect(tags).toBeHidden();
   await page.reload();
   await expect(page.locator('.assistant-composer:visible').first()).toBeVisible();
   await openWork();
   await expect(sent.getByText('完善窄屏标签')).toBeVisible();
   await expect(sent.getByText('修复搜索框焦点')).toBeVisible();
-  await expect(historyImage).toHaveAttribute('src', src!);
-  await expect.poll(() => historyImage.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(24);
   const original = (await (await request.get(`${fakeApiRoot}/api/daily?view=bugs`)).json()).items.find((entry: { id: string }) => entry.id === items[0].id);
   expect(original).toEqual(items[0]);
 

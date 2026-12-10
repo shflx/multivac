@@ -175,7 +175,6 @@ export interface CoordinatorSelectionSnapshot {
  */
 export interface CoordinatorTurnPreparation {
   model: CoordinatorModelConfig;
-  supportsImageInput: boolean;
   activate(): void;
   restore(): void;
 }

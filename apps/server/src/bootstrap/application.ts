@@ -697,7 +697,6 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const baseRuntimeConfig = runtimeConfig(environment);
   const selectionRepository = store.selections;
   const noteImages = new NoteImagesService(store.noteImages, notesService);
-  const dailyImages = new DailyImageService(store.daily, join(paths.dataDir, 'daily-images'));
   const images = new ImageService(store.images, join(paths.dataDir, 'images'), (id) => { store.noteCodec.assertSession(id); if (id !== GLOBAL_ASSISTANT_SESSION_ID) workspaceSessionService.resolve(id); }, protectedFiles);
   // 附件服务在下方装配，运行时只在启动完成后使用。
   const attachmentAccess = {
@@ -706,7 +705,6 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     projectMessageAttachments: (...args: Parameters<TaskAttachmentService['projectMessageAttachments']>) => taskAttachments.projectMessageAttachments(...args),
   };
   const runtimeDependencies: AssistantSessionRuntimeDependencies = {
-    dailyImages,
     attachments: attachmentAccess,
     images,
     stopExecution: async (id, commandId) => { await subagents.stopParent(id, commandId); await managedProcesses.bash.stopExecution(id, commandId); },
@@ -784,10 +782,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       paths.modelSelectionRecoveryDir,
     ),
     // 工作区侧栏把当前焦点会话作为上下文交给全局 Multivac；解析时才用到下方的会话集合。
-    resolveContext: async (refs) => {
-      const context = await resolveCoordinatorContext(refs);
-      return context ? { context } : undefined;
-    },
+    resolveContext: (refs) => resolveCoordinatorContext(refs),
     resolveQuoteSource: (sessionId) => resolveQuoteSource(sessionId),
     resolveFileQuote: (quote) => sessionFiles.validateQuote(quote),
     internalTools,
@@ -1684,7 +1679,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     reading: readingService,
     daily: store.daily,
     dailySessions,
-    dailyImages,
+    dailyImages: new DailyImageService(store.daily, join(paths.dataDir, 'daily-images')),
     dailyPreview: new DailyPreview(async (instructions, text, signal, images) => {
       if (!harness.completeText) throw new Error('没有可用的模型执行器。');
       const { model } = await createNewSessionRuntimeConfigResolver(modelSettingsService, baseRuntimeConfig)();

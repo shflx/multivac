@@ -1,9 +1,8 @@
 import { SessionContextManagementService } from './session-context-management-service.js';
 import type { ContextCompactionRepository } from '../modules/sessions/context-compaction.js';
 import type { ImageService } from './image-service.js';
-import type { DailyImageService } from '../modules/daily/daily-images.js';
 import type {
-  CoordinatorModelConfig, CoordinatorRuntimeConfig, CoordinatorSkill, WorkingDirectory,
+  AssistantContextRef, CoordinatorModelConfig, CoordinatorRuntimeConfig, CoordinatorSessionContext, CoordinatorSkill, WorkingDirectory,
 } from '@multivac/contracts';
 import type {
   CoordinatorAdapter,
@@ -36,7 +35,6 @@ export interface AssistantSessionRuntimeDependencies {
   contextCompactions?: ContextCompactionRepository;
   stopExecution?: (sessionId: string, executionId: string) => Promise<void>;
   images?: ImageService;
-  dailyImages?: DailyImageService;
   attachments?: Pick<import('./task-attachment-service.js').TaskAttachmentService, 'messageDraft' | 'sendMessageDraft' | 'projectMessageAttachments'>;
   onModelSelectionChanged?: (sessionId: string) => void;
   adapter: CoordinatorAdapter;
@@ -72,7 +70,7 @@ export interface AssistantSessionRuntimeOptions {
   sessionDir?: string;
   modelSelectionRecoveryRepository?: ModelSelectionRecoveryRepository;
   /** 解析发送时附带的上下文引用；未提供时该会话不接受上下文引用。 */
-  resolveContext?: AssistantTurnCommandServiceOptions['resolveContext'];
+  resolveContext?: (refs: readonly AssistantContextRef[]) => Promise<CoordinatorSessionContext | undefined>;
   /** 读取跨会话引用的来源会话；未提供时该会话只接受同会话引用。 */
   resolveQuoteSource?: (sessionId: string) => Promise<QuoteSourceSession>;
   resolveMcpQuote?: (quote: import('@multivac/contracts').AssistantMcpQuote) => import('@multivac/contracts').CoordinatorMcpQuote;
@@ -209,7 +207,6 @@ export class AssistantSessionRuntime implements SessionRuntime {
       withSelectionForSend: (dispatch) => this.selection.withSelectionForSend(() => { options.beforeSend?.(); return dispatch(); }),
       ...(options.prepareText ? { prepareText: options.prepareText } : {}),
       ...(options.resolveContext ? { resolveContext: options.resolveContext } : {}),
-      ...(dependencies.dailyImages ? { dailyImages: dependencies.dailyImages } : {}),
       ...(options.resolveQuoteSource ? { resolveQuoteSource: options.resolveQuoteSource } : {}),
       ...(options.resolveInitialContext ? { resolveInitialContext: options.resolveInitialContext } : {}),
       ...(options.takeServerNotice ? { takeServerNotice: options.takeServerNotice } : {}),

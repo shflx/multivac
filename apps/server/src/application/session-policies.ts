@@ -54,7 +54,7 @@ export function noteSessionPolicy(input: {
     resolveContext: async (refs: readonly AssistantContextRef[]) => {
       const ref = refs[0];
       if (ref?.kind !== 'note') rejected('笔记助手需要正文快照。');
-      return { context: await asSendRejection(() => input.context(input.sessionId, ref.snapshotId)) };
+      return asSendRejection(() => input.context(input.sessionId, ref.snapshotId));
     },
   };
 }
@@ -75,7 +75,7 @@ export function readingSessionPolicy(input: {
     },
     resolveContext: async (refs: readonly AssistantContextRef[]) => {
       if (refs[0]?.kind !== 'book') rejected('书伴需要原文引用。');
-      return { context: await asSendRejection(() => input.contextForRefs(input.sessionId, refs)) };
+      return asSendRejection(() => input.contextForRefs(input.sessionId, refs));
     },
   };
 }
@@ -129,19 +129,15 @@ export function workSessionPolicy(input: {
       if (rest.length || !checkSchema(DailyReferenceIdsSchema, ref.itemIds)) rejected(`每条消息可引用 1 至 ${DAILY_REFERENCE_LIMIT} 个不同的开发事项。`);
       const projectId = input.currentProjectId();
       if (!projectId) rejected('只有归属于项目的工作会话可以引用开发事项。');
-      const items = ref.itemIds.map(id => {
+      return { kind: 'daily-items', items: ref.itemIds.map(id => {
         const item = input.getDailyItem(id);
         if (!item) rejected('引用的事项已不存在，消息未发送。');
         if (item.projectId !== projectId) rejected('只能引用当前项目的开发事项，消息未发送。');
         if (item.kind !== 'bug') rejected(`「${item.title}」不是开发事项，消息未发送。`);
         if (item.completedAt !== null) rejected(`「${item.title}」已完成，消息未发送。`);
-        return item;
-      });
-      return {
-        context: { kind: 'daily-items', items: items.map(({ id, title, date, time, deadline, important, taskId, source }) =>
-          ({ id, title, date, time, deadline, important, taskId, quote: source ? truncateUtf8(source.quote, 2048) : null })) },
-        dailyImageIds: items.flatMap(item => item.images?.map(image => image.id) ?? []),
-      };
+        const { title, date, time, deadline, important, taskId, source } = item;
+        return { id, title, date, time, deadline, important, taskId, quote: source ? truncateUtf8(source.quote, 2048) : null };
+      }) };
     },
   };
 }
