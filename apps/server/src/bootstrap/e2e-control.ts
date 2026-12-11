@@ -81,6 +81,7 @@ export function createE2eControls(parts: E2eControlParts) {
       parts.workspaceSessions.resetForTest();
       await parts.terminals?.resetForTest();
       parts.store.terminals.deleteAllForTest();
+      parts.store.coordinatorProject.resetForTest();
       parts.projects.resetForTest();
       parts.workingDirectories.clearSessionsForTest();
       parts.tempDirectoryCleaner.resetForTest();

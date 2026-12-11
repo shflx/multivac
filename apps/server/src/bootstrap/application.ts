@@ -128,6 +128,7 @@ import { createNewSessionRuntimeConfigResolver } from '../application/new-sessio
 import { AgentService, AgentServiceError } from '../application/agent-service.js';
 import { readWorkingDirectoryAgentsFile, splitTaskConventions, taskAgentRuntimeConfig } from '../application/task-agent-runtime.js';
 import { AssistantEventStream } from '../application/assistant-event-stream.js';
+import { CoordinatorProjectService } from '../application/coordinator-project-service.js';
 import { WorkbenchEvents } from '../application/workbench-events.js';
 import type { AssistantTurnCommandService } from '../application/assistant-turn-command-service.js';
 import { SessionRuntimeRegistry } from '../application/session-runtimes.js';
@@ -662,11 +663,18 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     ],
   });
   proposals.reconcileOnStartup();
+  const coordinatorProject: CoordinatorProjectService = new CoordinatorProjectService({
+    repository: store.coordinatorProject, projects: store.projects,
+    withSessionLock: operation => coordinator.withOperationLock(operation),
+    isRunning: () => coordinator.isRunning(),
+    changed: () => workbenchEvents.publish({ type: 'coordinator-project.changed' }),
+  });
   const internalTools = new InternalToolService({
     tools: [...MULTIVAC_INTERNAL_TOOLS, ...webTools, ...(exampleProposals ? [exampleProposeRenameSessionTool] : [])],
     services: {
       ...internalToolServices,
       daily: store.daily,
+      taskProjectDefault: coordinatorProject,
       // 与新建智能体提议一样，调用时才取用稍后创建的服务。
       agents: {
         list: () => agents.list(),
@@ -791,6 +799,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     resolveQuoteSource: (sessionId) => resolveQuoteSource(sessionId),
     resolveFileQuote: (quote) => sessionFiles.validateQuote(quote),
     internalTools,
+    readAssociatedProject: () => coordinatorProject.associatedProject(),
     // 提议的处理结果在全局 Multivac 下一轮开始时以服务端通知告诉模型（不来自用户输入或工具返回）。
     takeServerNotice: () => proposals.takeNotice(GLOBAL_ASSISTANT_SESSION_ID),
   });
@@ -1018,6 +1027,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     workPaths,
     dataDir: paths.dataDir,
     events: workbenchEvents,
+    onProjectChoicesChanged: () => workbenchEvents.publish({ type: 'coordinator-project.changed' }),
   });
   // Codex 会话由 Multivac 管理的 app-server 创建，终端里的 Codex 按会话 ID 以 --remote 接入。
   const terminals = new TerminalService(store.terminals, id => projectService.getProject(id), workbenchEvents, nativeTerminalProcess, nativeCodexThreads(),
@@ -1713,6 +1723,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     modelAccessService,
     selectionService,
     contextService: coordinator.context,
+    coordinatorProject,
     workspaceSessionService,
     projectService,
     resolveSession,

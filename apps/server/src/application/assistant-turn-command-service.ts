@@ -88,6 +88,8 @@ export interface AssistantTurnCommandServiceOptions {
    * 时随 prompt 附带一次，之后的发送不再重复。
    */
   resolveInitialContext?: () => CoordinatorParentSessionContext | undefined;
+  /** 新一轮派发前读取全局关联；运行期间不可更改，追加消息沿用本轮上下文。 */
+  readAssociatedProject?: () => import('@multivac/contracts').CoordinatorAssociatedProject;
   /**
    * 取出本会话待告诉模型的服务端通知（提议的处理结果），取出即记为已告诉。只在开始新的一轮（prompt）时
    * 随发送交给适配器，最先落入会话；steer / followUp 并入进行中的一轮，不携带。未提供时本会话没有服务端通知。
@@ -496,6 +498,7 @@ export class AssistantTurnCommandService {
         if (prepared) turnPreparation = prepared;
         this.options.authorizeSend?.(command);
         signal?.throwIfAborted();
+        const associatedProject = this.options.readAssociatedProject?.();
         turnPreparation?.activate();
         const handoff = prepareHandoff();
         if ('receipt' in handoff) { turnPreparation?.restore(); return handoff; }
@@ -526,7 +529,9 @@ export class AssistantTurnCommandService {
         try { this.options.onPromptStarted?.(command.commandId, command.text, turnPreparation?.model); }
         catch { /* 本轮继续执行。 */ }
         // 调用发生在 SQLite 事务外；Promise 在释放 dispatch lock 后等待 settled。
-        const promptContext = inherited || context ? { inherited, current: context } : undefined;
+        const promptContext = inherited || context || associatedProject !== undefined
+          ? { inherited, current: context, ...(associatedProject !== undefined ? { associatedProject } : {}) }
+          : undefined;
         const prompt = this.options.adapter.prompt(command.assistantSessionId, outgoing.text, quote, promptContext, notice, images, outgoing.skill)
           .finally(() => turnPreparation?.restore());
         this.capturePromptAnchor(command.commandId);

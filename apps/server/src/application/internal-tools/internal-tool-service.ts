@@ -60,6 +60,7 @@ export interface InternalToolServices {
   processControl?: { stop(sessionId: string, processId: string, commandId: string): Promise<import('@multivac/contracts').ManagedProcess>; stopSession(sessionId: string): Promise<void> };
   managedStart?: { startSession(sessionId: string, input: import('../managed-process-service.js').ManagedStart): Promise<import('@multivac/contracts').ManagedProcess> };
   tasks?: Pick<TaskService, 'list' | 'detail' | 'get' | 'relations' | 'groups'>;
+  taskProjectDefault?: Pick<import('../coordinator-project-service.js').CoordinatorProjectService, 'withTaskDefault'>;
   taskManagement?: Pick<TaskService, 'create' | 'update' | 'remove' | 'createGroup'>;
   taskRequestManagement?: Pick<HumanRequestService, 'page' | 'get' | 'respond'>;
   taskArtifactManagement?: Pick<ArtifactService, 'list' | 'read' | 'submit'>;

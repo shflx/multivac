@@ -82,6 +82,8 @@ export interface AssistantSessionRuntimeOptions {
   resolveInitialContext?: AssistantTurnCommandServiceOptions['resolveInitialContext'];
   /** 服务端内部工具：按会话种类传入实际开放的集合。 */
   internalTools?: CoordinatorInternalTools;
+  /** 新一轮派发前读取全局关联项目，仅用于任务归属默认值。 */
+  readAssociatedProject?: AssistantTurnCommandServiceOptions['readAssociatedProject'];
   /** 待告诉模型的服务端通知（提议的处理结果）：只给全局 Multivac，在它开始新的一轮时随发送写入。 */
   takeServerNotice?: () => CoordinatorServerNotice | undefined;
 }
@@ -212,6 +214,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
       ...(dependencies.dailyImages ? { dailyImages: dependencies.dailyImages } : {}),
       ...(options.resolveQuoteSource ? { resolveQuoteSource: options.resolveQuoteSource } : {}),
       ...(options.resolveInitialContext ? { resolveInitialContext: options.resolveInitialContext } : {}),
+      ...(options.readAssociatedProject ? { readAssociatedProject: options.readAssociatedProject } : {}),
       ...(options.takeServerNotice ? { takeServerNotice: options.takeServerNotice } : {}),
     });
     this.selection = new SessionModelSelectionService({
@@ -246,6 +249,10 @@ export class AssistantSessionRuntime implements SessionRuntime {
 
   initialize(): Promise<unknown> {
     return this.session.initialize();
+  }
+
+  withOperationLock<T>(operation: () => T): Promise<T> {
+    return this.lock.run(async () => operation());
   }
 
   isRunning(): boolean {

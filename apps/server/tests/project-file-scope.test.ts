@@ -10,6 +10,8 @@ import { withFileMutationQueue, type ExtensionContext } from '@earendil-works/pi
 import { setImmediate as nextTick } from 'node:timers/promises';
 import { projectFileScope } from '../src/application/project-file-scope.js';
 import { projectBashScope } from '../src/application/project-bash-scope.js';
+import { CoordinatorProjectService } from '../src/application/coordinator-project-service.js';
+import { AssistantOperationLock } from '../src/application/assistant-operation-lock.js';
 import { ProjectService } from '../src/application/project-service.js';
 import { SessionWorkingDirectories } from '../src/application/session-working-directories.js';
 import { ToolAuthorizationService } from '../src/application/tool-authorization-service.js';
@@ -235,5 +237,44 @@ test('真实会话记录决定项目范围：任务与普通会话共用，全�
     assert.equal((await judgeToolCall('read', { path: join(f.paths.extra!, 'x') }, directory.path, {}, () => f.scope('old', directory))).type, 'allow');
     f.store.sessions.archive('old', new Date().toISOString());
     assert.deepEqual(f.scope('old', directory), []);
+  } finally { await f.cleanup(); }
+});
+
+
+test('全局关联项目后，真实 Pi 文件工具仍要求目录外授权，bash 仍只允许原 cwd', async () => {
+  const f = await fixture();
+  try {
+    f.mount();
+    const workPaths = resolveMultivacWorkPaths(join(f.root, 'work'), f.paths.data!);
+    new SessionWorkingDirectories(workPaths, f.store.sessions, f.paths.data!).prepareOnStartup();
+    const id = GLOBAL_ASSISTANT_SESSION_ID;
+    const cwd = f.store.sessions.get(id)!.workingDirectory!;
+    f.store.bindings.insertIfAbsent({ assistantSessionId: id, harness: 'pi', runtimeSessionId: 'pi-global', runtimeSessionRef: join(f.paths.data!, 'global.jsonl'), updatedAt: new Date().toISOString() });
+    const file = join(f.paths.extra!, 'project.txt');
+    await writeFile(file, '不属于全局会话');
+    const lock = new AssistantOperationLock();
+    const association = new CoordinatorProjectService({
+      repository: f.store.coordinatorProject, projects: f.store.projects, withSessionLock: operation => lock.run(async () => operation()),
+      isRunning: () => false, changed: () => {},
+    });
+    const tools = f.toolsFor(id);
+    const checkScope = async () => {
+      assert.deepEqual(f.scope(id, cwd), []);
+      await assert.rejects(f.invoke(tools, 'read', file), /未获授权|拒绝/);
+      await assert.rejects(f.invoke(tools, 'write', file, { content: '不能写入' }), /未获授权|拒绝/);
+      await assert.rejects(f.invoke(tools, 'edit', file, { edits: [{ oldText: '不属于全局会话', newText: '不能编辑' }] }), /未获授权|拒绝/);
+      assert.equal(f.bashScope(id, cwd).directory, realpathSync(cwd.path));
+      for (const path of [f.paths.primary!, f.paths.extra!]) assert.throws(() => f.bashScope(id, cwd, path), /只能在原工作目录/);
+    };
+    await checkScope();
+    await association.set({ commandId: 'link', projectId: f.a.projectId, revision: 0 });
+    assert.equal(association.get().project?.projectId, f.a.projectId);
+    await checkScope();
+    assert.deepEqual(f.store.sessions.get(id)!.workingDirectory, cwd);
+    assert.equal(f.store.sessions.get(id)!.workspaceId, 'default');
+    assert.equal(await readFile(file, 'utf8'), '不属于全局会话');
+    const reader = new SqliteAssistantStore(join(f.paths.data!, 'store.sqlite'));
+    try { assert.deepEqual(reader.coordinatorProject.current(), { projectId: f.a.projectId, revision: 1 }); }
+    finally { reader.close(); }
   } finally { await f.cleanup(); }
 });

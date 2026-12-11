@@ -1,6 +1,7 @@
 import type {
   AssistantMessageView,
   CoordinatorActionAccepted,
+  CoordinatorAssociatedProject,
   CoordinatorEventListener,
   CoordinatorHarnessId,
   CoordinatorModelConfig,
@@ -227,6 +228,7 @@ export interface CoordinatorToolGuard {
 }
 
 export interface CoordinatorPromptContext {
+  associatedProject?: CoordinatorAssociatedProject;
   inherited?: CoordinatorParentSessionContext | undefined;
   current?: CoordinatorSessionContext | undefined;
 }

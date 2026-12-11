@@ -7,7 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { ASSISTANT_SSE_EVENT_NAME, GLOBAL_ASSISTANT_SESSION_ID, WORKBENCH_SSE_EVENT_NAME, type AssistantPublicEvent } from '@multivac/contracts';
+import { ASSISTANT_SSE_EVENT_NAME, COORDINATOR_PROJECT_PATH, GLOBAL_ASSISTANT_SESSION_ID, WORKBENCH_SSE_EVENT_NAME, type AssistantPublicEvent } from '@multivac/contracts';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { openEventStream } from './fixtures/sse-client.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
@@ -327,14 +327,49 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
     const open = () => { const stream = openEventStream(f.port, `/api/events?after=${start}&windowId=remote-window`, headers); streams.push(stream); return stream; };
     const one = open(); const two = open(); assert.equal((await one.response).status, 200); assert.equal((await two.response).status, 200);
     const local = openEventStream(f.port, `/api/events?after=${start}&windowId=local-window`); streams.push(local); await local.response;
-    await produce('remote-other', 'outside-live'); const last = await produce(GLOBAL_ASSISTANT_SESSION_ID, 'global-live');
+    await produce('remote-other', 'outside-live');
     await http(f.port, '/api/sessions/remote-other', 'PATCH', { title: '工作台变更' });
-    await one.waitFor(messages => messages.filter(item => item.event === ASSISTANT_SSE_EVENT_NAME).length === 2);
-    const received = one.named(ASSISTANT_SSE_EVENT_NAME);
-    assert.deepEqual(received.map(item => item.id), [first, last]);
-    assert.ok(received.every(item => (item.data as AssistantPublicEvent).assistantSessionId === GLOBAL_ASSISTANT_SESSION_ID));
-    assert.deepEqual(one.named(WORKBENCH_SSE_EVENT_NAME), []);
     await local.waitFor(messages => messages.some(item => item.event === WORKBENCH_SSE_EVENT_NAME && item.data.type === 'session.changed'));
+    const workbenchFrames = (stream: ReturnType<typeof openEventStream>) => stream.named(WORKBENCH_SSE_EVENT_NAME);
+    const connected = { id: undefined, event: WORKBENCH_SSE_EVENT_NAME, data: { type: 'workbench.connected', seq: 1, windowId: null } };
+    const refresh = (seq: number) => ({ id: undefined, event: WORKBENCH_SSE_EVENT_NAME, data: { type: 'coordinator-project.changed', seq } });
+    const initialFrames = [connected, refresh(2), refresh(3)];
+    assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'GET', undefined, f.remote())).status, 401);
+    assert.equal((await http(f.port, '/api/sessions/remote-other/project-association', 'GET', undefined, headers)).status, 403);
+    const linkedProject = (await http(f.port, '/api/projects', 'POST', { name: '远程关联项目' })).body.project;
+    const link = { commandId: 'remote-link', revision: 0, projectId: linkedProject.projectId };
+    assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'PUT', link, { ...headers, origin: 'https://evil.example' })).status, 403);
+    assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'PUT', link, headers)).status, 200);
+    assert.deepEqual((await http(f.port, COORDINATOR_PROJECT_PATH, 'GET', undefined, headers)).body, {
+      revision: 1, project: { projectId: linkedProject.projectId, name: linkedProject.name, status: 'available' },
+      projects: [{ projectId: linkedProject.projectId, name: linkedProject.name }],
+    });
+    await one.waitFor(() => workbenchFrames(one).length >= initialFrames.length);
+
+    const privateTitle = '关联之间仅本机可见的会话改名';
+    assert.equal((await http(f.port, '/api/sessions/remote-other', 'PATCH', { title: privateTitle })).status, 200);
+    await local.waitFor(messages => messages.some(item => item.event === WORKBENCH_SSE_EVENT_NAME &&
+      item.data.type === 'session.changed' && item.data.session.title === privateTitle));
+    const projectPath = `/api/projects/${linkedProject.projectId}`;
+    const defaultConstraints = '仅本机可见的项目默认约束';
+    assert.equal((await http(f.port, projectPath, 'PATCH', { defaultConstraints })).status, 200);
+    await local.waitFor(messages => messages.some(item => item.event === WORKBENCH_SSE_EVENT_NAME &&
+      item.data.type === 'workspace.changed' && item.data.workspace.project?.defaultConstraints === defaultConstraints));
+    const name = '远程可见的项目新名称';
+    assert.equal((await http(f.port, projectPath, 'PATCH', { name })).status, 200);
+    assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'GET', undefined, headers)).body.project.name, name);
+    assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'PUT', { commandId: 'local-unlink', revision: 1, projectId: null })).status, 200);
+
+    const last = await produce(GLOBAL_ASSISTANT_SESSION_ID, 'global-live');
+    for (const stream of [one, two]) {
+      await stream.waitFor(messages => messages.some(item => item.event === ASSISTANT_SSE_EVENT_NAME && item.id === last));
+      const received = stream.named(ASSISTANT_SSE_EVENT_NAME);
+      assert.deepEqual(received.map(item => item.id), [first, last]);
+      assert.ok(received.every(item => (item.data as AssistantPublicEvent).assistantSessionId === GLOBAL_ASSISTANT_SESSION_ID));
+      assert.deepEqual(workbenchFrames(stream), [...initialFrames, refresh(4), refresh(5)]);
+    }
+    assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'GET', undefined, headers)).body.project, null);
+    assert.ok(!JSON.stringify(one.messages).includes(linkedProject.projectId));
     if (process.platform === 'darwin' && process.arch === 'arm64') {
       const project = (await http(f.port, '/api/projects', 'POST', { name: '终端远程隔离' })).body.project;
       const terminal = f.app.terminals.create({ projectId: project.projectId, preset: { kind: 'custom', executable: '/bin/echo', argv: ['TERMINAL-PRIVATE-OUTPUT'] }, size: { cols: 80, rows: 24 } });
@@ -348,7 +383,7 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
         socket.on('open', () => { socket.terminate(); reject(new Error('远程登录不应升级终端连接')); }); socket.on('error', () => {});
       });
       assert.ok(!JSON.stringify(one.messages).includes(terminal.terminalId));
-      assert.deepEqual(one.named(WORKBENCH_SSE_EVENT_NAME), []);
+      assert.ok(workbenchFrames(one).every(item => ['workbench.connected', 'coordinator-project.changed'].includes(item.data.type)));
     }
     assert.ok(local.named(ASSISTANT_SSE_EVENT_NAME).some(item => item.data.assistantSessionId === 'remote-other'));
     const replay = await http(f.port, `/api/assistant/events?after=${start}&until=${last}`, 'GET', undefined, headers);
@@ -358,6 +393,8 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
     assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, headers)).status, 401);
     const oldReconnect = openEventStream(f.port, `/api/events?after=${last}`, headers); streams.push(oldReconnect); assert.equal((await oldReconnect.response).status, 401);
     const rotatedLogin = await f.login(); const rotated = openEventStream(f.port, `/api/events?after=${last}`, f.remote(rotatedLogin.cookie)); streams.push(rotated); await rotated.response;
+    await rotated.waitFor(() => workbenchFrames(rotated).length > 0);
+    assert.deepEqual(workbenchFrames(rotated), [connected]);
     f.app.remoteAccess.configure({ ...config, token: `${token}-new` }); await rotated.waitForEnd();
     assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, f.remote(rotatedLogin.cookie))).status, 401);
     assert.equal((await f.login()).status, 401);

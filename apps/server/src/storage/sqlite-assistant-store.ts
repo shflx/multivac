@@ -40,6 +40,7 @@ import {
   RUNTIME_IDENTITY_MIGRATION,
   RUNTIME_IDENTITY_RENAMES,
 } from './sqlite-legacy-schema.js';
+import { COORDINATOR_PROJECT_MIGRATION, SqliteCoordinatorProject } from './sqlite-coordinator-project.js';
 import { SqliteProjectRepository } from './sqlite-project-repository.js';
 import { SqliteSessionSelectionRepository } from './sqlite-session-selection-repository.js';
 import { SqliteAssistantCommandRepository } from './sqlite-assistant-command-repository.js';
@@ -395,6 +396,7 @@ const MIGRATIONS = [
   MCP_CALL_POLICY_MIGRATION,
   PERFORMANCE_INDEX_MIGRATION,
   DAILY_REFERENCE_DRAFT_MIGRATION,
+  COORDINATOR_PROJECT_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -475,6 +477,7 @@ export class SqliteAssistantStore {
   /** 任务、运行、人工请求、成果与调度权的事务入口。 */
   readonly taskFacts: SqliteTaskFacts;
   /** 项目、项目目录与同名工作区。 */
+  readonly coordinatorProject: SqliteCoordinatorProject;
   readonly projects: SqliteProjectRepository;
   /** 会话选模意图、命令与已对账的绑定模型。 */
   readonly selections: SqliteSessionSelectionRepository;
@@ -528,6 +531,7 @@ export class SqliteAssistantStore {
       optimizeSqliteDatabase(this.database, databasePath);
       this.noteCodec = new NoteRecordCodec(this.database);
       this.contextCompactions = new SqliteContextCompactionRepository(this.database);
+      this.coordinatorProject = new SqliteCoordinatorProject(this.database);
       this.projects = new SqliteProjectRepository(this.database, (workspaceId) => this.workspaces.get(workspaceId));
       this.selections = new SqliteSessionSelectionRepository(this.database, () => this.now());
       this.sessions = new SqliteSessionRegistryRepository(this.database);

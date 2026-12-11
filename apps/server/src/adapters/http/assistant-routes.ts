@@ -1,6 +1,7 @@
 import { NotesError } from '../../modules/notes/note.js';
 import type { SessionContextManagementService } from '../../application/session-context-management-service.js';
-import { CompactSessionContextSchema } from '@multivac/contracts';
+import type { CoordinatorProjectService } from '../../application/coordinator-project-service.js';
+import { CompactSessionContextSchema, COORDINATOR_PROJECT_PATH, SetCoordinatorProjectSchema } from '@multivac/contracts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isRemoteRequest, remoteBodyAllowed } from './remote-policy.js';
 import {
@@ -231,6 +232,7 @@ export interface AssistantSessionHandlers {
 export interface AssistantRoutesOptions {
   /** 仅终端能力采用完整本机入口校验，普通聊天继续沿用原准入。 */
   remoteAccess?: RemoteAccess;
+  coordinatorProject?: CoordinatorProjectService | undefined;
   /** 全局协调会话的服务；未提供 resolveSession 时只开放全局会话。 */
   service: AssistantSessionService;
   commandService: AssistantTurnCommandService;
@@ -259,6 +261,16 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
+      if (url.pathname === COORDINATOR_PROJECT_PATH && options.coordinatorProject) {
+        if (request.method === 'GET') return writeJson(response, 200, options.coordinatorProject.get());
+        if (request.method !== 'PUT') return writeError(response, 404, 'NOT_FOUND', '接口不存在。');
+        if (!request.headers['content-type']?.toLowerCase().startsWith('application/json')) {
+          return writeError(response, 415, 'INVALID_REQUEST', '关联项目命令必须使用 application/json。');
+        }
+        const body = await readJsonBody(request, pageStateBodyLimitBytes);
+        if (!Check(SetCoordinatorProjectSchema, body)) return writeError(response, 400, 'INVALID_REQUEST', '关联项目命令无效。');
+        return writeJson(response, 200, await options.coordinatorProject.set(body));
+      }
       const route = sessionRoute(url.pathname);
       if (!route) return writeError(response, 404, 'NOT_FOUND', '接口不存在。');
       const { path } = route;

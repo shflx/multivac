@@ -44,6 +44,8 @@ export interface ProjectServiceOptions {
   homeDir?: string;
   /** 工作台变更事件：项目新建或更新后发布同名工作区，推给各窗口；未提供时不发布。 */
   events?: WorkbenchEventPublisher;
+  /** 项目选择列表只包含身份和名称，不因目录或约束变化失效。 */
+  onProjectChoicesChanged?: () => void;
   now?: () => string;
   newId?: () => string;
 }
@@ -119,6 +121,7 @@ export class ProjectService {
       throw error;
     }
     this.options.events?.publish({ type: 'workspace.changed', origin, change: 'created', workspace: created.workspace });
+    this.options.onProjectChoicesChanged?.();
     return created;
   }
 
@@ -145,6 +148,7 @@ export class ProjectService {
     });
     if (!updated) throw new ProjectServiceError('NOT_FOUND', '项目不存在。');
     this.options.events?.publish({ type: 'workspace.changed', origin, change: 'updated', workspace: updated.workspace });
+    if (updated.project.name !== project.name) this.options.onProjectChoicesChanged?.();
     return updated;
   }
 

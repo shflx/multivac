@@ -1,3 +1,4 @@
+import { useCoordinatorProject, type CoordinatorProject } from './coordinator-project.js';
 import { useFileDraft } from './file-draft.js';
 import { onNoteAccessChange, protectedNote, unlockedNote, sessionNoteOwner } from '../../data/note-access.js';
 import { useSessionContextController, type SessionContext } from './session-context.js';
@@ -234,6 +235,7 @@ export interface AssistantSessionEntry {
   session: AssistantSession;
   model: SessionModel;
   context: SessionContext;
+  coordinatorProject?: CoordinatorProject;
 }
 
 /**
@@ -257,7 +259,7 @@ class SessionControllerStore {
 
   publish(sessionId: string, entry: AssistantSessionEntry): void {
     const current = this.entries.get(sessionId);
-    if (current?.session === entry.session && current.model === entry.model && current.context === entry.context) return;
+    if (current?.session === entry.session && current.model === entry.model && current.context === entry.context && current.coordinatorProject === entry.coordinatorProject) return;
     this.entries.set(sessionId, entry);
     this.emit();
   }
@@ -283,18 +285,20 @@ const AssistantSessionsContext = createContext<AssistantSessionsContextValue | n
 /** 运行单个会话的控制器并发布到集合；不渲染任何界面。 */
 function SessionHost({ sessionId, store, active }: { sessionId: string; store: SessionControllerStore; active: boolean }) {
   const model = useSessionModelController(sessionId, active);
+  const isCoordinator = sessionId === GLOBAL_ASSISTANT_SESSION_ID;
+  const coordinatorProject = useCoordinatorProject(isCoordinator);
   // 笔记讨论不提供上下文管理入口，所属笔记已由服务端伴随讨论返回并登记。
   const contextActive = active && !sessionNoteOwner(sessionId);
   const context = useSessionContextController(sessionId, contextActive);
   const session = useAssistantSessionController(sessionId, {
     available: model.available,
-    busy: model.busy || context.pending,
+    busy: model.busy || context.pending || coordinatorProject.pending,
     loaded: model.loaded,
   });
 
   useEffect(() => { if (contextActive && session.status === 'ready') context.invalidate(); }, [contextActive, session.status, session.loadGeneration, context.invalidate]);
   useLayoutEffect(() => {
-    store.publish(sessionId, { session, context, model: context.pending && model.data
+    store.publish(sessionId, { session, context, ...(isCoordinator ? { coordinatorProject } : {}), model: context.pending && model.data
       ? { ...model, data: { ...model.data, running: true, disabledReason: '上下文压缩正在执行或等待核对，暂不能切换模型。' } } : model });
   });
   useLayoutEffect(() => () => store.remove(sessionId), [sessionId, store]);

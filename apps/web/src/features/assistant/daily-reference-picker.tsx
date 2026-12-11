@@ -3,14 +3,15 @@ import { Hash, Search, X } from 'lucide-react';
 import { DAILY_REFERENCE_LIMIT, type DailyReferenceLabel } from '@multivac/contracts';
 import { dailyReferenceCandidates } from '../daily/daily-api.js';
 import type { AssistantSession } from './assistant-session.js';
-import { advanceDailyTrigger, consumeDailyTrigger, dailyMatches, dailyTriggerAtSelection, type DailyTrigger, type DailyTriggerReplacement } from './daily-reference-query.js';
+import { advanceComposerHashTrigger, consumeComposerHashTrigger, hashTriggerAtSelection, type ComposerHashTrigger, type ComposerHashTriggerReplacement } from './composer-hash-trigger.js';
+import { dailyMatches } from './daily-reference-query.js';
 import './daily-reference-picker.css';
 
-type Picker = { kind: 'closed' } | { kind: 'menu'; query: string } | { kind: 'typed'; trigger: DailyTrigger };
+type Picker = { kind: 'closed' } | { kind: 'menu'; query: string } | { kind: 'typed'; trigger: ComposerHashTrigger };
 type Candidates = { kind: 'loading' } | { kind: 'ready'; items: DailyReferenceLabel[] } | { kind: 'error'; message: string };
 type DraftEdit =
-  | { kind: 'type'; text: string; trigger: DailyTrigger | null; loadCandidates: boolean }
-  | ({ kind: 'choose' } & DailyTriggerReplacement);
+  | { kind: 'type'; text: string; trigger: ComposerHashTrigger | null; loadCandidates: boolean }
+  | ({ kind: 'choose' } & ComposerHashTriggerReplacement);
 const CLOSED: Picker = { kind: 'closed' };
 const LOADING: Candidates = { kind: 'loading' };
 
@@ -73,7 +74,7 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
     const input = composer.current;
     if (!open || !typedTrigger || !input) return;
     const closeOnSelectionChange = () => {
-      if (!dailyTriggerAtSelection(typedTrigger, input)) setPicker(CLOSED);
+      if (!hashTriggerAtSelection(typedTrigger, input)) setPicker(CLOSED);
     };
     input.addEventListener('selectionchange', closeOnSelectionChange);
     return () => input.removeEventListener('selectionchange', closeOnSelectionChange);
@@ -83,7 +84,7 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
     const input = composer.current;
     let draft: string | undefined;
     if (typedTrigger) {
-      const replacement = input && consumeDailyTrigger(input, typedTrigger);
+      const replacement = input && consumeComposerHashTrigger(input, typedTrigger);
       if (!replacement) { setPicker(CLOSED); return; }
       draft = draftForText(replacement.text);
       pendingEdit.current = { kind: 'choose', ...replacement };
@@ -114,7 +115,7 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
     const after = event.currentTarget.value;
     const caret = event.currentTarget.selectionStart;
     const input = event.nativeEvent;
-    const trigger = advanceDailyTrigger(typedTrigger, inputText, after, caret,
+    const trigger = advanceComposerHashTrigger(typedTrigger, inputText, after, caret,
       input instanceof InputEvent && input.data === '#' && input.inputType === 'insertText');
     if (trigger || typedTrigger) pendingEdit.current = { kind: 'type', text: after, trigger, loadCandidates: !open };
   }

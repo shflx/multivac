@@ -210,6 +210,7 @@ export interface MultivacHttpServerOptions {
   modelAccessService?: ModelAccessService;
   selectionService?: SessionModelSelectionService;
   contextService?: SessionContextManagementService | undefined;
+  coordinatorProject?: AssistantRoutesOptions['coordinatorProject'];
   /** 工作区与项目接口；两者同时提供时开放。 */
   workspaceSessionService?: WorkspaceSessionService;
   sessionFiles?: SessionFilesService;

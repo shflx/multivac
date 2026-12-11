@@ -75,6 +75,19 @@ function streamWorkbenchEvents(sink: SseSink, events: WorkbenchEvents, windowId:
   return unsubscribe;
 }
 
+/** 会话级流仅通知重读项目关联，序号只计算本连接发出的帧，不暴露工作台活动。 */
+function streamCoordinatorProjectEvents(sink: SseSink, events: WorkbenchEvents): () => void {
+  let seq = 1;
+  const send = (event: WorkbenchEvent) => sink.send(formatSseEvent(WORKBENCH_SSE_EVENT_NAME, event));
+  const unsubscribe = events.subscribe((event, delivery) => {
+    if (event.type === 'coordinator-project.changed' && delivery.targetWindowId === undefined) {
+      send({ type: 'coordinator-project.changed', seq: ++seq });
+    }
+  });
+  send({ type: 'workbench.connected', seq, windowId: null });
+  return unsubscribe;
+}
+
 /**
  * 全局事件流 `GET /api/events?after=<全局游标>&windowId=<窗口 id>`：每个窗口一条，推送所有会话的公共事件
  * （带 `id: cursor`，先回放再接实时）与工作台变更（不带游标、不回放）。建立在 SSE 连接（`sse-connection.ts`）上
@@ -87,9 +100,11 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
   const maxQueuedBytes = options.maxQueuedBytes ?? GLOBAL_EVENT_STREAM_MAX_QUEUED_BYTES;
 
   const open = (request: IncomingMessage, sink: SseSink, cursor: string, windowId: string | null, sessionId?: string) => {
-    // 先登记窗口并发出 workbench.connected，再回放会话事件：回放是同步的，期间不会插入其他事件。
-    const releaseWorkbench = options.workbenchEvents && sessionId === undefined
-      ? streamWorkbenchEvents(sink, options.workbenchEvents, windowId, options.noteAccess ? event => options.noteAccess!.allowWorkbench(event) : undefined)
+    // 先发连接通知再回放；只有本机窗口登记到工作台。
+    const releaseWorkbench = options.workbenchEvents
+      ? sessionId === undefined
+        ? streamWorkbenchEvents(sink, options.workbenchEvents, windowId, event => options.noteAccess?.allowWorkbench(event) ?? true)
+        : streamCoordinatorProjectEvents(sink, options.workbenchEvents)
       : () => {};
     try {
       const releasePublic = streamPublicEvents(sink, {

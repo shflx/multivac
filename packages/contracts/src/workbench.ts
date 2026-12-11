@@ -48,7 +48,7 @@ export type WorkbenchChangeOrigin = Type.Static<typeof WorkbenchChangeOriginSche
 /** 没有窗口身份、也不在 Multivac 一轮中的改动。 */
 export const UNKNOWN_CHANGE_ORIGIN: WorkbenchChangeOrigin = { windowId: null, commandId: null };
 
-/** 事件序号：服务进程内单调递增，便于排查与测试核对顺序；不持久化，重启后从 1 开始。 */
+/** 事件序号：本机按服务进程、远程按单条连接递增；仅用于核对顺序，不持久化。 */
 const Seq = Type.Integer({ minimum: 1 });
 
 /** 连接建立后的第一条消息：窗口据此（首次连接或断线重连后）整体重读一次共享列表与当前现场。 */
@@ -192,6 +192,7 @@ export const WorkbenchEventSchema = Type.Union([
   // 只通知重读；null 表示所有会话的展示状态可能变化。
   Type.Object({ type: Type.Literal('session-context.changed'), seq: Seq, sessionId: Type.String() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('subagent.changed'), seq: Seq, parentSessionId: Type.String(), taskId: Type.Union([Type.String(), Type.Null()]) }, { additionalProperties: false }),
+  Type.Object({ type: Type.Literal('coordinator-project.changed'), seq: Seq }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('model-selection.changed'), seq: Seq, sessionId: Type.Union([Type.String(), Type.Null()]) }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('notes.changed'), seq: Seq, noteId: Type.String() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('skill.changed'), seq: Seq, skillId: Type.String() }, { additionalProperties: false }),

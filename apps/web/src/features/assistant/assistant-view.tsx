@@ -11,6 +11,8 @@ import type { ComposerCommand } from '../skills/skill-picker.js';
 import type { SessionContext } from './session-context.js';
 import { McpSessionPanel, useMcpSessionTools } from '../mcp/mcp-session-tools.js';
 import { DailyReferenceLabels, useDailyReferencePicker } from './daily-reference-picker.js';
+import type { CoordinatorProject } from './coordinator-project.js';
+import { useCoordinatorProjectPicker } from './coordinator-project-picker.js';
 import { ComposerAddMenu } from './composer-add-menu.js';
 import { ComposerCapabilitiesMenu, type ComposerCapabilitySection } from './composer-capabilities-menu.js';
 import { useSkillPicker } from '../skills/skill-picker.js';
@@ -203,6 +205,7 @@ export function AssistantView({ sessionId = GLOBAL_ASSISTANT_SESSION_ID, ...prop
       <AssistantSessionView
         session={entry.session}
         sessionContext={entry.context}
+        coordinatorProject={entry.coordinatorProject}
         readCurrentView={readCurrentView}
         {...props}
       />
@@ -218,10 +221,11 @@ function AssistantSessionView({
   session, active = true, variant = 'page', focusOnActivate = variant === 'page',
   mobileTaskPrompts = false, collapseComposer = false, composerLabel = 'Multivac', context = null, allowAgentSelection = false, allowSpeechInput = false, taskId = null,
   onHandToMultivac, onDrillDown, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, draftCursorAtEnd = false, projectId = null, onManageModels,
-  readCurrentView, sessionContext,
+  readCurrentView, sessionContext, coordinatorProject,
 }: Omit<AssistantViewProps, 'sessionId'> & {
   session: AssistantSession;
   sessionContext: SessionContext;
+  coordinatorProject: CoordinatorProject | undefined;
   /** 读取本窗口当前视图（只有全局 Multivac 提供）；发送时读取一次，随消息带上。 */
   readCurrentView: ReturnType<typeof useCurrentView>;
 }) {
@@ -533,6 +537,8 @@ function AssistantSessionView({
     () => composerRef.current?.focus(), !remote, contextEnabled ? [compactCommand] : [],
   );
   const dailyPicker = useDailyReferencePicker(active && !remote && !isCoordinator && !taskId ? projectId : null, session, composerRef, skillPicker.text, skillPicker.draftForText);
+  const projectPicker = useCoordinatorProjectPicker(coordinatorProject, active, runBusy || submitting || modelState.busy || Boolean(session.pendingSubmission?.unknown),
+    composerRef, skillPicker.text, skillPicker.update);
   const mcpTools = useMcpSessionTools(session.sessionId, !remote && (isCoordinator || allowAgentSelection));
   const closeCapabilities = useCallback(() => {
     setCapabilitiesOpen(false);
@@ -1273,6 +1279,7 @@ function AssistantSessionView({
                 </div>
               )}
               {skillPicker.view}
+              {projectPicker.view}
               {dailyPicker.view}
               {allowAgentSelection && !isCoordinator && !remote && (
                 <WorkSessionAgentPicker
@@ -1295,6 +1302,7 @@ function AssistantSessionView({
               )}
               {isCoordinator && <FileDraftPreview draft={session.fileDraft} disabled={submitting || Boolean(session.pendingSubmission?.unknown)} />}
               <ImageDraftPreview draft={session.imageDraft} sessionId={session.sessionId} />
+              {projectPicker.label}
               {dailyPicker.labels}
               <div className="composer-inline-input">
               {allowAgentSelection && !isCoordinator && !remote && <div className="composer-agent-slot" ref={setAgentMentionTarget} />}
@@ -1306,15 +1314,19 @@ function AssistantSessionView({
                 aria-invalid={saveFeedback.phase === 'error' || Boolean(quoteError)}
                 value={skillPicker.text}
                 {...dailyPicker.inputProps}
-                onChange={(event) => { dailyPicker.onChange(event); skillPicker.update(event.target.value); }}
-                onBlur={() => { if (dailyPicker.inputProps['aria-controls']) dailyPicker.dismiss(); }}
+                {...projectPicker.inputProps}
+                onChange={(event) => { projectPicker.onChange(event); dailyPicker.onChange(event); skillPicker.update(event.target.value); }}
+                onBlur={() => {
+                  if (projectPicker.inputProps['aria-controls']) projectPicker.dismiss();
+                  if (dailyPicker.inputProps['aria-controls']) dailyPicker.dismiss();
+                }}
                 onPaste={event => {
                   const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
                   if (files.length) { event.preventDefault(); session.imageDraft.add(files); }
                 }}
                 onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
                 onKeyDown={(event) => {
-                  if (dailyPicker.onKeyDown(event) || skillPicker.onKeyDown(event)) return;
+                  if (projectPicker.onKeyDown(event) || dailyPicker.onKeyDown(event) || skillPicker.onKeyDown(event)) return;
                   // 运行中在输入框按 Esc 停止当前处理；不再冒泡，避免外壳把同一次 Esc 当作收起侧栏或离开管理。
                   if (event.key === 'Escape' && runActive && !event.nativeEvent.isComposing) {
                     event.preventDefault();

@@ -1,0 +1,2 @@
+.assistant-composer:has(.coordinator-project-label) { position: relative; }
+.coordinator-project-label .agent-invoke-button > span { overflow: hidden; text-overflow: ellipsis; }

@@ -14,7 +14,8 @@ export const createTaskTool = defineInternalTool({
     try {
       const { userConfirmation, ...input } = params;
       if (input.humanOnly && !userConfirmation?.trim()) throw new InternalToolError('标记“我来处理”需要用户明确表达或确认，请在 userConfirmation 引用原意。');
-      const { task } = services.taskManagement.create({ ...input, commandId }, origin, sessionId);
+      const payload = services.taskProjectDefault?.withTaskDefault(input) ?? input;
+      const { task } = services.taskManagement.create({ ...payload, commandId }, origin, sessionId);
       return {
         content: `已创建 ${taskLink(task)}（id: ${task.taskId}），revision ${task.revision}，状态 ${task.status}，尚未启动。父任务：${task.parentTaskId ?? '无'}；前置任务：${task.dependencyIds.join('、') || '无'}。`,
         result: { summary: summaryOf(`任务「${task.title}」已创建，尚未启动`), refs: [taskRef(task)] },
@@ -28,7 +29,10 @@ export const createTaskTool = defineInternalTool({
 export const proposeCreateTaskTool = defineInternalTool({
   name: 'propose_create_task', effect: 'propose', parameters: TaskProposalPayloadSchema,
   description: '仅当用户明确要求先看创建预览、确认后再创建时使用，展示目标、项目、范围、优先级、验收及附件清单；attachmentDraftId 仅可使用本会话已发送未领用草稿，确认时复核。用户已要求创建时使用 create_task，不重复索要确认。此工具确认前不创建或启动。项目、父任务和依赖使用真实已有 ID；不能挂载目录、扩大工具权限或代替用户验收。',
-  async execute(params, context) { return proposedToolResult(await context.propose({ kind: 'task.create', payload: params })); },
+  async execute(params, context) {
+    const payload = context.services.taskProjectDefault?.withTaskDefault(params) ?? params;
+    return proposedToolResult(await context.propose({ kind: 'task.create', payload }));
+  },
 });
 export const updateTaskTool = defineInternalTool({
   name: 'update_task', effect: 'manage', requires: ['taskManagement'],
