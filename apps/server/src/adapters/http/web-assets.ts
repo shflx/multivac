@@ -4,16 +4,19 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve, sep } from 'node:path';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
+  '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
+const ASSET_PATH = /^\/assets\/(?!.*\.\.)[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|css|svg|png|woff2)$/u;
 
 /** 固定构建目录的公开入口；不把任意 URL 当成文件路径或 SPA 路由。 */
 export function createWebAssetsHandler(root: string) {
   const directory = resolve(root);
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
-    const url = new URL(request.url ?? '/', 'http://localhost');
-    if (!['GET', 'HEAD'].includes(request.method ?? '') || url.searchParams.size !== 0) return false;
-    const path = url.pathname === '/' ? '/index.html' : url.pathname;
-    if (!['/index.html', '/multivac.svg', '/favicon.ico'].includes(path) && !/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|svg|png|woff2)$/u.test(path)) return false;
+    // 检查原始路径，避免 URL 解析先折叠点路径段或反斜杠。
+    const target = request.url;
+    if (!target || !['GET', 'HEAD'].includes(request.method ?? '')) return false;
+    const path = target === '/' ? '/index.html' : target;
+    if (!['/index.html', '/multivac.svg', '/favicon.ico'].includes(path) && !ASSET_PATH.test(path)) return false;
     const filename = join(directory, path.slice(1));
     if (!filename.startsWith(`${directory}${sep}`)) return false;
     let handle: Awaited<ReturnType<typeof open>> | undefined;
