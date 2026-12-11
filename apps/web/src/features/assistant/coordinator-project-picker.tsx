@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react';
-import { Hash, Search, X } from 'lucide-react';
+import { Folder, Search, TriangleAlert, X } from 'lucide-react';
 import type { CoordinatorProject } from './coordinator-project.js';
 import { advanceComposerHashTrigger, consumeComposerHashTrigger, hashTriggerAtSelection, type ComposerHashTrigger, type ComposerHashTriggerReplacement } from './composer-hash-trigger.js';
 import './daily-reference-picker.css';
@@ -16,10 +16,13 @@ export function useCoordinatorProjectPicker(
   const [index, setIndex] = useState(0);
   const pendingEdit = useRef<DraftEdit | null>(null);
   const popup = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
+  // 从胶囊打开时，Esc 关闭后把焦点还给胶囊；从 + 菜单或 # 打开时仍回到输入框。
+  const chipToggle = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
   const listId = useId();
+  const hintId = useId();
   const open = Boolean(project && active && !busy && picker);
   const trigger = picker?.kind === 'typed' ? picker.trigger : null;
   const query = trigger?.query ?? (picker?.kind === 'menu' ? picker.query : '');
@@ -49,7 +52,8 @@ export function useCoordinatorProjectPicker(
     refresh?.();
     const outside = (event: PointerEvent) => {
       const path = event.composedPath();
-      if (event.target !== composer.current && !(popup.current && path.includes(popup.current)) && !(toggle.current && path.includes(toggle.current))) setPicker(null);
+      if (event.target !== composer.current && !(popup.current && path.includes(popup.current))
+        && !(chipToggle.current && path.includes(chipToggle.current))) setPicker(null);
     };
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
@@ -79,9 +83,23 @@ export function useCoordinatorProjectPicker(
     }
   }
 
+  // 解除关联与 # 触发无关，不改动草稿；胶囊随之隐藏，焦点交还输入框。
+  function unlink() {
+    if (!project || chooseDisabled) return;
+    dismiss();
+    composer.current?.focus();
+    void project.select(null);
+  }
+
+  function openMenu(from: HTMLElement | null) {
+    opener.current = from;
+    setIndex(0);
+    setPicker({ kind: 'menu', query: '' });
+  }
+
   function pickerKeys(event: KeyboardEvent): boolean {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return false;
-    if (event.key === 'Escape') { dismiss(); composer.current?.focus(); }
+    if (event.key === 'Escape') { dismiss(); (picker?.kind === 'menu' && opener.current?.isConnected ? opener.current : composer.current)?.focus(); }
     else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') setIndex(Math.max(0, Math.min(options.length - 1, position + (event.key === 'ArrowDown' ? 1 : -1))));
     else if (event.key === 'Enter' && !event.shiftKey) { const item = options[position]; if (item) void select(item.projectId); }
     else return false;
@@ -103,21 +121,38 @@ export function useCoordinatorProjectPicker(
     onChange, dismiss,
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => open && Boolean(trigger) && pickerKeys(event),
     inputProps: open && trigger ? { 'aria-controls': listId, 'aria-activedescendant': activeId } : {},
-    label: project && <>
-      <div className="daily-reference-labels coordinator-project-label">
-        <button className="agent-invoke-button" type="button" ref={toggle} aria-expanded={open} aria-controls={open ? listId : undefined}
-          title={busy ? '请在运行结束后更改关联项目' : '查看或切换关联项目（也可输入 #）'} disabled={busy || project.pending}
-          onClick={() => { setIndex(0); setPicker(open ? null : { kind: 'menu', query: '' }); }}>
-          <Hash aria-hidden="true" /><span>{current?.status === 'available' ? `关联：${current.name}` : current?.status === 'unavailable' ? '关联项目已不可用' : project.state ? '关联项目' : '读取关联项目'}</span>
+    openMenu: project && {
+      disabled: !active || busy || project.pending,
+      status: current?.status === 'available' ? `当前：${current.name}` : current?.status === 'unavailable' ? '关联项目已不可用'
+        : project.readError ? '读取项目关联失败' : project.state ? '未关联项目' : '正在读取项目…',
+      open: () => openMenu(null),
+    },
+    // 仅在已关联时出现；项目名与解除是两个并列按钮，避免嵌套交互元素。
+    chip: project && current && (() => {
+      const available = current.status === 'available';
+      const hint = busy ? '运行结束后才能更改关联项目' : available
+        ? `新任务默认归入「${current.name}」，点击切换项目` : '关联的项目已不可用，点击重新选择或解除关联';
+      const menuOpen = open && picker?.kind === 'menu';
+      return <div className={`composer-project-chip${available ? '' : ' unavailable'}`} role="group" aria-label="关联项目">
+        <button ref={chipToggle} type="button" className="composer-project-chip-main"
+          aria-label={available ? `关联项目：${current.name}` : '关联项目不可用'} aria-describedby={hintId} title={hint}
+          aria-expanded={menuOpen} aria-controls={menuOpen ? listId : undefined} disabled={!active || busy || project.pending}
+          onClick={event => { if (menuOpen) dismiss(); else openMenu(event.currentTarget); }}>
+          {available ? <Folder aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+          <span className="composer-project-chip-name">{available ? current.name : '项目不可用'}</span>
         </button>
-        {current && <button type="button" className="agent-invoke-button" aria-label="解除项目关联" title="解除项目关联"
-          disabled={busy || chooseDisabled} onClick={() => void select(null)}><X aria-hidden="true" /></button>}
-      </div>
+        <button type="button" className="composer-project-chip-remove" aria-label={available ? `解除关联项目：${current.name}` : '解除不可用的关联项目'}
+          title="解除项目关联" disabled={busy || chooseDisabled} onClick={unlink}><X aria-hidden="true" /></button>
+        <div id={hintId} hidden>{hint}</div>
+      </div>;
+    })(),
+    status: project && <>
       {project.pending && <div className="daily-reference-status" role="status">正在更新项目关联…</div>}
       {project.changeError && <div className="agent-invoke-error" role="alert">{project.changeError}</div>}
     </>,
-    view: open && <div className="agent-invoke-menu daily-reference-menu" ref={popup}
-      onBlur={event => { if (picker?.kind === 'menu' && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== toggle.current) dismiss(); }}>
+    view: open && <div className="agent-invoke-menu daily-reference-menu coordinator-project-picker" ref={popup}
+      onBlur={event => { if (picker?.kind === 'menu' && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== chipToggle.current) dismiss(); }}
+      onKeyDown={event => { if (picker?.kind === 'menu' && event.key === 'Escape') pickerKeys(event); }}>
       <div className="agent-invoke-heading"><strong>关联项目</strong></div>
       {picker?.kind === 'menu' && <label className="agent-invoke-search"><Search aria-hidden="true" />
         <input ref={search} aria-label="搜索项目" placeholder="按项目名称搜索…" aria-controls={listId} aria-activedescendant={activeId}
@@ -134,7 +169,11 @@ export function useCoordinatorProjectPicker(
           <span className="agent-option-copy"><strong>{item.name}</strong></span>
         </button>)}
       </div>
-      <div className="agent-invoke-footer"><span>作为后续创建任务的默认项目，不改变目录权限</span></div>
+      <div className="agent-invoke-footer">
+        <span>作为后续创建任务的默认项目，不改变目录权限</span>
+        {picker?.kind === 'menu' && current && <button type="button" className="agent-invoke-button" disabled={chooseDisabled}
+          onClick={unlink}>解除项目关联</button>}
+      </div>
     </div>,
   };
 }

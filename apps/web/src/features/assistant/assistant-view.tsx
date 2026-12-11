@@ -1302,7 +1302,7 @@ function AssistantSessionView({
               )}
               {isCoordinator && <FileDraftPreview draft={session.fileDraft} disabled={submitting || Boolean(session.pendingSubmission?.unknown)} />}
               <ImageDraftPreview draft={session.imageDraft} sessionId={session.sessionId} />
-              {projectPicker.label}
+              {projectPicker.status}
               {dailyPicker.labels}
               <div className="composer-inline-input">
               {allowAgentSelection && !isCoordinator && !remote && <div className="composer-agent-slot" ref={setAgentMentionTarget} />}
@@ -1390,6 +1390,7 @@ function AssistantSessionView({
                   <ComposerAddMenu
                     draft={session.imageDraft}
                     daily={dailyPicker.openMenu}
+                    project={projectPicker.openMenu}
                     {...(isCoordinator ? { files: { disabled: submitting || Boolean(session.pendingSubmission?.unknown), add: session.fileDraft.add } } : {})}
                   />
                   <ComposerCapabilitiesMenu
@@ -1406,6 +1407,7 @@ function AssistantSessionView({
                     onFilterChange={setCapabilitiesFilter}
                     onClose={closeCapabilities}
                   />
+                  {projectPicker.chip}
                   {remote && !modelState.available && <span role="status">当前模型不可用，请在本机配置。</span>}
                 </div>
                 {/* 模型、上下文、语音与发送集中在右侧，左侧保留“+”材料入口与“能力”入口。 */}

@@ -1,2 +1,83 @@
-.assistant-composer:has(.coordinator-project-label) { position: relative; }
-.coordinator-project-label .agent-invoke-button > span { overflow: hidden; text-overflow: ellipsis; }
+.assistant-composer:has(.coordinator-project-picker) { position: relative; }
+
+/* 出现胶囊后左侧不再整体收缩，由右侧模型胶囊让出宽度；选择器需压过窄屏外壳对 .composer-meta 的 flex 设置。 */
+.assistant-composer .composer-bar > .composer-meta:has(> .composer-project-chip) { flex-shrink: 0; }
+
+/* 关联项目胶囊：位于“+”与“能力”之后，沿用模型胶囊的高度、圆角与悬停样式，默认低对比。
+   空间不足时只收窄项目名，图标与 × 保持原宽，不会互相遮盖。 */
+.composer-meta > .composer-project-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
+.composer-project-chip:hover,
+.composer-project-chip:has(> [aria-expanded='true']) {
+  border-color: var(--line);
+  background: var(--surface-subtle);
+}
+
+.composer-project-chip > button {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.composer-project-chip > button:disabled { cursor: default; opacity: 0.6; }
+.composer-project-chip > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.composer-project-chip svg { flex: none; width: 13px; height: 13px; }
+
+.composer-project-chip-main {
+  gap: 5px;
+  padding: 0 2px 0 7px;
+}
+
+.composer-project-chip-main:hover:not(:disabled),
+.composer-project-chip-main[aria-expanded='true'] { color: var(--accent); }
+
+/* 名称限宽省略，完整名称在可访问名称与悬停提示中；需压过输入栏通用的 span 布局。 */
+.composer-project-chip .composer-project-chip-name {
+  display: block;
+  min-width: 0;
+  max-width: 14ch;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-project-chip-remove {
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  padding: 0 2px 0 0;
+  color: var(--muted);
+}
+
+.composer-project-chip-remove:hover:not(:disabled) { color: var(--danger); }
+
+.composer-project-chip.unavailable,
+.composer-project-chip.unavailable .composer-project-chip-name { color: var(--warn); }
+
+/* 窄输入卡片（侧栏、手机）只留图标，避免挤压能力、模型与发送按钮。 */
+@container assistant-composer (max-width: 480px) {
+  .composer-project-chip .composer-project-chip-name { display: none; }
+  .composer-project-chip .composer-project-chip-main { padding: 0 3px 0 8px; }
+}
+
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .composer-meta > .composer-project-chip {
+  height: 30px;
+  border-color: var(--line);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+}
