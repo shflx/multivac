@@ -11,7 +11,7 @@ import { RunsPage } from '../features/runs/runs-page.js';
 import { CapabilitiesPage } from '../features/mcp/capabilities-page.js';
 import { Pin } from 'lucide-react';
 import { MultivacIcon } from '../components/multivac-icon.js';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'typebox/value';
 import {
   CurrentViewSnapshotSchema,
@@ -49,7 +49,6 @@ import { AgentsPage } from '../features/agents/agents-page.js';
 import { PreferencesPage } from '../features/preferences/preferences-page.js';
 import { NotificationChannelsPage } from '../features/notifications/notification-channels-page.js';
 import { UsagePage } from '../features/usage/usage-page.js';
-import { ReadingApp } from '../features/reading/reading-app.js';
 import { bookLocation, type BookReference, type ReadingMessageSource } from '@multivac/contracts';
 import { ProjectsPage, type ProjectSettingsRequest } from '../features/projects/projects-page.js';
 import { ArchivePage, type ArchivePageRequest } from '../features/archive/archive-page.js';
@@ -74,8 +73,11 @@ import { MOD_KEY, ShortcutHelp } from './shortcut-help.js';
 import { useWorkStarted } from './work-started.js';
 import { rememberedTaskSessionId } from '../features/tasks/task-session-view.js';
 import { DailyApp } from '../features/daily/daily-app.js';
-import { AnalysisApp } from '../features/analysis/analysis-app.js';
-import { NotesApp } from '../features/notes/notes-app.js';
+
+const AnalysisApp = lazy(() => import('../features/analysis/analysis-app.js').then(module => ({ default: module.AnalysisApp })));
+const NotesApp = lazy(() => import('../features/notes/notes-app.js').then(module => ({ default: module.NotesApp })));
+const ReadingApp = lazy(() => import('../features/reading/reading-app.js').then(module => ({ default: module.ReadingApp })));
+const APP_PAGE_FALLBACK = <p className="loading-reveal" role="status">正在加载…</p>;
 
 type AppMode = 'work' | 'management';
 /** 管理之外的两个工作面：Multivac 首页与工作区，二者都保持挂载。 */
@@ -582,9 +584,21 @@ export function App() {
         workspaceStores.sessions.upsert(session);
         return enterWorkspace({ workspaceId: session.workspaceId, sessionId: session.sessionId, layout: 'focus', draftCursorAtEnd: true });
       }} />,
-    analysis: <AnalysisApp active={showManagement && currentPage === 'analysis'} />,
-    notes: <NotesApp active={showManagement && currentPage === 'notes'} />,
-    reading: <ReadingApp onManageModels={() => void openManagementPage('models')} active={showManagement && currentPage === 'reading'} request={readingRequest} onReport={setReadingFocus} onHandover={handToMultivac} />,
+    analysis: (
+      <Suspense fallback={APP_PAGE_FALLBACK}>
+        <AnalysisApp active={showManagement && currentPage === 'analysis'} />
+      </Suspense>
+    ),
+    notes: (
+      <Suspense fallback={APP_PAGE_FALLBACK}>
+        <NotesApp active={showManagement && currentPage === 'notes'} />
+      </Suspense>
+    ),
+    reading: (
+      <Suspense fallback={APP_PAGE_FALLBACK}>
+        <ReadingApp onManageModels={() => void openManagementPage('models')} active={showManagement && currentPage === 'reading'} request={readingRequest} onReport={setReadingFocus} onHandover={handToMultivac} />
+      </Suspense>
+    ),
     inbox: <InboxView active={showManagement && currentPage === 'inbox' && !inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={true} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => void openManagementPage('tasks')} onSource={(item) => { if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />,
     schedules: <SchedulesPage active={showManagement && currentPage === 'schedules'} onSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} onInbox={(notificationId) => { void openManagementPage('inbox', notificationId); }} />,
     runs: <RunsPage active={showManagement && currentPage === 'runs'} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => void openTaskSession(id)}><ProcessesSection active={showManagement && currentPage === 'runs'} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} /></RunsPage>,
