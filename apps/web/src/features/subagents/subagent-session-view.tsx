@@ -114,9 +114,9 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
 
   return <><span ref={anchor} hidden />{createPortal(
     <div className={`subagent-session${framed ? ' framed' : ''}`} ref={root} role="dialog" aria-modal={framed ? undefined : true} aria-label="子智能体会话"
-      onPointerDown={event => event.stopPropagation()}
+      onPointerDown={framed ? undefined : event => event.stopPropagation()}
       onKeyDown={event => {
-        event.stopPropagation();
+        if (!framed || event.key === 'Escape' || event.key === 'Tab') event.stopPropagation();
         if (event.key === 'Escape') { event.preventDefault(); onClose(); }
         if (event.key === 'Tab') { const items = focusableWithin(event.currentTarget); const next = wrapFocusIndex(items.length, items.indexOf(document.activeElement as HTMLElement), event.shiftKey); if (next !== null) { event.preventDefault(); items[next]?.focus(); } }
       }}>

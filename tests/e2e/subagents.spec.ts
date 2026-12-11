@@ -81,13 +81,17 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   await expect(page.locator('.usage-page')).not.toContainText('子智能体用量');
 });
 
-test('任务详情和任务会话时间线展示两个委派及独立只读过程', async ({ page, request }) => {
+test('任务详情和任务会话时间线展示两个委派及独立只读过程', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const createdAgent = await (await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: crypto.randomUUID(), name: '任务独立检查', description: '适合独立分析，不适合外发', delegable: true, instructions: '' } })).json();
   const goal = ['接口核对', '文档核对'].map(reason => '内部工具：delegate_to_subagent ' + JSON.stringify({ agentId: createdAgent.agent.agentId, mode: 'read', goal: reason, reason, context: '仅当前资料', deliverable: '简短结论' })).join('\n');
   const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '任务委派验证', goal } })).json();
   expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: task.revision, action: 'start' } })).ok()).toBe(true);
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/subagents?taskId=${task.taskId}`)).json()).items.filter((item: any) => item.status === 'succeeded').length).toBe(2);
+  expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBe(true);
+  const active = (await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '并行运行项', goal: '保持运行面板可操作' } })).json()).task;
+  expect((await request.post(`${fakeApiRoot}/api/tasks/${active.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: active.revision, action: 'start' } })).ok()).toBe(true);
+  await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${active.taskId}`)).json()).task.status).toBe('running');
   await page.goto('/'); await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
   await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
@@ -104,7 +108,43 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
   await timeline.locator('.run-trace-tool.linked').first().click();
   const view = page.getByRole('dialog', { name: '子智能体会话' });
   await expect(view).toContainText('的委派'); await expect(view).toContainText('子智能体会话只读');
-  await view.getByRole('button', { name: '关闭子智能体会话' }).click();
+  const childClose = view.getByRole('button', { name: '关闭子智能体会话' });
+  await expect(childClose).toBeFocused();
+  for (const [key, name] of [['G', '面板跳转'], ['K', '快速跳转']]) {
+    const palette = page.getByRole('dialog', { name, exact: true });
+    await page.keyboard.press(`ControlOrMeta+${key}`);
+    await expect.soft(palette.getByRole('combobox')).toBeFocused({ timeout: 1200 });
+    if (await palette.isVisible()) {
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Escape');
+      await expect(palette).toHaveCount(0);
+      await expect(childClose).toBeFocused();
+    }
+  }
+  const indicator = page.getByRole('button', { name: /^运行中：/ });
+  await indicator.click();
+  const popover = page.getByRole('dialog', { name: '运行状态', exact: true });
+  const all = popover.getByRole('button', { name: '查看全部' });
+  const row = popover.getByRole('button', { name: /并行运行项/ });
+  await expect(all).toBeFocused();
+  await expect(row).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('task-subagent-run-popover.png') });
+  const hit = await all.evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button, .subagent-session')?.className;
+  });
+  expect.soft(hit).toBe('run-popover-all');
+  await page.keyboard.press('ArrowDown'); await expect(row).toBeFocused();
+  await page.keyboard.press('ArrowUp'); await expect(all).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await expect(indicator).toBeFocused();
+  await expect(view).toBeVisible();
+  await indicator.click();
+  await view.locator('.subagent-session-title').click();
+  await expect.soft(popover).toHaveCount(0, { timeout: 1200 });
+  await childClose.click();
+  expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   // 委派区域与关系区域不能共用 key；查询结果写回缓存后应保留原组件。
   expect(relationReads).toBeLessThan(10);
 });

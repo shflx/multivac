@@ -599,6 +599,11 @@ svg {
   background: var(--surface-glass);
 }
 
+/* 只在顶栏弹层与桌面子智能体会话同时打开时提升顶栏，避免挡住短窗口内上移的工作区菜单。 */
+body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-help-menu) {
+  z-index: 82;
+}
+
 /* 每日一句只作静态陪伴，居中显示，给页面标题和右侧操作留出空间。 */
 .shell-daily-quote {
   position: absolute;
