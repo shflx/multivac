@@ -41,7 +41,7 @@ export function RunsProvider({ children }: { children: ReactNode }) {
     };
   }, [store, processes]);
   useWorkbenchEvents((event) => {
-    if (['workbench.connected', 'task.changed', 'request.changed', 'session.changed', 'process.changed', 'subagent.changed'].includes(event.type)) refresh.current?.runs.queue();
+    if (['workbench.connected', 'task.changed', 'request.changed', 'session.changed', 'process.changed'].includes(event.type)) refresh.current?.runs.queue();
     if (['workbench.connected', 'task.changed', 'process.changed'].includes(event.type)) refresh.current?.processes.queue();
   });
   return <Context.Provider value={store}><ProcessesContext.Provider value={processes}>{children}</ProcessesContext.Provider></Context.Provider>;

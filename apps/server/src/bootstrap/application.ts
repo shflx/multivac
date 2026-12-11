@@ -1182,7 +1182,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     executionPreview: (agent, snapshot) => previewWorkSessionAgent(agent, snapshot, workConfig.model),
     coordinatorTools: () => internalTools.specs.map((spec) => spec.name),
     usage: (id): string | null => store.subagents.unsettled().some(record => record.run.agent.agentId === id) ? '仍有未确认停止的子智能体引用此配置。' : tasks.list({ agentId: id, viewStatus: 'unfinished', limit: 1 }).total ? '仍有未完成的任务使用这个智能体，请先更换这些任务的智能体或等它们结束。' : null });
-  const runs = new RunsService((activeOnly) => store.taskRuns.overview(activeOnly), Date.now, (activeOnly) => ({ ...store.managedProcesses.counts(activeOnly), ...store.subagents.counts() }));
+  const runs = new RunsService((activeOnly) => store.taskRuns.overview(activeOnly), Date.now, (activeOnly) => store.managedProcesses.counts(activeOnly));
   const managedProcesses = new ManagedProcessService(store.managedProcesses, join(paths.dataDir, 'managed-processes'), [paths.dataDir], { isolation: nativeTaskIsolation, supervisors: nodeProcessSupervisors }, () => {
     workbenchEvents.publish({ type: 'process.changed', origin: { windowId: null, commandId: null } });
   }, (boundary) => {

@@ -24,7 +24,7 @@ export class RunsService {
   constructor(
     private readonly read: (activeOnly?: boolean) => RunOverview,
     private readonly now: () => number = Date.now,
-    private readonly processCounts?: (activeOnly?: boolean) => { processesRunning: number; processesRecovery: number; subagentsRunning?: number; subagentsRecovery?: number },
+    private readonly processCounts?: (activeOnly?: boolean) => { processesRunning: number; processesRecovery: number },
   ) {}
 
   private prepare(activeOnly: boolean): PreparedOverview {

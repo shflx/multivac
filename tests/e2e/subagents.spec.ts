@@ -73,9 +73,8 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   await page.getByRole('banner').getByRole('button', { name: '快捷键', exact: true }).focus();
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  const runPanel = page.getByRole('region', { name: '子智能体运行' });
-  // 运行页只列未结束的委派。
-  await expect(runPanel).toContainText('没有正在运行的子智能体'); await expect(runPanel.locator('.run-row')).toHaveCount(0);
+  // 运行页不再单列子智能体运行。
+  await expect(page.getByRole('region', { name: '子智能体运行' })).toHaveCount(0);
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '统计', exact: true }).click();
   // 子智能体用量归入父会话，统计页不再单列。
   await expect(page.locator('.usage-page')).not.toContainText('子智能体用量');
@@ -164,8 +163,7 @@ test('真实重启中断执行子级并回收进程，原委派不重放，过�
   }).toBe(true);
   await page.goto('/'); await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
   await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  await expect(page.getByRole('region', { name: '子智能体运行' }).getByRole('button', { name: '查看子智能体过程：等待核对' })).toBeVisible();
-  await page.screenshot({ path: 'artifacts/subagent-running.png' });
+  await expect(page.getByRole('region', { name: '子智能体运行' })).toHaveCount(0);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
   let wentDown = false;
   await expect.poll(async () => {
