@@ -7546,17 +7546,20 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .palette-empty strong { overflow-wrap: anywhere; max-width: 100%; }
 .palette-foot { display: flex; align-items: center; gap: 18px; flex-shrink: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: var(--t-xs); color: var(--faint); }
 .palette-foot span { display: inline-flex; align-items: center; gap: 4px; }
-.palette.panel-switcher { width: min(460px, calc(100vw - 32px)); padding: 0; overflow: visible; }
+/* 面板是导航提示的定位容器；提示浮在面板上沿之外，所以不裁剪溢出。 */
+.palette.panel-switcher { position: relative; width: min(460px, calc(100vw - 32px)); padding: 0; overflow: visible; }
 html { overscroll-behavior-x: none; }
-.history-controls { display: inline-flex; gap: 2px; border-left: 1px solid var(--line); padding-left: 8px; }
-.history-controls button { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: none; border-radius: 5px; color: var(--ink); background: transparent; }
-.history-controls svg { width: 15px; height: 15px; }
-.history-controls button:disabled { opacity: .36; }
-.history-controls button:enabled:is(:hover, :focus-visible) { background: var(--surface-subtle); }
-.history-tip { position: absolute; z-index: 1; right: 0; bottom: calc(100% + 8px); display: none; align-items: center; gap: 10px; width: max-content; max-width: 320px; box-sizing: border-box; padding: 6px 9px; border-radius: 6px; background: var(--ink); color: var(--surface); pointer-events: none; font-size: 12px; white-space: nowrap; }
-.history-tip span { overflow: hidden; text-overflow: ellipsis; }
-.history-controls button:is(:hover, :focus-visible) .history-tip { display: flex; }
-@media (max-height: 340px) { .history-tip { top: calc(100% + 8px); bottom: auto; } }
+/* ⌘G 搜索栏尾部的返回 / 前进：紧凑图标按钮 + 竖分隔，分隔右侧是 ⌘G 键帽或清空按钮。 */
+.nav-history { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.nav-history-button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); cursor: pointer; }
+.nav-history-button svg { width: 15px; height: 15px; }
+.nav-history-button:hover:not(:disabled) { background: var(--surface-subtle); color: var(--ink); }
+.nav-history-button:disabled { color: var(--n-300); cursor: default; }
+.nav-history-button:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 1px; }
+.nav-history-sep { width: 1px; height: 16px; margin: 0 6px 0 4px; background: var(--line); }
+.nav-history-tip { position: absolute; z-index: 5; display: flex; align-items: center; gap: 8px; max-width: 320px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); box-shadow: 0 6px 20px rgb(27 32 35 / 10%); font-size: var(--t-xs); line-height: 1.5; white-space: nowrap; pointer-events: none; }
+.nav-history-tip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.palette.panel-switcher .nav-history-tip kbd { min-width: 18px; height: 18px; line-height: 15px; font-size: 10.5px; }
 .history-edge { position: fixed; z-index: 100; top: 50%; padding: 0 10px; border-radius: 20px; box-shadow: 0 2px 12px #0002; color: var(--ink); background: var(--surface); font-size: 26px; pointer-events: none; }
 .history-edge.back { left: 10px; }
 .history-edge.forward { right: 10px; }

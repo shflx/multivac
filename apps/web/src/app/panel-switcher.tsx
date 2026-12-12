@@ -1,13 +1,14 @@
 import { useWorkspaces } from '../features/workspace/workspace-sessions-provider.js';
 import { workspaceName } from '../features/workspace/workspaces.js';
 import type { Location, Direction } from './navigation-history.js';
-import { ArrowLeft, ArrowRight, ChevronUp, Columns2, LayoutDashboard, MoreHorizontal, Search, X, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronUp, Columns2, LayoutDashboard, MoreHorizontal, Search, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MultivacIcon } from '../components/multivac-icon.js';
 import { captureFocusReturn, restoreFocusReturn } from '../components/focus-return.js';
 import { CommandPalette, PaletteFooter } from './command-palette.js';
 import { searchJumpItems } from './jump-search.js';
 import {
+  MANAGEMENT_GROUPS,
   MANAGEMENT_PAGES,
   managementPage,
   MANAGEMENT_PAGE_KEYWORDS,
@@ -60,21 +61,80 @@ interface HistoryProps {
   onMove: (step: Direction) => void;
 }
 
+/** 提示与面板边缘、按钮之间的间距（px）。 */
+const TIP_GAP = 8;
+
+/** 历史目的地的显示名：工作区与设置页带上所属前缀，工作与应用页直接用页名。 */
+function locationName(target: Location, workspaces: Parameters<typeof workspaceName>[0]): string {
+  if (target.kind === 'home') return 'Multivac 首页';
+  if (target.kind === 'workspace') return `工作区 · ${workspaceName(workspaces, target.id)}`;
+  const page = managementPage(target.id);
+  if (page.group !== 'settings') return page.label;
+  return `${MANAGEMENT_GROUPS.find(group => group.id === page.group)!.label} · ${page.label}`;
+}
+
+/**
+ * 搜索栏尾部的返回 / 前进图标按钮（放在 ⌘G 键帽前，右侧一条竖分隔）。
+ * 图标按钮不写目的地，悬停或键盘聚焦时在按钮上方弹出提示：动作、目的地（过长省略）与快捷键；
+ * 提示相对按钮居中，左右不超出面板。完整名称与快捷键始终由 aria-label 提供。
+ */
 function HistoryControls({ back, forward, onMove }: HistoryProps) {
   const { workspaces } = useWorkspaces();
-  return <span className="history-controls">
+  const [tipStep, setTipStep] = useState<Direction | null>(null);
+  const buttonRefs = useRef<Partial<Record<Direction, HTMLButtonElement | null>>>({});
+  const tipRef = useRef<HTMLDivElement>(null);
+  const tipTarget = tipStep === null ? undefined : tipStep < 0 ? back : forward;
+
+  // 提示挂在面板下（面板是定位容器），按按钮与面板的实际尺寸居中并夹在面板内。
+  useLayoutEffect(() => {
+    const tip = tipRef.current;
+    const anchor = tipStep === null ? null : buttonRefs.current[tipStep];
+    const panel = anchor?.closest<HTMLElement>('.palette');
+    if (!tip || !anchor || !panel) return;
+    const a = anchor.getBoundingClientRect();
+    const p = panel.getBoundingClientRect();
+    const centered = a.left - p.left + a.width / 2 - tip.offsetWidth / 2;
+    const left = Math.max(TIP_GAP, Math.min(centered, p.width - tip.offsetWidth - TIP_GAP));
+    // 上方放不下（贴近视口顶部）时改放按钮下方。
+    const above = a.top - tip.offsetHeight - TIP_GAP >= 0;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${above ? a.top - p.top - tip.offsetHeight - TIP_GAP : a.bottom - p.top + TIP_GAP}px`;
+  }, [tipStep, tipTarget, workspaces]);
+
+  return <span className="nav-history">
     {([-1, 1] as const).map(step => {
       const target = step < 0 ? back : forward;
-      const Icon = step < 0 ? ArrowLeft : ArrowRight;
+      const Icon = step < 0 ? ChevronLeft : ChevronRight;
       const action = step < 0 ? '返回' : '前进';
       const key = MOD_KEY === '⌘' ? (step < 0 ? '⌘[' : '⌘]') : (step < 0 ? 'Alt+←' : 'Alt+→');
-      const name = !target ? '' : target.kind === 'home' ? 'Multivac 首页'
-        : target.kind === 'workspace' ? workspaceName(workspaces, target.id) : managementPage(target.id).label;
-      return <button key={step} type="button" disabled={!target} aria-label={`${action}${name ? `到${name}` : ''}（${key}）`} onClick={() => onMove(step)}>
+      const name = target ? locationName(target, workspaces) : '';
+      const hide = () => setTipStep(current => (current === step ? null : current));
+      return <button
+        key={step}
+        ref={node => { buttonRefs.current[step] = node; }}
+        type="button"
+        className="nav-history-button"
+        disabled={!target}
+        aria-label={`${action}${name ? `到${name}` : ''}（${key}）`}
+        aria-keyshortcuts={MOD_KEY === '⌘' ? (step < 0 ? 'Meta+[' : 'Meta+]') : (step < 0 ? 'Alt+ArrowLeft' : 'Alt+ArrowRight')}
+        onClick={() => onMove(step)}
+        onMouseEnter={() => setTipStep(step)}
+        onMouseLeave={hide}
+        // 只有键盘聚焦（:focus-visible）才弹提示，鼠标点按带来的聚焦交给悬停处理。
+        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setTipStep(step); }}
+        onBlur={hide}
+      >
         <Icon aria-hidden="true" />
-        {target && <span className="history-tip" aria-hidden="true"><span>{action}到{name}</span><kbd>{key}</kbd></span>}
       </button>;
     })}
+    <span className="nav-history-sep" aria-hidden="true" />
+    {tipStep !== null && tipTarget && (
+      <div ref={tipRef} className="nav-history-tip" aria-hidden="true">
+        <span>{tipStep < 0 ? '返回' : '前进'}</span>
+        <span className="nav-history-tip-name">{locationName(tipTarget, workspaces)}</span>
+        <Keys keys={MOD_KEY === '⌘' ? ['⌘', tipStep < 0 ? '[' : ']'] : ['Alt', tipStep < 0 ? '←' : '→']} />
+      </div>
+    )}
   </span>;
 }
 
@@ -337,6 +397,7 @@ export function PanelSwitcher({ current, currentPage, onPick, onPickPage, onClos
             else setSelectedId('');
           }}
         />
+        <HistoryControls back={back} forward={forward} onMove={step => { close(); onMove(step); }} />
         {query ? (
           <button type="button" className="icon-button" aria-label="清空筛选" onClick={() => {
             setQuery('');
@@ -348,7 +409,6 @@ export function PanelSwitcher({ current, currentPage, onPick, onPickPage, onClos
         ) : (
           <span className="panel-switcher-cycle"><Keys keys={[MOD_KEY, 'G']} /></span>
         )}
-        <HistoryControls back={back} forward={forward} onMove={step => { close(); onMove(step); }} />
       </div>
 
       {trimmed ? (

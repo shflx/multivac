@@ -48,7 +48,7 @@ test('首页、工作区 A、任务、工作区 B 单跳往返；同工作区切
   const back = historyButton(page, '返回');
   await expect(back).toBeFocused();
   await expect(back).toHaveAccessibleName(/返回到任务/);
-  await expect(back.locator('.history-tip')).toBeVisible();
+  await expect(palette(page).locator('.nav-history-tip')).toContainText('返回任务');
   await page.keyboard.press('Enter');
   await expect(tasks(page)).toBeVisible();
   await move(page);
@@ -209,3 +209,84 @@ for (const platform of ['MacIntel', 'Win32']) {
     await expect(home(page)).toBeVisible();
   });
 }
+
+test('⌘G 历史按钮与原型方案 A 一致：位置、分隔、禁用色、浅色提示、居中限界、长名省略与焦点', async ({ page, request }) => {
+  const longName = 'multivac-desktop-electron-shell-refactor';
+  const project = await (await request.post(`${fakeApiRoot}/api/projects`, { data: { name: longName } })).json();
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'nav-long', title: '长名会话', workspaceId: project.workspace.workspaceId } })).ok()).toBeTruthy();
+  await page.goto('/');
+  await expect(home(page)).toBeEditable();
+
+  // 无历史：两枚图标按钮禁用为浅灰，依次排在 ⌘G 键帽之前，中间一条 1×16 的竖分隔。
+  await page.keyboard.press('ControlOrMeta+G');
+  const search = palette(page).locator('.palette-search');
+  const layout = await search.evaluate(node => {
+    const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+    const [back, forward] = [...node.querySelectorAll<HTMLElement>('.nav-history-button')];
+    const sep = box('.nav-history-sep');
+    const cycle = box('.panel-switcher-cycle');
+    return {
+      order: [...node.children].map(child => child.getAttribute('class')),
+      buttons: [back!, forward!].map(b => [b.offsetWidth, b.offsetHeight, b.querySelector('svg')!.getBoundingClientRect().width]),
+      color: getComputedStyle(back!).color,
+      sep: [sep.width, sep.height, Math.round(cycle.left - sep.right), Math.round(sep.left - forward!.getBoundingClientRect().right)],
+      centered: Math.abs((sep.top + sep.bottom) / 2 - (cycle.top + cycle.bottom) / 2) < 1,
+    };
+  });
+  expect(layout.order.slice(-2)).toEqual(['nav-history', 'panel-switcher-cycle']);
+  expect(layout.buttons).toEqual([[26, 26, 15], [26, 26, 15]]);
+  expect(layout.color).toBe('rgb(210, 216, 221)');
+  expect(layout.sep).toEqual([1, 16, 16, 6]);
+  expect(layout.centered).toBe(true);
+  await page.keyboard.press('Escape');
+
+  // 历史：长名工作区 → 首页 → 任务，退回首页后返回指向长名工作区、前进指向任务。
+  await jump(page, '长名会话');
+  await openPanel(page, 'home');
+  await openPanel(page, 'management');
+  await expect(tasks(page)).toBeVisible();
+  await move(page);
+  await expect(home(page)).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+G');
+  const back = historyButton(page, '返回');
+  const tip = palette(page).locator('.nav-history-tip');
+  await expect(back).toHaveAccessibleName(`返回到工作区 · ${longName}（${await page.evaluate(() => /Mac/.test(navigator.platform)) ? '⌘[' : 'Alt+←'}）`);
+  await expect(tip).toHaveCount(0);
+
+  // 悬停：浅底、细边框、阴影的提示浮在按钮上方 8px，长名省略且不超出面板两侧。
+  await back.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip.locator('kbd')).toHaveCount(2);
+  const hover = await tip.evaluate(node => {
+    const style = getComputedStyle(node);
+    const name = node.querySelector<HTMLElement>('.nav-history-tip-name')!;
+    const t = node.getBoundingClientRect();
+    const p = node.closest('.palette')!.getBoundingClientRect();
+    const b = document.querySelector('.nav-history-button')!.getBoundingClientRect();
+    return {
+      surface: style.backgroundColor === getComputedStyle(node.closest('.palette')!).backgroundColor,
+      border: style.borderTopWidth, shadow: style.boxShadow !== 'none',
+      ellipsis: getComputedStyle(name).textOverflow === 'ellipsis' && name.scrollWidth > name.clientWidth,
+      width: t.width, above: b.top - t.bottom >= 6 && b.top - t.bottom <= 9, inside: t.left >= p.left + 6 && t.right <= p.right - 6,
+    };
+  });
+  expect(hover).toEqual({ surface: true, border: '1px', shadow: true, ellipsis: true, width: 320, above: true, inside: true });
+  await expect(back).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  // 键盘聚焦前进：2px 焦点环，提示相对按钮水平居中。
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  const forward = historyButton(page, '前进');
+  await expect(forward).toBeFocused();
+  await expect(forward).toHaveCSS('outline-width', '2px');
+  await expect(tip).toContainText('前进任务');
+  const [t, f] = [(await tip.boundingBox())!, (await forward.boundingBox())!];
+  expect(Math.abs(t.x + t.width / 2 - (f.x + f.width / 2))).toBeLessThan(1);
+
+  // 输入筛选后清空按钮取代 ⌘G 键帽，历史按钮仍在其前。
+  await palette(page).getByRole('combobox').fill('模型');
+  const order = await search.evaluate(node => [...node.children].map(child => child.getAttribute('aria-label') ?? child.getAttribute('class')));
+  expect(order.slice(-2)).toEqual(['nav-history', '清空筛选']);
+});
