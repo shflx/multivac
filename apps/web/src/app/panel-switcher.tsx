@@ -1,4 +1,7 @@
-import { ChevronUp, Columns2, LayoutDashboard, MoreHorizontal, Search, X, type LucideIcon } from 'lucide-react';
+import { useWorkspaces } from '../features/workspace/workspace-sessions-provider.js';
+import { workspaceName } from '../features/workspace/workspaces.js';
+import type { Location, Direction } from './navigation-history.js';
+import { ArrowLeft, ArrowRight, ChevronUp, Columns2, LayoutDashboard, MoreHorizontal, Search, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MultivacIcon } from '../components/multivac-icon.js';
 import { captureFocusReturn, restoreFocusReturn } from '../components/focus-return.js';
@@ -6,6 +9,7 @@ import { CommandPalette, PaletteFooter } from './command-palette.js';
 import { searchJumpItems } from './jump-search.js';
 import {
   MANAGEMENT_PAGES,
+  managementPage,
   MANAGEMENT_PAGE_KEYWORDS,
   frequentManagementPages,
   type ManagementPageId,
@@ -50,7 +54,31 @@ function Highlight({ text, query }: { text: string; query: string }) {
   return at < 0 ? text : <>{text.slice(0, at)}<mark>{text.slice(at, at + term.length)}</mark>{text.slice(at + term.length)}</>;
 }
 
-interface PanelSwitcherProps {
+interface HistoryProps {
+  back: Location | undefined;
+  forward: Location | undefined;
+  onMove: (step: Direction) => void;
+}
+
+function HistoryControls({ back, forward, onMove }: HistoryProps) {
+  const { workspaces } = useWorkspaces();
+  return <span className="history-controls">
+    {([-1, 1] as const).map(step => {
+      const target = step < 0 ? back : forward;
+      const Icon = step < 0 ? ArrowLeft : ArrowRight;
+      const action = step < 0 ? '返回' : '前进';
+      const key = MOD_KEY === '⌘' ? (step < 0 ? '⌘[' : '⌘]') : (step < 0 ? 'Alt+←' : 'Alt+→');
+      const name = !target ? '' : target.kind === 'home' ? 'Multivac 首页'
+        : target.kind === 'workspace' ? workspaceName(workspaces, target.id) : managementPage(target.id).label;
+      return <button key={step} type="button" disabled={!target} aria-label={`${action}${name ? `到${name}` : ''}（${key}）`} onClick={() => onMove(step)}>
+        <Icon aria-hidden="true" />
+        {target && <span className="history-tip" aria-hidden="true"><span>{action}到{name}</span><kbd>{key}</kbd></span>}
+      </button>;
+    })}
+  </span>;
+}
+
+interface PanelSwitcherProps extends HistoryProps {
   /** 当前所在的面板：管理叠在现场之上时算“管理”。 */
   current: ShellPanel;
   /** 当前或上次停留的管理子页。 */
@@ -67,7 +95,7 @@ interface PanelSwitcherProps {
  * - 底部「全部页面」默认收起为一行，点击或按 →/↵ 展开为 3 列紧凑网格；
  * - 直接输入中英文关键词可实时筛选全部主视图与 15 个管理子页。
  */
-export function PanelSwitcher({ current, currentPage, onPick, onPickPage, onClose }: PanelSwitcherProps) {
+export function PanelSwitcher({ current, currentPage, onPick, onPickPage, onClose, back, forward, onMove }: PanelSwitcherProps) {
   const [query, setQuery] = useState('');
   const [allOpen, setAllOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(() => `panel:${PANEL_ORDER[defaultPanelIndex(current)]!}`);
@@ -202,6 +230,15 @@ export function PanelSwitcher({ current, currentPage, onPick, onPickPage, onClos
     event.stopPropagation();
     if (!dialogRef.current?.contains(document.activeElement)) inputRef.current?.focus({ preventScroll: true });
 
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const controls = [...(dialogRef.current?.querySelectorAll<HTMLElement>('.palette-search input, .palette-search button:enabled') ?? [])];
+      const index = controls.findIndex(item => item === document.activeElement);
+      controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
+      return;
+    }
+    if (document.activeElement?.closest('.palette-search button') && (event.key === 'Enter' || event.key === ' ')) return;
+
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'g') {
       event.preventDefault();
       if (query) setQuery('');
@@ -311,6 +348,7 @@ export function PanelSwitcher({ current, currentPage, onPick, onPickPage, onClos
         ) : (
           <span className="panel-switcher-cycle"><Keys keys={[MOD_KEY, 'G']} /></span>
         )}
+        <HistoryControls back={back} forward={forward} onMove={step => { close(); onMove(step); }} />
       </div>
 
       {trimmed ? (

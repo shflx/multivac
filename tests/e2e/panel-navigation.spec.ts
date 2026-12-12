@@ -126,8 +126,11 @@ test('三个面板经 ⌘G 互相切换，去管理保留原来的现场，离�
   // 从首页进入管理，Esc 回到首页；从工作区进入，Esc 回到工作区。
   await page.keyboard.press('Escape');
   await expectPanel(page, 'home');
+  // 面板跳转关闭时工作区可能仍在预读；先确认已进入，避免后续导航取代本次跳转。
   await openPanel(page, 'workspace');
+  await expectPanel(page, 'workspace');
   await openPanel(page, 'management');
+  await expectPanel(page, 'management');
   await page.keyboard.press('Escape');
   await expectPanel(page, 'workspace');
 });

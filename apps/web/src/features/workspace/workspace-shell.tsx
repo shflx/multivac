@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { AssistantQuote, WorkspaceScene } from '@multivac/contracts';
 import { windowId } from '../../data/window-id.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -16,7 +16,9 @@ interface WorkspaceShellProps {
   active: boolean;
   onManageModels: () => void;
   /** 从别处（设置 · 归档页、对话、Multivac 的导航）打开的会话或工作区；id 递增表示一次新的打开。 */
-  openRequest?: WorkspaceOpenRequest | null;
+  openRequest: WorkspaceOpenRequest | null;
+  onNavigate: (target: WorkspaceTarget) => Promise<boolean>;
+  onOpenResult: (id: number, arrived: boolean) => void;
   /** 当前焦点会话变化时报告给外壳：Multivac 侧栏据此提示“正在看”，并在发送时作为上下文。 */
   onFocusChange: (focus: { sessionId: string; title: string } | null) => void;
   /** 把会话中选中的内容交给 Multivac：外壳展开侧栏并把引用写入侧栏输入区。 */
@@ -34,12 +36,16 @@ interface WorkspaceShellProps {
  * layout 为 focus 时聚焦查看这个会话（界面上的“在工作区打开”）；为 keep 时不改现场（Multivac 已在服务端排好，
  * 现场随推送应用）。
  */
-export interface WorkspaceOpenRequest {
-  id: number;
+export interface WorkspaceTarget {
   workspaceId: string;
   sessionId: string | null;
   layout: 'focus' | 'keep' | 'navigate';
   draftCursorAtEnd?: boolean;
+}
+
+export interface WorkspaceOpenRequest extends WorkspaceTarget {
+  id: number;
+  prepared: WorkspaceScene;
 }
 
 /**
@@ -50,17 +56,17 @@ export interface WorkspaceOpenRequest {
  * 离开的工作区先保存现场，进入的工作区读回自己的现场（本页已打开过的直接用本页记下的最新现场）。
  * 侧栏与全局 Multivac 不随工作区变化。
  */
-export function WorkspaceShell(props: WorkspaceShellProps) { return <WorkspaceShellContent {...props} />; }
-
-function WorkspaceShellContent({
-  active, onManageModels, openRequest = null, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange, resetRef,
+export function WorkspaceShell({
+  active, onManageModels, openRequest, onNavigate, onOpenResult, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange, resetRef,
 }: WorkspaceShellProps) {
-  const { sessions, ensureLoaded } = useWorkspaceSessions();
-  const [taskSessionId, setTaskSessionId] = useState(rememberedTaskSessionId);
+  const { sessions } = useWorkspaceSessions();
+  const [currentTaskSessionId, setCurrentTaskSessionId] = useState(rememberedTaskSessionId);
+  const target = openRequest?.sessionId ? sessions?.find(item => item.sessionId === openRequest.sessionId && !item.archivedAt) : null;
+  const missingSession = !!openRequest?.sessionId && !target;
+  const taskSessionId = target?.taskId ? target.sessionId : currentTaskSessionId;
   const [taskView, setTaskView] = useState<WorkspaceViewReport | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceViewReport | null>(null);
   const [workspaceFocus, setWorkspaceFocus] = useState<{ sessionId: string; title: string } | null>(null);
-  const [navigationError, setNavigationError] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const railControllerRef = useRef<WorkspaceRailController>(null);
@@ -170,14 +176,15 @@ function WorkspaceShellContent({
     document.addEventListener('pointerdown', dismiss);
     return () => { window.removeEventListener('keydown', keydown, true); document.removeEventListener('pointerdown', dismiss); };
   }, [active, railPeeking, taskSessionId, toggleRail, closePeek]);
-  const [workspaceId, setWorkspaceId] = useState(rememberedWorkspaceId);
+  const [workspaceId, setWorkspaceId] = useState(() => {
+    return openRequest && !missingSession && !target?.taskId ? openRequest.workspaceId : rememberedWorkspaceId();
+  });
   // 本页各工作区的最新现场（带服务端版本）：切回来时直接恢复，不必等离开时的保存与重新读取往返。
   const [sceneCache] = useState(() => new Map<string, WorkspaceScene>());
-  // 尚未处理的打开请求：先切到会话所在的工作区，由该工作区读完现场后聚焦。
   const [pendingOpen, setPendingOpen] = useState<WorkspaceOpenRequest | null>(null);
   const handledOpenRef = useRef(0);
-  // 工作区内发起的打开（如归入项目后到项目中打开）用负数 id，与外部打开请求的递增 id 互不冲突。
-  const localOpenRef = useRef(0);
+  const navigateRef = useRef(onNavigate);
+  navigateRef.current = onNavigate;
 
   // 不在显示的工作区也可能被别处改动：记下的现场随之更新（本窗口离开时自己保存的，只更新版本），
   // 切回来时看到的是最新现场；事件流重连后不再信任记下的现场，切回来时重新读取。当前工作区由视图自己处理。
@@ -194,43 +201,28 @@ function WorkspaceShellContent({
       : event.scene);
   });
 
-  /** 切换当前工作区并记在本机；会话区随之按新工作区重建。 */
-  const switchWorkspace = useCallback((id: string) => {
-    rememberWorkspaceId(id);
-    setWorkspaceId(id);
-  }, []);
+  const switchWorkspace = useCallback((id: string) => navigateRef.current({ workspaceId: id, sessionId: null, layout: 'keep' }), []);
 
-  useEffect(() => {
-    if (!openRequest || openRequest.id === handledOpenRef.current) return;
-    if (!sessions) {
-      void ensureLoaded().catch(reason => setNavigationError(reason instanceof Error ? reason.message : '会话读取失败。'));
-      return;
-    }
+  useLayoutEffect(() => {
+    if (!openRequest || openRequest.id <= handledOpenRef.current) return;
     handledOpenRef.current = openRequest.id;
-    const target = sessions.find(session => session.sessionId === openRequest.sessionId);
-    setNavigationError('');
-    if (target?.taskId) {
-      setTaskSessionId(target.sessionId);
-      setPendingOpen(null);
+    if (missingSession) {
+      onOpenResult(openRequest.id, false);
       return;
     }
-    setTaskSessionId(null);
-    switchWorkspace(openRequest.workspaceId);
+    // 任务视图已按同一份会话快照挂载；不以可能来自上次访问的侧栏报告作为回执。
+    if (target?.taskId) {
+      setCurrentTaskSessionId(target.sessionId);
+      onOpenResult(openRequest.id, true);
+      return;
+    }
+    const cached = sceneCache.get(openRequest.workspaceId);
+    if (!cached || cached.revision < openRequest.prepared.revision) sceneCache.set(openRequest.workspaceId, openRequest.prepared);
+    rememberWorkspaceId(openRequest.workspaceId);
+    setWorkspaceId(openRequest.workspaceId);
+    setCurrentTaskSessionId(null);
     setPendingOpen(openRequest);
-  }, [openRequest, sessions, ensureLoaded, switchWorkspace]);
-
-  /** 工作区列表与跨工作区入口共用导航，任务会话单独查看。 */
-  const openSession = useCallback((targetWorkspaceId: string, sessionId: string) => {
-    const target = sessions?.find(session => session.sessionId === sessionId);
-    if (target?.taskId) {
-      setTaskSessionId(sessionId);
-      return;
-    }
-    setTaskSessionId(null);
-    localOpenRef.current -= 1;
-    switchWorkspace(targetWorkspaceId);
-    setPendingOpen({ id: localOpenRef.current, sessionId, workspaceId: targetWorkspaceId, layout: 'navigate' });
-  }, [sessions, switchWorkspace]);
+  }, [openRequest, target, missingSession, sceneCache, onOpenResult]);
 
   const reportView = useCallback((report: WorkspaceViewReport) => {
     if (report.scene) setColumns(report.scene.viewMode === 'parallel' ? report.scene.parallelCount : 1);
@@ -281,18 +273,17 @@ function WorkspaceShellContent({
           onCloseOverlay={closePeek}
           onChooseLayout={(count) => { if (railIsCrowded(width, count) && railVisible) setRailPeek('unpinned'); }}
           onManageModels={onManageModels}
-          openRequest={pendingOpen?.workspaceId === workspaceId ? pendingOpen : null}
-          onOpenHandled={() => setPendingOpen(null)}
+          openRequest={!taskSessionId && pendingOpen?.workspaceId === workspaceId ? pendingOpen : null}
+          onOpenHandled={(id) => { onOpenResult(id, true); setPendingOpen(null); }}
           onFocusChange={setWorkspaceFocus}
           onHandToMultivac={onHandToMultivac}
-          onOpenSession={openSession}
+          onOpenSession={(workspaceId, sessionId) => void onNavigate({ workspaceId, sessionId, layout: 'navigate' })}
           onViewChange={reportView}
           {...(resetRef ? { resetRef } : {})}
         />
       </div>
-      {navigationError && <p role="alert">{navigationError}</p>}
       {taskSessionId && <TaskSessionView key={taskSessionId} sessionId={taskSessionId} active={active}
-        onReturn={() => setTaskSessionId(null)} onManageModels={onManageModels} onHandToMultivac={onHandToMultivac} onViewChange={setTaskView} />}
+        onReturn={() => void switchWorkspace(workspaceId)} onManageModels={onManageModels} onHandToMultivac={onHandToMultivac} onViewChange={setTaskView} />}
     </div>
   );
 }

@@ -79,7 +79,7 @@ function errorText(error: unknown, fallback: string): string {
 interface WorkspaceViewProps {
   /** 当前工作区；切换工作区时外层以新的 key 重建本组件。 */
   workspaceId: string;
-  onSwitchWorkspace: (workspaceId: string) => void;
+  onSwitchWorkspace: (workspaceId: string) => Promise<boolean>;
   /** 本页各工作区的最新现场（带服务端版本）：进入时优先使用，离开后切回来原样恢复。 */
   sceneCache: Map<string, WorkspaceScene>;
   /** 工作区是否正在显示；隐藏时会话保持挂载但不抢焦点。 */
@@ -93,9 +93,9 @@ interface WorkspaceViewProps {
   onChooseLayout: (columns: number) => void;
   onManageModels: () => void;
   /** 从别处（设置 · 归档页、对话、Multivac 的导航）打开的本工作区会话；id 递增表示一次新的打开。 */
-  openRequest?: Pick<WorkspaceOpenRequest, 'id' | 'sessionId' | 'layout' | 'draftCursorAtEnd'> | null;
+  openRequest: WorkspaceOpenRequest | null;
   /** 打开请求处理完成（已聚焦）。 */
-  onOpenHandled?: () => void;
+  onOpenHandled: (id: number) => void;
   /** 当前焦点会话变化时通知外层（Multivac 侧栏据此解析“这个”）。 */
   onFocusChange?: (focus: { sessionId: string; title: string } | null) => void;
   /** 把会话中选中的内容交给 Multivac 侧栏。 */
@@ -154,7 +154,7 @@ export function WorkspaceView({
     const selected = terminals.selectionOf(RECENT_WORKSPACE_ID);
     if (selected && !members.has(selected.terminalId)) terminals.select(RECENT_WORKSPACE_ID, null);
   }, [terminals, recentTerminals, preferences]);
-  useEffect(() => { if (workspaceId === RECENT_WORKSPACE_ID && preferences && !recentDays) onSwitchWorkspace(DEFAULT_WORKSPACE_ID); }, [workspaceId, preferences, recentDays, onSwitchWorkspace]);
+  useEffect(() => { if (active && workspaceId === RECENT_WORKSPACE_ID && preferences && !recentDays) void onSwitchWorkspace(DEFAULT_WORKSPACE_ID); }, [active, workspaceId, preferences, recentDays, onSwitchWorkspace]);
   // 本工作区的全部会话（含已归档），按创建时间升序；栏位、现场与计数只看未归档的。
   const sessions = workspaceSessions.sessions === null ? null : workspaceId === RECENT_WORKSPACE_ID
     ? recentSessions(workspaceSessions.sessions, recentDays, now).reverse()
@@ -198,6 +198,16 @@ export function WorkspaceView({
     setBarVisible(saved.barVisible);
   }, []);
 
+  const initializeScene = useCallback((loaded: WorkspaceScene) => {
+    const early = earlyRemoteRef.current;
+    earlyRemoteRef.current = null;
+    const saved = early && early.revision > loaded.revision ? early : loaded;
+    revisionRef.current = saved.revision;
+    baseSceneRef.current = saved.scene;
+    setSceneState(saved.scene);
+    setSceneLoaded(true);
+  }, [setSceneState]);
+
   // 只采用最近一次读取的结果：开发模式下 effect 会执行两次，较早的读取不得覆盖之后的现场与聚焦。
   const loadIdRef = useRef(0);
   const load = useCallback(async () => {
@@ -220,20 +230,15 @@ export function WorkspaceView({
       }
       const loaded = await scenePromise;
       if (loadId !== loadIdRef.current) return;
-      const early = earlyRemoteRef.current;
-      earlyRemoteRef.current = null;
-      const saved = early && early.revision > loaded.revision ? early : loaded;
-      revisionRef.current = saved.revision;
-      baseSceneRef.current = saved.scene;
-      setSceneState(saved.scene);
-      setSceneLoaded(true);
+      initializeScene(loaded);
     } catch (error) {
       if (loadId === loadIdRef.current) setLoadError(errorText(error, '工作区读取失败。'));
     }
-  }, [ensureLoaded, ensureWorkspacesLoaded, onSwitchWorkspace, sceneCache, setSceneState, workspaceId]);
+  }, [ensureLoaded, ensureWorkspacesLoaded, onSwitchWorkspace, sceneCache, initializeScene, workspaceId]);
 
   useEffect(() => {
     void load();
+    return () => { loadIdRef.current++; };
   }, [load]);
 
   // 会话列表按创建时间倒序：新会话在前，空出的栏也按这个顺序补位。已归档的收在列表底部，可以恢复。
@@ -501,7 +506,17 @@ export function WorkspaceView({
   const openFocusCountRef = useRef(0);
   const [openedFocus, setOpenedFocus] = useState<{ sessionId: string; request: number; draftCursorAtEnd: boolean } | null>(null);
   useEffect(() => {
-    if (!openRequest || !sceneLoaded || openRequest.id === handledOpenRef.current) return;
+    if (!openRequest || openRequest.id === handledOpenRef.current) return;
+    if (!sceneLoaded) {
+      // 预读已经验证了列表和现场，不再等待恢复启动时在途或失败的旧读取。
+      loadIdRef.current++;
+      initializeScene(sceneCache.get(workspaceId) ?? openRequest.prepared);
+      setLoadError('');
+      return;
+    }
+    if (openRequest.prepared.revision > revisionRef.current) {
+      applyRemoteScene(openRequest.prepared);
+    }
     handledOpenRef.current = openRequest.id;
     const { sessionId } = openRequest;
     if (sessionId) {
@@ -515,7 +530,7 @@ export function WorkspaceView({
       openFocusCountRef.current += 1;
       setOpenedFocus({ sessionId, request: openFocusCountRef.current, draftCursorAtEnd: openRequest.draftCursorAtEnd === true });
     }
-    onOpenHandled?.();
+    onOpenHandled(openRequest.id);
   }, [openRequest, sceneLoaded]);
   useEffect(() => {
     if (openedFocus) setOpenedFocus(null);
@@ -734,11 +749,10 @@ export function WorkspaceView({
       onSwitch: onSwitchWorkspace,
       onOpenTerminal: (target, terminalId) => {
         onCloseOverlay();
-        onSwitchWorkspace(target);
-        terminals.select(target, { terminalId });
+        void onSwitchWorkspace(target).then(arrived => { if (arrived) terminals.select(target, { terminalId }); });
       },
       onOpen: (target, id) => {
-        terminals.select(target, null);
+        if (target === workspaceId) terminals.select(target, null);
         onCloseOverlay();
         if (everySession.find(session => session.sessionId === id)?.taskId || target !== workspaceId) onOpenSession?.(target, id);
         else if (viewMode === 'parallel' && columnKeys.includes(id)) setFocusedId(id);

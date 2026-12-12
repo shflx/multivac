@@ -1,3 +1,8 @@
+import { getWorkspaceScene } from '../data/workspace-api.js';
+import { getPreferences } from '../data/preferences-api.js';
+import { AssistantApiError } from '../data/assistant-api.js';
+import { NavigationHistory, type Direction, type Destination } from './navigation-history.js';
+import { useHistoryInput } from './history-input.js';
 import { rememberedTerminalSelections } from '../features/terminals/terminal-selection.js';
 import { useTerminals } from '../features/terminals/terminals-provider.js';
 import { DailyQuote } from './daily-quote.js';
@@ -12,6 +17,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { Check } from 'typebox/value';
 import {
   CurrentViewSnapshotSchema,
+  RECENT_WORKSPACE_ID,
+  DEFAULT_WORKSPACE_ID,
   type AssistantQuote,
   type CurrentViewSnapshot,
   type ManagementSelection,
@@ -52,7 +59,7 @@ import { ArchivePage, type ArchivePageRequest } from '../features/archive/archiv
 import { windowId } from '../data/window-id.js';
 import { useWorkbenchEvents } from '../features/workbench/workbench-sync-provider.js';
 import { navigationToFollow } from '../features/workbench/workbench-sync.js';
-import { WorkspaceShell, type WorkspaceOpenRequest } from '../features/workspace/workspace-shell.js';
+import { WorkspaceShell, type WorkspaceOpenRequest, type WorkspaceTarget } from '../features/workspace/workspace-shell.js';
 import { rememberedWorkspaceId } from '../features/workspace/workspaces.js';
 import { DesktopOnlyNotice } from './desktop-only-notice.js';
 import { ManagementNav, ManagementPageFrame } from './management-layout.js';
@@ -143,8 +150,22 @@ export function App() {
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const terminals = useTerminals();
   const [panelSwitcherOpen, setPanelSwitcherOpen] = useState(false);
-  // 从设置 · 归档页在工作区打开的会话及其所在的工作区；id 递增表示一次新的打开。
+  // 预读成功后才切换工作面；请求号匹配的视图到达回执才提交历史。
   const [workspaceOpenRequest, setWorkspaceOpenRequest] = useState<WorkspaceOpenRequest | null>(null);
+  const [history] = useState(() => new NavigationHistory(workSurface === 'assistant'
+    ? { kind: 'home' } : { kind: 'workspace', id: rememberedWorkspaceId() }));
+  const arrival = useRef<{ id: number; resolve: (arrived: boolean) => void } | null>(null);
+  const onOpenResult = useCallback((id: number, arrived: boolean) => {
+    if (arrival.current?.id !== id) return;
+    if (arrived) {
+      setWorkSurface('workspace');
+      setMode('work');
+    }
+    arrival.current.resolve(arrived);
+    arrival.current = null;
+    setWorkspaceOpenRequest(null);
+  }, []);
+  const [, refreshHistory] = useState(0);
   // 从工作区切换菜单“项目设置”打开的项目；id 递增表示一次新的打开。
   const [projectSettingsRequest, setProjectSettingsRequest] = useState<ProjectSettingsRequest | null>(null);
   // Multivac 打开归档页时要选中的会话；id 递增表示一次新的打开。
@@ -155,6 +176,7 @@ export function App() {
   // 窄屏只保留 Multivac 首页：工作区与管理改为“请在桌面使用”的提示，外壳快捷键不响应。
   // 提示只替换呈现，工作区、管理页与侧栏仍保持挂载（隐藏），回到宽屏时现场原样。
   const narrow = useNarrowViewport();
+  const hint = useHistoryInput(!narrow, MOD_KEY === '⌘', step => !!history.target(step), moveHistory);
   const sidebarMustFloat = useMediaQuery(SIDEBAR_FORCE_OVERLAY_QUERY);
   const shellRef = useRef<HTMLDivElement>(null);
   useMobileKeyboard(shellRef, narrow);
@@ -337,11 +359,6 @@ export function App() {
     },
   );
 
-  function switchWorkSurface(surface: WorkSurface): void {
-    if (surface === 'workspace') setWorkspaceOpened(true);
-    setWorkSurface(surface);
-  }
-
   /** 展开侧栏；记下展开前的焦点，在工作区里收起时还给它。 */
   function openSidebar(): void {
     const focused = document.activeElement;
@@ -385,7 +402,7 @@ export function App() {
 
   /** 交给 Multivac：展开侧栏，把引用写入侧栏输入区并聚焦；当前会话保持原样。 */
   function handToMultivac(quote: AssistantQuote): void {
-    if (narrow) { setMode('work'); switchWorkSurface('assistant'); }
+    if (narrow) void goHome();
     else openSidebar();
     setHandoff((current) => ({ id: (current?.id ?? 0) + 1, quote }));
   }
@@ -420,7 +437,10 @@ export function App() {
       if (inboxItemId !== undefined) { setInboxSelected(inboxItemId); setInboxDetail(inboxItemId !== null); }
       return;
     }
-    if (managementMode && page !== currentPage && !await allowManagementChange()) return;
+    await navigate({ kind: 'management', id: resolveManagementPage(page) }, { page, inboxItemId });
+  }
+
+  function showPage(page: ManagementPageIdValue, inboxItemId?: string | null) {
     // 来源指定了通知时保留该选择；普通导航仍收起旧回执，抽屉展开保留原位现场。
     if (page === 'inbox') {
       if (inboxItemId !== undefined) { setInboxSelected(inboxItemId); setInboxDetail(inboxItemId !== null); }
@@ -444,8 +464,9 @@ export function App() {
 
   /** 打开设置 · 项目并选中指定项目（默认工作区不属于项目时为 null，保留页面上的选择）。 */
   function openProjectSettings(projectId: string | null): void {
-    setProjectSettingsRequest((current) => ({ id: (current?.id ?? 0) + 1, projectId }));
-    openManagementPage('projects');
+    void navigate({ kind: 'management', id: 'projects' }, {
+      select: () => setProjectSettingsRequest(current => ({ id: (current?.id ?? 0) + 1, projectId })),
+    });
   }
 
   /** 离开管理，回到进入前的工作面；模型页有未保存的更改时先经确认卡确认，放弃后丢弃草稿。返回是否已离开。 */
@@ -468,47 +489,102 @@ export function App() {
     return true;
   }
 
-  async function leaveManagement(): Promise<boolean> {
-    if (!await allowManagementChange()) return false;
-    setMode('work');
-    return true;
+  const guard = useRef(allowManagementChange);
+  guard.current = allowManagementChange;
+
+  async function workspaceAvailable(id: string) {
+    const listed = await workspaceStores.workspaces.ensureLoaded();
+    return id === RECENT_WORKSPACE_ID ? (await getPreferences()).recentDays !== 0 : listed.some(item => item.workspaceId === id);
   }
 
-  /** Logo 即“回到 Multivac”：任何一层点它都回到首页；在管理中等同离开管理，经过同样的离开确认。 */
-  async function goHome(): Promise<boolean> {
-    if (managementMode && !await leaveManagement()) return false;
-    switchWorkSurface('assistant');
-    if (narrow) {
-      setInboxOpen(false);
-      setMobileSettingsOpen(false);
+  async function navigate(destination: Destination, options: {
+    workspace?: Omit<WorkspaceTarget, 'workspaceId'>;
+    page?: ManagementPageIdValue;
+    inboxItemId?: string | null | undefined;
+    select?: () => void | Promise<void>;
+  } = {}): Promise<boolean> {
+    try {
+      return await history.navigate(destination, async (target, request) => {
+        const leaving = managementMode && (target.kind !== 'management' || target.id !== currentPage);
+        const allow = async () => request.lock() && (!leaving || await guard.current());
+        if (target.kind === 'workspace') {
+          const id = target.id;
+          const [available] = await Promise.all([
+            workspaceAvailable(id), workspaceStores.sessions.ensureLoaded(),
+          ]);
+          if (!request.current()) return 'cancelled';
+          const missing = () => {
+            setNavigationError('工作区已不存在。');
+            return 'missing' as const;
+          };
+          if (!available) return missing();
+          let prepared: import('@multivac/contracts').WorkspaceScene;
+          try { prepared = await getWorkspaceScene(id); }
+          catch (error) {
+            if (request.current() && error instanceof AssistantApiError && error.status === 404) return missing();
+            throw error;
+          }
+          if (prepared.workspaceId !== id) throw new Error('读取的工作区不匹配，请重试。');
+          const task = workspaceView?.workspaceId === id ? workspaceView.taskSession : null;
+          const restoreTask = task && workspaceStores.sessions.snapshot()?.some(item => item.sessionId === task.sessionId && !item.archivedAt);
+          const focus = options.workspace ?? { sessionId: restoreTask ? task.sessionId : null, layout: 'keep' };
+          const validateFocus = () => {
+            if (focus.sessionId && !workspaceStores.sessions.snapshot()?.some(item => item.sessionId === focus.sessionId && !item.archivedAt)) {
+              throw new Error('会话不存在或已归档。');
+            }
+          };
+          validateFocus();
+          if (!await allow()) return 'cancelled';
+          validateFocus();
+          const arrived = await new Promise<boolean>(resolve => {
+            arrival.current = { id: request.id, resolve };
+            setWorkspaceOpened(true);
+            setWorkspaceOpenRequest({ ...focus, workspaceId: id, prepared, id: request.id });
+          });
+          if (!arrived) throw new Error('会话不存在或已归档。');
+        } else {
+          if (!await allow()) return 'cancelled';
+          if (target.kind === 'management') {
+            await options.select?.();
+            showPage(options.page ?? target.id, options.inboxItemId);
+          } else {
+            setMode('work');
+            setWorkSurface('assistant');
+            if (narrow) { setInboxOpen(false); setMobileSettingsOpen(false); }
+          }
+        }
+        setNavigationError('');
+        return 'arrived';
+      });
+    } catch (error) {
+      setNavigationError(error instanceof Error ? error.message : '页面打开失败，请重试。');
+      return false;
+    } finally {
+      refreshHistory(value => value + 1);
     }
-    return true;
   }
 
-  /**
-   * 面板跳转：去管理时保留原来的面板（Esc 或再跳回即可返回）；从管理跳走等同离开管理，
-   * 经过同样的离开确认。跳到当前所在的面板什么也不做。
-   */
-  async function goToPanel(panel: ShellPanel): Promise<void> {
+  function moveHistory(step: Direction) { void navigate(step); }
+
+  function goHome() { return navigate({ kind: 'home' }); }
+
+  function resumeWorkspace() {
+    const id = workspaceView?.workspaceId ?? rememberedWorkspaceId();
+    return navigate(async () => ({ kind: 'workspace', id: await workspaceAvailable(id) ? id : DEFAULT_WORKSPACE_ID }));
+  }
+
+  function leaveManagement() { return workSurface === 'assistant' ? goHome() : resumeWorkspace(); }
+
+  function goToPanel(panel: ShellPanel) {
     setPanelSwitcherOpen(false);
     if (panel === currentPanel) return;
-    if (panel === 'management') {
-      openManagementPage(currentPage);
-      return;
-    }
-    if (managementMode && !await leaveManagement()) return;
-    switchWorkSurface(panel);
+    if (panel === 'management') void openManagementPage(currentPage);
+    else if (panel === 'assistant') void goHome();
+    else void resumeWorkspace();
   }
 
-  /**
-   * 进入工作区：离开管理（同样经过离开确认），切到工作区面板与指定的工作区；给出会话时把输入焦点交给它
-   * （layout 为 focus 时同时聚焦查看它）。
-   */
-  async function enterWorkspace(request: Omit<WorkspaceOpenRequest, 'id'>): Promise<boolean> {
-    if (!await leaveManagement()) return false;
-    switchWorkSurface('workspace');
-    setWorkspaceOpenRequest((current) => ({ id: (current?.id ?? 0) + 1, ...request }));
-    return true;
+  function enterWorkspace({ workspaceId, ...workspace }: WorkspaceTarget) {
+    return navigate({ kind: 'workspace', id: workspaceId }, { workspace });
   }
 
   /** 在工作区打开会话：切到会话所在的工作区并聚焦这个会话。 */
@@ -517,17 +593,15 @@ export function App() {
   }
 
   async function openTask(taskId: string): Promise<void> {
-    if (!await allowManagementChange()) return;
-    try { await taskState.store?.open(taskId); setNavigationError(''); await openManagementPage('tasks'); }
-    catch (failure) { setNavigationError(failure instanceof Error ? failure.message : '任务未打开。'); }
+    await navigate({ kind: 'management', id: 'tasks' }, { select: async () => { await taskState.store?.open(taskId); } });
   }
   async function openTaskSession(sessionId: string): Promise<void> {
-    try {
+    await navigate(async () => {
       await workspaceStores.sessions.ensureLoaded();
-      const session = workspaceStores.sessions.snapshot()?.find((item) => item.sessionId === sessionId);
+      const session = workspaceStores.sessions.snapshot()?.find(item => item.sessionId === sessionId);
       if (!session || session.archivedAt) throw new Error('执行会话不存在或已归档，请从归档页核对。');
-      setNavigationError(''); await openSessionInWorkspace(session);
-    } catch (failure) { setNavigationError(failure instanceof Error ? failure.message : '执行会话未打开。'); }
+      return { kind: 'workspace', id: session.workspaceId };
+    }, { workspace: { sessionId, layout: 'focus' } });
   }
 
   /** 切到某个工作区（对话中的工作区链接、回执上的“切到工作区”）：现场不变，与工作区切换菜单相同。 */
@@ -537,7 +611,12 @@ export function App() {
 
   /** 打开管理中的某一页并选中对象（归档页的会话、项目页的项目）。 */
   function openManagementWithSelection(page: ManagementPageIdValue, selection: ManagementSelection): void {
-    if (selection?.kind === 'book') { setReadingRequest(r => ({ id: (r?.id ?? 0) + 1, bookId: selection.bookId, ...(selection.position ? { position: selection.position } : {}), ...(selection.version ? { version: selection.version } : {}) })); void openManagementPage('reading'); return; }
+    if (selection?.kind === 'book') {
+      void navigate({ kind: 'management', id: 'reading' }, {
+        select: () => setReadingRequest(r => ({ id: (r?.id ?? 0) + 1, bookId: selection.bookId, ...(selection.position ? { position: selection.position } : {}), ...(selection.version ? { version: selection.version } : {}) })),
+      });
+      return;
+    }
     if (selection?.kind === 'task') { void openTask(selection.taskId); return; }
     if (selection?.kind === 'project') {
       openProjectSettings(selection.projectId);
@@ -545,7 +624,10 @@ export function App() {
     }
     if (selection?.kind === 'session') {
       const { sessionId } = selection;
-      setArchivePageRequest((current) => ({ id: (current?.id ?? 0) + 1, sessionId }));
+      void navigate({ kind: 'management', id: resolveManagementPage(page) }, {
+        select: () => setArchivePageRequest(current => ({ id: (current?.id ?? 0) + 1, sessionId })),
+      });
+      return;
     }
     openManagementPage(page);
   }
@@ -564,7 +646,7 @@ export function App() {
     if (target.kind === 'terminal') {
       // 终端占用栏位只在本窗口生效：切到所属项目后，由工作区放进指定的栏或单独查看。
       void enterWorkspace({ workspaceId: target.workspaceId, sessionId: null, layout: 'keep' })
-        .then(() => terminals.reveal(target.workspaceId, target.terminalId, target.slot === null ? null : target.slot - 1));
+        .then(arrived => arrived && terminals.reveal(target.workspaceId, target.terminalId, target.slot === null ? null : target.slot - 1));
       return;
     }
     void enterWorkspace({
@@ -651,9 +733,12 @@ export function App() {
         openManagementPage={openManagementPage}
         openInbox={async (id) => { await inbox.store?.refreshInbox(); setInboxSelected(id); setInboxDetail(true); setInboxOpen(true); }}
         openTask={openTask}
-        openBook={(bookId, reference) => { setReadingRequest(r => ({ id: (r?.id ?? 0) + 1, bookId, ...(reference ? { position: bookLocation(reference).position, version: reference.version } : {}) })); void openManagementPage('reading'); }}
+        openBook={(bookId, reference) => openManagementWithSelection('reading', {
+          kind: 'book', bookId, ...(reference ? { position: bookLocation(reference).position, version: reference.version } : {}),
+        })}
       >
         <div ref={shellRef} className={`app-shell ${showManagement ? 'management-mode' : 'work-mode'}${showManagement && !managementNavVisible ? ' management-nav-collapsed' : ''}${narrow ? ' narrow' : ''}`}>
+          {hint && <span aria-hidden="true" className={`history-edge ${hint < 0 ? 'back' : 'forward'}`}>{hint < 0 ? '‹' : '›'}</span>}
           {/* 顶栏：桌面端保留 Logo、每日一句与操作；窄屏隐藏全局顶栏，直接呈现内容。 */}
           {!narrow && (
             <header className="shell-header">
@@ -809,6 +894,8 @@ export function App() {
                     resetRef={workspaceResetRef}
                     onManageModels={() => openManagementPage('models')}
                     openRequest={workspaceOpenRequest}
+                    onNavigate={enterWorkspace}
+                    onOpenResult={onOpenResult}
                     onFocusChange={setWorkspaceFocus}
                     onHandToMultivac={handToMultivac}
                     onViewChange={setWorkspaceView}
@@ -888,11 +975,12 @@ export function App() {
               onTask={(id) => void openTask(id)}
               onResetSession={(sessionId) => workspaceResetRef.current?.(sessionId)}
               onSession={(workspaceId, sessionId) => void enterWorkspace({ workspaceId, sessionId, layout: 'navigate' })}
-              onTerminal={(workspaceId, terminalId) => void enterWorkspace({ workspaceId, sessionId: null, layout: 'keep' }).then(() => terminals.select(workspaceId, { terminalId }))}
+              onTerminal={(workspaceId, terminalId) => void enterWorkspace({ workspaceId, sessionId: null, layout: 'keep' }).then(arrived => arrived && terminals.select(workspaceId, { terminalId }))}
               onClose={() => setQuickSwitcherOpen(false)} />
           )}
           {panelSwitcherOpen && !narrow && (
             <PanelSwitcher
+              back={history.target(-1)} forward={history.target(1)} onMove={moveHistory}
               current={currentPanel}
               currentPage={currentPage}
               onPick={(panel) => void goToPanel(panel)}

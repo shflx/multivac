@@ -129,3 +129,36 @@ test('跨项目查看任务不切换原工作区，侧栏上下文反映任务�
   expect(await (await request.get(`${fakeApiRoot}/api/workspaces/default/scene`)).json()).toEqual(before);
   await other.close();
 });
+
+test('离开模型页确认期间任务会话被归档，留在来源页且仍可后退', async ({ page, request }) => {
+  const task = await startTask(request, '跨窗口归档');
+  const { sessions } = await (await request.get(`${fakeApiRoot}/api/sessions?workspace=all`)).json();
+  const session = sessions.find((item: { sessionId: string }) => item.sessionId === task.sessionId);
+  const event = {
+    type: 'session.changed', change: 'archived', seq: 1, origin: { windowId: 'other', commandId: null },
+    session: { ...session, archivedAt: new Date().toISOString() },
+  };
+  const archive = Promise.withResolvers<void>();
+  await page.route('**/api/events?*', async route => {
+    await archive.promise;
+    await route.fulfill({ contentType: 'text/event-stream', body: `event: workbench-event\ndata: ${JSON.stringify(event)}\n\n` });
+  });
+  await page.goto('/');
+  await expect(page.locator('.work-surface').first().getByLabel('Multivac 草稿')).toBeEditable();
+  await openTaskSession(page, task.title);
+  await expect(taskView(page)).toBeVisible();
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '模型', exact: true }).click();
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  await page.getByLabel('显示名称').fill('触发离开确认');
+  await openPanel(page, 'workspace');
+  const discard = page.getByRole('button', { name: '放弃并离开' });
+  await expect(discard).toBeVisible();
+  archive.resolve();
+  await expect(page.locator('.task-session-view')).toContainText('任务会话不存在或已归档');
+  await discard.click();
+  await expect(page.locator('.shell-navigation-error')).toContainText('已归档');
+  await expect(page.getByRole('complementary', { name: '管理导航' }).locator('[aria-current="page"]')).toContainText('模型');
+  await page.locator('.shell-header').dispatchEvent('mousedown', { button: 3 });
+  await expect(page.getByRole('main', { name: '任务', exact: true })).toBeVisible();
+});
