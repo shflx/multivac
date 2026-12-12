@@ -643,7 +643,7 @@ test('重置提交失败保留原空目录，提交后删除空目录并撤销�
   } finally { db.close(); await running.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('重置预建模型失败保留原会话，重试同命令可成功，预建期间不暴露新会话', async () => {
+test('重置预建运行时失败保留原会话，重试同命令可成功，预建期间不暴露新会话', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-reset-failure-'));
   let fail = true;
   let enter!: () => void, resume!: () => void;
@@ -666,7 +666,7 @@ test('重置预建模型失败保留原会话，重试同命令可成功，预�
     await httpJson(running.port, '/api/sessions/original/turns', 'POST', { commandId: 'seed', assistantSessionId: 'original', text: '历史', contextRefs: [] });
     const failed = await reset();
     assert.equal(failed.status, 503);
-    assert.match(failed.body.error.message, /模型/);
+    assert.equal(failed.body.error.message, '重置时无法初始化新会话，原会话已保留，请稍后重试。');
     fail = false;
     const pending = reset();
     await entered;

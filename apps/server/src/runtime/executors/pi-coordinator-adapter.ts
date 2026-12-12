@@ -284,7 +284,7 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
 
     try {
       const resources = await this.sessionFactory.create(this.factoryInput(
-        input.assistantSessionId, input.config, input.workingDirectory, input.sessionDir, input.internalTools,
+        input.assistantSessionId, input.config, input.workingDirectory, input.sessionDir, input.internalTools, input.purpose,
       ));
       return this.activateSession(
         input.assistantSessionId,
@@ -808,11 +808,12 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
     workingDirectory: WorkingDirectory,
     sessionDir = this.sessionDir,
     internalTools?: CoordinatorInternalTools,
+    purpose?: CreateCoordinatorSessionInput['purpose'],
   ): PiCoordinatorSessionFactoryInput {
     const authorize = this.authorizeToolCall;
     const taskMode = this.taskMode?.(assistantSessionId) ?? null;
     return {
-      ...(this.skillsFor && !config.readingOnly && !config.subagent ? { skills: this.skillsFor(assistantSessionId) } : {}),
+      ...(this.skillsFor && purpose !== 'reset-preparation' && !config.readingOnly && !config.subagent ? { skills: this.skillsFor(assistantSessionId) } : {}),
       ...(this.toolGuard ? { toolGuard: { sessionId: assistantSessionId, tools: this.toolGuard } } : {}),
       cwd: workingDirectory.path,
       ...(!config.readingOnly && taskMode !== 'native-isolated' && this.optionsProjectFileScope ? {

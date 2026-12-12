@@ -25,7 +25,7 @@ import {
   type AssistantPageStateRepository,
   type AssistantSessionBindingRepository,
 } from '../modules/sessions/assistant-session.js';
-import type { CoordinatorAdapter, CoordinatorInternalTools } from '../modules/sessions/coordinator-adapter.js';
+import type { CoordinatorAdapter, CoordinatorInternalTools, CreateCoordinatorSessionInput } from '../modules/sessions/coordinator-adapter.js';
 import type {
   AssistantCommandAnchor,
   AssistantEventRepository,
@@ -49,6 +49,7 @@ export class AssistantSessionServiceError extends Error {
 }
 
 export interface AssistantSessionServiceOptions {
+  creationPurpose?: CreateCoordinatorSessionInput['purpose'];
   adapter: CoordinatorAdapter;
   bindingRepository: AssistantSessionBindingRepository;
   pageStateRepository: AssistantPageStateRepository;
@@ -428,6 +429,9 @@ export class AssistantSessionService {
         : {}),
     });
     if (!initialized.ok) {
+      if (this.options.creationPurpose === 'reset-preparation' && initialized.error.code === 'RUNTIME_OPERATION_FAILED') {
+        throw new AssistantSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', '重置时无法初始化新会话，原会话已保留，请稍后重试。');
+      }
       if (this.options.initialModel) {
         const model = this.options.initialModel;
         throw new AssistantSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE',
@@ -521,6 +525,7 @@ export class AssistantSessionService {
       ? await this.options.resolveNewSessionRuntimeConfig()
       : this.options.runtimeConfig;
     return this.options.adapter.createSession({
+      ...(this.options.creationPurpose ? { purpose: this.options.creationPurpose } : {}),
       assistantSessionId: this.assistantSessionId,
       config,
       workingDirectory,

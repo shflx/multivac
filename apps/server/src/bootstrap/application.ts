@@ -1062,7 +1062,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       prepare: async (id, directory, model) => {
         const session = new AssistantSessionService({
           ...runtimeDependencies, assistantSessionId: id, kind: 'work', sessionDir: paths.workSessionDir,
-          runtimeConfig: workConfig, initialModel: model, resolveWorkingDirectory: () => directory,
+          creationPurpose: 'reset-preparation', runtimeConfig: workConfig, initialModel: model, resolveWorkingDirectory: () => directory,
           resolveNewSessionRuntimeConfig: createNewSessionRuntimeConfigResolver(modelSettingsService, workConfig, model),
         });
         try { await session.initialize(); } finally { adapter.disposeSession(id); }

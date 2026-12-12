@@ -71,6 +71,8 @@ export interface CoordinatorModelSelectionRecoveryInput extends CoordinatorSessi
 }
 
 export interface CreateCoordinatorSessionInput {
+  /** 重置预建只验证并保存绑定，此时尚无可解析 Skill 上下文的会话记录。 */
+  purpose?: 'reset-preparation';
   assistantSessionId: string;
   config: CoordinatorRuntimeConfig;
   /**
