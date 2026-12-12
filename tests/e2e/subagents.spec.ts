@@ -28,6 +28,19 @@ test('工作会话并行委派、委派卡片及只读会话视图，运行和�
   await expect(panel.locator('.run-trace .delegation')).toHaveCount(0);
   await expect(panel.locator('.delegation-batch header')).toHaveText(/委派 2 项.*已完成 2/);
   await expect(panel.locator('.collaboration-bar')).toHaveCount(0);
+  const reply = panel.locator('.chat-row.assistant .chat-content').first();
+  await expect(reply).toBeVisible();
+  const edges = (locator: Locator) => locator.evaluate(el => {
+    const { left, right } = el.getBoundingClientRect();
+    return { left, right };
+  });
+  for (const width of [2080, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const body = await edges(reply);
+    const batch = await edges(panel.locator('.delegation-batch'));
+    expect(Math.abs(batch.left - body.left)).toBeLessThan(1);
+    expect(Math.abs(batch.right - body.right)).toBeLessThan(1);
+  }
   await cards.first().click();
   const view = page.getByRole('dialog', { name: '子智能体会话' });
   await expect(view).toContainText('子智能体会话只读'); await expect(view).toContainText('来自「委派验证」的委派');

@@ -7,7 +7,15 @@
   font-size: var(--t-xs);
   line-height: 1.5;
 }
-.delegation-batch { margin: 0 0 18px 41px; overflow: hidden; }
+.delegation-batch {
+  margin: 0 0 18px 41px;
+  max-width: 78%;
+  overflow: hidden;
+}
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .delegation-batch {
+  margin-left: 0;
+  max-width: 100%;
+}
 .delegation-batch header, .collaboration-counts, .collaboration-bar {
   display: flex;
   align-items: center;
