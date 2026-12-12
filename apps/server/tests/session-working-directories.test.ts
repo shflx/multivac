@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -181,6 +181,27 @@ test('命令启动只读目录校验保留绝对路径与内部数据保护，�
     const link = join(paths.sessionsDir, 'link-to-data');
     symlinkSync(dataDir, link);
     assert.throws(() => directories.validate({ ...missing, path: link }), /内部数据目录/);
+  } finally { store.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test('worktree 路径被占用、不可达或权限不足时不提示已移除', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-worktree-check-'));
+  const dataDir = testDataDir(root);
+  const store = new SqliteAssistantStore(join(dataDir, 'multivac.sqlite'));
+  try {
+    const paths = resolveMultivacWorkPaths(testWorkRoot(root), dataDir);
+    const directories = new SessionWorkingDirectories(paths, store.sessions, dataDir);
+    const validate = (path: string) => directories.validate({ kind: 'worktree', path });
+    const file = join(root, 'file');
+    writeFileSync(file, '');
+    assert.throws(() => validate(file), /worktree 路径不是目录/);
+    assert.throws(() => validate(join(file, 'child')), /无法访问任务 worktree.*检查路径/);
+    if (process.getuid?.() !== 0) {
+      const denied = join(root, 'denied');
+      mkdirSync(denied, { mode: 0 });
+      try { assert.throws(() => validate(denied), /没有权限.*worktree.*检查目录权限/); }
+      finally { chmodSync(denied, 0o700); }
+    }
   } finally { store.close(); await rm(root, { recursive: true, force: true }); }
 });
 

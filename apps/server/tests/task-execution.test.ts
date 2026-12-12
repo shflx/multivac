@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, mkdir } from 'node:fs/promises';
+import { lstat, mkdtemp, rm, writeFile, readFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -201,4 +201,51 @@ test('暂停停止未确认时，迟到派发事件不得改回运行中', async
     release(); await execution.idle();
     assert.equal(tasks.get(task.taskId).status, 'paused');
   } finally { execution.dispose(); store.close(); }
+});
+
+test('继续任务复用原 worktree，移除后说明原因且不重建', { skip: process.platform === 'win32' }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-resume-'));
+  const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
+  try {
+    await app.ready;
+    const source = join(root, 'repo');
+    await mkdir(source);
+    const git = (...args: string[]) => promisify(execFile)('git', ['-C', source, ...args]);
+    await git('init');
+    await git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'base');
+    await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
+    const address = app.server.address();
+    assert.ok(address && typeof address !== 'string');
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/projects`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '测试', directory: source }),
+    });
+    assert.equal(response.status, 201);
+    const { project: { projectId } } = await response.json();
+    const { taskId } = app.tasks.create({ commandId: 'create', projectId, title: '核对', goal: '整理报告' }).task;
+    const run = async (action: 'start' | 'resume') => {
+      const { revision } = app.tasks.get(taskId);
+      await app.taskExecution.control(taskId, { action, revision, commandId: `${action}-${revision}` });
+      await app.taskExecution.idle();
+      return app.tasks.get(taskId);
+    };
+    const first = await run('start');
+    assert.equal(first.status, 'waiting', first.reason);
+    const directory = app.tasks.detail(taskId).runs![0]!.directory;
+    assert.ok(directory?.kind === 'worktree');
+    const resumed = await run('resume');
+    assert.equal(resumed.status, 'waiting', resumed.reason);
+    assert.equal(resumed.sessionId, first.sessionId);
+    await git('worktree', 'remove', directory.path);
+    const failed = await run('resume');
+    assert.match(failed.reason, /worktree.*不存在.*恢复.*新建任务/);
+    assert.equal(failed.status, 'failed');
+    assert.equal(app.tasks.detail(taskId).runs![0]!.reason, failed.reason);
+    assert.ok(failed.reason.includes(directory.path));
+    await assert.rejects(lstat(directory.path), { code: 'ENOENT' });
+  } finally {
+    app.server.close();
+    await app.taskExecution.idle();
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

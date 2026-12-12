@@ -359,6 +359,7 @@ export class WorkspaceSessionService {
   async createTaskSession(input: { sessionId: string; title: string; workspaceId: string; workingDirectory: import('@multivac/contracts').WorkingDirectory }, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): Promise<WorkspaceSession> {
     this.requireWorkspace(input.workspaceId);
     if (!['task-isolated', 'worktree'].includes(input.workingDirectory.kind)) throw new WorkspaceSessionServiceError('INVALID_REQUEST', '任务必须使用独立目录。');
+    if (input.workingDirectory.kind === 'worktree') this.options.workingDirectories.validate(input.workingDirectory);
     const existing = this.options.repository.get(input.sessionId);
     if (existing) {
       if (existing.workspaceId !== input.workspaceId || existing.workingDirectory?.path !== input.workingDirectory.path || existing.archivedAt) throw new WorkspaceSessionServiceError('SESSION_ID_CONFLICT', '任务执行会话已变化。');

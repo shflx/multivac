@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { Project, WorkingDirectory } from '@multivac/contracts';
 import type { SessionRecord, SessionRegistryRepository } from '../modules/sessions/session-registry.js';
@@ -148,11 +148,17 @@ export class SessionWorkingDirectories {
     let isDirectory: boolean;
     try {
       isDirectory = statSync(directory.path).isDirectory();
+      if (isDirectory && directory.kind === 'worktree') accessSync(directory.path, constants.R_OK | constants.X_OK);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
+      if (directory.kind === 'worktree') {
+        if (code === 'ENOENT') throw unavailable('任务 worktree 目录不存在，可能已被移动或移除。请将原 worktree 恢复到以下路径后继续，或新建任务');
+        if (code === 'EACCES' || code === 'EPERM') throw unavailable('没有权限访问任务 worktree。请检查目录权限后继续');
+        throw unavailable('无法访问任务 worktree。请检查路径和磁盘连接后继续');
+      }
       throw unavailable(code === 'ENOENT' || code === 'ENOTDIR' ? '工作目录不存在（可能已被移走或删除）' : '无法访问工作目录');
     }
-    if (!isDirectory) throw unavailable('工作目录不是目录');
+    if (!isDirectory) throw unavailable(directory.kind === 'worktree' ? '任务 worktree 路径不是目录。请核对路径并恢复原 worktree 后继续' : '工作目录不是目录');
     if (isPathWithin(realpathSync.native(this.dataDir), realpathSync.native(directory.path))) {
       throw unavailable('工作目录位于内部数据目录之下');
     }
