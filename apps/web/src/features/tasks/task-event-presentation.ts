@@ -45,14 +45,14 @@ function describe(event: TaskEvent): string | null {
     .replace(/^用户已回应人工请求。$/, '已回应请求');
 }
 
-/** 过滤技术记录、改写文案，并合并相邻的重复记录。输入与输出都按时间倒序。 */
-export function presentTaskEvents(events: readonly TaskEvent[]): PresentedTaskEvent[] {
+/** 过滤技术记录、改写文案，默认合并相邻的重复记录；穿插其他节点时保留单条记录。输入与输出都按时间倒序。 */
+export function presentTaskEvents(events: readonly TaskEvent[], mode: 'collapse' | 'individual' = 'collapse'): PresentedTaskEvent[] {
   const result: PresentedTaskEvent[] = [];
   for (const event of events) {
     const text = describe(event);
     if (!text) continue;
     const previous = result[result.length - 1];
-    if (previous?.text === text) { previous.count += 1; continue; }
+    if (mode === 'collapse' && previous?.text === text) { previous.count += 1; continue; }
     const tone = ATTENTION_KINDS.has(event.kind) ? 'attention' : MILESTONE_KINDS.has(event.kind) ? 'milestone' : 'plain';
     result.push({ id: event.eventId, text, occurredAt: event.occurredAt, tone, count: 1 });
   }
@@ -62,6 +62,7 @@ export function presentTaskEvents(events: readonly TaskEvent[]): PresentedTaskEv
 /** 当天只显示时刻，其余显示月日与时刻。 */
 export function formatEventTime(value: string, now = new Date()): string {
   const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '时间未知';
   const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
   return date.toDateString() === now.toDateString() ? time : `${date.getMonth() + 1}月${date.getDate()}日 ${time}`;
 }

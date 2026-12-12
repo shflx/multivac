@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, CheckCircle2, ChevronRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { SubagentPageSchema, type SubagentListItem, type SubagentPage } from '@multivac/contracts';
 import { fetchJson } from '../../data/assistant-api.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
-import { SubagentSessionView } from './subagent-session-view.js';
 import { SUBAGENT_STATES as states, formatElapsed } from './subagent-labels.js';
 import './subagents.css';
 
@@ -61,38 +60,28 @@ export function useSubagents({ parentSessionId, taskId, activeOnly, active = tru
   return { page: snapshot?.key === key ? snapshot.page : null, error, offset, refresh };
 }
 
-export function SubagentGroups({ items }: { items: readonly SubagentListItem[] }) {
-  const [selected, setSelected] = useState<SubagentListItem | null>(null);
-  const groups = new Map<string, SubagentListItem[]>();
-  for (const item of items) { const key = `${item.parentSessionId}:${item.batchId ?? item.parentCommandId}`; groups.set(key, [...(groups.get(key) ?? []), item]); }
-  return <>{[...groups].map(([key, group]) => {
-    const running = group.filter(item => !item.stopConfirmed).length;
-    // 单项委派不需要分组标题；多项才说明数量。
-    const titled = group.length > 1;
-    return <section key={key} className="subagent-group" aria-label="子智能体委派">
-      {titled && <header><Bot aria-hidden="true" /><span>子智能体 · {group.length} 项{running ? ` · ${running} 项处理中` : ''}</span></header>}
-      {group.map(item => {
-        const done = item.stopConfirmed;
-        const heading = item.title?.trim() || item.goal;
-        const Icon = !done ? LoaderCircle : item.status === 'succeeded' ? CheckCircle2 : CircleAlert;
-        return <div className={`subagent-item ${item.status}`} key={item.id}>
-          <button type="button" className="subagent-open" aria-label={`查看子智能体过程：${heading}`} aria-haspopup="dialog" title={item.goal} onClick={() => setSelected(item)}>
-            <Icon className={done ? '' : 'spin'} aria-hidden="true" />
-            <span className="subagent-item-main">
-              <strong>{heading}</strong>
-              <small>{titled ? '' : '子智能体 · '}{item.agent.name} · {!done && item.currentStep ? item.currentStep : `${elapsed(item)} · ${item.toolCalls} 次工具`}</small>
-            </span>
-            {item.status !== 'succeeded' && <span className="subagent-item-state">{states[item.status]}</span>}
-            <ChevronRight aria-hidden="true" />
-          </button>
-        </div>;
-      })}
-    </section>;
-  })}{selected && <SubagentSessionView item={items.find(item => item.id === selected.id) ?? selected} onClose={() => setSelected(null)} />}</>;
-}
-
-/** empty：读取完成且没有委派时的占位内容。 */
-export function SubagentActivity({ empty, ...props }: Filter & { empty?: ReactNode }) {
-  const { page, error, offset, refresh } = useSubagents(props);
-  return <>{error && <p role="alert">{error}<button className="inline-link" onClick={() => void refresh(offset)}>重试</button></p>}{page?.total === 0 && empty}<SubagentGroups items={page?.items ?? []} />{page && (offset > 0 || page.nextOffset !== null) && <div className="subagent-pagination"><button className="inline-link" disabled={offset === 0} onClick={() => void refresh(Math.max(0, offset - 20))}>上一页委派</button><button className="inline-link" disabled={page.nextOffset === null} onClick={() => void refresh(page.nextOffset!)}>下一页委派</button></div>}</>;
+/** 一次委派动作的卡片：每项展示实际状态，点击打开对应的只读过程。 */
+export function SubagentGroupCard({ items, onOpen }: { items: readonly SubagentListItem[]; onOpen: (item: SubagentListItem) => void }) {
+  const running = items.filter(item => !item.stopConfirmed).length;
+  // 单项委派不需要分组标题；多项才说明数量。
+  const titled = items.length > 1;
+  return <section className="subagent-group" aria-label="子智能体委派">
+    {titled && <header><Bot aria-hidden="true" /><span>子智能体 · {items.length} 项{running ? ` · ${running} 项处理中` : ''}</span></header>}
+    {items.map(item => {
+      const done = item.stopConfirmed;
+      const heading = item.title?.trim() || item.goal;
+      const Icon = !done ? LoaderCircle : item.status === 'succeeded' ? CheckCircle2 : CircleAlert;
+      return <div className={`subagent-item ${item.status}`} key={item.id}>
+        <button type="button" className="subagent-open" aria-label={`查看子智能体过程：${heading}`} aria-haspopup="dialog" title={item.goal} onClick={() => onOpen(item)}>
+          <Icon className={done ? '' : 'spin'} aria-hidden="true" />
+          <span className="subagent-item-main">
+            <strong>{heading}</strong>
+            <small>{titled ? '' : '子智能体 · '}{item.agent.name} · {!done && item.currentStep ? item.currentStep : `${elapsed(item)} · ${item.toolCalls} 次工具`}</small>
+          </span>
+          {item.status !== 'succeeded' && <span className="subagent-item-state">{states[item.status]}</span>}
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </div>;
+    })}
+  </section>;
 }

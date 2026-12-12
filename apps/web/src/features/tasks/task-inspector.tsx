@@ -1,8 +1,9 @@
-import { SubagentActivity } from '../subagents/subagent-activity.js';
+import { SubagentGroupCard, useSubagents } from '../subagents/subagent-activity.js';
+import { SubagentSessionView } from '../subagents/subagent-session-view.js';
 import { TaskAttachments } from './task-attachments.js';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Bot, ChevronDown, ChevronLeft, CircleAlert, FileText, Folder, Maximize2, MessageSquare, MoreHorizontal, UserRound } from 'lucide-react';
-import type { Task, TaskDetail, HumanRequest } from '@multivac/contracts';
+import type { Task, TaskDetail, HumanRequest, SubagentListItem } from '@multivac/contracts';
 import { ArtifactPreview } from './artifact-preview.js';
 import { STATUS_ICONS, taskColumn, taskLabel } from './task-panel-state.js';
 import { TaskFilter } from './task-filter.js';
@@ -11,11 +12,18 @@ import { TaskProperty } from './task-property.js';
 import { Disclosure } from '../../components/disclosure.js';
 import { ExpandableContent } from '../../components/expandable-content.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
-import { formatEventTime, presentTaskEvents } from './task-event-presentation.js';
+import { formatEventTime, presentTaskEvents, type PresentedTaskEvent } from './task-event-presentation.js';
+import { placeSubagentsInActivity, type TaskActivityTimeline } from './task-activity-timeline.js';
 import { useObjectOpener } from '../assistant/object-links.js';
 
 /** 待处理请求在任务里只做记录，处理统一引导到 Inbox；授权仍经原任务会话处理。 */
 const REQUEST_NOTICES: Record<Exclude<HumanRequest['kind'], 'authorization'>, string> = { review: '成果待验收', clarification: '需要你回应', recovery: '恢复待确认' };
+
+/** 委派节点的圆点：仍在处理为强调色，有未正常结束的为危险色。 */
+function subagentTone(items: readonly SubagentListItem[]): string {
+  if (items.some(item => !item.stopConfirmed)) return 'running';
+  return items.some(item => ['failed', 'exhausted', 'interrupted', 'reconcile'].includes(item.status)) ? 'danger' : '';
+}
 
 /**
  * 任务详情分两层：peek 为列表旁的侧栏速览，只回答“现在怎样、要我做什么”；
@@ -46,6 +54,11 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   const openObject = useObjectOpener();
   const attachmentStatus = useCallback((blocked: boolean) => onAttachmentsBlocked(task.taskId, blocked), [onAttachmentsBlocked, task.taskId]);
   const [openEvents, setOpenEvents] = useState<ReadonlySet<number>>(() => new Set());
+  // 子智能体委派只在完整详情中排入进展；传入全部委派，由时间线按已读取的进展范围取舍。
+  const subagents = useSubagents({ taskId: task.taskId, active: page, limit: 100, history: true });
+  const subagentItems = subagents.page?.items ?? [];
+  // 记录所属任务，切换任务后不再展示上一任务的委派过程。
+  const [openedSubagent, setOpenedSubagent] = useState<{ taskId: string; item: SubagentListItem } | null>(null);
   const [output, setOutput] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -57,9 +70,15 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   // 有子任务但尚未以任务树执行时，提示启动后的执行方式。
   // 只在完整详情中说明，速览不常驻这类低频信息。
   const treePending = page && !!detail?.totalChildren && !detail.runs?.[0]?.treeTasks;
-  const events = presentTaskEvents(detail?.events ?? []);
+  const rawEvents = detail?.events ?? [];
+  const events = presentTaskEvents(rawEvents, page ? 'individual' : 'collapse');
   // 侧栏只看最近三条；完整详情展示全部已读取记录，列表过长时在区域内滚动。
-  const shownEvents = page ? events : events.slice(0, 3);
+  const peekLimit = 3;
+  const timeline: TaskActivityTimeline = page
+    ? placeSubagentsInActivity(events, subagentItems, detail?.nextEventBefore ? rawEvents.at(-1)?.occurredAt ?? '' : null)
+    : { entries: events.slice(0, peekLimit).map(event => ({ kind: 'event', event })), untimed: [] };
+  const opened = page && openedSubagent?.taskId === task.taskId ? openedSubagent.item : null;
+  const openSubagent = (item: SubagentListItem) => setOpenedSubagent({ taskId: task.taskId, item });
   const StatusIcon = ['failed', 'recovery'].includes(task.status) ? CircleAlert : STATUS_ICONS[taskColumn(task, requests)];
   const tone = `${taskColumn(task, requests)} ${['failed', 'recovery'].includes(task.status) ? 'danger' : ''}`;
   // 待验收版本已由 Inbox 请求呈现，这里只列其他成果。
@@ -78,7 +97,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
     const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) readEarlier.current(); }, { root: end.closest('.task-events'), rootMargin: '120px' });
     observer.observe(end);
     return () => observer.disconnect();
-  }, [nextEventBefore, loadingEarlier, error, events.length]);
+  }, [nextEventBefore, loadingEarlier, error, timeline.entries.length]);
   useEffect(() => {
     if (!menuOpen) return;
     menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -143,28 +162,41 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   const report = task.completionReport && <section className="task-report-section" aria-label="工作会话完成说明"><h3>完成说明</h3>{page ? reportBody : <ExpandableContent maxHeight={180}>{reportBody}</ExpandableContent>}{task.status === 'paused' && task.feedback && <p className="task-goal">修改意见：{task.feedback}</p>}<button type="button" className="inline-link" onClick={() => onOpenSession(task.completionReport!.sessionId)}>查看来源会话</button></section>;
   const outputs = artifacts.length > 0 && <section aria-label="成果"><h3>{reviewIds.size ? '其他成果' : '成果'}</h3>{artifact(artifacts[0]!)}{artifacts.length > 1 && <Disclosure summary="历史成果" meta={artifacts.length - 1}>{artifacts.slice(1).map(artifact)}</Disclosure>}{output && !reviewIds.has(output) && <ArtifactPreview versionId={output} embedded />}</section>;
 
-  const hasMoreEvents = events.length > shownEvents.length || !!detail?.nextEventBefore;
+  const hasMoreEvents = events.length > peekLimit || !!detail?.nextEventBefore;
+  // 委派读取完成（或失败）前不下“暂无进展”的结论。
+  const subagentsSettled = !page || !!subagents.page || !!subagents.error;
+  const eventRow = (item: PresentedTaskEvent) => {
+    const long = item.text.length > 80;
+    const open = openEvents.has(item.id);
+    return <li key={item.id} className={item.tone}>
+      <div className="task-event-body">
+        <p className={long && !open ? 'collapsed' : undefined}>{item.text}{item.count > 1 && <small className="task-event-count">×{item.count}</small>}</p>
+        {long && <button type="button" className="inline-link" aria-expanded={open} onClick={() => setOpenEvents((previous) => { const next = new Set(previous); if (!next.delete(item.id)) next.add(item.id); return next; })}>{open ? '收起' : '展开'}</button>}
+      </div>
+      <time dateTime={item.occurredAt}>{formatEventTime(item.occurredAt)}</time>
+    </li>;
+  };
   const activity = detail && <section className="task-activity">
     <div className="task-section-header">
       <h3>最近进展</h3>
       {!page && hasMoreEvents && <button type="button" className="inline-link task-section-action" onClick={onExpand}>全部<ArrowRight aria-hidden="true" /></button>}
     </div>
-    {!events.length && !detail.nextEventBefore && <p className="task-muted">暂无进展</p>}
-    {/* 时间线：正文在左、时间在右；长说明默认两行，可逐条展开。 */}
-    {!!events.length && <ol className={`task-events ${page ? 'scrollable' : ''}`}>{shownEvents.map((item) => {
-      const long = item.text.length > 80;
-      const open = openEvents.has(item.id);
-      return <li key={item.id} className={item.tone}>
-        <div className="task-event-body">
-          <p className={long && !open ? 'collapsed' : undefined}>{item.text}{item.count > 1 && <small className="task-event-count">×{item.count}</small>}</p>
-          {long && <button type="button" className="inline-link" aria-expanded={open} onClick={() => setOpenEvents((previous) => { const next = new Set(previous); if (!next.delete(item.id)) next.add(item.id); return next; })}>{open ? '收起' : '展开'}</button>}
-        </div>
-        <time dateTime={item.occurredAt}>{formatEventTime(item.occurredAt)}</time>
-      </li>;
-    })}{nextEventBefore && <li ref={eventsEnd} className="task-events-more" role="status">{loadingEarlier ? '正在读取更早进展…' : '继续滚动读取更早进展'}</li>}</ol>}
+    {!timeline.entries.length && !timeline.untimed.length && !detail.nextEventBefore && subagentsSettled && <p className="task-muted">暂无进展</p>}
+    {/* 时间线：正文在左、时间在右；长说明默认两行，可逐条展开。子智能体委派按创建时间插在对应位置。 */}
+    {!!timeline.entries.length && <ol className={`task-events ${page ? 'scrollable' : ''}`}>{timeline.entries.map((entry) => entry.kind === 'event' ? eventRow(entry.event)
+      : <li key={`subagents:${entry.group.key}`} className={`task-event-subagents ${subagentTone(entry.group.items)}`}>
+        <div className="task-event-body"><SubagentGroupCard items={entry.group.items} onOpen={openSubagent} /></div>
+        <time dateTime={entry.at}>{formatEventTime(entry.at)}</time>
+      </li>)}{nextEventBefore && <li ref={eventsEnd} className="task-events-more" role="status">{loadingEarlier ? '正在读取更早进展…' : '继续滚动读取更早进展'}</li>}</ol>}
     {/* 已读取的记录可能都是执行过程记录而被过滤，此时没有列表可滚动，直接提供读取入口。 */}
-    {page && !events.length && detail.nextEventBefore && <button type="button" className="inline-link" disabled={loadingEarlier} onClick={earlier}>{loadingEarlier ? '读取中…' : '读取更早进展'}</button>}
-    {page && <SubagentActivity taskId={task.taskId} />}
+    {page && !timeline.entries.length && detail.nextEventBefore && <button type="button" className="inline-link" disabled={loadingEarlier} onClick={earlier}>{loadingEarlier ? '读取中…' : '读取更早进展'}</button>}
+    {/* 没有可用创建时间的委派无法判断先后，单独列出而不推测位置。 */}
+    {timeline.untimed.length > 0 && <section className="task-subagents-untimed" aria-label="未记录时间的委派">
+      <p className="task-muted">以下委派没有记录创建时间，未排入进展。</p>
+      {timeline.untimed.map(group => <SubagentGroupCard key={group.key} items={group.items} onOpen={openSubagent} />)}
+    </section>}
+    {page && subagents.error && <p className="task-panel-error" role="alert"><span>委派读取失败：{subagents.error}</span><button type="button" className="inline-link" onClick={() => void subagents.refresh()}>重试</button></p>}
+    {opened && <SubagentSessionView item={subagentItems.find(item => item.id === opened.id) ?? opened} onClose={() => setOpenedSubagent(null)} />}
   </section>;
 
   const editableAttachments = !!detail && ['idle', 'paused', 'failed'].includes(task.status) && !task.executionTaskId && !detail.runs?.some(run => !run.stopConfirmed);

@@ -16,7 +16,16 @@
 .subagent-item-main small { color: var(--muted); font-size: var(--t-xs); }
 .subagent-item-state { flex-shrink: 0; color: var(--muted); font-size: var(--t-xs); }
 .subagent-item:is(.failed, .exhausted, .interrupted, .reconcile) .subagent-item-state { color: var(--danger); }
-.subagent-pagination { display: flex; gap: 12px; justify-content: flex-end; }
+
+/* 任务进展中的委派节点：卡片占满正文列，圆点与时间对齐卡片首行。 */
+.task-events .subagent-group { margin: 0; max-width: 100%; }
+.task-events li.task-event-subagents::before { top: 15px; }
+.task-events li.task-event-subagents:not(:last-child)::after { top: 26px; }
+.task-events li.task-event-subagents > time { padding-top: 10px; }
+.task-events li.task-event-subagents.running::before { background: var(--accent); }
+.task-events li.task-event-subagents.danger::before { background: var(--danger); }
+.task-subagents-untimed { display: grid; gap: 8px; margin-top: 8px; }
+.task-subagents-untimed .subagent-group { margin: 0; max-width: 100%; }
 
 /* 子智能体只读会话：整屏覆盖，主体就是普通会话时间线。 */
 .subagent-session { position: fixed; inset: 0; z-index: 1800; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--surface); color: var(--ink); }
