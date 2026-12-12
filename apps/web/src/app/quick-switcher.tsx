@@ -1,5 +1,5 @@
 import { DEFAULT_WORKSPACE_ID, RECENT_WORKSPACE_ID, normalizeWorkspaceSessionTitle, WORKSPACE_SESSION_TITLE_MAX_LENGTH, terminalWorkspaceId, type ProjectTerminal, type Workspace, type WorkspaceSession } from '@multivac/contracts';
-import { Plus, Search, X, ListTodo, type LucideIcon } from 'lucide-react';
+import { Plus, RotateCcw, Search, X, ListTodo, type LucideIcon } from 'lucide-react';
 import { useTerminals } from '../features/terminals/terminals-provider.js';
 import { PRESET_LABELS, railStatus, TerminalActivityBadge, TerminalBadge } from '../features/terminals/terminal-presentation.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
@@ -10,6 +10,7 @@ import { CreationDialog } from '../features/workspace/workspace-view.js';
 import { rememberedWorkspaceId } from '../features/workspace/workspaces.js';
 import { useWorkspaceSessions, useWorkspaces } from '../features/workspace/workspace-sessions-provider.js';
 import { SessionStatusBadge } from '../features/assistant/session-status-badge.js';
+import { useSessionResetAvailability } from '../features/workspace/session-reset.js';
 import type { WorkspaceViewReport } from '../features/assistant/current-view.js';
 import { focusableWithin, wrapFocusIndex } from '../components/focus-trap.js';
 import { captureFocusReturn, restoreFocusReturn } from '../components/focus-return.js';
@@ -26,15 +27,19 @@ import { recentJumpItems, searchJumpItems } from './jump-search.js';
 interface JumpItem {
   id: string; label: string; hint: string; detail: string; group: string; groupId: string; current: boolean; activity?: number;
   progressHint?: string; icon?: LucideIcon; keywords?: readonly string[]; sessionId?: string; terminal?: ProjectTerminal; run: () => void;
+  /** 命令不可用的原因：条目置灰并写明原因，回车不执行。 */
+  disabledReason?: string;
 }
 
-export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClose, onTask }: {
+export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClose, onTask, onResetSession }: {
   panel: ShellPanel; page: ManagementPageId; view: WorkspaceViewReport | null;
   onSession: (workspaceId: string, sessionId: string) => void;
   /** 在所属工作区打开终端。 */
   onTerminal?: (workspaceId: string, terminalId: string) => void;
   onClose: () => void;
   onTask?: (id: string) => void;
+  /** 重置工作区中的当前会话：经工作区打开确认卡。 */
+  onResetSession?: (sessionId: string) => void;
 }) {
   const { tasks, store, selected } = useTasks();
   useEffect(() => { store?.ensure(); }, [store]);
@@ -72,6 +77,16 @@ export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClos
     current: panel === 'management' && page === 'tasks' && selected === task.taskId, icon: ListTodo,
     keywords: ['任务', task.goal], run: () => onTask(task.taskId),
   })) : [];
+  // 命令只在输入关键词时出现，避免 ⌘K 后直接回车误触；目标是工作区中当前聚焦的会话（终端为当前对象时没有目标）。
+  const focusedId = panel === 'workspace' && view?.scene && !view.terminalId ? view.scene.focusedSessionId : null;
+  const current = (focusedId && sessions?.find((session) => session.sessionId === focusedId)) || null;
+  const reset = useSessionResetAvailability(current, panel === 'assistant' ? '全局 Multivac 不能重置。' : '先在工作区中选中一个工作会话。');
+  const commands: JumpItem[] = onResetSession ? [{
+    id: 'command:reset-session', label: '重置当前会话', hint: '命令', detail: current ? `「${current.title}」` : '', group: '命令', groupId: 'commands',
+    current: false, icon: RotateCcw, keywords: ['重置', '重新开始', '新会话', '清空历史', 'reset', 'clear'],
+    ...(reset.kind === 'unavailable' ? { disabledReason: reset.reason } : {}),
+    run: () => { if (current) onResetSession(current.sessionId); },
+  }] : [];
   const [naming, setNaming] = useState<Workspace | null>(null);
   const currentId = view?.workspaceId ?? rememberedWorkspaceId();
   const targetId = currentId === RECENT_WORKSPACE_ID ? DEFAULT_WORKSPACE_ID : currentId;
@@ -84,7 +99,7 @@ export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClos
   if (naming) return <CreationDialog workspaceId={naming.workspaceId} workspaceName={naming.name} project={naming.project} onCancel={onClose} onCreated={created} />;
   const error = loadError || (!sessions || !workspaces ? '正在读取工作区…' : !target ? '无法确定新建目标，请先打开工作区。' : '');
   return <QuickPalette
-    items={[...items, ...terminalItems, ...taskItems]} recent={recentJumpItems([...items, ...terminalItems])}
+    commands={commands} items={[...items, ...terminalItems, ...taskItems]} recent={recentJumpItems([...items, ...terminalItems])}
     title="快速跳转" scope="全局" error={error} target={target}
     onName={setNaming} onCreated={created} onClose={onClose}
   />;
@@ -96,9 +111,9 @@ function Highlight({ text, query }: { text: string; query: string }) {
   return at < 0 ? text : <>{text.slice(0, at)}<mark>{text.slice(at, at + term.length)}</mark>{text.slice(at + term.length)}</>;
 }
 
-function QuickPalette({ items, recent, title, scope, error, onClose, target, onName, onCreated }: {
+function QuickPalette({ items, commands, recent, title, scope, error, onClose, target, onName, onCreated }: {
   target: Workspace | undefined; onName: (workspace: Workspace) => void; onCreated: (session: WorkspaceSession) => void;
-  items: JumpItem[]; recent: JumpItem[]; title: string; scope: string; error: string; onClose: () => void }) {
+  items: JumpItem[]; commands: JumpItem[]; recent: JumpItem[]; title: string; scope: string; error: string; onClose: () => void }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -110,7 +125,7 @@ function QuickPalette({ items, recent, title, scope, error, onClose, target, onN
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
   const recentIds = new Set(recent.map((item) => item.id));
-  const shown = query.trim() ? searchJumpItems(items, query) : [
+  const shown = query.trim() ? searchJumpItems([...commands, ...items], query) : [
     ...recent.map((item) => ({ ...item, group: '最近会话', groupId: 'quick-recent', detail: [item.hint, item.detail].filter(Boolean).join(' · ') })),
     ...items.filter((item) => !recentIds.has(item.id)),
   ];
@@ -150,7 +165,10 @@ function QuickPalette({ items, recent, title, scope, error, onClose, target, onN
   }
   function restoreFocus() { restoreFocusReturn(previousFocus); }
   function close() { if (submitting) return; restoreFocus(); onClose(); }
-  function pick(item: JumpItem) { if (submitting) return; close(); item.run(); }
+  function pick(item: JumpItem) {
+    if (submitting || item.disabledReason) return;
+    close(); item.run();
+  }
   useLayoutEffect(() => { inputRef.current?.focus(); }, []);
   useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [index, query]);
 
@@ -186,15 +204,17 @@ function QuickPalette({ items, recent, title, scope, error, onClose, target, onN
       {!shown.length && !unavailable && <li role="presentation" className="palette-group">{query.trim() ? '没有匹配的结果' : '暂无可跳转会话'}</li>}
       {shown.map((item, position) => {
         const Icon = item.icon;
-        const context = query.trim() ? item.hint : item.detail;
+        // 命令始终写明作用对象（当前会话名称），不可用时原因占据右侧说明位置。
+        const context = item.groupId === 'commands' || !query.trim() ? item.detail : item.hint;
+        const note = item.disabledReason ?? item.progressHint;
         return <li key={item.id} role="presentation">
           {!query.trim() && item.groupId !== shown[position - 1]?.groupId && <div className="palette-group"><span>{item.group}</span></div>}
-          <button type="button" role="option" id={`${listId}-${item.id}`} className={`palette-item${position === index ? ' selected' : ''}`} aria-selected={position === index} onMouseEnter={() => setSelected(item.id)} onClick={() => pick(item)}>
+          <button type="button" role="option" id={`${listId}-${item.id}`} className={`palette-item${position === index ? ' selected' : ''}${item.disabledReason ? ' disabled' : ''}`} aria-selected={position === index} aria-disabled={item.disabledReason ? true : undefined} onMouseEnter={() => setSelected(item.id)} onClick={() => pick(item)}>
             {Icon && <span className="palette-icon"><Icon /></span>}
             <span className="palette-text">
               <span className="palette-title"><strong className={item.terminal ? 'palette-terminal-title' : undefined}><Highlight text={item.label} query={query} /></strong>{item.current && <em className="palette-current">当前</em>}</span>
               {context && <small className="palette-context"><Highlight text={context} query={query} /></small>}
-              {item.progressHint && <small className="palette-progress" title={item.progressHint}>{item.progressHint}</small>}
+              {note && <small className="palette-progress" title={note}>{note}</small>}
             </span>
             <span className="palette-meta">
               {item.sessionId && <span className="palette-status-slot"><SessionStatusBadge sessionId={item.sessionId} /></span>}

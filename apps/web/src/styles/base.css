@@ -5403,6 +5403,33 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   color: var(--muted);
 }
 
+/* 不可用的菜单项仍可用方向键到达，原因写在标签下。 */
+.session-menu-list .session-menu-label {
+  display: grid;
+  gap: 2px;
+}
+
+.session-menu-list .session-menu-label small {
+  max-width: 200px;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  white-space: normal;
+}
+
+.session-menu-list button.session-menu-blocked {
+  align-items: flex-start;
+  color: var(--muted);
+  cursor: default;
+}
+
+.session-menu-list button.session-menu-blocked:hover:not(:focus-visible) {
+  background: transparent;
+}
+
+.session-menu-list button.session-menu-blocked svg {
+  margin-top: 2px;
+}
+
 /* 放大入口常驻但降权，标题才是面板的主视觉。 */
 .conversation-tools .icon-button {
   opacity: 0.45;
@@ -7499,6 +7526,9 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .palette-group { display: flex; justify-content: space-between; padding: 10px 10px 4px; color: var(--faint); font-size: var(--t-xs); }
 .palette-item { display: flex; align-items: center; width: 100%; min-height: 48px; gap: 12px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .palette-item.selected { background: var(--accent-soft); }
+/* 不可用的命令仍可用方向键选中查看原因，标题降为次要色。 */
+.palette-item.disabled { cursor: default; }
+.palette-item.disabled .palette-title strong { color: var(--muted); }
 .palette-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: 0 0 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--muted); }
 .palette-icon svg { width: 17px; height: 17px; }
 .palette-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }

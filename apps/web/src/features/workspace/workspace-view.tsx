@@ -33,6 +33,7 @@ import {
   WORKSPACE_PARALLEL_OPTIONS,
   WORKSPACE_SESSION_TITLE_MAX_LENGTH,
   type AssistantQuote,
+  type SessionResetResult,
   type Workspace,
   type WorkspaceScene,
   type WorkspaceSceneState,
@@ -46,9 +47,10 @@ import {
   createWorkspaceSession,
   getWorkspaceScene,
   putWorkspaceScene,
+  resetWorkspaceSession,
 } from '../../data/workspace-api.js';
 import { useConfirm } from '../../components/confirm-card.js';
-import { confirmArchive } from './archive-confirm.js';
+import { confirmArchive, confirmReset } from './archive-confirm.js';
 import { ConversationPanel } from './conversation-panel.js';
 import { MoveToProjectCard } from './move-to-project-card.js';
 import { moveResultText } from './move-to-project.js';
@@ -104,6 +106,8 @@ interface WorkspaceViewProps {
    * 向 Multivac 发送消息时作为当前视图带上，用来理解“第二栏那个”。现场读完之前 scene 为 null。
    */
   onViewChange?: (report: WorkspaceViewReport) => void;
+  /** 外壳（快速跳转的「重置当前会话」）经此在本工作区发起重置，与标题栏菜单走同一套流程。 */
+  resetRef?: RefObject<((sessionId: string) => void) | null>;
 }
 
 /** 工作区顶部的一条提示（如归入项目的结果），可带一个“到那里打开”的操作。 */
@@ -120,7 +124,7 @@ interface WorkspaceNotice {
  */
 export function WorkspaceView({
   workspaceId, onSwitchWorkspace, sceneCache, active, onManageModels, openRequest = null, onOpenHandled,
-  onFocusChange, onHandToMultivac, onOpenSession, onViewChange, railRef: pickerRef, railControllerRef, railPinned, railCrowded, onToggleRailPin, onCloseOverlay, onChooseLayout,
+  onFocusChange, onHandToMultivac, onOpenSession, onViewChange, resetRef, railRef: pickerRef, railControllerRef, railPinned, railCrowded, onToggleRailPin, onCloseOverlay, onChooseLayout,
 }: WorkspaceViewProps) {
   // 工作区与工作会话列表在应用内只有一份，其他界面的改名、归档、恢复在这里即时可见。
   const terminals = useTerminals();
@@ -323,6 +327,7 @@ export function WorkspaceView({
   // 已与服务端一致的呈现结果（刚保存成功的、刚应用的别处现场）：与它相同时不必保存，也不会把别处的现场写回去。
   const syncedSceneJsonRef = useRef<string | null>(null);
   const savingRef = useRef(false);
+  const resettingRef = useRef(false);
   // 应用别处的现场后仍有本窗口的改动要保存时递增，让保存重新排期（呈现可能没有变化）。
   const [rebaseCount, setRebaseCount] = useState(0);
   const mountedRef = useRef(true);
@@ -376,7 +381,8 @@ export function WorkspaceView({
       const pending = pendingSceneRef.current;
       if (pending === null) return;
       // 同一时间只有一个保存在途，下一次保存基于上一次保存后的版本；页面离开时不再等待。
-      if (savingRef.current && !keepalive) return;
+      // 重置进行中由服务端原位替换现场，结果落地前不保存，避免把中间状态（原会话已归档、栈位已补位）写回去。
+      if ((savingRef.current || resettingRef.current) && !keepalive) return;
       pendingSceneRef.current = null;
       savingRef.current = true;
       // 保存在途时服务端的现场尚未确定，不再以“与服务端一致”为由跳过之后的变化。
@@ -649,6 +655,76 @@ export function WorkspaceView({
     });
   }
 
+  /**
+   * 重置会话（标题栏菜单与快速跳转共用）：确认后由服务端新建同配置的会话并归档原会话，
+   * 新会话在原位替换：工作区（含最近）、聚焦/并排、栏位、列宽与终端展示都不变，输入焦点交给新会话。
+   * 同一张确认卡上的重试沿用同一个 commandId，结果未知时服务端返回同一结果。
+   */
+  async function resetSession(id: string): Promise<void> {
+    const session = sessionOf(id);
+    if (!session) return;
+    const commandId = newCommandId();
+    let nextId: string | null = null;
+    setActionError('');
+    await confirmReset(confirm, {
+      sessionId: id,
+      title: session.title,
+      action: async () => {
+        resettingRef.current = true;
+        try {
+          const result = await resetWorkspaceSession(id, commandId);
+          nextId = result.session.sessionId;
+          applyReset(id, result);
+        } finally {
+          resettingRef.current = false;
+          // 结果落地后重新排期保存：本窗口呈现的现场与服务端不同时以本窗口为准写回。
+          setRebaseCount((count) => count + 1);
+        }
+      },
+      // 原会话面板随替换卸载，关闭确认卡后焦点交给新会话的输入区。
+      fallbackFocus: () => (nextId
+        ? document.querySelector<HTMLElement>(`.conversation-panel[data-session-id="${CSS.escape(nextId)}"] textarea`)
+        : null) ?? pickerRef.current?.querySelector<HTMLElement>('.rail-folder-toggle'),
+    });
+  }
+
+  /**
+   * 应用重置结果：会话快照与现场在同一次渲染中替换，归档移除不会先把原会话挤出栏位。
+   * 本窗口呈现的现场就地把原会话换成新会话（并排数、视图与列宽不变）；服务端返回的现场只作版本基线，
+   * 其他工作区的现场记入本页缓存，切回去时同样是替换后的。
+   */
+  function applyReset(sourceId: string, result: SessionResetResult): void {
+    const nextId = result.session.sessionId;
+    upsert(result.archived);
+    upsert(result.session);
+    for (const saved of result.scenes) {
+      if (saved.workspaceId !== workspaceId) {
+        const cached = sceneCache.get(saved.workspaceId);
+        if (cached && cached.revision <= saved.revision) sceneCache.set(saved.workspaceId, saved);
+        continue;
+      }
+      revisionRef.current = Math.max(revisionRef.current, saved.revision);
+      baseSceneRef.current = saved.scene;
+      syncedSceneJsonRef.current = null;
+    }
+    const replace = (id: string) => id === sourceId ? nextId : id;
+    setSlots(parallelIds.map(replace));
+    setFocusedId(currentId === null ? null : replace(currentId));
+    setViewMode(viewMode);
+    openFocusCountRef.current += 1;
+    setOpenedFocus({ sessionId: nextId, request: openFocusCountRef.current, draftCursorAtEnd: false });
+  }
+
+  // 快速跳转经外壳在本工作区发起重置；仅在工作区显示时接受。
+  const resetSessionRef = useRef(resetSession);
+  resetSessionRef.current = resetSession;
+  useEffect(() => {
+    if (!resetRef || !active) return;
+    const run = (id: string) => void resetSessionRef.current(id);
+    resetRef.current = run;
+    return () => { if (resetRef.current === run) resetRef.current = null; };
+  }, [resetRef, active]);
+
   // 切换现场时保留侧边栏的 DOM；绘制前更新导航，点击过程不再重建容器或回写滚动位置。
   useLayoutEffect(() => {
     railControllerRef.current?.update({
@@ -815,6 +891,8 @@ export function WorkspaceView({
               {...(parentOf(id) ? { onBackToParent: () => void backToParent(id) } : {})}
               onMoveToProject={() => startMove(id)}
               onArchive={() => void archiveFromPanel(id)}
+              resetSession={sessionOf(id) ?? null}
+              onReset={() => void resetSession(id)}
             />
           )}
           titleOf={titleOf}

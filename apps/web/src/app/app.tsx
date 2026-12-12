@@ -134,6 +134,8 @@ export function App() {
   // 工作区视图报告的当前工作区与界面呈现的现场；向 Multivac 发送消息时作为当前视图带上。
   const [workspaceView, setWorkspaceView] = useState<WorkspaceViewReport | null>(null);
   const railToggleRef = useRef<(() => void) | null>(null);
+  // 工作区显示时由工作区视图填入：快速跳转的「重置当前会话」经此走与标题栏菜单相同的流程。
+  const workspaceResetRef = useRef<((sessionId: string) => void) | null>(null);
   const [railVisible, setRailVisible] = useState(false);
   const [managementNavOpen, setManagementNavOpen] = useState(rememberedManagementNavOpen);
   const [managementNavPeek, setManagementNavPeek] = useState<'closed' | 'hover' | 'unpinned'>('closed');
@@ -804,6 +806,7 @@ export function App() {
                   <WorkspaceShell
                     active={workspaceVisible}
                     railToggleRef={railToggleRef} onRailVisibleChange={setRailVisible}
+                    resetRef={workspaceResetRef}
                     onManageModels={() => openManagementPage('models')}
                     openRequest={workspaceOpenRequest}
                     onFocusChange={setWorkspaceFocus}
@@ -883,6 +886,7 @@ export function App() {
           {quickSwitcherOpen && !narrow && (
             <QuickSwitcher panel={currentPanel} page={currentPage} view={workspaceView}
               onTask={(id) => void openTask(id)}
+              onResetSession={(sessionId) => workspaceResetRef.current?.(sessionId)}
               onSession={(workspaceId, sessionId) => void enterWorkspace({ workspaceId, sessionId, layout: 'navigate' })}
               onTerminal={(workspaceId, terminalId) => void enterWorkspace({ workspaceId, sessionId: null, layout: 'keep' }).then(() => terminals.select(workspaceId, { terminalId }))}
               onClose={() => setQuickSwitcherOpen(false)} />

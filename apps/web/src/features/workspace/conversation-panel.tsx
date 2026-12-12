@@ -1,8 +1,9 @@
-import { Archive, ArrowLeft, ChevronDown, CircleAlert, Columns2, FileText, FolderInput, Layers3, Maximize2, MoreHorizontal, ShieldCheck, Quote, X } from 'lucide-react';
+import { Archive, ArrowLeft, ChevronDown, CircleAlert, Columns2, FileText, FolderInput, Layers3, Maximize2, MoreHorizontal, RotateCcw, ShieldCheck, Quote, X } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
-import type { AssistantQuote, CurrentFileReading, SessionFileReference, WorkingDirectory } from '@multivac/contracts';
+import type { AssistantQuote, CurrentFileReading, SessionFileReference, WorkingDirectory, WorkspaceSession } from '@multivac/contracts';
+import { useSessionResetAvailability } from './session-reset.js';
 import { AssistantView } from '../assistant/assistant-view.js';
 import { ObjectLink } from '../assistant/object-links.js';
 import { useMarkSessionViewed } from '../assistant/session-read.js';
@@ -65,6 +66,9 @@ interface ConversationPanelProps {
   onMoveToProject?: () => void;
   /** 标题栏菜单的“归档”：经确认卡归档。 */
   onArchive?: () => void;
+  /** 标题栏菜单的“重置会话…”：经确认卡重置；resetSession 是会话记录，据此判断入口是否可用。 */
+  onReset?: () => void;
+  resetSession?: WorkspaceSession | null;
 }
 
 /**
@@ -83,7 +87,7 @@ function activates(event: SyntheticEvent): boolean {
 export function ConversationPanel({
   sessionId, workspaceId, projectId = null, onReadingFocus, title, workingDirectory, visible, current, claimFocus = true, focusRequest, draftCursorAtEnd, focused, slotLabel = '', collapseComposer,
   onActivate, onFocusMode, onReturnToParallel, onManageModels, onHandToMultivac, onDrillDown,
-  stackPath = [], originText = null, onBackToParent, onMoveToProject, onArchive, taskId = null,
+  stackPath = [], originText = null, onBackToParent, onMoveToProject, onArchive, onReset, resetSession = null, taskId = null,
 }: ConversationPanelProps) {
   const taskView = Boolean(taskId);
   const [reading, updateReading] = useReadingScene(workspaceId, sessionId, workingDirectory?.path ?? '');
@@ -206,6 +210,7 @@ export function ConversationPanel({
               title={title}
               {...(onMoveToProject ? { onMoveToProject } : {})}
               {...(onArchive ? { onArchive } : {})}
+              {...(onReset ? { onReset, resetSession } : {})}
             />
           )}
           {focused ? (
@@ -376,13 +381,18 @@ function StackOriginPopover({ originText, visible }: { originText: string; visib
  * 点击菜单项先收起菜单再执行（确认卡随之打开）；Esc 收起并把焦点还给按钮，点别处收起；
  * 上下方向键在菜单项之间移动。
  */
-function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchive }: {
+function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchive, onReset, resetSession = null }: {
   sessionId: string;
   visible: boolean;
   title: string;
   onMoveToProject?: () => void;
   onArchive?: () => void;
+  onReset?: () => void;
+  resetSession?: WorkspaceSession | null;
 }) {
+  const resetAvailability = useSessionResetAvailability(resetSession, '会话记录尚未读取。');
+  const resetBlocked = resetAvailability.kind === 'unavailable' ? resetAvailability.reason : '';
+  const resetNoteId = useId();
   const [open, setOpen] = useState(false);
   const [authorizationsOpen, setAuthorizationsOpen] = useState(false);
   useEffect(() => { if (!visible) { setOpen(false); setAuthorizationsOpen(false); } }, [visible]);
@@ -448,6 +458,23 @@ function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchiv
             </button>
           )}
           <button type="button" role="menuitem" onClick={act(() => { triggerRef.current?.focus(); setAuthorizationsOpen(true); })}><ShieldCheck />授权</button>
+          {onReset && (
+            // 不可用时仍可用方向键到达，原因直接写在菜单项下；不自动停止运行。
+            <button
+              type="button"
+              role="menuitem"
+              className={resetBlocked ? 'session-menu-blocked' : undefined}
+              aria-disabled={resetBlocked ? true : undefined}
+              {...(resetBlocked ? { 'aria-describedby': resetNoteId } : {})}
+              onClick={resetBlocked ? undefined : act(onReset)}
+            >
+              <RotateCcw aria-hidden="true" />
+              <span className="session-menu-label">
+                重置会话…
+                {resetBlocked && <small id={resetNoteId}>{resetBlocked}</small>}
+              </span>
+            </button>
+          )}
           {onArchive && (
             <button type="button" role="menuitem" onClick={act(onArchive)}>
               <Archive aria-hidden="true" />

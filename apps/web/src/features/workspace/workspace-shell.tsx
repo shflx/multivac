@@ -25,6 +25,8 @@ interface WorkspaceShellProps {
   onViewChange?: (report: WorkspaceViewReport) => void;
   railToggleRef?: MutableRefObject<(() => void) | null>;
   onRailVisibleChange?: (visible: boolean) => void;
+  /** 当前工作区发起重置会话的入口（快速跳转使用）；工作区显示时由工作区视图填入。 */
+  resetRef?: MutableRefObject<((sessionId: string) => void) | null>;
 }
 
 /**
@@ -51,7 +53,7 @@ export interface WorkspaceOpenRequest {
 export function WorkspaceShell(props: WorkspaceShellProps) { return <WorkspaceShellContent {...props} />; }
 
 function WorkspaceShellContent({
-  active, onManageModels, openRequest = null, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange,
+  active, onManageModels, openRequest = null, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange, resetRef,
 }: WorkspaceShellProps) {
   const { sessions, ensureLoaded } = useWorkspaceSessions();
   const [taskSessionId, setTaskSessionId] = useState(rememberedTaskSessionId);
@@ -285,6 +287,7 @@ function WorkspaceShellContent({
           onHandToMultivac={onHandToMultivac}
           onOpenSession={openSession}
           onViewChange={reportView}
+          {...(resetRef ? { resetRef } : {})}
         />
       </div>
       {navigationError && <p role="alert">{navigationError}</p>}

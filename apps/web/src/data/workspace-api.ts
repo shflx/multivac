@@ -4,6 +4,7 @@ import {
   SessionArchivePreviewSchema,
   SessionMovePreviewSchema,
   SessionMoveResultSchema,
+  SessionResetResultSchema,
   SessionRestoreResultSchema,
   UpdateProjectResponseSchema,
   WorkspaceListResponseSchema,
@@ -18,6 +19,7 @@ import {
   type SessionArchivePreview,
   type SessionMovePreview,
   type SessionMoveResult,
+  type SessionResetResult,
   type SessionRestoreResult,
   type UpdateProject,
   type UpdateProjectResponse,
@@ -114,6 +116,18 @@ export function previewSessionArchive(sessionId: string): Promise<SessionArchive
 
 export function archiveWorkspaceSession(sessionId: string): Promise<WorkspaceSession> {
   return fetchJson(`${sessionPath(sessionId)}/archive`, { method: 'POST' }, WorkspaceSessionSchema);
+}
+
+/**
+ * 重置工作会话：以相同的名称、归属与工作配置新建会话并原位替换，原会话归档；不继承对话历史。
+ * commandId 是幂等键：结果未知时以同一 id 重试，服务端返回同一结果，不会重复新建或归档。
+ */
+export function resetWorkspaceSession(sessionId: string, commandId: string): Promise<SessionResetResult> {
+  return fetchJson(`${sessionPath(sessionId)}/reset`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ commandId }),
+  }, SessionResetResultSchema);
 }
 
 /**
