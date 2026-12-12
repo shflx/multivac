@@ -105,6 +105,9 @@
   --shadow-control: 0 1px 3px rgb(27 32 35 / 10%);
   /* 模态对话框背后的遮罩 */
   --scrim: rgb(27 32 35 / 18%);
+  /* ⌘K 面板与确认卡这类居中浮层：更深的遮罩（配合轻微模糊）与更长的投影 */
+  --scrim-overlay: #141a1e38;
+  --shadow-overlay: 0 28px 70px #1b20233d;
 
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
   font-synthesis: none;
@@ -5607,8 +5610,9 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 }
 
 /*
- * 确认卡：替代浏览器原生确认框的模态卡片，沿用原型确认卡的结构（左侧色条、图标 + 标题、
- * 要点、右对齐的操作）。普通操作用强调色，危险操作只用失败状态色族表达。
+ * 确认卡：替代浏览器原生确认框的模态卡片，与 ⌘K 面板同属一套浮层视觉（同一遮罩、圆角、阴影与图标方块）。
+ * 卡片本身不留内边距，头部、正文与底栏各自留白；正文（要点、自定义内容、错误）与标题文字列左对齐。
+ * 普通操作用强调色，危险操作只用失败状态色族表达。
  */
 .confirm-scrim {
   position: fixed;
@@ -5618,19 +5622,21 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: var(--scrim);
+  background: var(--scrim-overlay);
+  backdrop-filter: blur(2px);
 }
 
 .confirm-card {
+  /* 正文的左缩进：头部左内边距 + 图标方块 + 间距，与标题文字列对齐。 */
+  --confirm-card-indent: 64px;
   width: min(460px, 100%);
   max-height: 100%;
-  padding: 16px;
+  padding: 0;
   overflow-y: auto;
   border: 1px solid var(--line-strong);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
   background: var(--surface);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--shadow-overlay);
   color: var(--ink);
   animation: toolbar-pop 160ms ease-out;
 }
@@ -5639,27 +5645,20 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   outline: none;
 }
 
-.confirm-card.danger {
-  border-left-color: var(--danger);
+/* 头部与底栏之间的内容（要点、各调用方的字段与选项、错误）统一对齐文字列，右侧留白。 */
+.confirm-card > :not(.confirm-card-head, .confirm-card-actions) {
+  margin-inline: var(--confirm-card-indent) 20px;
 }
 
 .confirm-card-head {
   display: flex;
-  gap: 10px;
-  padding-bottom: 13px;
-  border-bottom: 1px solid var(--line);
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 20px 0;
 }
 
-.confirm-card-head > svg {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 auto;
-  margin-top: 3px;
-  color: var(--accent);
-  stroke-width: 2;
-}
-
-.confirm-card.danger .confirm-card-head > svg {
+.confirm-card.danger .confirm-card-icon {
+  border-color: var(--danger-line);
   color: var(--danger);
 }
 
@@ -5668,24 +5667,28 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 }
 
 .confirm-card-head h2 {
-  margin: 0;
+  margin: 5px 0 0;
   font-size: var(--t-md);
-  font-weight: 650;
+  font-weight: 600;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
 .confirm-card-head p {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
   color: var(--muted);
   font-size: var(--t-sm);
+  line-height: 1.6;
 }
 
 .confirm-card-details {
   display: grid;
   gap: 4px;
   min-width: 0;
-  margin: 13px 0 0;
-  padding-left: 18px;
+  margin-top: 10px;
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
   color: var(--muted);
   font-size: var(--t-sm);
   line-height: 1.6;
@@ -5697,7 +5700,8 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  margin: 13px 0 0;
+  margin-top: 12px;
+  margin-bottom: 0;
   color: var(--danger);
   font-size: var(--t-xs);
   line-height: 1.6;
@@ -5711,19 +5715,40 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   margin-top: 2px;
 }
 
+/* 底栏：通栏分隔线，操作右对齐。 */
 .confirm-card-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 16px;
+  margin-top: 18px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.confirm-card-actions .primary-button,
+.confirm-card-actions .secondary-button {
+  min-height: 30px;
+  padding: 0 12px;
+}
+
+.confirm-card-actions .secondary-button.danger {
+  border-color: var(--danger-line);
+}
+
+/* 窄屏：正文不再跟随标题缩进，与头部左右对齐。 */
+@media (max-width: 480px) {
+  .confirm-card {
+    --confirm-card-indent: 20px;
+  }
 }
 
 /* 确认卡里的字段（如新建项目的名称、目录与执行规则）：左列标签，右列内容。 */
 .confirm-card-fields {
   display: grid;
   gap: 10px;
-  margin: 15px 0 0;
+  margin-top: 15px;
+  margin-bottom: 0;
   font-size: var(--t-sm);
 }
 
@@ -7516,8 +7541,8 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .workspace-rail-edge { position: absolute; top: 0; left: 0; bottom: 0; z-index: 38; width: 10px; }
 .workspace-rail-edge::before { content: ''; position: absolute; top: 50%; left: 0; width: 3px; height: 36px; transform: translateY(-50%); border-radius: 0 3px 3px 0; background: var(--n-300); opacity: 0.65; transition: opacity 140ms ease, background-color 140ms ease; }
 .workspace-rail-edge:hover::before { opacity: 1; background: var(--accent-line); }
-.palette-scrim { position: fixed; z-index: 200; inset: 0; display: flex; justify-content: center; padding-top: 12vh; background: #141a1e38; backdrop-filter: blur(2px); }
-.palette { display: flex; flex-direction: column; align-self: flex-start; width: min(560px, calc(100vw - 32px)); max-height: 72vh; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: 0 28px 70px #1b20233d; }
+.palette-scrim { position: fixed; z-index: 200; inset: 0; display: flex; justify-content: center; padding-top: 12vh; background: var(--scrim-overlay); backdrop-filter: blur(2px); }
+.palette { display: flex; flex-direction: column; align-self: flex-start; width: min(560px, calc(100vw - 32px)); max-height: 72vh; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-overlay); }
 .palette-search { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 12px 0 14px; border-bottom: 1px solid var(--line); }
 .palette-search > svg { width: 15px; height: 15px; color: var(--faint); }
 .palette-search input { flex: 1; min-width: 0; height: 36px; padding: 0; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 13.5px; }
@@ -7529,8 +7554,9 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 /* 不可用的命令仍可用方向键选中查看原因，标题降为次要色。 */
 .palette-item.disabled { cursor: default; }
 .palette-item.disabled .palette-title strong { color: var(--muted); }
-.palette-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: 0 0 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--muted); }
-.palette-icon svg { width: 17px; height: 17px; }
+/* 面板条目与确认卡头部共用的图标方块。 */
+.palette-icon, .confirm-card-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: 0 0 32px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--muted); }
+.palette-icon svg, .confirm-card-icon svg { width: 17px; height: 17px; }
 .palette-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
 .palette-text strong, .palette-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-text strong { font-size: var(--t-sm); font-weight: 600; }

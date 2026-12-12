@@ -187,7 +187,7 @@ export function ConfirmCard({
         onKeyDown={handleKeyDown}
       >
         <div className="confirm-card-head">
-          <Icon aria-hidden="true" />
+          <span className="confirm-card-icon" aria-hidden="true"><Icon /></span>
           <div>
             <h2 id={titleId}>{title}</h2>
             {description && <p id={descriptionId}>{description}</p>}
