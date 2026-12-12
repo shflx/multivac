@@ -568,12 +568,16 @@
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   gap: 8px 12px;
-  margin: 0 0 12px;
+  margin: 14px 0 12px;
   font-size: var(--t-sm);
 }
 
 .skills-preview-facts dt { color: var(--muted); }
 .skills-preview-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* 确认卡里折叠的正文：标题与事实同字号，正文用浅底与卡片区分。 */
+.skills-preview-details > summary { color: var(--muted); font-size: var(--t-sm); cursor: pointer; }
+.skills-preview-details > .skills-preview { margin-top: 8px; background: var(--surface-subtle); }
 .skills-diagnostic { color: var(--warn); font-size: var(--t-sm); }
 
 @container (max-width: 860px) {

@@ -488,7 +488,7 @@ export function SkillsPage({ active, onDirtyChange, onBusyChange, discardSignal,
             <dt>工具依赖</dt>
             <dd>{declaredTools(preview.manifest)}；不授予工具权限。</dd>
           </dl>
-          <details>
+          <details className="skills-preview-details">
             <summary>检查正文与诊断</summary>
             <pre className="skills-preview">{preview.body}</pre>
             {preview.manifest.diagnostics.map((d) => (
