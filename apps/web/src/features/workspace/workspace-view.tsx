@@ -888,7 +888,7 @@ function WorkspacePanels({ ids, widths, onWidthsChange, renderPanel, titleOf }: 
 /**
  * 新建会话对话框：输入名称后在当前工作区创建独立的工作会话，并说明它将使用的工作目录。
  */
-function CreationDialog({ workspaceId, workspaceName, project, onCancel, onCreated }: {
+export function CreationDialog({ workspaceId, workspaceName, project, onCancel, onCreated }: {
   workspaceId: string;
   workspaceName: string;
   project: Workspace['project'];

@@ -78,7 +78,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   const palette = page.getByRole('dialog', { name: '快速跳转' });
   await page.keyboard.press('Meta+k');
   await palette.getByRole('combobox').fill('默认工作区 终端');
-  await expect(palette.getByRole('option')).toHaveCount(1);
+  await expect(palette.locator('.palette-title')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(daily.locator('.rail-folder')).toHaveClass(/active/);
   const dailyView = page.locator(`.terminal-view[data-terminal-id="${record!.terminalId}"]`);
@@ -96,7 +96,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   await expect(row).toHaveCount(0);
   await page.keyboard.press('Meta+k');
   await palette.getByRole('combobox').fill('默认工作区 终端');
-  await expect(palette.getByRole('option')).toHaveCount(0);
+  await expect(palette.locator('.palette-title')).toHaveCount(0);
   expect(await list()).toEqual([]);
   await page.keyboard.press('Escape');
 

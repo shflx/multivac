@@ -712,7 +712,7 @@ test('工作区切换会话后隔离迟到图表，任务会话独立渲染并�
   await page.keyboard.press('ControlOrMeta+K');
   const palette = page.getByRole('dialog', { name: '快速跳转' });
   await palette.getByRole('combobox').fill('图表工作会话乙');
-  await expect(palette.getByRole('option')).toHaveCount(1);
+  await expect(palette.locator('.palette-title')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(current.getByLabel('mermaid代码')).toContainText('乙的图表');
   await page.evaluate(() => (window as Window & { __releaseMermaidResult: () => void }).__releaseMermaidResult());

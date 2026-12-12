@@ -12,6 +12,6 @@ export function CommandPalette({ title, children, onClose, dialogRef, panel = fa
   </div>, document.body);
 }
 
-export function PaletteFooter({ panel = false }: { panel?: boolean }) {
-  return <footer className="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd>选择</span><span><kbd>↵</kbd>{panel ? '切换' : '跳转'}</span>{panel && <span><kbd>1–3</kbd>主视图</span>}<span><kbd>Esc</kbd>关闭</span></footer>;
+export function PaletteFooter({ panel = false, create = false }: { panel?: boolean; create?: boolean }) {
+  return <footer className="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd>选择</span><span><kbd>↵</kbd>{panel ? '切换' : create ? '新建' : '跳转'}</span>{panel && <span><kbd>1–3</kbd>主视图</span>}<span><kbd>Esc</kbd>关闭</span></footer>;
 }

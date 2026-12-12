@@ -16,10 +16,10 @@ test('快速跳转去重真实会话，键盘跨工作区导航、归档过滤�
   const composer = page.locator('.conversation-panel.active').getByLabel('Multivac 草稿');
   await composer.fill('跨项目保留的草稿');
   await page.keyboard.press('ControlOrMeta+K');
-  await expect(palette.getByRole('option')).toHaveCount(2);
+  await expect(palette.locator('.palette-title')).toHaveCount(2);
   await expect(palette.getByRole('combobox')).toBeFocused();
   await palette.getByRole('combobox').fill('api 项目');
-  await expect(palette.getByRole('option')).toHaveCount(1);
+  await expect(palette.locator('.palette-title')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/quick-switcher.png' });
   await page.keyboard.press('Enter');
   await expect(page.locator('.conversation-panel.active h2')).toHaveText('API 导航');
@@ -30,12 +30,12 @@ test('快速跳转去重真实会话，键盘跨工作区导航、归档过滤�
   await composer.focus();
   await page.keyboard.press('ControlOrMeta+K');
   await palette.getByRole('combobox').fill('不存在的内容');
-  await expect(palette.getByRole('option')).toHaveCount(0);
+  await expect(palette.locator('.palette-title')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(composer).toBeFocused();
   expect((await request.post(`${fakeApiRoot}/api/sessions/jump-project/archive`)).ok()).toBe(true);
   await page.keyboard.press('ControlOrMeta+K');
-  await expect(palette.getByRole('option')).toHaveCount(1);
+  await expect(palette.locator('.palette-title')).toHaveCount(1);
 });
 
 test('面板跳转沿注册页面导航，未保存修改先确认', async ({ page }) => {
@@ -84,9 +84,9 @@ test('侧栏收起时顶部展示最近五个真实会话，按活动排序并�
   if (await rail.isVisible()) await page.keyboard.press('ControlOrMeta+B');
   await expect(rail).toBeHidden();
   await page.keyboard.press('ControlOrMeta+K');
-  await expect(palette.getByRole('option')).toHaveCount(6);
+  await expect(palette.locator('.palette-title')).toHaveCount(6);
   await expect(palette.locator('.palette-group').first()).toHaveText('最近会话');
-  const titles = palette.getByRole('option').locator('strong');
+  const titles = palette.locator('.palette-title').locator('strong');
   await expect(titles).toHaveText(['最近跳转 0', '最近跳转 5', '最近跳转 4', '最近跳转 3', '最近跳转 2', '最近跳转 1']);
   await expect(palette.getByRole('option').nth(1)).toContainText('跳转项目');
   await expect(palette).not.toContainText('最近跳转 6');
@@ -96,7 +96,7 @@ test('侧栏收起时顶部展示最近五个真实会话，按活动排序并�
   await expect(rail).toBeHidden();
   await page.keyboard.press('ControlOrMeta+K');
   await palette.getByRole('combobox').fill('最近跳转 0');
-  await expect(palette.getByRole('option')).toHaveCount(1);
+  await expect(palette.locator('.palette-title')).toHaveCount(1);
   await expect(palette.locator('.palette-group')).toHaveCount(0);
   await page.keyboard.press('Enter');
   await expect(panel.getByLabel('Multivac 草稿')).toHaveValue('保留当前草稿');
@@ -120,7 +120,7 @@ test('较窄窗口从简短单行进展区分会话，不撑高行高也不直�
   await page.keyboard.press('ControlOrMeta+K');
   const palette = page.getByRole('dialog', { name: '快速跳转' });
   const input = palette.getByRole('combobox');
-  const options = palette.getByRole('option');
+  const options = palette.getByRole('option').filter({ has: page.locator('.palette-title') });
   const row = (title: string) => options.filter({ has: page.locator('.palette-title strong').filter({ hasText: new RegExp(`^${title}$`) }) });
   await expect(options).toHaveCount(entries.length);
   await expect(palette.locator('.palette-progress')).toHaveCount(0);
@@ -167,4 +167,74 @@ test('较窄窗口从简短单行进展区分会话，不撑高行高也不直�
   // 结束且无摘要模型时保留简短目标，不直接替换成最新助手回复原文。
   await expect(row(entries[0]!.title).locator('.palette-progress')).toHaveText(entries[0]!.hint);
   await expect(row(entries[0]!.title).getByRole('img', { name: '会话状态：未查看' })).toBeVisible();
+});
+
+test('项目内保留匹配项默认选择，向上可用搜索词新建，空输入沿用命名对话框', async ({ page, request }) => {
+  const project = await (await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '接口项目' } })).json();
+  const workspaceId = project.workspace.workspaceId;
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'jump-existing', title: '接口原会话', workspaceId } })).ok()).toBe(true);
+  await page.goto('/');
+  const palette = page.getByRole('dialog', { name: '快速跳转' });
+  const input = palette.getByRole('combobox');
+  await page.keyboard.press('ControlOrMeta+K');
+  await input.fill('接口原会话');
+  await expect(palette.getByRole('option', { selected: true })).toContainText('接口原会话');
+  await input.press('Enter');
+  await expect(page.locator('.conversation-panel.active h2')).toHaveText('接口原会话');
+  await page.keyboard.press('ControlOrMeta+K');
+  const create = palette.getByRole('option', { name: /新建会话.*接口项目/ });
+  await expect(create).toHaveAttribute('aria-selected', 'false');
+  await create.click();
+  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  await expect(dialog.getByRole('button', { name: '创建', exact: true })).toBeDisabled();
+  await dialog.getByLabel('会话名称').fill('新的项目会话');
+  await dialog.getByRole('button', { name: '创建', exact: true }).click();
+  await expect(page.locator('.conversation-panel.active h2')).toHaveText('新的项目会话');
+  await page.keyboard.press('ControlOrMeta+K');
+  await input.fill('  接口  ');
+  await expect(create).toHaveAttribute('aria-selected', 'false');
+  await input.press('ArrowUp');
+  await expect(create).toHaveAttribute('aria-selected', 'true');
+  await input.press('Enter');
+  await expect(page.locator('.conversation-panel.active h2')).toHaveText('接口');
+  const { sessions } = await (await request.get(`${fakeApiRoot}/api/sessions?workspace=all`)).json();
+  expect(sessions).toMatchObject(['接口原会话', '新的项目会话', '接口'].map(title => ({ title, workspaceId })));
+});
+
+test('最近视图无匹配时在日常新建，失败保留搜索词且可重试', async ({ page, request }) => {
+  const project = await (await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '来源项目' } })).json();
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'jump-recent', title: '最近的项目会话', workspaceId: project.workspace.workspaceId } })).ok()).toBe(true);
+  await page.goto('/');
+  await openPanel(page, 'workspace');
+  const recent = page.locator('.rail-group[data-workspace-id="recent"]');
+  await recent.getByRole('button', { name: '最近的项目会话', exact: true }).click();
+  await expect(recent.locator('.rail-folder')).toHaveClass(/active/);
+  await page.keyboard.press('ControlOrMeta+K');
+  const palette = page.getByRole('dialog', { name: '快速跳转' });
+  const input = palette.getByRole('combobox');
+  await input.fill('长'.repeat(81));
+  await expect(palette.getByRole('alert')).toContainText('80');
+  await expect(palette.getByRole('option')).toHaveCount(0);
+  await input.fill('无匹配的名称');
+  await expect(palette.getByRole('option', { selected: true })).toContainText('日常');
+  await page.route('**/api/sessions', route => route.fulfill({ status: 500, json: { message: '创建失败' } }), { times: 1 });
+  await input.press('Enter');
+  await expect(palette.getByRole('alert')).toBeVisible();
+  await expect(input).toHaveValue('无匹配的名称');
+  await input.press('Enter');
+  await expect(page.locator('.conversation-panel.active h2')).toHaveText('无匹配的名称');
+  const { sessions } = await (await request.get(`${fakeApiRoot}/api/sessions?workspace=all`)).json();
+  expect(sessions).toMatchObject([{}, { title: '无匹配的名称', workspaceId: 'default' }]);
+});
+
+test('记住的工作区无法确认时不回退创建，仍可跳转已有会话', async ({ page, request }) => {
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'jump-safe', title: '安全跳转' } })).ok()).toBe(true);
+  await page.addInitScript(() => localStorage.setItem('multivac.workspace.current', 'missing-project'));
+  await page.goto('/');
+  await page.keyboard.press('ControlOrMeta+K');
+  const palette = page.getByRole('dialog', { name: '快速跳转' });
+  await expect(palette.getByRole('alert')).toContainText('无法确定新建目标');
+  await expect(palette.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.conversation-panel.active h2')).toHaveText('安全跳转');
 });

@@ -13,8 +13,8 @@ async function openTaskSession(page: Page, title: string) {
   await page.keyboard.press('ControlOrMeta+K');
   const palette = page.getByRole('dialog', { name: '快速跳转' });
   await palette.getByRole('combobox').fill(title);
-  await expect(palette.getByRole('option')).toHaveCount(1);
-  await expect(palette.getByRole('option').locator('small')).toHaveText('任务');
+  await expect(palette.locator('.palette-title')).toHaveCount(1);
+  await expect(palette.locator('.palette-context')).toHaveText('任务');
   await page.keyboard.press('Enter');
   await page.getByRole('complementary', { name: '任务详情' }).getByRole('button', { name: `打开任务会话：${title}`, exact: true }).click();
 }

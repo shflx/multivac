@@ -7500,6 +7500,8 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .palette-meta .terminal-badge svg { width: 11px !important; height: 11px !important; }
 
 /* 快速跳转面板：统一紧凑单行，会话简短说明占据标题与右侧状态图标之间的空闲区域。 */
+.palette.quick-switcher .palette-list { scroll-padding-bottom: 44px; }
+.palette-create { position: sticky; bottom: 0; padding-top: 6px; background: var(--surface); border-top: 1px solid var(--line); }
 .palette.quick-switcher .palette-group { padding: 6px 10px 4px; font-weight: 500; }
 .palette.quick-switcher .palette-list > li:not(:first-child) > .palette-group { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--n-100); }
 .palette.quick-switcher .palette-item { min-height: 36px; gap: 10px; padding: 6px 10px; }
