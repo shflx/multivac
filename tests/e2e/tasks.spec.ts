@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
 
-test('任务页面真实创建、筛选、详情、列表、启动与取消，并验证宽窄视口的详情抽屉', async ({ page, request }, testInfo) => {
+test('任务页面真实创建、筛选、详情、分组、启动与取消，并验证宽窄视口的侧栏详情', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const projectName = '资料整理';
   const projectResponse = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: projectName } });
@@ -59,18 +59,18 @@ test('任务页面真实创建、筛选、详情、列表、启动与取消，�
   await expect(page.getByRole('complementary', { name: '任务详情' })).toBeVisible();
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await page.getByRole('button', { name: '关闭任务详情', exact: true }).click();
-  await page.getByRole('button', { name: '任务列表', exact: true }).click();
-  await expect(page.locator('.task-list-row').filter({ hasText: title })).toBeVisible();
+  // 新建未启动的任务落在“待开始”分组。
+  await expect(page.getByRole('region', { name: '待开始', exact: true }).locator('.task-list-row').filter({ hasText: title })).toBeVisible();
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill('没有该目标的关键词');
   await expect(page.getByText('没有符合筛选条件的任务', { exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill(title);
-  await page.getByRole('button', { name: '任务看板', exact: true }).click();
   const card = page.getByRole('button', { name: `查看任务：${title}`, exact: true });
   await expect(card).toBeVisible();
   await card.click();
   for (const width of [1440, 1120]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 820 });
     await page.screenshot({ path: testInfo.outputPath(`tasks-${width}.png`), fullPage: true });
+    await expect(page.getByRole('region', { name: '运行与定时', exact: true }).getByRole('complementary', { name: '任务详情' })).toBeVisible();
     const bounds = await page.locator('.task-panel-layout').evaluate((element) => {
       const layout = element.getBoundingClientRect();
       const detail = element.querySelector('.task-inspector')!.getBoundingClientRect();

@@ -75,24 +75,24 @@ async function startTask(request: APIRequestContext) {
   return task;
 }
 
-test('漏掉工作台推送时定期核对顶栏和运行页，暂停后移出活跃列表', async ({ page, request }) => {
+test('漏掉工作台推送时定期核对顶栏和任务页，暂停后移出活跃列表', async ({ page, request }) => {
   await resetE2eState(request);
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`);
   await dropWorkbenchChanges(page);
   await page.clock.install();
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  const section = page.getByRole('region', { name: '任务会话', exact: true });
-  await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
-  await expect(section.getByRole('heading', { name: '没有正在运行的任务会话' })).toBeVisible();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  const section = page.getByRole('region', { name: '执行中', exact: true });
+  await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
+  await expect(section.getByText('没有执行中的任务')).toBeVisible();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__runsWorkbenchConnected'))).toBe(true);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
   const task = await startTask(request);
   try {
-    await expect(section.locator('.run-row')).toHaveCount(0);
+    await expect(section.locator('.task-run-row')).toHaveCount(0);
     await page.clock.fastForward(5500);
-    await expect(section.getByRole('button', { name: task.title, exact: true })).toBeVisible();
+    await expect(section.getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /^运行中：.*1 个执行中/ })).toBeVisible();
     await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }));
     const current = (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).task;
@@ -107,39 +107,40 @@ test('漏掉工作台推送时定期核对顶栏和运行页，暂停后移出�
     page.on('request', (request) => { if (/\/api\/(runs|processes)\?/.test(request.url())) reads += 1; });
     await page.clock.fastForward(5500);
     expect(reads).toBe(0);
-    await expect(section.locator('.run-row')).toHaveCount(1);
+    await expect(section.locator('.task-run-row')).toHaveCount(1);
     await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }));
     await page.clock.fastForward(5500);
-    await expect(section.locator('.run-row')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
+    await expect(section.locator('.task-run-row')).toHaveCount(0);
+    await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
   } finally {
     await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
   }
 });
 
-test('漏掉推送后进入运行页立即补读任务和进程，回到前台恢复顶栏', async ({ page, request }) => {
+test('漏掉推送后进入任务页立即补读任务和进程，回到前台恢复顶栏', async ({ page, request }) => {
   await resetE2eState(request);
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`);
   await dropWorkbenchChanges(page);
   await page.clock.install();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
+  await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
   await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: 'Inbox', exact: true }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__runsWorkbenchConnected'))).toBe(true);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
   const task = await startTask(request);
   try {
     const process = await request.post(`${fakeApiRoot}/api/__e2e/managed-process`, { data: { taskId: task.taskId, required: false } });
     expect(process.ok()).toBeTruthy();
-    await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
-    await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click({ force: true });
-    await expect(page.getByRole('region', { name: '任务会话', exact: true }).getByRole('button', { name: task.title, exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: '后台进程', exact: true }).getByText('真实测试后台进程', { exact: true })).toBeVisible();
+    await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
+    await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click({ force: true });
+    await expect(page.getByRole('region', { name: '执行中', exact: true }).getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: '运行中进程', exact: true }).getByText('真实测试后台进程', { exact: true })).toBeVisible();
     await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
     await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).task.status).toBe('waiting');
     // 不推进定时器：前台恢复必须立即核对，而不是等下一个轮询周期。
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(page.getByRole('region', { name: '任务会话', exact: true }).locator('.run-row')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '执行中', exact: true }).locator('.task-run-row')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^运行中：1 个进程$/ })).toBeVisible();
   } finally {
     await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
@@ -158,13 +159,13 @@ test('首次读取不显示空状态，后台轮询保留已确认的空状态',
   await page.clock.install();
   await page.goto('/');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  const section = page.getByRole('region', { name: '任务会话', exact: true });
-  const empty = section.getByRole('heading', { name: '没有正在运行的任务会话' });
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  const section = page.getByRole('region', { name: '执行中', exact: true });
+  const empty = section.getByText('没有执行中的任务');
   try {
     // 未收到首次响应时不能把未知状态展示为空列表。
     await expect(section).toHaveAttribute('aria-busy', 'true');
-    await expect(section.locator('.run-section-heading')).toContainText('读取中…');
+    await expect(section.getByRole('status')).toContainText('正在读取运行状态…');
     await expect(empty).toHaveCount(0);
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
     held = false;
@@ -177,7 +178,7 @@ test('首次读取不显示空状态，后台轮询保留已确认的空状态',
       await page.clock.fastForward(5500);
       // 保持轮询请求在途，核对空状态不会因刷新而消失。
       await expect(section).toHaveAttribute('aria-busy', 'true');
-      await expect(section.locator('.run-section-heading')).toContainText('0 个执行中');
+      await expect(section.locator('.task-group-count')).toHaveText('0');
       await expect(empty).toBeVisible();
       held = false;
       release();
@@ -197,7 +198,7 @@ test('旧空快照后查询永久挂起：超时不再显示空闲，轮询可�
   await holdStatusReads(page);
   await page.clock.install();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
+  await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__runsWorkbenchConnected'))).toBe(true);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
   await page.evaluate(() => Reflect.get(window, '__holdStatusReads')('/api/runs'));
@@ -234,7 +235,7 @@ test('回到前台不等待挂起查询结束，立即补读并恢复顶栏', as
   await holdStatusReads(page);
   await page.clock.install();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
+  await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__runsWorkbenchConnected'))).toBe(true);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
   await page.evaluate(() => Reflect.get(window, '__holdStatusReads')('/api/runs'));
@@ -261,7 +262,7 @@ test('进程查询超时也标记待核对，浮层不把旧空快照显示为�
   await holdStatusReads(page);
   await page.clock.install();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
+  await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__runsWorkbenchConnected'))).toBe(true);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
   await page.evaluate(() => Reflect.get(window, '__holdStatusReads')('/api/processes'));
@@ -276,7 +277,7 @@ test('进程查询超时也标记待核对，浮层不把旧空快照显示为�
     await expect(popover.getByRole('alert')).toContainText('进程状态读取超时');
     await expect(popover.getByText('没有运行中的任务会话或进程。', { exact: true })).toHaveCount(0);
     await page.evaluate(() => Reflect.get(window, '__releaseStatusReads')('/api/processes'));
-    await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
+    await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
   } finally {
     await page.evaluate(() => Reflect.get(window, '__releaseStatusReads')('/api/processes'));
   }

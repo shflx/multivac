@@ -162,11 +162,11 @@ export function RunIndicatorContent({ runs, processes, onClose, onViewRuns, onOp
             <ArrowRight aria-hidden="true" />
           </button>;
         })}
-        {counts.processesRunning > 5 && <p className="run-popover-empty">显示前 5 个活跃进程，共 {counts.processesRunning} 个；完整列表可在运行页查看。</p>}
+        {counts.processesRunning > 5 && <p className="run-popover-empty">显示前 5 个活跃进程，共 {counts.processesRunning} 个；完整列表可在任务页查看。</p>}
       </section>}
       {!!counts.processesRecovery && <p className="run-popover-empty" role="status">{counts.processesRecovery} 个进程正在恢复核对，停止状态尚未确认。</p>}
       {empty && <p className="run-popover-empty">没有运行中的任务会话或进程。</p>}
-      {data && data.total > data.highlights.length && <p className="run-popover-empty">更多运行项可在运行页查看。</p>}
+      {data && data.total > data.highlights.length && <p className="run-popover-empty">更多运行项可在任务页查看。</p>}
     </div>}
   </>;
 }

@@ -18,7 +18,7 @@ import { useObjectOpener } from '../assistant/object-links.js';
 const REQUEST_NOTICES: Record<Exclude<HumanRequest['kind'], 'authorization'>, string> = { review: '成果待验收', clarification: '需要你回应', recovery: '恢复待确认' };
 
 /**
- * 任务详情分两层：peek 为看板旁的侧栏速览，只回答“现在怎样、要我做什么”；
+ * 任务详情分两层：peek 为列表旁的侧栏速览，只回答“现在怎样、要我做什么”；
  * page 为原地展开的完整详情，左栏为目标、成果与进展，右栏为属性、关系、附件与执行环境。
  */
 export function TaskInspectorContent({ task, detail, requests, project, agent, layout, parent, back, navigation, actions, hint, management, relations, relationOverview, error, retry, earlier, loadingEarlier, onExpand, onClose, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onAttachmentsBlocked }: {
@@ -127,7 +127,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   </>;
 
   const goalBody = <MarkdownBody identity={`task-goal:${task.taskId}`} text={task.goal} />;
-  // 目标与标题相同时不重复展示，与看板卡片规则一致。
+  // 目标与标题相同时不重复展示。
   const goal = task.goal.trim() !== task.title.trim() && <section className="task-goal-section" aria-label="目标">
     <h3>目标</h3>
     {/* 速览中长目标限高渐隐，默认展示约 8 行（10 行以内完整展示），减少常规目标的折叠；完整详情展示全文。 */}

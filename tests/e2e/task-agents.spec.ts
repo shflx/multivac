@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
-test('任务看板、详情与任务会话显示执行智能体，缺省为通用执行', async ({ page, request }, testInfo) => {
+test('任务分组、详情与任务会话显示执行智能体，缺省为通用执行', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const agent = (await (await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: crypto.randomUUID(), name: '代码审查', modelProfileId: 'fixture-openai', instructions: '先列风险。' } })).json()).agent;
   const create = async (title: string, fields = {}) => (await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title, goal: title, ...fields } })).json()).task;
@@ -20,10 +20,10 @@ test('任务看板、详情与任务会话显示执行智能体，缺省为通�
   await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  const reviewedCard = page.locator(`.task-board-card[data-task-id="${reviewed.taskId}"]`);
+  const reviewedCard = page.locator(`.task-list-row[data-task-id="${reviewed.taskId}"]`);
   await expect(reviewedCard.locator('.task-card-assignee.agent')).toHaveAttribute('aria-label', '执行智能体：代码审查');
-  // 默认的通用执行不在卡片上重复标注，保持看板简洁。
-  await expect(page.locator(`.task-board-card[data-task-id="${plain.taskId}"] .task-card-assignee`)).toHaveCount(0);
+  // 默认的通用执行不在列表中重复标注。
+  await expect(page.locator(`.task-list-row[data-task-id="${plain.taskId}"] .task-card-assignee`)).toHaveCount(0);
 
   await page.getByRole('button', { name: `查看任务：${plain.title}`, exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });

@@ -5,7 +5,7 @@ export const TASK_COLUMNS = [
   { id: 'review', label: '审核中' }, { id: 'paused', label: '已暂停' }, { id: 'done', label: '已完成' }, { id: 'cancelled', label: '已取消' },
 ] as const;
 export type TaskColumn = typeof TASK_COLUMNS[number]['id'];
-/** 看板列头与任务详情共用的状态图标。 */
+/** 任务状态图标。 */
 export const STATUS_ICONS = { idle: CircleDashed, running: LoaderCircle, waiting: CircleAlert, review: CheckCircle2, paused: Pause, done: CheckCircle2, cancelled: CircleX } satisfies Record<TaskColumn, unknown>;
 export function taskColumn(task: Task, requests: readonly HumanRequest[] = []): TaskColumn {
   return taskViewStatus(task, requests);
@@ -25,34 +25,25 @@ export function taskLabel(task: Task, requests: readonly HumanRequest[] = []): s
 export function columnLabel(id: TaskColumn): string {
   return TASK_COLUMNS.find((column) => column.id === id)!.label;
 }
-export function splitCompleted(tasks: readonly Task[], now = Date.now()) {
-  const completed = tasks.filter((task) => task.status === 'done').sort((a, b) => Date.parse(b.completedAt ?? '') - Date.parse(a.completedAt ?? ''));
-  const recent = completed.filter((task) => Date.parse(task.completedAt ?? '') >= now - 7 * 86400000).slice(0, 5);
-  return { recent, older: completed.filter((task) => !recent.includes(task)) };
-}
 export function matchesTask(task: Task, query: string, project: string, status: string, requests: readonly HumanRequest[]): boolean {
   const column = taskColumn(task, requests);
   return (project === 'all' || (task.projectId ?? 'daily') === project) && (status === 'all' || (status === 'unfinished' ? !['done', 'cancelled'].includes(column) : column === status)) && (!query.trim() || [task.title, task.goal, task.reason, task.nextStep, task.scope].join('\n').toLowerCase().includes(query.trim().toLowerCase()));
 }
-export function taskDropAction(task: Task, requests: readonly HumanRequest[], target: TaskColumn): { kind: 'reorder' | 'blocked' | 'request' | 'start' | 'resume' | 'pause' | 'cancel'; label: string } {
-  const column = taskColumn(task, requests);
-  if (task.executionTaskId && !['done', 'review', 'cancelled'].includes(task.status)) return { kind: 'blocked', label: '由父任务统一执行，请在父任务操作' };
-  if (target === column) return { kind: 'reorder', label: '调整呈现顺序' };
-  if (target === 'cancelled' && !['done', 'cancelled'].includes(column)) return { kind: 'cancel', label: '取消任务' };
-  const request = requests.find((item) => item.taskId === task.taskId && item.status === 'pending');
-  if (request) return { kind: 'request', label: request.kind === 'review' ? '打开原成果验收' : '处理原人工请求' };
-  if (task.status === 'failed' || task.status === 'recovery') return { kind: 'blocked', label: '先核对阻塞原因' };
-  if (task.humanOnly) return { kind: 'blocked', label: '由你处理，请使用“标记完成”确认结果' };
-  if (target === 'running' && task.status === 'queued') return { kind: 'blocked', label: '任务已排队，等待依赖与资源后自动开始' };
-  if (target === 'running' && task.status === 'idle') return { kind: 'start', label: '启动任务' };
-  if (target === 'running' && task.status === 'paused') return { kind: 'resume', label: '继续执行' };
-  if (target === 'paused' && column === 'running') return { kind: 'pause', label: '暂停任务' };
-  return { kind: 'blocked', label: target === 'done' ? '完成需要真实成果自检或用户验收' : '该状态不能直接改变' };
-}
-export function reorderTasks(order: readonly string[], members: readonly string[], id: string, beforeId?: string): string[] {
-  const ids = [...new Set([...order.filter((item) => members.includes(item)), ...members])];
-  if (!members.includes(id) || beforeId === id) return ids;
-  const next = ids.filter((item) => item !== id);
-  const at = beforeId ? next.indexOf(beforeId) : -1;
-  next.splice(at < 0 ? next.length : at, 0, id); return next;
+/** 任务页按行动优先分组：先给用户要处理的，再看正在执行的，然后是待开始，终态最后。 */
+export const RADAR_GROUPS = [
+  { id: 'attention', label: '需要你处理' }, { id: 'running', label: '执行中' },
+  { id: 'upcoming', label: '待开始' }, { id: 'done', label: '已完成' },
+] as const;
+export type RadarGroup = typeof RADAR_GROUPS[number]['id'];
+/**
+ * 分组只依据服务端事实：仍有未确认停止的活跃运行一律算执行中，不因任务标签已是终态而归入已完成；
+ * 待处理请求、审核中与执行失败/恢复核对交给用户；排队、阻塞与暂停都算待开始。
+ */
+export function radarGroup(task: Task, requests: readonly HumanRequest[], activeRun: boolean): RadarGroup {
+  if (activeRun) return 'running';
+  if (task.status === 'done' || task.status === 'cancelled') return 'done';
+  if (taskViewStatus(task, requests) === 'review' || task.status === 'failed' || task.status === 'recovery') return 'attention';
+  if (requests.some((request) => request.taskId === task.taskId && request.status === 'pending')) return 'attention';
+  if (task.status === 'running' || (task.executionTaskId && task.executionProgress === 'processing')) return 'running';
+  return 'upcoming';
 }

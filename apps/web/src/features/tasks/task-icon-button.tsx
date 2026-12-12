@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ButtonHTMLAttributes, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 
-/** 沿用原型的浮层提示，避免提示被看板滚动区域裁切。 */
+/** 沿用原型的浮层提示，避免提示被列表滚动区域裁切。 */
 export function TaskIconButton({ label, className = '', children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   const id = useId();
   const [anchor, setAnchor] = useState<CSSProperties | null>(null);

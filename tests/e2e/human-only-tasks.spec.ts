@@ -27,7 +27,6 @@ test('默认 Agent，明确勾选我来处理后可筛选、切换标记并由�
   await page.getByRole('button', { name: '任务处理方式：全部任务', exact: true }).click();
   await page.getByRole('option', { name: '我来处理', exact: true }).click();
   await expect(page.getByRole('button', { name: '查看任务：会议资料整理', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '任务列表', exact: true }).click();
   await expect(page.locator('.task-list-row')).toHaveCount(1);
   await expect(page.locator('.task-list-row')).toContainText('我来处理');
   await inspector.getByRole('button', { name: '标记完成：参加项目评审', exact: true }).click();

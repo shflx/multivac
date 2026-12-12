@@ -1,13 +1,10 @@
-import { SchedulesPage } from '../features/schedules/schedules-page.js';
 import { rememberedTerminalSelections } from '../features/terminals/terminal-selection.js';
 import { useTerminals } from '../features/terminals/terminals-provider.js';
 import { DailyQuote } from './daily-quote.js';
 import { InboxDrawer, InboxView, MobileInboxView } from '../features/tasks/inbox-view.js';
 import { InboxButton } from '../features/tasks/inbox-button.js';
 import { useTaskRequests } from '../features/tasks/task-requests-provider.js';
-import { ProcessesSection } from '../features/runs/processes-section.js';
 import { RunIndicator } from '../features/runs/run-indicator.js';
-import { RunsPage } from '../features/runs/runs-page.js';
 import { CapabilitiesPage } from '../features/mcp/capabilities-page.js';
 import { Pin } from 'lucide-react';
 import { MultivacIcon } from '../components/multivac-icon.js';
@@ -49,7 +46,7 @@ import { AgentsPage } from '../features/agents/agents-page.js';
 import { PreferencesPage } from '../features/preferences/preferences-page.js';
 import { NotificationChannelsPage } from '../features/notifications/notification-channels-page.js';
 import { UsagePage } from '../features/usage/usage-page.js';
-import { bookLocation, type BookReference, type ReadingMessageSource } from '@multivac/contracts';
+import { bookLocation, type BookReference, type ManagementPageIdValue, type ReadingMessageSource } from '@multivac/contracts';
 import { ProjectsPage, type ProjectSettingsRequest } from '../features/projects/projects-page.js';
 import { ArchivePage, type ArchivePageRequest } from '../features/archive/archive-page.js';
 import { windowId } from '../data/window-id.js';
@@ -60,7 +57,7 @@ import { rememberedWorkspaceId } from '../features/workspace/workspaces.js';
 import { DesktopOnlyNotice } from './desktop-only-notice.js';
 import { ManagementNav, ManagementPageFrame } from './management-layout.js';
 import { DEFAULT_MANAGEMENT_PAGE, MANAGEMENT_PAGES, recordManagementPageVisit, resolveManagementPage, type ManagementPageId } from './management-nav.js';
-import { TaskPanel } from '../features/tasks/task-panel.js';
+import { TaskPanel, type TaskPanelFocus } from '../features/tasks/task-panel.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useWorkspaceStores } from '../features/workspace/workspace-sessions-provider.js';
 import { useMediaQuery, useNarrowViewport } from './narrow-viewport.js';
@@ -100,6 +97,7 @@ export function App() {
   const inboxScroll = useRef<Record<string, number>>({});
   const inboxChoices = useRef<Record<string, string>>({});
   const [navigationError, setNavigationError] = useState('');
+  const [taskPanelFocus, setTaskPanelFocus] = useState<TaskPanelFocus | null>(null);
   const workspaceStores = useWorkspaceStores();
   const [mode, setMode] = useState<AppMode>('work');
   // 进入管理时回到上次所在的页面，首次进入打开默认页。
@@ -414,7 +412,7 @@ export function App() {
   }
 
   /** 进入管理并打开指定页面；已在管理中时只切换页面。 */
-  async function openManagementPage(page: ManagementPageId, inboxItemId?: string | null): Promise<void> {
+  async function openManagementPage(page: ManagementPageIdValue, inboxItemId?: string | null): Promise<void> {
     if (page === 'inbox' && narrow) {
       openInboxDrawer();
       if (inboxItemId !== undefined) { setInboxSelected(inboxItemId); setInboxDetail(inboxItemId !== null); }
@@ -426,10 +424,15 @@ export function App() {
       if (inboxItemId !== undefined) { setInboxSelected(inboxItemId); setInboxDetail(inboxItemId !== null); }
       else if (!inboxOpen) clearResolvedInboxSelection();
     }
+    // 运行与定时安排已并入任务页：旧入口落到任务页并把视线带到对应区域。
+    if (page === 'runs' || page === 'schedules') {
+      const target = page === 'runs' ? 'running' : 'schedules';
+      setTaskPanelFocus((current) => ({ id: (current?.id ?? 0) + 1, target }));
+    } else setTaskPanelFocus(null);
     // 兼容旧页面状态及历史回执；未知页回到注册表默认页，避免空白容器。
-    page = resolveManagementPage(page);
-    setOpenedPages((current) => current.has(page) ? current : new Set(current).add(page));
-    setCurrentPage(page);
+    const resolved = resolveManagementPage(page);
+    setOpenedPages((current) => current.has(resolved) ? current : new Set(current).add(resolved));
+    setCurrentPage(resolved);
     setMode('management');
     if (narrow) {
       setInboxOpen(false);
@@ -531,7 +534,7 @@ export function App() {
   }
 
   /** 打开管理中的某一页并选中对象（归档页的会话、项目页的项目）。 */
-  function openManagementWithSelection(page: ManagementPageId, selection: ManagementSelection): void {
+  function openManagementWithSelection(page: ManagementPageIdValue, selection: ManagementSelection): void {
     if (selection?.kind === 'book') { setReadingRequest(r => ({ id: (r?.id ?? 0) + 1, bookId: selection.bookId, ...(selection.position ? { position: selection.position } : {}), ...(selection.version ? { version: selection.version } : {}) })); void openManagementPage('reading'); return; }
     if (selection?.kind === 'task') { void openTask(selection.taskId); return; }
     if (selection?.kind === 'project') {
@@ -600,10 +603,8 @@ export function App() {
       </Suspense>
     ),
     inbox: <InboxView active={showManagement && currentPage === 'inbox' && !inboxOpen} selected={inboxSelected} onSelect={setInboxSelected} detailOpen={true} onDetail={setInboxDetail} scroll={inboxScroll} choices={inboxChoices} onClose={() => void openManagementPage('tasks')} onSource={(item) => { if (item.sessionId === 'global-coordinator') void goHome(); else if (item.sessionId) void openTaskSession(item.sessionId); }} />,
-    schedules: <SchedulesPage active={showManagement && currentPage === 'schedules'} onSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} onInbox={(notificationId) => { void openManagementPage('inbox', notificationId); }} />,
-    runs: <RunsPage active={showManagement && currentPage === 'runs'} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => void openTaskSession(id)}><ProcessesSection active={showManagement && currentPage === 'runs'} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} /></RunsPage>,
     skills: <CapabilitiesPage active={showManagement && currentPage === 'skills'} onDirtyChange={setSkillsDirty} onBusyChange={setSkillsBusy} discardSignal={skillsDiscard} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} />,
-    tasks: <TaskPanel active={showManagement && currentPage === 'tasks'} onOpenSession={(id) => void openTaskSession(id)} />,
+    tasks: <TaskPanel active={showManagement && currentPage === 'tasks'} focus={taskPanelFocus} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} onInbox={(notificationId) => { void openManagementPage('inbox', notificationId); }} />,
     archive: (
       <ArchivePage
         active={showManagement && currentPage === 'archive'}

@@ -4,7 +4,7 @@ import { readStatus } from './status-query.js';
 
 export interface ProcessesState {
   data: ProcessList | null;
-  /** 弹层固定使用首页的列表及同次响应的总数，不随运行页翻页。 */
+  /** 弹层固定使用首页的列表及同次响应的总数，不随任务页翻页。 */
   overview: ProcessList | null;
   loading: boolean;
   error: string;
@@ -27,7 +27,7 @@ export class ProcessesStore {
     this.state = { ...this.state, loading: true, offset }; this.emit();
     try {
       const [data, overview] = await readStatus(async signal => {
-        // 运行页可翻页；弹层计数和前五条明细始终来自同一首页快照。
+        // 任务页可翻页；弹层计数和前五条明细始终来自同一首页快照。
         const first = this.fetch(0, signal);
         return offset === 0 ? first.then(value => [value, value] as const) : Promise.all([this.fetch(offset, signal), first]);
       }, '进程状态读取超时，请重试。', controller.signal);

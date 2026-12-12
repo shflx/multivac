@@ -49,6 +49,6 @@ test('对话按关系顺序删除整组任务无需确认，其他窗口同步�
   await expect(page.locator('.proposal-card')).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(other.getByRole('complementary', { name: '任务详情' })).toHaveCount(0);
-  await expect(other.locator('.task-board-card')).toHaveCount(0);
+  await expect(other.locator('.task-list-row')).toHaveCount(0);
   await expect(surface.getByText(/会话、运行与成果历史保留/).last()).toBeVisible();
 });

@@ -119,7 +119,7 @@ test('超过百条子任务完整统计与分页，展开去重、深层关系�
   await inspector.getByRole('button', { name: '加载更多子任务', exact: true }).click();
   await expect(inspector.getByRole('button', { name: '加载更多子任务', exact: true })).toHaveCount(0);
   await expect(inspector.getByRole('region', { name: '直属子任务', exact: true }).locator('.task-relation-items > li')).toHaveCount(110);
-  await page.getByRole('button', { name: '任务列表', exact: true }).click();
+  await inspector.getByRole('button', { name: '返回任务' }).click();
   await page.getByRole('button', { name: `展开子任务：${parent.title}`, exact: true }).click();
   await expect(page.locator('.task-list-row')).toHaveCount(51);
   await page.getByRole('button', { name: `加载更多子任务：${parent.title}`, exact: true }).click();
@@ -132,7 +132,9 @@ test('超过百条子任务完整统计与分页，展开去重、深层关系�
   await expect(page.locator('.task-list-row')).toHaveCount(114);
   await expect(page.locator('[data-depth="4"]')).toContainText('深层四');
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill('');
-  await expect(page.getByLabel('任务数量')).toContainText('/ 114 个任务');
+  await expect(page.getByLabel('任务数量')).toHaveText('当前显示 100 / 114 个任务');
+  await page.getByRole('button', { name: '加载更多任务', exact: true }).click();
+  await expect(page.getByLabel('任务数量')).toHaveText('当前显示 114 / 114 个任务');
   await expect(page.locator('.task-list-row')).toHaveCount(114);
   await expect(page.locator('.task-panel-list').getByRole('button', { name: `查看任务：${children[0]!.title}`, exact: true })).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('task-tree-1440.png'), animations: 'disabled' });

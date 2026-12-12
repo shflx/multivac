@@ -1,16 +1,6 @@
-/* ===== 定时安排（管理 → 工作 → 定时安排），按原型 schedule 样式 ===== */
+/* ===== 定时安排（任务页侧栏的列表与详情），按原型 schedule 样式 ===== */
 
-/* 页面铺满可用高度：列表与详情各自滚动，通栏工具条保持可见。 */
-.management-page:has(> .management-page-body > .schedules-page):not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
-.management-page:has(> .management-page-body > .schedules-page) > .management-page-body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 18px 24px 24px; }
-.schedules-page { display: flex; flex: 1; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding-top: 0; container-type: inline-size; }
-/* 页头工具栏：搜索与类型筛选在左侧，刷新与新建安排在右侧。 */
-.management-page-header .schedule-search { display: flex; align-items: center; gap: 7px; width: 220px; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-subtle); color: var(--muted); }
-.management-page-header .schedule-search:focus-within { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-soft); }
-.schedule-search svg { flex: 0 0 auto; width: 15px; height: 15px; }
-.schedule-search input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--t-sm); }
-.schedule-search input::placeholder { color: var(--muted); }
-.schedule-search input::-webkit-search-cancel-button { display: none; }
+/* 管理页页头里的筛选器：与搜索框同高，只显示当前值。 */
 .management-page-header .task-panel-filter .task-filter-trigger { height: 36px; }
 .management-page-header .task-filter-label { display: none; }
 .management-page-header .task-filter-value { min-width: 0; margin-left: 0; }
@@ -21,13 +11,12 @@
 .schedule-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .schedule-notice .inline-link { font-size: var(--t-sm); }
 
-/* 列表占满宽度；打开详情时右侧出现抽屉，与待办的查看方式一致。 */
-.schedule-layout { position: relative; display: flex; flex: 1; min-height: 360px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
-.schedule-list { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* 任务页侧栏中的安排列表：随侧栏整体滚动，组头不再吸顶。 */
+.schedule-list { min-width: 0; }
 
 /* 分组：启用中、已暂停、已结束、已删除；组头可折叠，显示数量。 */
 .schedule-group + .schedule-group { border-top: 1px solid var(--line); }
-.schedule-group-header { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 6px; width: 100%; height: 40px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface-subtle); color: var(--muted); font: inherit; font-size: var(--t-xs); font-weight: 650; text-align: left; cursor: pointer; }
+.schedule-group-header { display: flex; align-items: center; gap: 6px; width: 100%; height: 36px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: var(--t-xs); font-weight: 650; text-align: left; cursor: pointer; }
 .schedule-group-header:hover { color: var(--ink); }
 .schedule-group-header:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .schedule-group-header svg { width: 14px; height: 14px; transition: transform 150ms; }
@@ -36,26 +25,25 @@
 .schedule-group-count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; }
 .schedule-group-more { margin: 0; padding: 10px 16px; color: var(--faint); font-size: var(--t-xs); }
 
-/* 一行：类型图标 | 名称与规则 | 下次时间 | 最近一轮 | 启停开关。 */
-.schedule-row { display: flex; align-items: center; border-bottom: 1px solid var(--line); background: var(--surface); }
+/* 一行：类型图标 | 名称与规则 | 下次时间 | 启停开关；侧栏较窄，最近一轮的结果留在详情。 */
+.schedule-row { display: flex; align-items: center; border-bottom: 1px solid var(--line); background: transparent; }
 .schedule-group > .schedule-row:last-of-type { border-bottom: 0; }
-.schedule-row:hover { background: var(--surface-subtle); }
-.schedule-row[aria-current] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
-.schedule-row-main { display: grid; flex: 1; grid-template-columns: 32px minmax(0, 1fr) 150px 96px; align-items: center; gap: 14px; min-width: 0; padding: 12px 8px 12px 16px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.schedule-row:hover { background: var(--surface); }
+.schedule-row-main { display: grid; flex: 1; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 10px 4px 10px 12px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .schedule-row-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .schedule-row:is(.paused, .completed, .deleted) :is(.schedule-row-name, .schedule-row-next) { opacity: .7; }
-.schedule-kind { display: grid; flex: 0 0 auto; place-items: center; width: 32px; height: 32px; border-radius: var(--r-lg); background: var(--surface-strong); color: var(--muted); }
+.schedule-kind { display: grid; flex: 0 0 auto; place-items: center; width: 28px; height: 28px; border-radius: var(--r-lg); background: var(--surface-strong); color: var(--muted); }
 .schedule-kind.agent { background: var(--info-soft); color: var(--info); }
 .schedule-kind svg { width: 16px; height: 16px; }
 .schedule-row-name { display: grid; gap: 3px; min-width: 0; }
 .schedule-row-name strong { overflow: hidden; font-size: var(--t-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-row-name small, .schedule-row-next small, .schedule-row-latest small { overflow: hidden; color: var(--muted); font-size: var(--t-xs); text-overflow: ellipsis; white-space: nowrap; }
-.schedule-row-next { display: grid; gap: 3px; min-width: 0; }
+.schedule-row-next { display: grid; gap: 3px; min-width: 0; justify-items: end; text-align: right; }
 .schedule-row-next time { font-size: var(--t-sm); font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .schedule-row-next time + small { color: var(--faint); }
-.schedule-row-latest { display: flex; justify-content: flex-start; min-width: 0; }
+.schedule-row-latest { display: none; }
 .schedule-row-latest small { color: var(--faint); }
-.schedule-row-switch { display: flex; flex: 0 0 64px; justify-content: center; }
+.schedule-row-switch { display: flex; flex: 0 0 52px; justify-content: center; }
 
 /* 状态标签：安排状态与触发状态共用一套色调。 */
 .schedule-pill { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-size: var(--t-xs); font-weight: 600; line-height: 1.6; white-space: nowrap; }
@@ -65,7 +53,7 @@
 .schedule-pill.warn { background: var(--warn-soft); color: var(--warn); }
 .schedule-pill.danger { background: var(--danger-soft); color: var(--danger); }
 
-.schedule-empty { display: grid; justify-items: center; gap: 8px; margin: 0; padding: 72px 32px; color: var(--muted); font-size: var(--t-sm); text-align: center; }
+.schedule-empty { display: grid; justify-items: center; gap: 8px; margin: 0; padding: 24px 16px; color: var(--muted); font-size: var(--t-sm); text-align: center; }
 .schedule-empty svg { width: 28px; height: 28px; color: var(--faint); }
 .schedule-empty strong { color: var(--ink); }
 .schedule-empty p { max-width: 340px; margin: 0; font-size: var(--t-xs); line-height: 1.6; }
@@ -80,8 +68,10 @@
 .schedule-section .schedule-pagination button svg { width: 15px; height: 15px; }
 
 /* 详情抽屉：头部与操作固定，下面滚动。 */
-.schedule-detail { position: relative; z-index: 3; display: flex; flex: 0 0 440px; flex-direction: column; width: 440px; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); box-shadow: -10px 0 24px rgb(27 32 35 / 8%); }
-.schedule-detail-empty { align-items: center; justify-content: center; color: var(--muted); font-size: var(--t-sm); }
+/* 详情在任务页侧栏原位展开，宽度随侧栏。 */
+.schedule-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
+.schedule-detail-empty { color: var(--muted); font-size: var(--t-sm); }
+.schedule-detail-empty > p { margin: 0; padding: 0 20px; }
 .schedule-detail-header { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; align-items: start; gap: 10px; padding: 18px 16px 12px 20px; }
 .schedule-detail-header h2 { margin: 0; font-size: var(--t-lg); line-height: 1.35; overflow-wrap: anywhere; }
 .schedule-detail-header p { margin: 3px 0 0; color: var(--muted); font-size: var(--t-xs); }
@@ -203,14 +193,4 @@
 .schedule-editor > form > footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--line); background: var(--surface-subtle); }
 .schedule-editor-hint { margin-right: auto; color: var(--faint); font-size: var(--t-xs); }
 
-.schedules-page button:disabled { cursor: default; }
-
-/* 管理侧栏占用固定宽度，排版依据正文实际宽度；窄时抽屉浮在列表之上。 */
-@container (max-width: 960px) {
-  .schedule-detail { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: min(440px, 100%); box-shadow: -12px 0 28px rgb(27 32 35 / 12%); }
-}
-@container (max-width: 720px) {
-  .schedule-row-main { grid-template-columns: 32px minmax(0, 1fr) auto; }
-  .schedule-row-latest { display: none; }
-  .management-page-actions .schedule-search { width: 150px; }
-}
+.schedule-rail button:disabled, .schedule-detail button:disabled { cursor: default; }

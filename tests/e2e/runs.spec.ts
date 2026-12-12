@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
 
-test('运行页只显示活跃任务会话，排队不占列表，暂停后移出并同步空状态', async ({ page, request }, testInfo) => {
+test('执行中分组只显示活跃任务会话，排队归入待开始，暂停后移出并同步空状态', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const create = async (commandId: string, title: string, dependencyIds: string[] = []) => {
     const response = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId, title, goal: '核对来源', dependencyIds } });
@@ -11,36 +11,35 @@ test('运行页只显示活跃任务会话，排队不占列表，暂停后移�
   const queued = await create('runs-queued', '等待前置的任务', [dependency.taskId]);
   await request.post(`${fakeApiRoot}/api/tasks/${queued.taskId}/control`, { data: { commandId: 'runs-queue', revision: queued.revision, action: 'start' } });
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  const section = page.getByRole('region', { name: '任务会话', exact: true });
-  await expect(section.locator('.run-row')).toHaveCount(0);
-  await expect(section.getByRole('heading', { name: '没有正在运行的任务会话' })).toBeVisible();
-  const idle = page.getByRole('button', { name: /^空闲：/ });
-  await idle.click();
-  const popover = page.getByRole('dialog', { name: '运行状态', exact: true });
-  await expect(popover.locator('header')).toHaveText('空闲');
-  await expect(popover.getByText('没有运行中的任务会话或进程。', { exact: true })).toHaveCount(1);
-  await popover.screenshot({ path: testInfo.outputPath('run-popover-idle.png'), animations: 'disabled' });
-  await page.keyboard.press('Escape'); await expect(idle).toBeFocused();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  const section = page.getByRole('region', { name: '执行中', exact: true });
+  await expect(section.locator('.task-run-row')).toHaveCount(0);
+  await expect(section.getByText('没有执行中的任务', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '待开始', exact: true }).getByRole('button', { name: '查看任务：等待前置的任务', exact: true })).toBeVisible();
+  // 空闲时顶栏只展示状态，不提供浮层。
+  const idle = page.getByRole('status', { name: /^空闲：/ });
+  await expect(idle).toHaveText('空闲');
   const queuedNow = (await (await request.get(`${fakeApiRoot}/api/tasks/${queued.taskId}`)).json()).task;
   expect((await request.post(`${fakeApiRoot}/api/tasks/${queued.taskId}/control`, { data: { commandId: 'runs-queue-cleanup', revision: queuedNow.revision, action: 'cancel' } })).ok()).toBeTruthy();
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`);
   const task = await create('runs-task', '核对很长的运行任务名称与执行事实，保留可读的任务标题和准确的状态说明');
   await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: 'runs-start', revision: task.revision, action: 'start' } });
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).task.status).toBe('running');
-  await expect(section.locator('.run-row')).toHaveCount(1);
-  await expect(section.getByRole('button', { name: task.title, exact: true })).toBeVisible();
+  await expect(section.locator('.task-run-row')).toHaveCount(1);
+  await expect(section.getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
+  await expect(section.getByText('已用时', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('runs-1440.png') });
   await page.setViewportSize({ width: 1120, height: 740 });
-  await expect(section.getByRole('button', { name: '暂停', exact: true })).toBeInViewport();
+  await expect(section.getByRole('button', { name: `暂停：${task.title}`, exact: true })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('runs-1120.png') });
-  await section.getByRole('button', { name: '暂停', exact: true }).click();
+  await section.getByRole('button', { name: `暂停：${task.title}`, exact: true }).click();
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs[0].stopIntent).toBe('pause');
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
-  await expect(section.locator('.run-row')).toHaveCount(0);
-  await expect(section.getByRole('heading', { name: '没有正在运行的任务会话' })).toBeVisible();
+  await expect(section.locator('.task-run-row')).toHaveCount(0);
+  await expect(section.getByText('没有执行中的任务', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '待开始', exact: true }).getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
   expect((await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).task.status).toBe('paused');
-  await expect(page.getByRole('button', { name: /^空闲：/ })).toBeVisible();
+  await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
 });
 
 test('独立进程在任务结束后保留，对话查询与用户确认停止复用同一事实', async ({ page, request }, testInfo) => {
@@ -75,32 +74,39 @@ test('真实后台进程日志、影响确认取消与停止，跨窗口同步',
   const start = await request.post(`${fakeApiRoot}/api/__e2e/managed-process`, { data: { taskId: task.taskId } });
   expect(start.ok()).toBeTruthy();
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  const section = page.getByRole('region', { name: '后台进程', exact: true });
-  await expect(section.getByText('真实测试后台进程', { exact: true })).toBeVisible();
-  await section.getByRole('button', { name: '日志', exact: true }).click();
-  await expect(section.locator('pre')).toContainText('真实日志追加');
-  await expect(section.locator('pre')).toContainText('<script>not-executed</script>');
-  await expect(section.locator('pre')).not.toContainText('must-hide');
-  await expect(section.locator('script')).toHaveCount(0);
-  await section.getByRole('button', { name: '停止', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  const section = page.getByRole('region', { name: '运行与定时', exact: true });
+  const row = section.locator('.process-rail-row');
+  await expect(row.getByText('真实测试后台进程', { exact: true })).toBeVisible();
+  await expect(row.getByRole('button', { name: '来源任务：后台进程来源', exact: true })).toBeVisible();
+  const stop = row.getByRole('button', { name: '停止「真实测试后台进程」', exact: true });
+  await stop.click();
   const confirm = section.getByRole('alert', { name: '停止「真实测试后台进程」', exact: true });
   await expect(confirm).toBeVisible();
   await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
   await expect(page.getByRole('dialog', { name: '停止「真实测试后台进程」' })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('process-confirm.png'), animations: 'disabled' });
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(section.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
+  await expect(stop).toBeEnabled();
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/processes`)).json()).processes[0].state).toBe('running');
-  await section.getByRole('button', { name: '停止', exact: true }).click();
+  await stop.click();
   await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);
-  await expect(section.getByRole('button', { name: '停止', exact: true })).toBeFocused();
-  await expect(page.getByRole('heading', { name: '运行', exact: true })).toBeVisible();
+  await expect(stop).toBeFocused();
+  await expect(page.getByRole('heading', { name: '任务', exact: true })).toBeVisible();
+  // 日志在侧栏原位展开的进程详情中查看，停止确认沿用同一份状态。
+  await row.getByRole('button', { name: '查看「真实测试后台进程」日志', exact: true }).click();
+  const detail = section.getByRole('region', { name: '进程详情', exact: true });
+  await expect(detail.locator('pre')).toContainText('真实日志追加');
+  await expect(detail.locator('pre')).toContainText('<script>not-executed</script>');
+  await expect(detail.locator('pre')).not.toContainText('must-hide');
+  await expect(detail.locator('script')).toHaveCount(0);
+  await expect(detail.getByText('PID', { exact: true })).toBeVisible();
   const other = await context.newPage(); await other.goto('/'); await openPanel(other, 'management');
-  await other.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  await section.getByRole('button', { name: '停止', exact: true }).click();
+  await other.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  await expect(other.locator('.process-rail-row')).toHaveCount(1);
+  await detail.getByRole('button', { name: '停止进程', exact: true }).click();
   const commandIds: string[] = [];
   await page.route('**/api/processes/*/stop', async (route) => {
     commandIds.push(route.request().postDataJSON().commandId);
@@ -114,20 +120,20 @@ test('真实后台进程日志、影响确认取消与停止，跨窗口同步',
   await expect(confirm).toHaveCount(0);
   expect(commandIds).toHaveLength(2);
   expect(commandIds[0]).toBe(commandIds[1]);
-  // 日志面板开着时，进程结束后保留该行和已读日志，不再提供停止；关闭日志后才移出。
-  const endedRow = section.locator('.process-row');
-  await expect(endedRow).toContainText('已结束 · 日志保留到关闭');
-  await expect(endedRow.locator('pre')).toContainText('真实日志追加');
-  await expect(endedRow.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
-  await endedRow.getByRole('button', { name: '日志', exact: true }).click();
-  await expect(section.locator('.process-row')).toHaveCount(0);
-  await expect(other.getByRole('region', { name: '后台进程', exact: true }).locator('.process-row')).toHaveCount(0);
+  // 详情开着时，进程结束后保留已读日志，不再提供停止；关闭详情后侧栏不再列出该进程。
+  await expect(detail).toContainText('已结束 · 日志保留到关闭');
+  await expect(detail.locator('pre')).toContainText('真实日志追加');
+  await expect(detail.getByRole('button', { name: '停止进程', exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('process-exited.png'), animations: 'disabled' });
+  await detail.getByRole('button', { name: '关闭进程详情', exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await expect(section.getByRole('heading', { name: /运行中进程/ })).toContainText('暂无');
+  await expect(other.locator('.process-rail-row')).toHaveCount(0);
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
   await other.close();
 });
 
-test('运行页对齐原型的四列、异常标记和深色日志，侧栏展开按可用宽度排版', async ({ page, request }, testInfo) => {
+test('执行中分组展示运行快照的状态、已用时与最近工具，侧栏进程详情使用深色日志', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const now = new Date().toISOString();
   const items = [
@@ -154,55 +160,57 @@ test('运行页对齐原型的四列、异常标记和深色日志，侧栏展�
     text: '14:05:12  预览服务已启动\n14:05:12  http://localhost:5173/\n14:32:05  页面已更新\n', cursor: 100, available: true, unchanged: false, truncated: false,
   } }));
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  const runs = page.locator('.runs-page');
-  await expect(runs.locator('.run-row')).toHaveCount(4);
-  await expect(runs.locator('.runs-intro')).toHaveCount(0);
-  await expect(runs.locator('.run-stalled').first()).toHaveText('疑似无进展');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  const runs = page.getByRole('region', { name: '执行中', exact: true });
+  await expect(runs.locator('.task-run-row')).toHaveCount(4);
+  await expect(runs.locator('.task-run-row.stalled')).toHaveCount(1);
+  await expect(runs.locator('.task-run-row.stalled .run-state-badge')).toHaveText('疑似无进展');
   await expect(runs.getByText('检查构建环境', { exact: true })).toHaveCount(0);
   await expect(runs.getByText('执行中断的代码修改', { exact: true })).toHaveCount(0);
+  const first = runs.locator('.task-run-row').filter({ hasText: '重建知识库索引' });
+  await expect(first.getByText('52 分钟')).toBeVisible();
+  await expect(first.getByText('运行 build-index.sh', { exact: true })).toBeVisible();
+  // 异常运行不可暂停时不显示暂停按钮，进入现场仍可用。
+  await expect(first.getByRole('button', { name: /^暂停：/ })).toHaveCount(0);
+  await expect(first.getByRole('button', { name: '进入现场：重建知识库索引', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('runs-aligned-1440.png'), animations: 'disabled' });
 
   const indicator = page.locator('.run-indicator');
   await expect(indicator).toHaveText('需要留意');
   await indicator.click();
   const popover = page.getByRole('dialog', { name: '运行状态', exact: true });
-  await expect(popover.getByRole('region', { name: '异常', exact: true }).locator('.run-state-badge')).toHaveCount(1);
-  await expect(popover.getByRole('region', { name: '执行中', exact: true }).locator('.run-state-badge')).toHaveCount(3);
+  await expect(popover.getByRole('region', { name: '异常', exact: true }).getByRole('button')).toHaveCount(1);
+  await expect(popover.getByRole('region', { name: '任务', exact: true }).getByRole('button')).toHaveCount(3);
   await expect(popover.getByRole('button', { name: /重建知识库索引/ })).toHaveCount(1);
   await expect(popover.locator('header')).not.toContainText('0 个');
   await page.screenshot({ path: testInfo.outputPath('run-popover-aligned.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
   await expect(indicator).toBeFocused();
 
-  const process = page.getByRole('region', { name: '后台进程', exact: true });
-  await process.getByRole('button', { name: '日志', exact: true }).click();
+  const rail = page.getByRole('region', { name: '运行与定时', exact: true });
+  await rail.getByRole('button', { name: '查看「原型开发服务」日志', exact: true }).click();
+  const process = rail.getByRole('region', { name: '进程详情', exact: true });
   await expect(process.locator('pre')).toContainText('页面已更新');
   const colors = await process.locator('pre').evaluate(element => {
     const style = getComputedStyle(element);
-    return { background: style.backgroundColor, color: style.color, height: element.clientHeight };
+    return { background: style.backgroundColor, color: style.color };
   });
   expect(colors.background).toBe('rgb(27, 32, 35)');
   expect(colors.color).toBe('rgb(238, 241, 243)');
-  expect(colors.height).toBeLessThanOrEqual(160);
-  await expect(process.getByRole('button', { name: '日志', exact: true })).toHaveClass(/active/);
   await page.screenshot({ path: testInfo.outputPath('process-log-aligned.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(process).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: '查看「原型开发服务」日志', exact: true })).toBeFocused();
 
   await page.setViewportSize({ width: 1120, height: 900 });
-  await expect(runs.getByRole('button', { name: '暂停', exact: true }).first()).toBeInViewport();
+  await expect(runs.getByRole('button', { name: /^暂停：/ }).first()).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('runs-aligned-1120.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.keyboard.press('ControlOrMeta+J');
   await expect(page.locator('.multivac-sidebar')).toBeVisible();
-  const row = runs.locator('.run-row').last();
-  await expect.poll(async () => {
-    const facts = await row.locator('.run-row-facts').boundingBox();
-    const main = await row.locator('.run-row-main').boundingBox();
-    return !!facts && !!main && facts.y > main.y;
-  }).toBe(true);
   await expect.poll(() => runs.evaluate(element => {
     const bounds = element.getBoundingClientRect();
-    return [...element.querySelectorAll('.run-row-actions')].every(row => row.getBoundingClientRect().right <= bounds.right + 1);
+    return [...element.querySelectorAll('.task-run-actions')].every(row => row.getBoundingClientRect().right <= bounds.right + 1);
   })).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('runs-aligned-sidebar.png'), animations: 'disabled' });
 });
@@ -228,7 +236,6 @@ test('只有后台进程时浮层显示进程名称、来源和端口，无空�
   await expect(popover.getByText('原型 · 端口 25173')).toBeVisible();
   await expect(popover.locator('.run-popover-empty')).toHaveCount(0);
   expect(await popover.locator('header').evaluate(node => getComputedStyle(node).borderBottomWidth)).toBe('0px');
-  expect(await popover.locator('footer').evaluate(node => getComputedStyle(node).marginTop)).toBe('0px');
   await page.screenshot({ path: testInfo.outputPath('run-popover-process-only.png'), animations: 'disabled' });
   await popover.screenshot({ path: testInfo.outputPath('run-popover-process-only-detail.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1120, height: 740 });

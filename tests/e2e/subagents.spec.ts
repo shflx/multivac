@@ -72,8 +72,8 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   await expect(page.getByLabel('Multivac 草稿').first()).toBeVisible();
   await page.getByRole('banner').getByRole('button', { name: '快捷键', exact: true }).focus();
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  // 运行页不再单列子智能体运行。
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  // 任务页不再单列子智能体运行。
   await expect(page.getByRole('region', { name: '子智能体运行' })).toHaveCount(0);
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '统计', exact: true }).click();
   // 子智能体用量归入父会话，统计页不再单列。
@@ -162,7 +162,7 @@ test('真实重启中断执行子级并回收进程，原委派不重放，过�
     return child?.status === 'running' && processes.processes.some((process: any) => process.sessionId === child.sessionId && process.state === 'running' && process.pid);
   }).toBe(true);
   await page.goto('/'); await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
-  await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
+  await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await expect(page.getByRole('region', { name: '子智能体运行' })).toHaveCount(0);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
   let wentDown = false;

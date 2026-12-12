@@ -19,28 +19,34 @@ async function start(request: APIRequestContext, sessionId: string, commandId: s
   return process;
 }
 
-test('工作会话后台 bash 在回复结束后保留，运行页来源、日志、跳转和单进程停止共享事实', async ({ page, request }) => {
+test('工作会话后台 bash 在回复结束后保留，任务页侧栏来源、日志、跳转和单进程停止共享事实', async ({ page, request }) => {
   await resetE2eState(request);
   const sessionId = 'bash-ui-session'; await createSession(request, sessionId, '原型开发');
   const process = await start(request, sessionId, 'bash-ui-start', 'UI 原型服务', 1);
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  const row = page.locator(`[data-process-id="${process.processId}"]`);
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  const row = page.locator(`.process-rail-row[data-process-id="${process.processId}"]`);
   await expect(row.getByText('UI 原型服务', { exact: true })).toBeVisible();
-  await expect(row.getByRole('button', { name: '原型开发', exact: true })).toBeVisible();
-  await row.getByRole('button', { name: '日志', exact: true }).click();
-  await expect(row.locator('pre')).toContainText('bash-background-ready');
+  await expect(row.getByRole('button', { name: '来源会话：原型开发', exact: true })).toBeVisible();
+  // 日志在侧栏原位展开的进程详情中查看。
+  await row.getByRole('button', { name: '查看「UI 原型服务」日志', exact: true }).click();
+  const detail = page.getByRole('region', { name: '进程详情', exact: true });
+  await expect(detail.locator('pre')).toContainText('bash-background-ready');
   await page.waitForTimeout(1200);
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/processes`)).json()).processes.find((item: { processId: string }) => item.processId === process.processId).port).toBeTruthy();
   const observed = (await (await request.get(`${fakeApiRoot}/api/processes`)).json()).processes.find((item: { processId: string }) => item.processId === process.processId);
   expect((await request.get(`http://127.0.0.1:${observed.port}/`)).status()).toBe(200);
-  await row.getByRole('button', { name: '原型开发', exact: true }).click();
+  await expect(detail.getByRole('heading')).toContainText(`:${observed.port}`);
+  await detail.getByRole('button', { name: '打开来源会话', exact: true }).click();
   await expect(page.locator('.conversation-panel:visible')).toContainText('原型开发');
   expect((await (await request.get(`${fakeApiRoot}/api/processes`)).json()).processes.find((item: { processId: string }) => item.processId === process.processId).state).toBe('running');
   await send(request, sessionId, 'bash-ui-followup', '继续讨论');
   await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  await row.getByRole('button', { name: '停止', exact: true }).click();
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  // 离开再回到任务页时侧栏保留刚才打开的进程详情，可直接停止。
+  await detail.getByRole('button', { name: '停止进程', exact: true }).click();
+  await expect(detail).toContainText('已结束 · 日志保留到关闭');
+  await detail.getByRole('button', { name: '关闭进程详情', exact: true }).click();
   await expect(row).toHaveCount(0);
 });
 
@@ -51,8 +57,10 @@ test('结束会话运行行内确认取消与重试，清理该会话全部轮�
   const a2 = await start(request, 'bash-scope-a', 'bash-a2', '服务 A2');
   const b = await start(request, 'bash-scope-b', 'bash-b1', '服务 B');
   await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '运行', exact: true }).click();
-  const row = page.locator(`[data-process-id="${a1.processId}"]`);
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  // 结束整个会话运行的入口在进程详情中，确认仍在行内完成。
+  await page.locator(`.process-rail-row[data-process-id="${a1.processId}"]`).getByRole('button', { name: '查看进程：服务 A1', exact: true }).click();
+  const row = page.getByRole('region', { name: '进程详情', exact: true });
   await row.getByRole('button', { name: '结束会话运行', exact: true }).click();
   const confirm = row.getByRole('alert', { name: '停止「开发会话 A」', exact: true });
   await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
@@ -69,7 +77,7 @@ test('结束会话运行行内确认取消与重试，清理该会话全部轮�
   const later = await start(request, 'bash-scope-a', 'bash-a3', '停止响应丢失后新服务');
   await confirm.getByRole('button', { name: '结束会话运行', exact: true }).click();
   await expect(confirm).toHaveCount(0); expect(commandIds[0]).toBe(commandIds[1]);
-  await expect(page.locator(`[data-process-id="${a2.processId}"]`)).toHaveCount(0);
+  await expect(page.locator(`.process-rail-row[data-process-id="${a2.processId}"]`)).toHaveCount(0);
   const list = (await (await request.get(`${fakeApiRoot}/api/processes`)).json()).processes;
   expect(list.find((item: { processId: string }) => item.processId === b.processId).state).toBe('running');
   expect(list.find((item: { processId: string }) => item.processId === later.processId).state).toBe('running');

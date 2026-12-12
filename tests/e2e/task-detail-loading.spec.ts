@@ -7,7 +7,6 @@ test('列表详情不等待网络，保留筛选，快速切换与关闭不受�
   const a = await create('慢接口任务 A'); const b = await create('慢接口任务 B'); const c = await create('慢接口任务 C');
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: '任务列表', exact: true }).click();
   const search = page.getByRole('textbox', { name: '搜索任务', exact: true });
   await search.fill('慢接口任务');
   await expect(page.locator('.task-list-row')).toHaveCount(3);

@@ -153,7 +153,7 @@ test('挂起超时及取消错误可恢复；保留列表时明确标记旧结�
   assert.equal(view(runs, processes).label, '空闲');
 });
 
-test('运行页翻页不改变弹层列表口径；任务与恢复统计保持原值', async () => {
+test('任务页进程翻页不改变弹层列表口径；任务与恢复统计保持原值', async () => {
   const runs = new RunsStore(async () => ({ ...snapshot(), counts: { ...snapshot().counts, running: 2, queued: 3, anomalies: 4, waiting: 5, processesRecovery: 6 } }));
   const offsets: number[] = [];
   const processes = new ProcessesStore(async offset => {

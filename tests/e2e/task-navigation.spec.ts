@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, openTaskRequestInInbox, resetE2eState } from './test-state.js';
 
 test('任务与已有会话互跳保留请求草稿，成果取消后仍可读取，不显示未接入的独立页面', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -14,19 +14,21 @@ test('任务与已有会话互跳保留请求草稿，成果取消后仍可读�
   await page.goto('/');
   await openPanel(page, 'management');
   const nav = page.getByRole('complementary', { name: '管理导航' });
-  await expect(nav.getByRole('button', { name: '运行', exact: true })).toHaveCount(1);
+  await expect(nav.getByRole('button', { name: '运行', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: '收件箱', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: '成果', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
-  await inspector.getByLabel('澄清回应').fill('保留原文及发布日期，先比较差异');
+  const drawer = await openTaskRequestInInbox(page);
+  const response = drawer.getByRole('textbox', { name: '回应', exact: true });
+  await response.fill('保留原文及发布日期，先比较差异');
+  await page.keyboard.press('Escape');
   await inspector.getByRole('button', { name: `打开任务会话：${title}` }).click();
-  const work = page.locator('.session-task-link').filter({ hasText: title });
-  await expect(work).toBeVisible();
-  const sessionCard = page.locator('.task-session-view .task-request-card');
-  await expect(sessionCard.getByLabel('澄清回应')).toHaveValue('保留原文及发布日期，先比较差异');
-  await work.getByRole('button', { name: title, exact: true }).click();
-  await expect(inspector.getByLabel('澄清回应')).toHaveValue('保留原文及发布日期，先比较差异');
+  await expect(page.getByRole('region', { name: '任务会话视图' }).getByRole('heading', { name: title })).toBeVisible();
+  await openPanel(page, 'management');
+  await openTaskRequestInInbox(page);
+  await expect(response).toHaveValue('保留原文及发布日期，先比较差异');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('ControlOrMeta+J');
   const sidebar = page.locator('.multivac-sidebar');
   const sent = page.waitForRequest((item) => item.method() === 'POST' && new URL(item.url()).pathname === '/api/assistant/turns');
@@ -40,15 +42,19 @@ test('任务与已有会话互跳保留请求草稿，成果取消后仍可读�
   await page.screenshot({ path: testInfo.outputPath('task-request-1440.png'), fullPage: true, animations: 'disabled' });
   await page.setViewportSize({ width: 1120, height: 820 });
   await page.screenshot({ path: testInfo.outputPath('task-request-1120.png'), fullPage: true, animations: 'disabled' });
-  await inspector.getByRole('button', { name: '不采用', exact: true }).click();
-  await expect(inspector.getByLabel('澄清回应')).toHaveCount(0);
+  await openTaskRequestInInbox(page);
+  await drawer.getByRole('button', { name: '不采用', exact: true }).click();
+  await expect(response).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect.poll(async () => (await detail()).runs[0]?.stopConfirmed).toBe(true);
   task = (await detail()).task;
   const result = await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/artifacts`, { data: { commandId: crypto.randomUUID(), revision: task.revision, runId: task.currentRunId, title: '来源核对记录', text: '## 核对结果\n保留原文与发布日期，差异尚待用户判断。' } });
   expect(result.ok()).toBe(true);
   const version = (await result.json()).version;
-  await expect(inspector).toContainText('来源核对记录');
-  await expect(inspector.locator('.task-artifact-preview')).toHaveCount(1);
+  await expect(inspector.locator('.task-request-notice')).toContainText('成果待验收');
+  await openTaskRequestInInbox(page);
+  await expect(drawer.locator('.task-artifact-preview')).toContainText('来源核对记录');
+  await page.keyboard.press('Escape');
   await expect(inspector.locator('.task-output-link')).toHaveCount(0);
   await inspector.getByRole('button', { name: '更多任务操作', exact: true }).click();
   await inspector.getByRole('button', { name: `取消任务：${title}` }).click();
@@ -62,13 +68,9 @@ test('任务与已有会话互跳保留请求草稿，成果取消后仍可读�
   const layout = await page.locator('.task-panel-layout').evaluate((element) => {
     const main = element.querySelector('.task-panel-main')!.getBoundingClientRect();
     const pane = element.querySelector('.task-inspector')!;
-    return { right: main.right, left: pane.getBoundingClientRect().left, layoutRight: element.getBoundingClientRect().right, layoutLeft: element.getBoundingClientRect().left, paneRight: pane.getBoundingClientRect().right, overlay: getComputedStyle(pane).position === 'absolute', overflow: pane.scrollWidth > pane.clientWidth };
+    return { bottom: main.bottom, top: pane.getBoundingClientRect().top, overflow: pane.scrollWidth > pane.clientWidth };
   });
-  if (layout.overlay) {
-    expect(layout.left).toBeGreaterThanOrEqual(layout.layoutLeft);
-    expect(layout.paneRight).toBeLessThanOrEqual(layout.layoutRight + 1);
-  }
-  else expect(layout.right).toBeLessThanOrEqual(layout.left + 1);
+  expect(layout.bottom).toBeLessThanOrEqual(layout.top + 1);
   expect(layout.overflow).toBe(false);
   await inspector.getByRole('button', { name: '更多任务操作', exact: true }).click();
   await inspector.getByRole('button', { name: `删除任务：${title}`, exact: true }).click();

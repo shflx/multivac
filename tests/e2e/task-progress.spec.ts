@@ -12,14 +12,13 @@ async function openTasks(page: Page, query: string) {
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill(query);
 }
 
-test('多窗口的看板和筛选外展开卡片实时更新增删、完成与改父，断线后补齐进度', async ({ page, context, request }, testInfo) => {
+test('多窗口的任务分组和筛选外展开行实时更新增删、完成与改父，断线后补齐进度', async ({ page, context, request }, testInfo) => {
   await resetE2eState(request);
   const root = await create(request, '进度总目标');
   const branch = await create(request, '上下文父目标', { parentTaskId: root.taskId });
   const destination = await create(request, '迁入父目标', { parentTaskId: root.taskId });
   const child = await create(request, '可迁移子项', { parentTaskId: branch.taskId, humanOnly: true });
   await openTasks(page, root.title);
-  await page.getByRole('button', { name: '任务列表', exact: true }).click();
   await page.getByRole('button', { name: `展开子任务：${root.title}`, exact: true }).click();
   const branchRow = page.locator('.task-list-row').filter({ has: page.getByRole('button', { name: `查看任务：${branch.title}`, exact: true }) });
   const destinationRow = page.locator('.task-list-row').filter({ has: page.getByRole('button', { name: `查看任务：${destination.title}`, exact: true }) });

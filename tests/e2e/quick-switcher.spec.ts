@@ -7,6 +7,7 @@ test('快速跳转去重真实会话，键盘跨工作区导航、归档过滤�
   const project = await (await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '接口项目' } })).json();
   for (const data of [{ sessionId: 'jump-default', title: '默认接口' }, { sessionId: 'jump-project', title: 'API 导航', workspaceId: project.workspace.workspaceId }]) expect((await request.post(`${fakeApiRoot}/api/sessions`, { data })).ok()).toBe(true);
   await page.goto('/');
+  await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+K');
   const palette = page.getByRole('dialog', { name: '快速跳转' });
   await expect(palette.getByRole('option').filter({ hasText: 'API 导航' })).toBeVisible();

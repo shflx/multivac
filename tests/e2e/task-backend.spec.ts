@@ -7,33 +7,33 @@ async function openTasks(page: Page) {
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
 }
 
-test('搜索、项目与状态筛选在服务端分页前完成，能找到首屏之外的旧任务', async ({ page, request }) => {
+test('搜索、项目与处理方式筛选在服务端分页前完成，能找到首屏之外的旧任务', async ({ page, request }) => {
   await resetE2eState(request);
   const project = (await (await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '旧任务项目' } })).json()).workspace.project;
-  const old = (await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: 'old', title: '旧任务在第二页', goal: '核对旧任务', projectId: project.projectId } })).json()).task;
+  const old = (await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: 'old', title: '旧任务在第二页', humanOnly: true, goal: '核对旧任务', projectId: project.projectId } })).json()).task;
   await request.post(`${fakeApiRoot}/api/tasks/${old.taskId}/control`, { data: { commandId: 'old-cancel', revision: old.revision, action: 'cancel' } });
   await Promise.all(Array.from({ length: 105 }, (_, i) => request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: `new-${i}`, title: `新任务-${i}`, goal: '普通任务' } })));
   const first = (await (await request.get(`${fakeApiRoot}/api/tasks?sort=recent&limit=100`)).json()).tasks;
   expect(first.some((task: { taskId: string }) => task.taskId === old.taskId)).toBe(false);
   await openTasks(page);
   await expect(page.getByRole('button', { name: '查看任务：旧任务在第二页', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /^已完成/ }).click();
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill('旧任务在第二页');
   await expect(page.getByRole('button', { name: '查看任务：旧任务在第二页', exact: true })).toBeVisible();
-  await expect(page.locator('.task-board-card')).toHaveCount(1);
-  await expect(page.getByLabel('任务数量')).toHaveCount(0);
+  await expect(page.locator('.task-list-row')).toHaveCount(1);
+  await expect(page.getByLabel('任务数量')).toHaveText('当前显示 1 / 1 个任务');
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill('');
   const projectResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get('projectId') === project.projectId);
   await page.getByRole('button', { name: '任务项目筛选：全部项目', exact: true }).click();
   await page.getByRole('option', { name: '旧任务项目', exact: true }).click();
   expect((await projectResponse).ok()).toBeTruthy();
-  await expect(page.locator('.task-board-card')).toHaveCount(1);
-  await expect(page.getByLabel('任务数量')).toHaveCount(0);
+  await expect(page.locator('.task-list-row')).toHaveCount(1);
+  await expect(page.getByLabel('任务数量')).toHaveText('当前显示 1 / 1 个任务');
   await page.getByRole('button', { name: '任务项目筛选：旧任务项目', exact: true }).click();
   await page.getByRole('option', { name: '全部项目', exact: true }).click();
-  await page.getByRole('button', { name: '任务列表', exact: true }).click();
-  const statusResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get('viewStatus') === 'cancelled');
-  await page.getByRole('button', { name: '任务状态筛选：全部状态', exact: true }).click();
-  await page.getByRole('option', { name: '已取消', exact: true }).click();
+  const statusResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get('humanOnly') === 'true');
+  await page.getByRole('button', { name: '任务处理方式：全部任务', exact: true }).click();
+  await page.getByRole('option', { name: '我来处理', exact: true }).click();
   expect((await statusResponse).ok()).toBeTruthy();
   await expect(page.getByLabel('任务数量')).toHaveText('当前显示 1 / 1 个任务');
   await expect(page.getByRole('button', { name: '查看任务：旧任务在第二页', exact: true })).toBeVisible();

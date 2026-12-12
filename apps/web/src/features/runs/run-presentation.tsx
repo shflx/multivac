@@ -39,3 +39,10 @@ export function recentToolAge(at: string, now: number): string {
   if (elapsed < 3600000) return `${Math.floor(elapsed / 60000)} 分钟前`;
   return `${Math.floor(elapsed / 3600000)} 小时前`;
 }
+
+/** 已用时以快照观察时刻为基准向前推算，结束的运行固定在结束时刻。 */
+export function runElapsed(item: RunSnapshot, observedAt: string, now: number): string {
+  if (item.elapsedMs === null) return item.startedAt ? '未知' : '尚未开始';
+  const elapsed = item.elapsedMs + (item.endedAt ? 0 : Math.max(0, now - Date.parse(observedAt)));
+  return durationLabel(elapsed);
+}

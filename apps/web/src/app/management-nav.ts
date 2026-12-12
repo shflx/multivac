@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, Layers, Activity, Inbox, Cpu, Folder, Archive, SlidersHorizontal, ListTodo, BookOpen, NotebookPen, CalendarDays, ChartColumn, UserCog, type LucideIcon } from 'lucide-react';
+import { Bell, Layers, Inbox, Cpu, Folder, Archive, SlidersHorizontal, ListTodo, BookOpen, NotebookPen, CalendarDays, ChartColumn, UserCog, type LucideIcon } from 'lucide-react';
 
 /**
  * 管理导航的分组：工作（定期过一遍的事务）、应用（可长时间停留的应用页）、设置（改完就不用再管的配置）。
@@ -36,8 +36,6 @@ export interface ManagementPageDefinition {
 export const MANAGEMENT_PAGES = [
   { id: 'daily', group: 'work', label: '日常', icon: CalendarDays, width: 'full' },
   { id: 'tasks', group: 'work', label: '任务', icon: ListTodo, width: 'full' },
-  { id: 'schedules', group: 'work', label: '定时安排', icon: CalendarClock, width: 'full' },
-  { id: 'runs', group: 'work', label: '运行', icon: Activity, width: 'full' },
   { id: 'inbox', group: 'work', label: 'Inbox', icon: Inbox, width: 'full' },
   { id: 'skills', group: 'settings', label: '能力', icon: Layers, width: 'full' },
   { id: 'reading', group: 'apps', label: '读书', icon: BookOpen, width: 'full' },
@@ -136,9 +134,8 @@ export function frequentManagementPages(limit = 5, history: readonly ManagementP
 /** 管理子页的搜索关键词（供 ⌘G 面板跳转筛选使用）。 */
 export const MANAGEMENT_PAGE_KEYWORDS: Record<ManagementPageId, readonly string[]> = {
   daily: ['日常', '待办', '日程', 'daily'],
-  tasks: ['任务', '待办', '看板', '列表', 'task', 'todo'],
-  schedules: ['定时', '安排', '提醒', 'schedule'],
-  runs: ['运行', '执行', '进程', 'runs'],
+  // 运行与定时安排已并入任务页，原关键词继续指向任务页。
+  tasks: ['任务', '待办', '运行', '执行', '进程', '定时', '安排', '提醒', 'task', 'todo', 'runs', 'schedule'],
   inbox: ['请求', '授权', '澄清', '验收', '恢复', 'inbox'],
   reading: ['书架', '书伴', '读书', 'reading'],
   notes: ['笔记', 'Markdown', '梳理助手', 'notes'],
@@ -186,9 +183,10 @@ export function managementPage(id: ManagementPageId): ManagementPageEntry {
   return MANAGEMENT_PAGES.find((page) => page.id === id)!;
 }
 
-/** 上次页面/历史入口来自旧版本时，迁移到归档；未知值使用当前默认页。 */
+/** 上次页面/历史入口来自旧版本时迁移到现有页面（运行与定时安排并入任务页）；未知值使用当前默认页。 */
 export function resolveManagementPage(id: unknown): ManagementPageId {
   if (id === 'sessions') return 'archive';
+  if (id === 'runs' || id === 'schedules') return 'tasks';
   if (id === 'conversations') return 'reading';
   return MANAGEMENT_PAGES.find((page) => page.id === id)?.id ?? DEFAULT_MANAGEMENT_PAGE;
 }

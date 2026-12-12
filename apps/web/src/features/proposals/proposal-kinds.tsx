@@ -297,7 +297,7 @@ export const PROPOSAL_KIND_VIEWS: Readonly<Record<string, ProposalKindView>> = {
     },
   },
   'process.stop': {
-    icon: FileQuestion, subtitle: '确认后请求停止，真实退出结果在运行页核对', confirmLabel: '仍然停止',
+    icon: FileQuestion, subtitle: '确认后请求停止，真实退出结果在任务页核对', confirmLabel: '仍然停止',
     Body: ({ proposal }: ProposalBodyProps) => {
       if (!Check(ProcessPreviewSchema, proposal.preview)) return null;
       const preview = proposal.preview;
