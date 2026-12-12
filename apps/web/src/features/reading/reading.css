@@ -24,11 +24,7 @@
 .reading-shelf-select > svg { flex: none; }
 .reading-shelf-actions { display: inline-flex; align-items: center; gap: 4px; }
 .reading-shelf-actions .reading-shelf-delete:not(:disabled):hover, .reading-shelf-actions .reading-shelf-delete:focus-visible { color: var(--danger); background: var(--surface-subtle); }
-/* 书籍删除沿用确认卡的交互，仅在按钮上强调危险操作。 */
-.confirm-card.danger:has(.reading-delete-summary) { --confirm-card-indent: 20px; width: min(420px, 100%); }
-.confirm-card:has(.reading-delete-summary) .confirm-card-icon { display: none; }
-.confirm-card:has(.reading-delete-summary) .confirm-card-head > div { width: 100%; }
-.confirm-card:has(.reading-delete-summary) .confirm-card-head p { margin-top: 16px; }
+/* 书籍删除确认卡的说明：书目卡片、删除范围与保留内容，排在标题文字列内。 */
 .reading-delete-summary { display: grid; gap: 12px; line-height: 1.7; }
 .reading-delete-book { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--r-sm); background: var(--surface-subtle); color: var(--ink); }
 .reading-delete-book > svg { flex: none; color: var(--muted); }

@@ -133,7 +133,7 @@ export function ReadingApp({ active, request: navigationRequest, onHandover, onR
         <span>正文、书签、划线和阅读进度将一并删除，无法撤回。</span>
         <span className="reading-delete-retained">阅读笔记、书伴讨论和已收集内容会保留。</span>
       </span>,
-      tone: 'danger', confirmLabel: '删除',
+      icon: Trash2, tone: 'danger', confirmLabel: '删除',
       fallbackFocus: () => appRef.current?.querySelector<HTMLButtonElement>('.reading-shelf-select, .reading-shelf-heading button'),
       action: async () => {
         const next = await deleteBook(item.id);
