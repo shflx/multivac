@@ -49,6 +49,7 @@ export class BashProcessService {
   }
   async execute(source: BashSource, toolCallId: string, input: BashInput, signal: AbortSignal | undefined,
     onData: (data: Buffer) => void, isolated?: IsolatedBashExecution, validateBeforeStart?: () => void, control?: BashRunControl): Promise<{ process: ManagedProcess; exitCode: number | null }> {
+    if (input.command.includes('\0')) throw new Error('bash 命令不能包含 NUL 字符，请改用文本转义。');
     if (!input.command.trim() || input.command.length > 100000 || (input.timeout !== undefined && (!Number.isFinite(input.timeout) || input.timeout <= 0 || input.timeout > 2147483))) throw new Error('bash 命令或超时参数无效。');
     this.allowed(source);
     if (signal?.aborted) throw new Error('aborted');
