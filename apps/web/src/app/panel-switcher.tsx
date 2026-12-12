@@ -80,7 +80,10 @@ function locationName(target: Location, workspaces: Parameters<typeof workspaceN
  */
 function HistoryControls({ back, forward, onMove }: HistoryProps) {
   const { workspaces } = useWorkspaces();
-  const [tipStep, setTipStep] = useState<Direction | null>(null);
+  const [hoveredStep, setHoveredStep] = useState<Direction | null>(null);
+  const [focusedStep, setFocusedStep] = useState<Direction | null>(null);
+  // 悬停暂时覆盖键盘提示，移出后恢复仍有焦点的目标。
+  const tipStep = hoveredStep ?? focusedStep;
   const buttonRefs = useRef<Partial<Record<Direction, HTMLButtonElement | null>>>({});
   const tipRef = useRef<HTMLDivElement>(null);
   const tipTarget = tipStep === null ? undefined : tipStep < 0 ? back : forward;
@@ -108,7 +111,6 @@ function HistoryControls({ back, forward, onMove }: HistoryProps) {
       const action = step < 0 ? '返回' : '前进';
       const key = MOD_KEY === '⌘' ? (step < 0 ? '⌘[' : '⌘]') : (step < 0 ? 'Alt+←' : 'Alt+→');
       const name = target ? locationName(target, workspaces) : '';
-      const hide = () => setTipStep(current => (current === step ? null : current));
       return <button
         key={step}
         ref={node => { buttonRefs.current[step] = node; }}
@@ -118,11 +120,11 @@ function HistoryControls({ back, forward, onMove }: HistoryProps) {
         aria-label={`${action}${name ? `到${name}` : ''}（${key}）`}
         aria-keyshortcuts={MOD_KEY === '⌘' ? (step < 0 ? 'Meta+[' : 'Meta+]') : (step < 0 ? 'Alt+ArrowLeft' : 'Alt+ArrowRight')}
         onClick={() => onMove(step)}
-        onMouseEnter={() => setTipStep(step)}
-        onMouseLeave={hide}
+        onMouseEnter={() => setHoveredStep(step)}
+        onMouseLeave={() => setHoveredStep(null)}
         // 只有键盘聚焦（:focus-visible）才弹提示，鼠标点按带来的聚焦交给悬停处理。
-        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setTipStep(step); }}
-        onBlur={hide}
+        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setFocusedStep(step); }}
+        onBlur={() => setFocusedStep(null)}
       >
         <Icon aria-hidden="true" />
       </button>;
