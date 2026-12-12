@@ -76,7 +76,7 @@ function Delegations({ items, open }: Props) {
 }
 
 function Failures({ count }: { count: number }) {
-  return count > 0 ? <> · <span className="fail">{count} 项失败</span></> : null;
+  return count > 0 ? <span> · <span className="fail">{count} 项失败</span></span> : null;
 }
 
 export function DelegationCards({ items, open }: Props) {
@@ -109,9 +109,14 @@ export function CollaborationBar({ items, earlier, open, mainStatus, startedAt, 
       onClick={() => setPanel(panel ? null : 'current')}>
       <span className="main-state"><LoaderCircle className="spin" aria-hidden="true" />主智能体{mainStatus}</span>
       <span className="sep" />
-      <span className="text">{running.length ? <><b>{running.length}</b> 个智能体工作中<span className="wide">：{running.map(item => item.agent.name).join('、')}
-        {ended > 0 && ` · 已结束 ${ended} 项`}</span></> : <>{ended} 项委派已<span className="wide">全部</span>结束</>}
-        <Failures count={failed.length} /></span>
+      <span className="text">
+        {running.length ? <>
+          <span><b>{running.length}</b> 个智能体工作中</span>
+          <span className="wide">：{running.map(item => item.agent.name).join('、')}
+            {ended > 0 && ` · 已结束 ${ended} 项`}</span>
+        </> : <span>{ended} 项委派已<span className="wide">全部</span>结束</span>}
+        <Failures count={failed.length} />
+      </span>
       <span className="open">{panel ? '收起' : '查看'}<Chevron aria-hidden="true" /></span>
     </button>
     {panel && root.current && createPortal(<>
