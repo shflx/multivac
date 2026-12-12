@@ -90,6 +90,7 @@ export function MoveToProjectCard({ session, onMoved, onCancel, fallbackFocus }:
       title={`把「${session.title}」归入项目`}
       description="会话随之出现在该项目的工作区里，对话历史不变"
       icon={FolderInput}
+      wide
       confirmLabel="归入项目"
       confirmDisabled={!target || !checked || running}
       busy={busy}

@@ -184,6 +184,7 @@ function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCr
     title="新建终端"
     description={`${workspace.project ? `在「${workspace.name}」的项目目录中启动。` : `在「${workspace.name}」的共享终端目录中启动。`}终端是外部程序，Multivac 不管控它的文件访问与命令执行。`}
     icon={SquareTerminal}
+    wide
     confirmLabel="启动"
     confirmDisabled={kind === 'custom' && !command.trim()}
     busy={busy}

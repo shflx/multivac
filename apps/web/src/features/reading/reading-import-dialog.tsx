@@ -11,7 +11,7 @@ export function ReadingImportDialog({ file, title, author, busy, cancellable, er
   const hint = useId();
   const [dragging, setDragging] = useState(false);
   const size = file ? file.size < 1024 * 1024 ? `${Math.max(1, Math.ceil(file.size / 1024))} KB` : `${(file.size / 1024 / 1024).toFixed(1)} MB` : '';
-  return <ConfirmCard title="导入书籍" description="把书放进书架，继续阅读、标注与讨论。" icon={BookOpen}
+  return <ConfirmCard title="导入书籍" description="把书放进书架，继续阅读、标注与讨论。" icon={BookOpen} wide
     confirmLabel={busy ? '导入中' : '导入'} cancelLabel={busy ? '取消导入' : '取消'} busy={busy} allowCancelWhileBusy={cancellable}
     confirmDisabled={!file || !title.trim()} error={error} onConfirm={onSubmit} onCancel={onCancel}>
     <div className="reading-import-content">

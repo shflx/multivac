@@ -5553,6 +5553,11 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   animation: toolbar-pop 160ms ease-out;
 }
 
+/* 宽卡：正文仍按图标列缩进，只放宽整体宽度。 */
+.confirm-card.wide {
+  width: min(520px, 100%);
+}
+
 .confirm-card:focus {
   outline: none;
 }

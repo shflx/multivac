@@ -216,8 +216,7 @@
 .reading-load-error { position: absolute; bottom: 64px; left: 12px; right: 12px; z-index: 20; margin: 0; padding: 8px 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; }
 
 /* 导入使用统一模态卡，文件选择与元数据分层，窄屏保持单列。 */
-.confirm-card:has(.reading-import-content) { width: min(520px, calc(100vw - 32px)); }
-.reading-import-content { display: grid; gap: 18px; min-width: 0; }
+.reading-import-content { display: grid; gap: 18px; min-width: 0; margin-top: 14px; }
 .reading-import-drop { border: 1px dashed var(--line-strong); border-radius: var(--r-md); background: var(--surface-subtle); transition: border-color .15s, background .15s; }
 .reading-import-drop.dragging, .reading-import-drop:focus-within { border-color: var(--accent); background: var(--accent-soft); }
 .reading-import-choose { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; min-height: 150px; padding: 24px 16px; border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }

@@ -47,6 +47,8 @@ export interface ConfirmOptions extends ConfirmContent, ConfirmRequestOptions {}
 export interface ConfirmCardProps extends ConfirmContent {
   /** 说明与要点之后的自定义内容，例如名称、目录输入或选项。 */
   children?: ReactNode;
+  /** 正文需要更多横向空间（并列的选项、文件拖放区与并排字段、成段的路径说明）时使用较宽的卡片。 */
+  wide?: boolean;
   /** 确认条件尚未满足（例如必填项为空）时禁用确认。 */
   confirmDisabled?: boolean;
   /** 确认正在进行：按钮禁用、Esc 与点击遮罩不再取消。 */
@@ -71,7 +73,7 @@ export interface ConfirmCardProps extends ConfirmContent {
  */
 export function ConfirmCard({
   title, description, details, icon, tone = 'default', confirmLabel, cancelLabel = '取消', fallbackFocus,
-  children, confirmDisabled = false, busy = false, allowCancelWhileBusy = false, error, onConfirm, onCancel,
+  children, wide = false, confirmDisabled = false, busy = false, allowCancelWhileBusy = false, error, onConfirm, onCancel,
 }: ConfirmCardProps) {
   const titleId = useId();
   const descriptionId = useId();
@@ -175,7 +177,7 @@ export function ConfirmCard({
     >
       <form
         ref={cardRef}
-        className={`confirm-card${tone === 'danger' ? ' danger' : ''}`}
+        className={`confirm-card${tone === 'danger' ? ' danger' : ''}${wide ? ' wide' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
