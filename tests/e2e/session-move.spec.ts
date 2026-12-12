@@ -106,7 +106,7 @@ test('标题栏菜单归入项目：卡上写明目录与边界的变化，临�
   const more = scope.getByRole('button', { name: '「临时探索」的更多操作' });
   await more.click();
   const menu = page.getByRole('menu', { name: '「临时探索」的更多操作' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['归入项目…', '授权', '归档']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['归入项目…', '授权', '重置会话…', '归档']);
   await expect(menu.getByRole('menuitem', { name: '归入项目…' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);

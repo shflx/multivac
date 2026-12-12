@@ -117,7 +117,10 @@ export async function selectWorkspace(page: Page, name: string): Promise<void> {
 
 export async function railSessionAction(page: Page, title: string, action: '改名' | '归档' | '归入项目…' | number): Promise<void> {
   await ensureWorkspaceRail(page);
-  await currentWorkspaceGroup(page).getByRole('button', { name: `更多「${title}」`, exact: true }).click();
+  const group = currentWorkspaceGroup(page);
+  // 悬停对应会话行后，更多按钮才会接收点击。
+  await group.getByRole('button', { name: title, exact: true }).hover();
+  await group.getByRole('button', { name: `更多「${title}」`, exact: true }).click();
   const menu = page.getByRole('menu', { name: `会话操作：${title}` });
   await menu.getByRole('menuitem', { name: typeof action === 'number' ? `放进第 ${action} 栏` : action, exact: true }).click();
 }
