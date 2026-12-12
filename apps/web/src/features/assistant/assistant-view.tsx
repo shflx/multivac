@@ -1,4 +1,6 @@
 import { SpeechInputButton } from '../speech/speech-input-button.js';
+import { collaboration } from '../subagents/collaboration.js';
+import { CollaborationBar, DelegationCards } from '../subagents/collaboration-view.js';
 import { useSubagents } from '../subagents/subagent-activity.js';
 import { SubagentSessionView } from '../subagents/subagent-session-view.js';
 import { SUBAGENT_STATES, formatElapsed } from '../subagents/subagent-labels.js';
@@ -296,10 +298,16 @@ function AssistantSessionView({
   const writesAnchor = variant !== 'sidebar';
   // 对话内的确认卡只属于全局 Multivac（首页与侧栏共用同一份提议）。
   const isCoordinator = session.sessionId === GLOBAL_ASSISTANT_SESSION_ID;
-  const subagents = useSubagents({ parentSessionId: session.sessionId, active: active && !remote && !isCoordinator, limit: 100 });
-  // 委派由轨迹里的工具行呈现：行上显示进度，点开进入子智能体的只读会话。
+  const workConversation = variant === 'panel' && !taskId && !remote && !isCoordinator;
+  const subagents = useSubagents({ parentSessionId: session.sessionId, active: active && !remote && !isCoordinator, limit: 100, history: workConversation });
+  const children = subagents.page?.items ?? [];
+  const delegation = workConversation && children.length ? collaboration(children, timeline, session.commandAnchors, session.activeCommandId) : null;
   const [openedSubagent, setOpenedSubagent] = useState<string | null>(null);
-  const subagentLinks = new Map<string, ToolLink>((subagents.page?.items ?? []).map(child => [child.parentToolCallId, {
+  const mainStatus = cancelling ? '停止中' : runFeedback.phase === 'authorization' ? '等待授权'
+    : runFeedback.phase === 'retry' ? '重试中' : runFeedback.phase === 'compaction' ? '压缩中' : '执行中';
+  const collaborationBar = delegation?.current.length ? <CollaborationBar key={session.activeCommandId} items={delegation.current}
+    open={setOpenedSubagent} mainStatus={mainStatus} /> : null;
+  const subagentLinks = new Map<string, ToolLink>((workConversation ? [] : children).map(child => [child.parentToolCallId, {
     label: `查看子智能体过程：${child.goal}`,
     text: `委派子智能体（${child.agent.name}）`,
     state: !child.stopConfirmed ? 'running' : child.status === 'succeeded' ? 'succeeded' : 'failed',
@@ -1044,6 +1052,7 @@ function AssistantSessionView({
                       <ExecutorLabel executor={traceTitles[index] ?? null} />
                       <ToolExecutionGroup
                         records={item.tools}
+                        {...(delegation ? { separateCalls: delegation.calls } : {})}
                         {...(item.images ? { images: toolImageSources(item.images) } : {})}
                         {...(item.unanchored ? { unanchored: true } : {})}
                         {...(item.notes ? { notes: item.notes } : {})}
@@ -1130,7 +1139,7 @@ function AssistantSessionView({
                         {item.message.text && item.message.streamCursor === undefined && <MessageActions text={item.message.text} createdAt={item.message.createdAt} />}
                       </div>
                     </article>
-                  )])}
+                  ), delegation?.after.has(index) && <DelegationCards key={`delegation:${item.key}`} items={delegation.after.get(index)!} open={setOpenedSubagent} />])}
                   {quoteLocationError && <p role="alert">{quoteLocationError}</p>}
                   {openedSubagentItem && <SubagentSessionView item={openedSubagentItem} onClose={() => setOpenedSubagent(null)} />}
                   {taskReplies?.tail.map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} time={taskReplyTimes.get(request.requestId) ?? ''} />)}
@@ -1203,18 +1212,22 @@ function AssistantSessionView({
               <TaskSessionNotice />
             </div>
           ) : composerCollapsed ? (
-            <div className="assistant-composer collapsed">
-              <button
-                type="button"
-                className="composer-collapsed-trigger"
-                aria-label={`在「${composerLabel}」中继续`}
-              >
-                继续当前工作…
-              </button>
-              {runStatusBar}
+            <div className="assistant-composer-dock">
+              {collaborationBar}
+              <div className="assistant-composer collapsed">
+                <button
+                  type="button"
+                  className="composer-collapsed-trigger"
+                  aria-label={`在「${composerLabel}」中继续`}
+                >
+                  继续当前工作…
+                </button>
+                {runStatusBar}
+              </div>
             </div>
           ) : (
             <div className="assistant-composer-dock">
+              {collaborationBar}
               {mobileTaskPrompts && isCoordinator && showMobileTaskPrompts && !pageState.draft.trim() && (
                 <div className="mobile-task-prompts" aria-label="任务提示语" role="group">
                   {MOBILE_TASK_PROMPTS.map(([label, prompt]) => (

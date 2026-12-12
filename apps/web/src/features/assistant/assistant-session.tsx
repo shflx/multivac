@@ -100,6 +100,7 @@ export interface AssistantSession {
   runFeedbackCommandId: string | null;
   /** 本地这轮反馈开始时已知的事件水位，用于与其他窗口的新一轮比较。 */
   runFeedbackAfterCursor: number;
+  activeCommandId: string | null;
   runActive: boolean;
   runBusy: boolean;
   submitting: boolean;
@@ -205,6 +206,7 @@ function useAssistantSessionController(sessionId: string, modelState: SessionMod
     setReadingAnchor: (entryId, offsetPx) => controller.setReadingAnchor(entryId, offsetPx),
     retrySave: () => controller.retrySave(),
     model: modelState,
+    activeCommandId: state.activePrompt?.commandId ?? null,
     runFeedbackCommandId: state.runFeedbackOwner?.commandId ?? null,
     runFeedbackAfterCursor: state.runFeedbackAfterCursor,
     submitting: state.submitting,

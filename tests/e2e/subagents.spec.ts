@@ -1,13 +1,13 @@
 import { test, expect, type Locator } from '@playwright/test';
 import { fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail } from './test-state.js';
 
-/** 回复出现后轨迹自动收起；展开后才能点到其中的委派行。 */
+/** 任务会话仍在轨迹内展示委派行。 */
 async function expandTraces(scope: Locator) {
   const closed = scope.locator('details.run-trace:not([open]) > summary');
   while (await closed.count()) await closed.first().click();
 }
 
-test('工作会话并行委派、委派行及只读会话视图，运行和用量归属可见', async ({ page, request }) => {
+test('工作会话并行委派、委派卡片及只读会话视图，运行和用量归属可见', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const agent = await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: crypto.randomUUID(), name: 'W'.repeat(60), description: '适合自包含的检查，不适合授权或外发', delegable: true, instructions: '返回简短结论。' } });
   expect(agent.ok()).toBe(true);
@@ -22,12 +22,12 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   const delegate = (reason: string, extra = {}) => '内部工具：delegate_to_subagent ' + JSON.stringify({ agentId, mode: 'read', goal: reason, context: '仅处理本次给出的资料。', deliverable: '给出结论', reason, ...extra });
   await draft.fill([delegate('核对两个来源'), delegate('检查重复内容')].join('\n'));
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
-  // 委派即轨迹里的工具行：行上显示状态，点开进入只读会话。
-  const cards = panel.locator('.run-trace-tool.linked');
+  const cards = panel.locator('.delegation-batch .delegation');
   await expect(cards).toHaveCount(2);
   await expect(cards.filter({ hasText: '已完成' })).toHaveCount(2);
-  await expect(panel.locator('.subagent-group')).toHaveCount(0);
-  await expandTraces(panel);
+  await expect(panel.locator('.run-trace .delegation')).toHaveCount(0);
+  await expect(panel.locator('.delegation-batch header')).toHaveText(/委派 2 项.*已完成 2/);
+  await expect(panel.locator('.collaboration-bar')).toHaveCount(0);
   await cards.first().click();
   const view = page.getByRole('dialog', { name: '子智能体会话' });
   await expect(view).toContainText('子智能体会话只读'); await expect(view).toContainText('来自「委派验证」的委派');
@@ -39,15 +39,31 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   const sessions = await (await request.get(`${fakeApiRoot}/api/sessions`)).json();
   const runs = await (await request.get(`${fakeApiRoot}/api/subagents?parentSessionId=${sessionId}`)).json();
   expect(runs.items.every((item: any) => !JSON.stringify(sessions).includes(item.sessionId))).toBe(true);
-  await draft.fill(delegate('运行局部检查', { mode: 'execute', writeScope: ['report.txt'], context: 'bash执行：' + JSON.stringify({ command: "printf '独立完整工具输出'", timeout: 5 }) }));
+  await draft.fill(delegate('运行局部检查', { mode: 'execute', writeScope: ['report.txt'], context: 'bash执行：' + JSON.stringify({ command: "sleep 3; printf '独立完整工具输出'", timeout: 5 }) }));
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
   const execute = panel.getByRole('button', { name: '查看子智能体过程：运行局部检查' });
+  const bar = panel.locator('.collaboration-bar');
+  await expect(bar).toContainText('子智能体 1');
+  await bar.click();
+  const collaboration = panel.getByRole('complementary', { name: '本轮协作' });
+  await expect(collaboration.locator('.delegation')).toHaveCount(1);
+  await expect(collaboration).toContainText('sleep 3');
+  await collaboration.locator('.delegation').click();
+  await expect(view).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
   await expect(cards.filter({ hasText: '已完成' })).toHaveCount(3);
-  await expandTraces(panel);
+  await expect(bar).toHaveCount(0);
+  await expect(collaboration).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
+  await openPanel(page, 'workspace');
+  await expect(cards).toHaveCount(3);
+  await expect(panel.locator('.delegation-batch header')).toHaveCount(1);
   await expect(execute).toBeVisible();
   await execute.click();
   const execution = view.locator('.run-trace-tool').last();
-  await expect(execution).toContainText("运行 printf '独立完整工具输出'");
+  await expect(execution).toContainText("运行 sleep 3; printf '独立完整工具输出'");
   await expect(execution).toHaveClass(/succeeded/);
   await expect(view.locator('article').last()).toContainText('独立完整工具输出');
   // 桌面保留全局顶栏：子智能体页从顶栏下沿起铺满其余区域，顶栏不被遮挡。
@@ -57,11 +73,11 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   expect(viewBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
   expect(viewBox).toEqual({ x: 0, y: viewBox.y, width: viewport.width, height: viewport.height - viewBox.y });
   expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.shell-header'), { x: headerBox.x + headerBox.width / 2, y: headerBox.y + headerBox.height / 2 })).toBe(true);
-  await page.screenshot({ path: 'artifacts/subagent-session-desktop.png' });
+  await page.screenshot({ path: testInfo.outputPath('subagent-session-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(view).toBeVisible();
   expect(await view.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await page.screenshot({ path: 'artifacts/subagent-session-narrow.png' });
+  await page.screenshot({ path: testInfo.outputPath('subagent-session-narrow.png') });
   await view.getByRole('button', { name: '关闭子智能体会话' }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator('.app-shell')).not.toHaveClass(/narrow/);

@@ -36,6 +36,8 @@ interface ToolExecutionGroupProps {
   taskCommand?: { text: string; label: string; first: boolean; time?: string };
   /** 可打开的工具行（如委派子智能体）：按调用 ID 给出进度说明与打开方式。 */
   toolLinks?: ReadonlyMap<string, ToolLink>;
+  /** 独立卡片仍参与轨迹的排序和状态推导，不重复展示工具行。 */
+  separateCalls?: ReadonlySet<string>;
 }
 
 /** text 替代工具行的入参摘要；state 决定图标与配色，按被打开对象的真实状态给出。 */
@@ -67,7 +69,7 @@ function RunTraceSummary({ timing, prefix }: { timing: RunTraceTiming; prefix?: 
 }
 
 /** 原型中的运行 Trace：摘要展示思考中或用时，展开后展示阶段说明和工具步骤。 */
-export function ToolExecutionGroup({ records, trace, notes = [], images = [], feedbackStatus, replyVisible, unanchored = false, taskCommand, toolLinks }: ToolExecutionGroupProps) {
+export function ToolExecutionGroup({ records, trace, notes = [], images = [], feedbackStatus, replyVisible, unanchored = false, taskCommand, toolLinks, separateCalls }: ToolExecutionGroupProps) {
   const running = records.some((record) =>
     record.status === 'running' || record.status === 'awaiting_authorization');
   const traceStatus = trace?.status ?? feedbackStatus ?? (running ? 'running' : 'unknown');
@@ -101,11 +103,12 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
     }
   }, [failed, isRunning, replyVisible]);
   const recordsById = new Map(records.map((record) => [record.toolCallId, record]));
-  const entries = interleaveRunTraceNotes(renderableRunTraceEntries(trace, records), notes, records);
+  const ordered = interleaveRunTraceNotes(renderableRunTraceEntries(trace, records), notes, records);
+  const entries = separateCalls ? ordered.filter(entry => entry.kind !== 'tool' || !separateCalls.has(entry.toolCallId)) : ordered;
   // 历史失败必须在所属轨迹内保留原因入口；进行中的提示仍由当前状态条负责。
-  const waitingForContent = entries.length === 0 && images.length === 0 && isRunning;
+  const waitingForContent = ordered.length === 0 && images.length === 0 && isRunning;
   // 失败说明与任务系统指令也是可展开内容，没有工具或思考时仍可查看。
-  const expandable = failed || Boolean(taskCommand) || runTraceExpandable({ running: isRunning, entryCount: entries.length + images.length });
+  const expandable = failed || Boolean(taskCommand) || runTraceExpandable({ running: waitingForContent, entryCount: entries.length + images.length });
 
   function toolEntry(record: ToolExecution) {
     const { className, Icon } = toolRowState(record);
