@@ -77,6 +77,40 @@ test('首页、工作区 A、任务、工作区 B 单跳往返；同工作区切
   await expectFresh(page);
 });
 
+test('导航提示在悬停结束后恢复键盘目标，失焦时保留悬停目标', async ({ page }) => {
+  await page.goto('/');
+  await expect(home(page)).toBeEditable();
+  await openPanel(page, 'workspace');
+  await expect(page.locator('.workspace-page')).toBeVisible();
+  await openPanel(page, 'management');
+  await expect(tasks(page)).toBeVisible();
+  await move(page);
+  await expect(page.locator('.workspace-page')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('ControlOrMeta+G');
+  const back = historyButton(page, '返回');
+  const forward = historyButton(page, '前进');
+  const tip = palette(page).locator('.nav-history-tip:visible');
+  await expect(forward).toBeEnabled();
+  await page.keyboard.press('Tab');
+  await expect(back).toBeFocused();
+  await expect(tip).toContainText('返回Multivac 首页');
+  await back.hover();
+  await page.mouse.move(0, 0);
+  expect(await back.evaluate(button => button.matches(':focus-visible'))).toBe(true);
+  await expect(tip).toContainText('返回Multivac 首页');
+  await forward.hover();
+  await expect(tip).toContainText('前进任务');
+  await page.mouse.move(0, 0);
+  await expect(tip).toContainText('返回Multivac 首页');
+  await back.hover();
+  await page.keyboard.press('Shift+Tab');
+  await expect(back).not.toBeFocused();
+  await expect(tip).toContainText('返回Multivac 首页');
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+});
+
 test('离开确认取消不移动；模态打开时侧键不能穿透', async ({ page }) => {
   await page.goto('/');
   await expect(home(page)).toBeEditable();
