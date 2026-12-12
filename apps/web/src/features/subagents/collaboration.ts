@@ -3,7 +3,7 @@ import type { AssistantGroupedTimelineItem } from '../assistant/tool-executions.
 import { SUBAGENT_STATES } from './subagent-labels.js';
 
 export const sections = [['running', '执行中'], ['failed', '失败'], ['completed', '已完成']] as const;
-export const modes = { read: '只读', write: '写入', execute: '执行' } as const;
+export const modes = { read: '只读', write: '分工写', execute: '执行' } as const;
 
 export function phase(item: SubagentListItem) {
   if (!item.stopConfirmed) return 'running';

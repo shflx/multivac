@@ -304,9 +304,8 @@ function AssistantSessionView({
   const delegation = workConversation && children.length ? collaboration(children, timeline, session.commandAnchors, session.activeCommandId) : null;
   const [openedSubagent, setOpenedSubagent] = useState<string | null>(null);
   const mainStatus = cancelling ? '停止中' : runFeedback.phase === 'authorization' ? '等待授权'
-    : runFeedback.phase === 'retry' ? '重试中' : runFeedback.phase === 'compaction' ? '压缩中' : '执行中';
-  const collaborationBar = delegation?.current.length ? <CollaborationBar key={session.activeCommandId} items={delegation.current}
-    open={setOpenedSubagent} mainStatus={mainStatus} /> : null;
+    : runFeedback.phase === 'retry' ? '重试中' : runFeedback.phase === 'compaction' ? '压缩中'
+    : runFeedback.phase === 'unknown' ? '待核对' : '执行中';
   const subagentLinks = new Map<string, ToolLink>((workConversation ? [] : children).map(child => [child.parentToolCallId, {
     label: `查看子智能体过程：${child.goal}`,
     text: `委派子智能体（${child.agent.name}）`,
@@ -327,6 +326,10 @@ function AssistantSessionView({
   const [quoteTarget, setQuoteTarget] = useState<MessageQuote | null>(null);
   const [quoteLocationError, setQuoteLocationError] = useState('');
   const assistantRootRef = useRef<HTMLElement & HTMLDivElement>(null);
+  const collaborationBar = delegation?.current.length ? <CollaborationBar key={session.activeCommandId} items={delegation.current}
+    earlier={children.filter(item => item.parentCommandId !== session.activeCommandId)} root={assistantRootRef}
+    startedAt={session.runTraces.find(trace => trace.commandId === session.activeCommandId)?.startedAt}
+    open={setOpenedSubagent} mainStatus={mainStatus} /> : null;
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
