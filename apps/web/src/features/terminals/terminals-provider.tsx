@@ -19,6 +19,8 @@ import './terminals.css';
 export type TerminalColumns = Readonly<Record<number, string>>;
 
 interface TerminalContextValue {
+  /** 仅在本窗口保留主动上翻的实例及其首行索引。 */
+  historyRows: Map<string, number>;
   available: boolean; loaded: boolean; terminals: ProjectTerminal[]; error: string;
   /** 聚焦查看的终端；放在并排栏位中且处于并排时只表示选中。 */
   selectionOf(workspaceId: string): TerminalSelection | null;
@@ -61,6 +63,12 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
   const [terminals, setTerminals] = useState<ProjectTerminal[]>([]);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [historyRows] = useState(() => new Map<string, number>());
+  useEffect(() => {
+    for (const id of historyRows.keys()) {
+      if (!terminals.some(item => item.instanceId === id && !item.closedAt)) historyRows.delete(id);
+    }
+  }, [terminals, historyRows]);
   const [selections, setSelections] = useState(rememberedTerminalSelections);
   const selectionOf = (workspaceId: string) => selections.get(workspaceId) ?? null;
   const select = useCallback((workspaceId: string, value: TerminalSelection | null) => setSelections(current => {
@@ -132,7 +140,7 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
     return kept.length === entries.length ? current : { ...current, [workspaceId]: Object.fromEntries(kept) };
   }), []);
 
-  return <Context.Provider value={{ available, loaded, terminals, error, selectionOf, select, create, refresh, columnsOf, place, placeFirst, unplace, created, reveal, revealed }}>
+  return <Context.Provider value={{ available, loaded, terminals, historyRows, error, selectionOf, select, create, refresh, columnsOf, place, placeFirst, unplace, created, reveal, revealed }}>
     {children}
     {creating && <TerminalCreation workspace={creating.workspace} initialKind={creating.kind} initialError={creating.error ?? ''} onCancel={() => setCreating(null)} onCreated={record => { opened(record); setCreating(null); }} />}
   </Context.Provider>;

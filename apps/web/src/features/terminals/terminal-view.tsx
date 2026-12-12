@@ -49,7 +49,7 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
   onReturnToParallel: () => void;
   onClosed: () => void;
 }) {
-  const { refresh } = useTerminals();
+  const { refresh, historyRows } = useTerminals();
   const confirm = useConfirm();
   const root = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -90,6 +90,12 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
     const term = new Terminal({ cursorBlink: true, scrollback: TERMINAL_LIMITS.scrollback, fontSize: 13, lineHeight: 1.2, fontFamily: FONT, theme: THEME, allowProposedApi: true });
     const fit = new FitAddon(); term.loadAddon(fit); term.loadAddon(new WebLinksAddon((_event, url) => window.open(url, '_blank', 'noopener,noreferrer')));
     term.open(host.current);
+    const rememberViewport = () => {
+      if (!ready) return;
+      const { viewportY, baseY } = term.buffer.active;
+      if (viewportY < baseY) historyRows.set(record.instanceId, viewportY);
+      else historyRows.delete(record.instanceId);
+    };
     focusTerminal.current = () => term.focus();
     // 设备查询由服务端 headless 唯一应答，跟随窗口不能重复应答。
     // 所有会自动应答的终端查询都在浏览器端吞掉，只由服务端权威画面应答一次：
@@ -165,12 +171,23 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
           else {
             if (message.connectionId !== connectionId) throw new Error('终端连接已失效。');
             if (message.type === 'snapshot-begin') {
+              rememberViewport();
+              ready = false;
+              hostElement.style.opacity = '0';
               term.reset(); term.resize(message.size.cols, message.size.rows); snapshotId = message.snapshotId; snapshotOffset = 0; watermark = message.watermark; setTrimmed(message.historyTrimmed);
             } else if (message.type === 'snapshot-data') {
               if (message.snapshotId !== snapshotId || message.offset !== snapshotOffset) throw new Error('快照片段不连续。');
               const data = bytes(message.data); snapshotOffset += data.length; await write(data);
             } else if (message.type === 'snapshot-end') {
               if (message.snapshotId !== snapshotId || message.watermark !== watermark) throw new Error('快照水位无效。');
+              const row = historyRows.get(record.instanceId);
+              if (row !== undefined) term.scrollToLine(row);
+              // write 回调只保证解析完成，下一次完整绘制后才能展示快照。
+              const rendered = term.onRender(() => {
+                rendered.dispose();
+                if (!disposed && snapshotId === null) hostElement.style.removeProperty('opacity');
+              });
+              term.refresh(0, term.rows - 1);
               snapshotId = null; ready = true; send({ type: 'ack', watermark } as TerminalClientMessage); setConnection('connected'); setError(''); resize(); read();
               if (owns) flushInput(); else if (pendingInput) takeover();
             } else if (message.type === 'output') {
@@ -189,6 +206,9 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
       };
       ws.onclose = () => {
         if (disposed || ws !== socket) return;
+        rememberViewport();
+        snapshotId = null;
+        hostElement.style.removeProperty('opacity');
         ready = false; owns = false; requested = false; setOwner(false); setConnection('disconnected');
         // 断线后先刷新终端状态再重连：服务重启等情况下进程已不在，不再反复连接已没有画面的终端。
         void refresh();
@@ -200,8 +220,8 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
     const start = window.setTimeout(connect, 0);
     const visibility = () => { if (document.visibilityState === 'visible') { read(); resize(); } };
     window.addEventListener('focus', visibility); document.addEventListener('visibilitychange', visibility);
-    return () => { disposed = true; focusTerminal.current = () => {}; window.clearTimeout(start); window.clearTimeout(timer); closeSocket(socket); term.textarea?.removeEventListener('focus', focused); for (const name of intentEvents) hostElement.removeEventListener(name, intent, { capture: true }); input.dispose(); observer.disconnect(); term.dispose(); window.removeEventListener('focus', visibility); document.removeEventListener('visibilitychange', visibility); };
-  }, [record.terminalId, record.instanceId, detached]);
+    return () => { rememberViewport(); hostElement.style.removeProperty('opacity'); disposed = true; focusTerminal.current = () => {}; window.clearTimeout(start); window.clearTimeout(timer); closeSocket(socket); term.textarea?.removeEventListener('focus', focused); for (const name of intentEvents) hostElement.removeEventListener(name, intent, { capture: true }); input.dispose(); observer.disconnect(); term.dispose(); window.removeEventListener('focus', visibility); document.removeEventListener('visibilitychange', visibility); };
+  }, [record.terminalId, record.instanceId, detached, historyRows]);
 
   useEffect(() => {
     if (visible && record.closedAt === null && (record.unread || record.notificationCount)) void terminalAction(record.terminalId, 'read', { instanceId: record.instanceId }).then(refresh).catch(() => {});
