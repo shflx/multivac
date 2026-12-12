@@ -87,6 +87,38 @@ for (const width of [1280, 900] as const) {
   });
 }
 
+test('宽屏会话滚动区铺满会话栏：滚动条贴栏右缘，两侧空白可滚动，消息列不变', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
+  const root = page.locator('.assistant-page');
+  const scroll = root.locator('.message-scroll');
+  await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
+
+  // 滚动区（也就是原生滚动条所在的右缘）与会话栏等宽，不再浮在窗口中间的消息列旁。
+  const rootBox = (await root.boundingBox())!;
+  const scrollBox = (await scroll.boundingBox())!;
+  expect(Math.abs(scrollBox.x - rootBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(scrollBox.width - rootBox.width)).toBeLessThanOrEqual(1);
+
+  // 消息列仍居中限宽，与输入区卡片对齐，不出现横向滚动。
+  const streamBox = (await scroll.locator('.message-stream').boundingBox())!;
+  const composerBox = (await root.locator('.assistant-composer').boundingBox())!;
+  expect(streamBox.width).toBeLessThanOrEqual(760);
+  expect(Math.abs(streamBox.x + streamBox.width / 2 - (rootBox.x + rootBox.width / 2))).toBeLessThanOrEqual(8);
+  expect(Math.abs(streamBox.x + streamBox.width / 2 - (composerBox.x + composerBox.width / 2))).toBeLessThanOrEqual(8);
+  expect(await scroll.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+
+  // 在消息列左侧的空白处滚轮，同样滚动消息。
+  await page.mouse.move(streamBox.x / 2, scrollBox.y + scrollBox.height / 2);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(() => distanceToBottom(scroll)).toBeGreaterThan(100);
+
+  // 键盘聚焦滚动区时，焦点环向内绘制，不被栏边界裁掉。
+  await scroll.focus();
+  await expect(scroll).toHaveCSS('outline-offset', '-2px');
+});
+
 test('连续同一发言人收紧间距并省去重复头像', async ({ page, request }) => {
   await page.goto('/');
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
