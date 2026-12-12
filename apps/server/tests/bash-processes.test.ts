@@ -11,7 +11,7 @@ import { managedBashTool } from '../src/runtime/executors/managed-bash-tool.js';
 import { NativeTaskTools } from '../src/runtime/executors/native-task-tools.js';
 import { nativeTaskIsolation, nodeProcessSupervisors } from '../src/runtime/executors/process-runtime.js';
 import { BASH_PROCESS_SUPERVISOR } from '../src/runtime/executors/bash-process-supervisor.js';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { ProcessSupervisors } from '../src/modules/processes/process-runtime.js';
 
 async function fixture(supervisors: ProcessSupervisors = nodeProcessSupervisors) {
@@ -28,6 +28,49 @@ async function eventually(check: () => Promise<void> | void) {
   throw last;
 }
 const long = `exec '${process.execPath}' -e 'console.log("ready");setInterval(()=>{},1000)'`;
+
+for (const mode of ['foreground', 'background'] as const) {
+  test(`${mode} bash 在登记与租约前拒绝 NUL，随后可执行文本转义`, async () => {
+    const f = await fixture();
+    try {
+      const leases = new Set<string>();
+      const control = {
+        start(marker: string) { leases.add(marker); return { maxBytes: 1024, maxMillis: 5000 }; },
+        check() {}, progress: () => 1024, settle(marker: string) { leases.delete(marker); },
+      };
+      const run = (command: string) => f.service.bash.execute(f.source, 'nul', { mode, command }, undefined, () => {}, undefined, undefined, control);
+      await assert.rejects(run('printf a\0b'), /NUL/);
+      assert.equal(f.store.managedProcesses.all().length, 0);
+      assert.equal(f.service.bash.activeCount, 0);
+      assert.equal(leases.size, 0);
+
+      const result = await run(String.raw`printf '%s\n' 'a\0b'`);
+      await eventually(() => assert.equal(f.service.get(result.process.processId)?.state, 'exited'));
+      assert.equal((await f.service.logs(result.process.processId)).text, 'a\\0b\n');
+      assert.equal(leases.size, 0);
+    } finally { await f.close(); }
+  });
+}
+
+test('bash 监护器直接收到 NUL 时为同步启动失败写入停止凭据', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-supervisor-'));
+  try {
+    const config = { log: join(root, 'log'), receipt: join(root, 'receipt'), token: 'test-token', directory: root, command: 'printf a\0b', env: {} };
+    const result = spawnSync(process.execPath, ['-e', BASH_PROCESS_SUPERVISOR], {
+      input: JSON.stringify(config) + '\n', encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { done: true });
+    const receipt = JSON.parse(await readFile(config.receipt, 'utf8'));
+    assert.equal(receipt.token, config.token);
+    assert.equal(receipt.spawnError, true);
+    assert.equal(receipt.pid, null);
+    assert.equal(receipt.code, null);
+    assert.equal(receipt.groupStopped, true);
+    assert.equal(receipt.treeStopped, true);
+    assert.deepEqual(receipt.tracked, []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test('前台 bash 经 SDK 返回输出，登记会话/调用/进程身份与失败，普通历史不占运行页', async () => {
   const f = await fixture();
