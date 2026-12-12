@@ -545,3 +545,15 @@ for (const fault of ['begin', 'setter'] as const) test(`窗口换用 ${fault} �
     assert.equal(h.store.selections.getSelection(id)?.model.contextWindow, undefined);
   } finally { h.close(); }
 });
+
+test('仅修改图片输入也会刷新会话并更新 SQLite 快照，恢复自动清除覆盖', async () => {
+  const h = await harness(new FakeCoordinatorAdapter(), 'claude');
+  try {
+    for (const [revision, imageInput] of (['disabled', 'enabled', 'auto'] as const).entries()) {
+      await h.settings.save({ commandId: `image-${imageInput}`, revision, profile: { ...initial.profiles[0]!, imageInput } });
+      await h.selection.validateForSend();
+      assert.equal(h.adapter.supportsImageInput(id), imageInput !== 'disabled');
+      assert.equal(h.store.selections.getSelection(id)?.model.imageInput, imageInput === 'auto' ? undefined : imageInput === 'enabled');
+    }
+  } finally { h.close(); }
+});

@@ -36,6 +36,7 @@ import {
   defaultModelWarning,
   protocolLabel,
   reasoningLabel,
+  imageInputLabel,
   contextWindowLabel,
   THINKING_LEVEL_LABELS,
   type AvailabilityView,
@@ -51,6 +52,7 @@ const EMPTY_DRAFT: ModelProfileInput = {
   protocol: 'openai-responses',
   endpoint: null,
   reasoning: 'auto',
+  imageInput: 'auto',
 };
 
 function errorMessage(error: unknown): string {
@@ -295,6 +297,7 @@ export function ModelSettingsPage({
       protocol: selected.protocol,
       endpoint: selected.endpoint,
       reasoning: selected.reasoning,
+      imageInput: selected.imageInput ?? 'auto',
       ...(selected.contextWindow !== undefined ? { contextWindow: selected.contextWindow } : {}),
       ...(selected.defaultThinkingLevel !== undefined ? { defaultThinkingLevel: selected.defaultThinkingLevel } : {}),
     });
@@ -457,6 +460,7 @@ export function ModelSettingsPage({
             profile.provider === pendingCommand.submittedDraft.provider.trim() &&
             profile.modelId === pendingCommand.submittedDraft.modelId.trim() &&
             profile.protocol === pendingCommand.submittedDraft.protocol &&
+            (profile.imageInput ?? 'auto') === (pendingCommand.submittedDraft.imageInput ?? 'auto') &&
             profile.reasoning === (pendingCommand.submittedDraft.reasoning ?? 'auto') &&
             profile.defaultThinkingLevel === pendingCommand.submittedDraft.defaultThinkingLevel &&
             profile.contextWindow === pendingCommand.submittedDraft.contextWindow &&
@@ -789,6 +793,10 @@ function ModelConfigReadonly({
         <div><dt>模型 ID</dt><dd><code>{profile.modelId}</code></dd></div>
         <div><dt>API 端点</dt><dd>{profile.endpoint ? <code>{profile.endpoint}</code> : '提供方默认地址'}</dd></div>
         <div><dt>上下文窗口</dt><dd><WithSource text={contextWindowLabel(profile)} /></dd></div>
+        <div><dt>图片输入</dt><dd><WithSource text={imageInputLabel(profile)} />
+          {(profile.imageInput ?? 'auto') === 'auto' && profile.capabilities?.source === 'pi-default' &&
+            <small>内置目录未收录此模型，确认支持图片后可编辑配置手动开启。</small>}
+        </dd></div>
         <div><dt>推理能力</dt><dd><WithSource text={reasoningLabel(profile)} /></dd></div>
         <div><dt>默认推理等级</dt><dd>{profile.defaultThinkingLevel ? THINKING_LEVEL_LABELS[profile.defaultThinkingLevel] : '未设置'}</dd></div>
       </dl>

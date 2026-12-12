@@ -9,6 +9,8 @@ import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { startScriptedModel } from './fixtures/scripted-model.js';
 import { testApplicationEnvironment, testDataDir } from './fixtures/test-environment.js';
 
+process.env.PI_OFFLINE = '1';
+
 /** 真实 Pi/HTTP/工具/成果链路；模型输出由本机脚本提供，不证明外部模型自主行为。 */
 test('真实 Pi：独立子任务读取祖先快照文本及图片经模型请求交付，独立报告正常提交，原件不进入执行目录', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-attachment-pi-'));
@@ -16,7 +18,7 @@ test('真实 Pi：独立子任务读取祖先快照文本及图片经模型请�
   const dataDir = testDataDir(root);
   await mkdir(join(dataDir, 'pi'), { recursive: true });
   await writeFile(join(dataDir, 'pi/auth.json'), JSON.stringify({ openai: { type: 'api_key', key: 'local-test-only' } }), { mode: 0o600 });
-  await writeFile(join(dataDir, 'model-settings.json'), JSON.stringify({ revision: 0, profiles: [{ profileId: 'scripted', displayName: '受控图片模型', provider: 'openai', modelId: 'gpt-4o', protocol: 'openai-completions', endpoint: model.endpoint }], defaultProfileId: 'scripted', commands: [] }));
+  await writeFile(join(dataDir, 'model-settings.json'), JSON.stringify({ revision: 0, profiles: [{ profileId: 'scripted', displayName: '受控图片模型', provider: 'openai', modelId: 'vision-alias', imageInput: 'enabled', protocol: 'openai-completions', endpoint: model.endpoint }], defaultProfileId: 'scripted', commands: [] }));
   const app = createMultivacApplication({ ...testApplicationEnvironment(root), MULTIVAC_MODE: 'development', MULTIVAC_FAKE_ASSISTANT: '0', MULTIVAC_PROVIDER: 'openai', MULTIVAC_MODEL: 'gpt-4o' });
   try {
     await app.ready;

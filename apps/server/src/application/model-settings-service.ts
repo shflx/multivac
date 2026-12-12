@@ -1,4 +1,4 @@
-import { MODEL_CONTEXT_WINDOW_MAX, modelReasoningOverride } from '@multivac/contracts';
+import { MODEL_CONTEXT_WINDOW_MAX, modelCapabilityOverride } from '@multivac/contracts';
 import type {
   ModelAvailability,
   ModelCapabilities,
@@ -43,6 +43,7 @@ function normalizeProfile(profile: ModelProfileInput): ModelProfileInput {
     endpoint: profile.endpoint?.trim() || null,
     // auto 不写入配置，旧版配置与未修改推理能力的配置保持同一指纹。
     ...(profile.reasoning && profile.reasoning !== 'auto' ? { reasoning: profile.reasoning } : {}),
+    ...(profile.imageInput && profile.imageInput !== 'auto' ? { imageInput: profile.imageInput } : {}),
     ...(profile.defaultThinkingLevel !== undefined ? { defaultThinkingLevel: profile.defaultThinkingLevel } : {}),
     ...(profile.contextWindow !== undefined ? { contextWindow: profile.contextWindow } : {}),
   };
@@ -58,9 +59,11 @@ function validateDefaultThinking(profile: ModelProfileInput, capabilities: Model
 }
 
 /** 会话模型快照中的手动能力；未设置时不带字段。 */
-function modelOverrides(profile: ModelProfileInput): { reasoning?: boolean; contextWindow?: number } {
-  const reasoning = modelReasoningOverride(profile.reasoning);
+function modelOverrides(profile: ModelProfileInput) {
+  const reasoning = modelCapabilityOverride(profile.reasoning);
+  const imageInput = modelCapabilityOverride(profile.imageInput);
   return {
+    ...(imageInput === undefined ? {} : { imageInput }),
     ...(reasoning === undefined ? {} : { reasoning }),
     ...(profile.contextWindow === undefined ? {} : { contextWindow: profile.contextWindow }),
   };
@@ -288,6 +291,7 @@ export class ModelSettingsService {
     resolvedEndpoint: string;
     profileId: string;
     reasoning?: boolean;
+    imageInput?: boolean;
     contextWindow?: number;
     thinkingLevel?: CoordinatorThinkingLevel;
   } | null> {
@@ -500,6 +504,7 @@ export class ModelSettingsService {
         return {
           ...profile,
           reasoning: profile.reasoning ?? 'auto',
+          imageInput: profile.imageInput ?? 'auto',
           endpoint: invalid ? null : profile.endpoint,
           capabilities: invalid ? null : inspection.capabilities.get(profile.profileId) ?? null,
         };

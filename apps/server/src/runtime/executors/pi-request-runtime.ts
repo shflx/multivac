@@ -49,6 +49,7 @@ export async function createPiRequestRuntime(model: CoordinatorModelConfig, opti
       endpoint: endpoint ?? null,
       // 会话快照中的手动能力与模型配置同源，启动与恢复构建出相同的 Pi 模型。
       ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+      ...(model.imageInput === undefined ? {} : { imageInput: model.imageInput ? 'enabled' : 'disabled' }),
       ...(model.reasoning === undefined ? {}
         : { reasoning: model.reasoning ? 'enabled' as const : 'disabled' as const }),
     };

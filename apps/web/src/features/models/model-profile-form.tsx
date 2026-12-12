@@ -7,9 +7,9 @@ import type { CoordinatorThinkingLevel, ModelProfile, ModelProfileInput, ModelPr
 import {
   draftDefaultContextWindow,
   draftReasoningLevels,
-  draftReasoningSource,
+  draftCapabilitySource,
   MODEL_PROTOCOLS,
-  REASONING_MODES,
+  CAPABILITY_MODES,
   THINKING_LEVEL_LABELS,
   type ReasoningLevelsView,
 } from './model-profile-view.js';
@@ -83,9 +83,11 @@ export function ModelProfileForm({
 }: ModelProfileFormProps) {
   const creating = saved === null;
   const contextHintId = useId();
+  const imageId = useId();
   const reasoningId = useId();
   const levelId = useId();
-  const source = draftReasoningSource(draft, saved);
+  const source = draftCapabilitySource(draft, saved, 'reasoning');
+  const imageSource = draftCapabilitySource(draft, saved, 'imageInput');
   const reasoning = draft.reasoning ?? 'auto';
   const levels = draftReasoningLevels(draft, saved);
   return (
@@ -135,9 +137,18 @@ export function ModelProfileForm({
           </span>
           <small id={contextHintId}>{draftDefaultContextWindow(draft, saved)}</small>
         </FormRow>
+        <FormRow className="model-field" label={<span id={imageId}>图片输入</span>} info="选择支持后，图片可发送至此模型端点。请先确认模型支持图片且端点可信。">
+          <div className="model-form-inline">
+            <SegmentedRadio labelledBy={imageId} options={CAPABILITY_MODES} value={draft.imageInput ?? 'auto'} disabled={locked}
+              onChange={(mode) => onChange('imageInput', mode)} />
+            <span className="reasoning-source">来源：{imageSource ?? '保存后自动判断'}</span>
+          </div>
+          {imageSource === '默认规则' && <p className="reasoning-hint">内置目录未收录此模型，自动模式仅允许文本。确认模型支持图片且端点可信后，可手动选择“支持”。</p>}
+          {imageSource === null && <small>未收录的模型默认仅允许文本，确认支持图片后可手动开启。</small>}
+        </FormRow>
         <FormRow className="model-field" label={<span id={reasoningId}>推理能力</span>} info="只决定能不能开启推理，不保证模型一定返回可展示的思考内容；已开着的会话在下一次发送时按新设置生效。">
           <div className="model-form-inline">
-            <SegmentedRadio labelledBy={reasoningId} options={REASONING_MODES} value={reasoning} disabled={locked}
+            <SegmentedRadio labelledBy={reasoningId} options={CAPABILITY_MODES} value={reasoning} disabled={locked}
               onChange={(mode) => onChange('reasoning', mode)} />
             <span className="reasoning-source">来源：{source ?? '保存后自动判断'}</span>
           </div>

@@ -68,9 +68,10 @@ test('Pi 目录能力在本轮选模后生效，普通发送和两种追加均�
     if (new URL(request.url!, 'http://localhost').pathname === '/api/models/providers/openai') {
       catalogRequests++;
       response.writeHead(200, { 'content-type': 'application/json', 'last-modified': 'Fri, 01 Jan 2100 00:00:00 GMT' });
-      response.end(JSON.stringify([{ id: 'gpt-6.2-sol', provider: 'openai', name: 'GPT-6.2 Sol', api: 'openai-responses',
+      const vision = { id: 'gpt-6.2-sol', provider: 'openai', name: 'GPT-6.2 Sol', api: 'openai-responses',
         baseUrl: 'https://api.openai.com/v1', input: ['text', 'image'], reasoning: true, contextWindow: 128000, maxTokens: 4096,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }]));
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+      response.end(JSON.stringify([vision, { ...vision, id: 'controlled-text', input: ['text'], reasoning: false }]));
       return;
     }
     const chunks = [];
@@ -97,6 +98,16 @@ test('Pi 目录能力在本轮选模后生效，普通发送和两种追加均�
     assert.equal(adapter.supportsImageInput('work'), false);
     assert.equal((await adapter.prompt('work', 'reject', undefined, undefined, undefined, [images[0]!])).ok, false);
     assert.equal(bodies.length, 0);
+    const blocked = await adapter.prepareTurnExecution('work', { ...model, modelId: 'gpt-6.2-sol', imageInput: false }, '禁止图片');
+    assert.ok(blocked.ok);
+    assert.equal(blocked.value.supportsImageInput, false);
+    const alias = await adapter.prepareTurnExecution('work', { ...model, imageInput: true }, '允许图片');
+    assert.ok(alias.ok);
+    assert.equal(alias.value.supportsImageInput, true);
+    alias.value.activate();
+    assert.equal(adapter.supportsImageInput('work'), true);
+    alias.value.restore();
+    assert.equal(adapter.supportsImageInput('work'), false);
     const turn = await adapter.prepareTurnExecution('work', { ...model, modelId: 'gpt-6.2-sol', profileId: 'controlled-vision', thinkingLevel: 'high' }, '仅本轮检查图片。');
     assert.ok(turn.ok, JSON.stringify(turn));
     turn.value.activate();

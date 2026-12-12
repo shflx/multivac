@@ -317,7 +317,7 @@ export class SessionModelSelectionService {
     if (record.model.source !== 'controlled' || !record.model.profileId || record.pending || record.recoveryError) return false;
     const configured = await this.options.settings.getProfileSelectionConfig(record.model.profileId);
     if (!configured) return false;
-    const { reasoning: _reasoning, contextWindow: _window, ...current } = record.model;
+    const { reasoning: _reasoning, imageInput: _imageInput, contextWindow: _window, ...current } = record.model;
     const { defaultThinkingLevel, ...saved } = configured;
     const level = record.thinkingOverride === false ? defaultThinkingLevel ?? current.thinkingLevel : current.thinkingLevel;
     if (sameConfig({ ...current, ...saved }, record.model) && level === current.thinkingLevel) return false;

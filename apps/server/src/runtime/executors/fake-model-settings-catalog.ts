@@ -1,5 +1,5 @@
 import {
-  modelReasoningOverride,
+  modelCapabilityOverride,
   type CoordinatorThinkingLevel,
   type ModelAvailability,
   type ModelCapabilities,
@@ -31,8 +31,9 @@ class FakeModelSettingsCatalog implements ModelSettingsCatalog {
   async inspect(profiles: readonly ModelProfileInput[]) {
     const capabilities = new Map(
       profiles.map((profile) => {
-        const reasoning = modelReasoningOverride(profile.reasoning) ?? FAKE_CAPABILITIES.reasoning;
-        return [profile.profileId, { ...FAKE_CAPABILITIES, contextWindow: profile.contextWindow ?? FAKE_CAPABILITIES.contextWindow,
+        const reasoning = modelCapabilityOverride(profile.reasoning) ?? FAKE_CAPABILITIES.reasoning;
+        const input: ModelCapabilities['input'] = profile.imageInput === 'disabled' ? ['text'] : FAKE_CAPABILITIES.input;
+        return [profile.profileId, { ...FAKE_CAPABILITIES, input, contextWindow: profile.contextWindow ?? FAKE_CAPABILITIES.contextWindow,
           ...(profile.contextWindow !== undefined ? { defaultContextWindow: FAKE_CAPABILITIES.contextWindow } : {}), reasoning, thinkingLevels: fakeThinkingLevels(reasoning) }] as const;
       }),
     );

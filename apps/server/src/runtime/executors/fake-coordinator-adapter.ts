@@ -461,7 +461,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     const previous = session.model;
     const previousConfig = session.config;
     let activated = false;
-    return ok({ model, supportsImageInput: true, activate: () => {
+    return ok({ model, supportsImageInput: model.imageInput !== false, activate: () => {
       if (session.streaming || session.turnBaseModel) throw new Error('会话仍在运行。');
       session.turnBaseModel = previous;
       session.model = { ...model };
@@ -1371,8 +1371,10 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     };
   }
 
-  /** 夹具模型都接受图片；未打开的会话不声称支持。 */
-  supportsImageInput(sessionId: string): boolean { return this.sessions.has(sessionId); }
+  supportsImageInput(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    return !!session && session.model.imageInput !== false;
+  }
   /** 夹具不保存图片内容；历史图片以附件身份呈现。 */
   readImageContents(): readonly CoordinatorImage[] { return []; }
 

@@ -401,8 +401,8 @@ test('模型页按原型排版：列表栏标题添加、列表的“默认”�
 
   // “配置”小节：单列 dl，协议写名称；配置 ID 与认证类型隔开放在下方，字号与上方一致。
   const config = page.locator('.model-section').filter({ has: page.getByRole('heading', { name: '配置', exact: true }) });
-  await expect(config.locator('.model-metadata dt')).toHaveText(['提供方', '协议', '模型 ID', 'API 端点', '上下文窗口', '推理能力', '默认推理等级']);
-  await expect(config.locator('.model-metadata dd')).toHaveText(['fixture', 'OpenAI Responses', 'gpt-fixture', 'https://fixture.example/v1', '128,000 token（内置目录）', '支持（内置目录）', '未设置']);
+  await expect(config.locator('.model-metadata dt')).toHaveText(['提供方', '协议', '模型 ID', 'API 端点', '上下文窗口', '图片输入', '推理能力', '默认推理等级']);
+  await expect(config.locator('.model-metadata dd')).toHaveText(['fixture', 'OpenAI Responses', 'gpt-fixture', 'https://fixture.example/v1', '128,000 token（内置目录）', '支持（内置目录）', '支持（内置目录）', '未设置']);
   await expect(config.locator('.model-technical dt')).toHaveText(['配置 ID', '认证类型']);
   await expect(config.locator('.model-technical dd')).toHaveText(['fixture-openai', 'API Key']);
   await expect(config.locator('.model-technical')).toHaveCSS('font-size', await config.locator('.model-metadata').evaluate((element) => getComputedStyle(element).fontSize));
@@ -486,7 +486,7 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   await expect(auto).toHaveAttribute('aria-checked', 'true');
   await expect(auto).toHaveAttribute('tabindex', '0');
   await expect(supported).toHaveAttribute('tabindex', '-1');
-  await expect(page.locator('.reasoning-source')).toHaveText('来源：内置目录');
+  await expect(page.locator('.model-field').filter({ has: reasoning }).locator('.reasoning-source')).toHaveText('来源：内置目录');
   // 默认推理等级：“未设置”加 Pi 给出的可选等级，一组分段单选，放在推理能力下方。
   const levels = page.getByRole('radiogroup', { name: '默认推理等级' }).getByRole('radio');
   const levelHint = page.locator('.model-field').filter({ has: page.getByRole('radiogroup', { name: '默认推理等级' }) }).locator('small');
@@ -496,7 +496,7 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   await page.keyboard.press('ArrowRight');
   await expect(supported).toHaveAttribute('aria-checked', 'true');
   await expect(supported).toBeFocused();
-  await expect(page.locator('.reasoning-source')).toHaveText('来源：手动设置');
+  await expect(page.locator('.model-field').filter({ has: reasoning }).locator('.reasoning-source')).toHaveText('来源：手动设置');
   // 目录已支持推理时手动设为“支持”，等级不变。
   await expect(levels).toHaveText(['未设置', '关闭', '极简', '低', '中', '高']);
   await page.keyboard.press('ArrowRight');
@@ -509,7 +509,7 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   // 改了连到的模型时，自动模式的来源与可选等级都要等保存后自动判断。
   await auto.click();
   await page.getByLabel('模型 ID').fill('gpt-fixture-next');
-  await expect(page.locator('.reasoning-source')).toHaveText('来源：保存后自动判断');
+  await expect(page.locator('.model-field').filter({ has: reasoning }).locator('.reasoning-source')).toHaveText('来源：保存后自动判断');
   await expect(levels).toHaveText(['未设置']);
   await expect(levelHint).toHaveText('可选等级保存后自动给出。');
   await page.getByLabel('模型 ID').fill('gpt-fixture');
@@ -676,4 +676,39 @@ test('窗口保存结果未知时，重新加载不能把其它窗口值误认�
   await page.getByRole('button', { name: '重新加载确认结果' }).click();
   await expect(page.getByText('服务端已有其它更新，当前命令未能确认；草稿已保留。', { exact: true })).toBeVisible();
   await expect(page.getByLabel('上下文窗口（token）', { exact: true })).toHaveValue('500000');
+});
+
+test('图片输入独立保存，刷新保留手动来源并可恢复自动', async ({ page }) => {
+  await openModels(page);
+  const image = page.getByRole('radiogroup', { name: '图片输入' });
+  const metadata = page.locator('.model-metadata');
+  for (const [label, expected] of [['不支持', '不支持（手动设置）'], ['支持', '支持（手动设置）'], ['自动（按内置目录）', '支持（内置目录）']]) {
+    await page.getByRole('button', { name: '编辑', exact: true }).click();
+    await image.getByRole('radio', { name: label, exact: true }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(metadata).toContainText(`图片输入${expected}`);
+    await page.reload();
+    await openModelSettings(page);
+    await expect(metadata).toContainText(`图片输入${expected}`);
+    await expect(metadata).toContainText('推理能力支持（内置目录）');
+  }
+});
+
+test('目录未收录时说明默认仅文本，手动开启后隐藏提示', async ({ page }) => {
+  await page.route('**/api/model-settings', async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    const capabilities = snapshot.profiles.find((profile: { profileId: string }) => profile.profileId === 'fixture-openai').capabilities;
+    capabilities.source = 'pi-default';
+    capabilities.input = ['text'];
+    await route.fulfill({ response, json: snapshot });
+  });
+  await openModels(page);
+  await expect(page.locator('.model-metadata')).toContainText('图片输入不支持（默认规则）');
+  await expect(page.locator('.model-metadata')).toContainText('确认支持图片后可编辑配置手动开启');
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  const hint = page.getByText(/自动模式仅允许文本/);
+  await expect(hint).toBeVisible();
+  await page.getByRole('radiogroup', { name: '图片输入' }).getByRole('radio', { name: '支持', exact: true }).click();
+  await expect(hint).toHaveCount(0);
 });

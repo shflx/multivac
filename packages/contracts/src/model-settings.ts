@@ -33,18 +33,17 @@ export const ModelProtocolSchema = Type.Union([
 export type ModelProtocol = Type.Static<typeof ModelProtocolSchema>;
 
 /**
- * 推理能力：auto 按 Pi 目录判断；enabled / disabled 为手动设置，覆盖目录中的能力。
- * 只决定能否启用推理（推理等级是否可选），不保证模型一定返回可展示的思考内容。
+ * 推理和图片输入能力：auto 按 Pi 目录判断；enabled / disabled 为手动设置，覆盖目录中的能力。
  */
-export const ModelReasoningModeSchema = Type.Union([
+export const ModelCapabilityModeSchema = Type.Union([
   Type.Literal('auto'),
   Type.Literal('enabled'),
   Type.Literal('disabled'),
 ]);
-export type ModelReasoningMode = Type.Static<typeof ModelReasoningModeSchema>;
+export type ModelCapabilityMode = Type.Static<typeof ModelCapabilityModeSchema>;
 
-/** 手动设置时的推理能力；auto 返回 undefined，由 Pi 目录决定。 */
-export function modelReasoningOverride(mode: ModelReasoningMode | undefined): boolean | undefined {
+/** 手动设置的能力；auto 返回 undefined，由 Pi 目录决定。 */
+export function modelCapabilityOverride(mode: ModelCapabilityMode | undefined): boolean | undefined {
   if (mode === 'enabled') return true;
   if (mode === 'disabled') return false;
   return undefined;
@@ -62,7 +61,8 @@ export const ModelProfileInputSchema = Type.Object(
       Type.Null(),
     ]),
     /** 缺省视为 auto；旧版配置文件没有该字段。 */
-    reasoning: Type.Optional(ModelReasoningModeSchema),
+    reasoning: Type.Optional(ModelCapabilityModeSchema),
+    imageInput: Type.Optional(ModelCapabilityModeSchema),
     /** 未设置时沿用原有会话初始化或切换行为。 */
     defaultThinkingLevel: Type.Optional(Type.Enum(COORDINATOR_THINKING_LEVELS)),
     /** 缺省沿用 Pi 目录或默认窗口；仅受控模型配置使用。 */
@@ -105,11 +105,12 @@ export const ModelProfileSchema = Type.Object(
       Type.String({ minLength: 1, maxLength: 2_048 }),
       Type.Null(),
     ]),
-    reasoning: ModelReasoningModeSchema,
+    reasoning: ModelCapabilityModeSchema,
+    imageInput: Type.Optional(ModelCapabilityModeSchema),
     defaultThinkingLevel: Type.Optional(Type.Enum(COORDINATOR_THINKING_LEVELS)),
     /** 缺省沿用 Pi 目录或默认窗口；仅受控模型配置使用。 */
     contextWindow: Type.Optional(ModelContextWindowSchema),
-    /** 生效后的能力；手动设置的推理能力已计入 capabilities.reasoning。 */
+    /** 生效后的能力；已计入推理和图片输入覆盖。 */
     capabilities: Type.Union([ModelCapabilitiesSchema, Type.Null()]),
   },
   { additionalProperties: false },

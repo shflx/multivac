@@ -13,7 +13,7 @@ export function sameSessionModelConfig(left: CoordinatorModelConfig, right: Coor
     left.protocol === right.protocol && sameEndpoint(left.endpoint, right.endpoint) &&
     sameEndpoint(left.resolvedEndpoint, right.resolvedEndpoint) &&
     (left.endpointMode ?? 'fixed') === (right.endpointMode ?? 'fixed') &&
-    left.reasoning === right.reasoning && left.contextWindow === right.contextWindow;
+    left.reasoning === right.reasoning && left.imageInput === right.imageInput && left.contextWindow === right.contextWindow;
 }
 
 /** 未保存新的接入配置时，认证解析出的地址仍须匹配原地址。 */

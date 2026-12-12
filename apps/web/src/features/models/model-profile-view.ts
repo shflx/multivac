@@ -4,7 +4,7 @@ import type {
   ModelProfile,
   ModelProfileInput,
   ModelProtocol,
-  ModelReasoningMode,
+  ModelCapabilityMode,
   ModelSettingsSnapshot,
 } from '@multivac/contracts';
 
@@ -26,15 +26,15 @@ export function protocolLabel(protocol: ModelProtocol): string {
   return MODEL_PROTOCOLS.find((item) => item.value === protocol)?.label ?? protocol;
 }
 
-export const REASONING_MODES: Array<{ value: ModelReasoningMode; label: string }> = [
+export const CAPABILITY_MODES: Array<{ value: ModelCapabilityMode; label: string }> = [
   { value: 'auto', label: '自动（按内置目录）' },
   { value: 'enabled', label: '支持' },
   { value: 'disabled', label: '不支持' },
 ];
 
-export type ReasoningSource = '手动设置' | '内置目录' | '默认规则';
+export type CapabilitySource = '手动设置' | '内置目录' | '默认规则';
 
-const CAPABILITY_SOURCES: Record<NonNullable<ModelProfile['capabilities']>['source'], ReasoningSource> = {
+const CAPABILITY_SOURCES: Record<NonNullable<ModelProfile['capabilities']>['source'], CapabilitySource> = {
   'pi-catalog': '内置目录',
   'pi-default': '默认规则',
 };
@@ -44,6 +44,12 @@ export function reasoningLabel(profile: ModelProfile): string {
   if (profile.reasoning !== 'auto') return `${profile.reasoning === 'enabled' ? '支持' : '不支持'}（手动设置）`;
   if (!profile.capabilities) return '未知';
   return `${profile.capabilities.reasoning ? '支持' : '不支持'}（${CAPABILITY_SOURCES[profile.capabilities.source]}）`;
+}
+
+export function imageInputLabel(profile: ModelProfile): string {
+  if (!profile.capabilities) return '未知';
+  const source = draftCapabilitySource(profile, profile, 'imageInput');
+  return `${profile.capabilities.input.includes('image') ? '支持' : '不支持'}（${source}）`;
 }
 
 /** 上下文窗口显示生效值和来源；手动值在目录暂不可用时仍可查看。 */
@@ -69,11 +75,11 @@ function sameConnectedModel(draft: ModelProfileInput, saved: ModelProfile): bool
 }
 
 /**
- * 编辑中的推理能力按什么判断：手动设置时是“手动设置”；自动时沿用已保存配置由 Pi 给出的来源，
+ * 编辑中的能力按什么判断：手动设置时是“手动设置”；自动时沿用已保存配置由 Pi 给出的来源，
  * 但只在连到的模型（提供方、模型 ID、协议）没有改动时才算数。新建或改了模型时返回 null，保存后才由 Pi 判断。
  */
-export function draftReasoningSource(draft: ModelProfileInput, saved: ModelProfile | null): ReasoningSource | null {
-  const mode = draft.reasoning ?? 'auto';
+export function draftCapabilitySource(draft: ModelProfileInput, saved: ModelProfile | null, field: 'reasoning' | 'imageInput'): CapabilitySource | null {
+  const mode = draft[field] ?? 'auto';
   if (mode !== 'auto') return '手动设置';
   if (!saved?.capabilities) return null;
   return sameConnectedModel(draft, saved) ? CAPABILITY_SOURCES[saved.capabilities.source] : null;

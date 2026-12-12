@@ -10,7 +10,7 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import {
   COORDINATOR_THINKING_LEVELS,
-  modelReasoningOverride,
+  modelCapabilityOverride,
   type CoordinatorThinkingLevel,
   type ModelAvailability,
   type ModelCapabilities,
@@ -245,7 +245,7 @@ export function buildPiModelsConfig(
   const providers = Object.create(null) as Record<string, {
     baseUrl?: string;
     api?: ModelProfileInput['protocol'];
-    modelOverrides?: Record<string, { reasoning?: boolean; contextWindow?: number; compat?: { supportsMidConvoEffort: false } }>;
+    modelOverrides?: Record<string, { reasoning?: boolean; input?: ModelCapabilities['input']; contextWindow?: number; compat?: { supportsMidConvoEffort: false } }>;
     models?: Array<{ id: string; name: string; reasoning?: boolean; input?: ('text' | 'image')[];
       contextWindow?: number; maxTokens?: number; cost?: PiModelView['cost'];
       thinkingLevelMap?: PiModelView['thinkingLevelMap']; compat?: { forceAdaptiveThinking: boolean } }>;
@@ -258,14 +258,16 @@ export function buildPiModelsConfig(
     if (baseModel) catalogCapabilityKeys.add(key);
     // 手动能力经同一份 Pi modelOverrides 应用到目录与自定义模型，
     // 保存校验、会话启动和恢复使用相同的生效值。
-    const reasoning = modelReasoningOverride(profile.reasoning);
+    const reasoning = modelCapabilityOverride(profile.reasoning);
+    const imageInput = modelCapabilityOverride(profile.imageInput);
     // 兼容网关可能只读取顶层 effort。官方端点保留 SDK 的会话内等级消息。
     const useTopLevelEffort = knownModel && profile.protocol === 'anthropic-messages' && profile.endpoint !== null &&
       baseModel.compat && 'supportsMidConvoEffort' in baseModel.compat && baseModel.compat.supportsMidConvoEffort === true &&
       profile.endpoint.replace(/\/+$/u, '') !== baseModel.baseUrl.replace(/\/+$/u, '');
-    if (reasoning !== undefined || profile.contextWindow !== undefined || useTopLevelEffort) {
+    if (reasoning !== undefined || imageInput !== undefined || profile.contextWindow !== undefined || useTopLevelEffort) {
       const provider = providers[profile.provider] ??= {};
       (provider.modelOverrides ??= {})[profile.modelId] = {
+        ...(imageInput !== undefined ? { input: imageInput ? ['text', 'image'] : ['text'] } : {}),
         ...(reasoning !== undefined ? { reasoning } : {}),
         ...(profile.contextWindow !== undefined ? { contextWindow: profile.contextWindow } : {}),
         ...(useTopLevelEffort ? { compat: { supportsMidConvoEffort: false } } : {}),
@@ -322,7 +324,7 @@ export class PiModelSettingsCatalogFactory implements ModelSettingsCatalogFactor
     const overrides = new Map<string, string>();
     const needsIsolation = profiles.some(profile => {
       const key = `${profile.provider}\0${profile.modelId}`;
-      const value = JSON.stringify([modelReasoningOverride(profile.reasoning), profile.contextWindow]);
+      const value = JSON.stringify([modelCapabilityOverride(profile.reasoning), modelCapabilityOverride(profile.imageInput), profile.contextWindow]);
       const previous = overrides.get(key);
       overrides.set(key, value);
       return previous !== undefined && previous !== value;

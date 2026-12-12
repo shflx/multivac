@@ -6,7 +6,8 @@ import {
   availabilityView,
   defaultModelWarning,
   draftReasoningLevels,
-  draftReasoningSource,
+  draftCapabilitySource,
+  imageInputLabel,
   protocolLabel,
   reasoningLabel,
   contextWindowLabel,
@@ -76,12 +77,12 @@ test('配置的显示：协议写名称，推理能力写来源，认证类型�
 test('编辑中的推理能力来源：手动设置优先；自动时只在连到的模型没变时沿用 Pi 的判断', () => {
   const saved = profile({ capabilities: { source: 'pi-default', input: ['text'], contextWindow: 1000, maxOutputTokens: 100, reasoning: false } });
   const draft = { ...saved, endpoint: null };
-  assert.equal(draftReasoningSource({ ...draft, reasoning: 'enabled' }, saved), '手动设置');
-  assert.equal(draftReasoningSource(draft, saved), '默认规则');
-  assert.equal(draftReasoningSource({ ...draft, displayName: '改名不影响' }, saved), '默认规则');
-  assert.equal(draftReasoningSource({ ...draft, modelId: 'other-model' }, saved), null);
-  assert.equal(draftReasoningSource({ ...draft, protocol: 'openai-completions' }, saved), null);
-  assert.equal(draftReasoningSource(draft, null), null);
+  assert.equal(draftCapabilitySource({ ...draft, reasoning: 'enabled' }, saved, 'reasoning'), '手动设置');
+  assert.equal(draftCapabilitySource(draft, saved, 'reasoning'), '默认规则');
+  assert.equal(draftCapabilitySource({ ...draft, displayName: '改名不影响' }, saved, 'reasoning'), '默认规则');
+  assert.equal(draftCapabilitySource({ ...draft, modelId: 'other-model' }, saved, 'reasoning'), null);
+  assert.equal(draftCapabilitySource({ ...draft, protocol: 'openai-completions' }, saved, 'reasoning'), null);
+  assert.equal(draftCapabilitySource(draft, null, 'reasoning'), null);
 });
 
 test('可选推理等级：显示 Pi 为已保存配置给出的等级；不支持时不显示；草稿改了模型或推理设置时等保存后由 Pi 给出', () => {
@@ -166,4 +167,13 @@ test('上下文窗口显示手动值和 Pi 来源，清除草稿显示原始窗�
   assert.equal(contextWindowLabel(defaults), '1,000 token（默认规则）');
   assert.equal(contextWindowLabel(profile({ capabilities: null })), '未知');
   assert.equal(draftDefaultContextWindow(catalog, null), '保存后自动给出');
+});
+
+test('图片输入展示实际能力，来源与推理设置独立，换模型后不复用旧来源', () => {
+  const saved = profile({ reasoning: 'enabled' });
+  assert.equal(imageInputLabel(saved), '不支持（内置目录）');
+  assert.equal(imageInputLabel(profile({ imageInput: 'enabled', capabilities: { ...saved.capabilities!, input: ['text', 'image'] } })), '支持（手动设置）');
+  assert.equal(imageInputLabel(profile({ imageInput: 'disabled' })), '不支持（手动设置）');
+  assert.equal(imageInputLabel(profile({ capabilities: { ...saved.capabilities!, source: 'pi-default' } })), '不支持（默认规则）');
+  assert.equal(draftCapabilitySource({ ...saved, modelId: 'other' }, saved, 'imageInput'), null);
 });

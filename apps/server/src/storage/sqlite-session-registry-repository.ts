@@ -95,6 +95,7 @@ const InitialModelSchema = Type.Object({
   endpoint: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   endpointMode: Type.Optional(Type.Union([Type.Literal('fixed'), Type.Literal('pi-native-dynamic')])),
   resolvedEndpoint: Type.Optional(Type.Union([Type.String(), Type.Null()])), reasoning: Type.Optional(Type.Boolean()),
+  imageInput: Type.Optional(Type.Boolean()),
   contextWindow: Type.Optional(ModelContextWindowSchema),
 }, { additionalProperties: false });
 
