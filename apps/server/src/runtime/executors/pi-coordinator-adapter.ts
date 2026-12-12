@@ -401,6 +401,7 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
     const branch = active.session.getActiveBranch();
     return ok({
       runtimeSessionId: active.session.sessionId,
+      hasContext: branch.some(entry => entry.type === 'message' || entry.type === 'compaction' || entry.type === 'branch_summary'),
       leafEntryId: branch.at(-1)?.id ?? null,
       branchEntryIds: branch.map(entry => entry.id),
       messages: mapPiActiveBranch(active.session.sessionId, branch, assistantSessionId),

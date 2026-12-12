@@ -27,6 +27,8 @@ import {
   type SessionMovePreview,
   type SessionMoveResult,
   type SessionRestoreResult,
+  type SessionResetResult,
+  type ResetWorkspaceSession,
   type SessionTempEntries,
   type TempRetentionDays,
   type WorkbenchChangeOrigin,
@@ -35,6 +37,7 @@ import {
   type WorkspaceSession,
   type WorkspaceSessionListResponse,
 } from '@multivac/contracts';
+import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { checkSchema as Check } from '../modules/validation.js';
 import type {
@@ -88,7 +91,19 @@ export interface WorkspaceSessionRuntimes {
   get(sessionId: string): SessionRuntimeHandle | undefined;
 }
 
+interface SessionResetDependencies {
+  storage: {
+    resetTarget(sourceId: string, commandId: string): string | undefined;
+    commitReset<T>(sourceId: string, commandId: string, targetId: string, persist: () => T): T;
+    discardPreparedReset(targetId: string): void;
+  };
+  managed(sessionId: string): boolean;
+  prepare(sessionId: string, directory: WorkingDirectory, model: CoordinatorModelConfig): Promise<void>;
+  finalize(sessionId: string, model: CoordinatorModelConfig, agentId: string | null): Promise<() => void>;
+}
+
 export interface WorkspaceSessionServiceOptions {
+  reset?: SessionResetDependencies;
   validateFileQuote?: (quote: import('@multivac/contracts').AssistantFileQuote) => Promise<unknown>;
   /** 改变目录或归档前，外接工具连接必须已停止，不能让旧连接继续使用原目录。 */
   assertExternalToolsStopped?: (sessionId: string) => void;
@@ -108,6 +123,7 @@ export interface WorkspaceSessionServiceOptions {
   readSessionHistory?: (record: SessionRecord) => Promise<{
     runtimeSessionId: string;
     messages: readonly AssistantMessageView[];
+    hasContext?: boolean;
   }>;
   /** 未指定工作区时（列表、新建）使用的工作区，缺省为默认工作区。 */
   workspaceId?: string;
@@ -167,6 +183,7 @@ export class WorkspaceSessionService {
   private readonly workspaceId: string;
   private readonly now: () => string;
   private readonly tempRetentionDays: () => TempRetentionDays;
+  private readonly resetting = new Map<string, { commandId: string; result: Promise<SessionResetResult> }>();
   private readonly creating = new Map<string, Promise<{ session: WorkspaceSession; created: boolean }>>();
 
   constructor(private readonly options: WorkspaceSessionServiceOptions) {
@@ -382,6 +399,106 @@ export class WorkspaceSessionService {
     };
   }
 
+  async reset(sessionId: string, { commandId }: ResetWorkspaceSession, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): Promise<SessionResetResult> {
+    const reset = this.options.reset;
+    if (!reset) throw new WorkspaceSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', '当前无法重置工作会话。');
+    const pending = this.resetting.get(sessionId);
+    if (pending) {
+      if (pending.commandId === commandId) return pending.result;
+      throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '会话正在重置，请勿重复操作。');
+    }
+    const target = reset.storage.resetTarget(sessionId, commandId);
+    if (target) {
+      const archived = this.get(sessionId), session = this.get(target);
+      if (!archived.archivedAt || session.archivedAt) throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '重置已完成，此后会话状态已变化，请刷新。');
+      return { session, archived, scenes: [this.getScene(session.workspaceId), this.getScene(RECENT_WORKSPACE_ID)] };
+    }
+    const result = this.resetOnce(sessionId, commandId, origin, reset);
+    this.resetting.set(sessionId, { commandId, result });
+    try { return await result; } finally { this.resetting.delete(sessionId); }
+  }
+
+  private async resetOnce(sourceId: string, commandId: string, origin: WorkbenchChangeOrigin, reset: SessionResetDependencies): Promise<SessionResetResult> {
+    const { repository, workingDirectories, pageStateRepository: pages, sceneRepository, runtimes, readSessionHistory, readSessionModel } = this.options;
+    const source = this.requireWorkSession(sourceId);
+    if (source.parentSessionId || source.dailyBound || this.options.taskForSession?.(sourceId) || reset.managed(sourceId) ||
+        !['session-temp', 'project-managed', 'project-mounted'].includes(requireWorkingDirectory(source).kind)) {
+      throw new WorkspaceSessionServiceError('INVALID_REQUEST', '仅普通项目和未绑定事项的日常工作会话可以重置。');
+    }
+    const assertIdle = () => {
+      if (this.isRunning(sourceId)) throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '会话正在运行，请先停止后再重置。');
+    };
+    assertIdle();
+    if (!pages || !sceneRepository || !readSessionHistory || !readSessionModel) throw new WorkspaceSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', '无法读取工作会话配置。');
+    const history = await readSessionHistory(source);
+    assertIdle();
+    if (!history.messages.length && !history.hasContext) {
+      throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '会话没有历史消息或上下文，无需重置。');
+    }
+    const runtime = runtimes.get(sourceId);
+    if (!runtime?.retire) throw new WorkspaceSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', '原会话运行时不可用。');
+    const initialModel = await readSessionModel(source);
+    assertIdle();
+    const agentId = pages.get(sourceId).agentId ?? null;
+    const { workspaceId, title } = source;
+    const sessionId = randomUUID(), createdAt = this.now();
+    const directory = workingDirectories.allocateForNewSession(this.requireWorkspace(workspaceId).project, { sessionId, title, createdAt });
+    const checkSource = () => {
+      const current = this.requireWorkSession(sourceId);
+      const project = this.requireWorkspace(workspaceId).project;
+      if (runtimes.get(sourceId) !== runtime || current.workspaceId !== workspaceId || current.title !== title || current.dailyBound ||
+          (pages.get(sourceId).agentId ?? null) !== agentId || (project && workingDirectories.forProject(project).path !== directory.path)) {
+        throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '会话或项目配置已变化，请刷新后重试。');
+      }
+    };
+    let result: SessionResetResult;
+    const changedScenes: WorkspaceScene[] = [];
+    try {
+      // 预建独立绑定，不登记工作会话；模型或推理等级未能落盘对账时原会话完全保留。
+      workingDirectories.prepare(directory);
+      await reset.prepare(sessionId, directory, initialModel);
+      if (agentId) pages.save(sessionId, { ...pages.get(sessionId), agentId });
+      result = await runtime.retire(async () => {
+        assertIdle();
+        checkSource();
+        const confirm = await reset.finalize(sourceId, initialModel, agentId);
+        assertIdle();
+        confirm();
+        this.options.assertExternalToolsStopped?.(sourceId);
+        workingDirectories.validate(directory);
+        return reset.storage.commitReset(sourceId, commandId, sessionId, () => {
+          checkSource();
+          const before = [this.presentedScene(workspaceId), this.presentedScene(RECENT_WORKSPACE_ID)];
+          const created = repository.insertIfAbsent({ sessionId, title, createdAt, workspaceId, kind: 'work', workingDirectory: directory, initialModel });
+          if (!created.inserted || !created.record.runtimeSessionRef) throw new WorkspaceSessionServiceError('SESSION_ID_CONFLICT', '新会话身份或绑定无效。');
+          const archived = repository.archive(sourceId, this.now());
+          if (!archived?.archivedAt) throw new WorkspaceSessionServiceError('NOT_FOUND', '未能归档原会话。');
+          workingDirectories.archive(archived, 'schedule-only');
+          const replace = (id: string) => id === sourceId ? sessionId : id;
+          const scenes = before.map(({ workspaceId, scene }) => {
+            if (!scene.slots.includes(sourceId) && scene.focusedSessionId !== sourceId) return this.getScene(workspaceId);
+            const next = { ...scene, slots: scene.slots.map(replace), focusedSessionId: scene.focusedSessionId && replace(scene.focusedSessionId) };
+            const saved = { workspaceId, scene: next, revision: sceneRepository.save(workspaceId, next) };
+            changedScenes.push(saved);
+            return saved;
+          });
+          return { archived: this.publicSession(archived), session: this.publicSession(created.record), scenes };
+        });
+      });
+    } catch (error) {
+      reset.storage.discardPreparedReset(sessionId);
+      workingDirectories.discard(directory);
+      if (error instanceof WorkingDirectoryUnavailableError) throw new WorkspaceSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', error.message);
+      throw error;
+    }
+    runtimes.release(sourceId);
+    workingDirectories.removeEmptyAfterArchive(result.archived);
+    this.sessionChanged('archived', result.archived, origin);
+    this.sessionChanged('created', result.session, origin);
+    for (const scene of changedScenes) this.options.events?.publish({ type: 'scene.changed', origin, scene });
+    return result;
+  }
+
   /**
    * 归档后会话不再出现在列表中，运行时随之释放；历史与 Pi session 文件保留。
    * 会话同时移出所在工作区保存的现场：之后恢复只补进空栏，不会回到原来的栏位。
@@ -402,9 +519,9 @@ export class WorkspaceSessionService {
     this.options.assertExternalToolsStopped?.(sessionId);
     const persist = () => this.options.repository.archive(record.sessionId, this.now());
     const archived = (commit ? commit(persist) : persist()) ?? record;
-    this.options.runtimes.release(record.sessionId);
-    this.options.workingDirectories.archive(archived);
     const session = this.publicSession(archived);
+    this.options.runtimes.release(session.sessionId);
+    this.options.workingDirectories.archive(session);
     this.sessionChanged('archived', session, origin);
     this.pruneScene(record.workspaceId, origin);
     return session;

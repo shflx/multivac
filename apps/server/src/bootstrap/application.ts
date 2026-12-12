@@ -117,7 +117,8 @@ import {
   createFakeAssistantTestRequestHandler,
   E2E_RESTART_EXIT_CODE,
 } from '../adapters/http/fake-assistant-test-routes.js';
-import { AssistantSessionServiceError } from '../application/assistant-session-service.js';
+import { sameSessionModelConfig } from '../modules/sessions/session-model-selection.js';
+import { AssistantSessionService, AssistantSessionServiceError } from '../application/assistant-session-service.js';
 import { AssistantTurnCommandServiceError } from '../application/assistant-turn-command-service.js';
 import { analysisSessionPolicy, noteRuntimeConfig, noteSessionPolicy, readingRuntimeConfig, readingSessionPolicy, taskSessionPolicy, workSessionPolicy, type SessionPolicy } from '../application/session-policies.js';
 import { previewWorkSessionAgent, resolveWorkSessionAgent } from '../application/work-session-agent.js';
@@ -1055,12 +1056,53 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     taskForSession: (id) => store.taskRuns.bySession(id)?.taskId ?? null,
     tasksForSessions: (ids) => store.taskRuns.taskIdsBySessions(ids),
     events: workbenchEvents,
+    reset: {
+      storage: sessionRegistry,
+      managed: id => Boolean(store.schedules.bySession(id) || store.subagents.bySession(id)),
+      prepare: async (id, directory, model) => {
+        const session = new AssistantSessionService({
+          ...runtimeDependencies, assistantSessionId: id, kind: 'work', sessionDir: paths.workSessionDir,
+          runtimeConfig: workConfig, initialModel: model, resolveWorkingDirectory: () => directory,
+          resolveNewSessionRuntimeConfig: createNewSessionRuntimeConfigResolver(modelSettingsService, workConfig, model),
+        });
+        try { await session.initialize(); } finally { adapter.disposeSession(id); }
+      },
+      finalize: async (id, model, agentId) => {
+        const runtime = sessionRuntimes.get(id);
+        if (!runtime) throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '原会话已关闭，请刷新。');
+        const confirmModel = await runtime.selection.prepareForSend();
+        const actual = adapter.readModelSelection(id);
+        if (!actual.ok || !actual.value.durable || !sameSessionModelConfig(model, actual.value.model) ||
+            actual.value.model.thinkingLevel !== model.thinkingLevel) {
+          throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '会话模型或推理等级已变化，请刷新后重试。');
+        }
+        let revision: number | undefined;
+        if (agentId) {
+          try {
+            const execution = await resolveWorkSessionAgent({ agentId, agents, settings: modelSettingsService, base: workConfig,
+              conventions: { projectConstraints: '', agentsFile: null } });
+            revision = execution.executor.revision;
+          } catch (error) {
+            throw new WorkspaceSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', `常驻智能体当前不可用：${error instanceof Error ? error.message : '请重新选择。'}`);
+          }
+        }
+        await stopBackgroundProcesses(id, `reset-stop:${crypto.randomUUID()}`);
+        return () => {
+          try { confirmModel(); } catch {
+            throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '模型配置或认证已变化，请核对后重试。');
+          }
+          if (agentId && store.agents.get(agentId)?.revision !== revision) throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '常驻智能体已变化，请重新核对。');
+          if (managedProcesses.hasUnfinished({ sessionId: id })) throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '会话进程清理结果尚未确认。');
+        };
+      },
+    },
     readSessionModel: (record) => sessionRuntimes.acquire(record).selection.snapshotForChild(),
     readSessionHistory: async (record) => {
       await sessionRuntimes.acquire(record).initialize();
       const snapshot = adapter.readActiveBranch(record.sessionId);
       if (!snapshot.ok) throw new Error(snapshot.error.message);
-      return { runtimeSessionId: snapshot.value.runtimeSessionId, messages: snapshot.value.messages };
+      return { runtimeSessionId: snapshot.value.runtimeSessionId, messages: snapshot.value.messages,
+        hasContext: snapshot.value.hasContext ?? store.contextCompactions.latest(record.sessionId)?.operation.commitState === 'committed' };
     },
   });
   // 临时目录的到期清理只在服务运行时进行：启动时补做一次到期检查，之后定时检查；
@@ -1206,6 +1248,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     if (store.taskRuns.bySession(id)) throw new TaskServiceError('INVALID_REQUEST', '任务会话请使用任务控制停止。');
     const runtime = sessionRuntimes.get(id);
     if (runtime?.commands.isRunning()) await runtime.commands.cancel({ commandId, assistantSessionId: id });
+    await stopBackgroundProcesses(id, commandId);
+  };
+  const stopBackgroundProcesses = async (id: string, commandId: string) => {
     await mcp.cancelSession(id);
     await subagents.stopParent(id);
     await managedProcesses.stopSession(id, commandId);

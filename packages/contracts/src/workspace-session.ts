@@ -70,6 +70,7 @@ export const WorkspaceSessionSchema = Type.Object(
     kind: WorkspaceSessionKindSchema,
     /** 实际任务运行会话的归属；工作会话提交任务成果不会改变其类型。 */
     taskId: Type.Optional(WorkspaceSessionIdSchema),
+    dailyBound: Type.Optional(Type.Boolean()),
     host: Type.Optional(Type.Union([
       Type.Object({ kind: Type.Literal('reading'), bookId: Type.String(), title: Type.String() }, { additionalProperties: false }),
       Type.Object({ kind: Type.Literal('note'), noteId: Type.String(), title: Type.String() }, { additionalProperties: false }),
@@ -362,3 +363,16 @@ export const DEFAULT_WORKSPACE_SCENE: WorkspaceSceneState = {
   widths: {},
   barVisible: true,
 };
+
+/** 重试使用相同命令 id；新会话身份和工作配置仅由服务端分配。 */
+export const ResetWorkspaceSessionSchema = Type.Object(
+  { commandId: WorkspaceSessionIdSchema }, { additionalProperties: false },
+);
+export type ResetWorkspaceSession = Type.Static<typeof ResetWorkspaceSessionSchema>;
+
+export const SessionResetResultSchema = Type.Object({
+  session: WorkspaceSessionSchema,
+  archived: WorkspaceSessionSchema,
+  scenes: Type.Array(WorkspaceSceneSchema),
+}, { additionalProperties: false });
+export type SessionResetResult = Type.Static<typeof SessionResetResultSchema>;

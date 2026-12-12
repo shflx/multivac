@@ -7,6 +7,7 @@ import {
   SessionMovePreviewRequestSchema,
   PROJECT_BODY_LIMIT_BYTES,
   RenameWorkspaceSessionSchema,
+  ResetWorkspaceSessionSchema,
   UpdateProjectSchema,
   WorkspaceSceneStateSchema,
   WORKSPACE_SESSION_BODY_LIMIT_BYTES,
@@ -75,14 +76,14 @@ async function readProjectBody(request: IncomingMessage, response: ServerRespons
   return readJsonBody(request, PROJECT_BODY_LIMIT_BYTES);
 }
 
-type SessionAction = 'archive' | 'archive/preview' | 'restore' | 'move-to-project' | 'move-to-project/preview';
+type SessionAction = 'reset' | 'archive' | 'archive/preview' | 'restore' | 'move-to-project' | 'move-to-project/preview';
 
 /**
  * 解析 `/api/sessions/:id` 与其生命周期操作：`archive`、`archive/preview`（归档前的核对）、`restore`、
  * `move-to-project`（归入项目）与 `move-to-project/preview`（归入前的核对）；id 需 URL 解码。
  */
 function sessionPath(pathname: string): { sessionId: string; action: SessionAction | null } | null {
-  const match = /^\/api\/sessions\/([^/]+)(?:\/(archive(?:\/preview)?|restore|move-to-project(?:\/preview)?))?$/u.exec(pathname);
+  const match = /^\/api\/sessions\/([^/]+)(?:\/(archive(?:\/preview)?|restore|reset|move-to-project(?:\/preview)?))?$/u.exec(pathname);
   if (!match?.[1]) return null;
   try {
     return { sessionId: decodeURIComponent(match[1]), action: (match[2] as SessionAction | undefined) ?? null };
@@ -255,6 +256,19 @@ export function createWorkspaceSessionRequestHandler(service: WorkspaceSessionSe
       if (item && item.action === 'archive/preview' && request.method === 'GET') {
         // 归档前的核对：临时目录里的文件与保留时长，归档确认卡据此提示一次；不做任何修改。
         writeJson(response, 200, service.previewArchive(item.sessionId));
+        return true;
+      }
+      if (item && item.action === 'reset' && request.method === 'POST') {
+        if (!isJson(request)) {
+          writeError(response, 415, 'INVALID_REQUEST', '重置会话必须使用 application/json。');
+          return true;
+        }
+        const body = await readJsonBody(request, WORKSPACE_SESSION_BODY_LIMIT_BYTES);
+        if (!Check(ResetWorkspaceSessionSchema, body)) {
+          writeError(response, 400, 'INVALID_REQUEST', '重置会话请求体无效。');
+          return true;
+        }
+        writeJson(response, 200, await service.reset(item.sessionId, body, requestOrigin(request)));
         return true;
       }
       if (item && item.action === 'archive' && request.method === 'POST') {

@@ -166,13 +166,16 @@ export class SessionWorkingDirectories {
    * - 临时目录被挂载为项目目录、或仍被其他会话使用（见 `TempDirectoryRemovalPolicy`）时同样保留，
    *   不删除也不登记，返回 kept。
    */
-  archive(record: SessionRecord): 'removed' | 'scheduled' | 'kept' {
+  archive(
+    record: Pick<SessionRecord, 'sessionId' | 'workingDirectory' | 'archivedAt'>,
+    mode: 'immediate' | 'schedule-only' = 'immediate',
+  ): 'removed' | 'scheduled' | 'kept' {
     const directory = record.workingDirectory;
     if (directory?.kind !== 'session-temp') return 'kept';
     const removal = this.removal.check(directory.path, record.sessionId);
     if (removal.verdict === 'missing') return 'removed';
     if (removal.verdict === 'refused') return 'kept';
-    if (removal.verdict === 'allowed' && removeEmptyDirectory(directory.path)) return 'removed';
+    if (mode === 'immediate' && removal.verdict === 'allowed' && removeEmptyDirectory(directory.path)) return 'removed';
     this.lifecycle?.plans.schedule({
       path: directory.path,
       reason: 'archived',
@@ -180,6 +183,14 @@ export class SessionWorkingDirectories {
       since: record.archivedAt ?? this.now(),
     });
     return 'scheduled';
+  }
+
+  /** 重置事务只登记计划；提交并释放运行时后重新核对保护条件，空目录删除成功才撤销计划。 */
+  removeEmptyAfterArchive(record: Pick<SessionRecord, 'sessionId' | 'workingDirectory'>): void {
+    const directory = record.workingDirectory;
+    if (directory?.kind !== 'session-temp') return;
+    if (this.removal.check(directory.path, record.sessionId).verdict !== 'allowed') return;
+    if (removeEmptyDirectory(directory.path)) this.lifecycle?.plans.remove(directory.path);
   }
 
   /**

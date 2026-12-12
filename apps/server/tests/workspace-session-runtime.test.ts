@@ -93,6 +93,9 @@ test('两个工作会话可同时运行，事件按会话隔离，取消其中�
     // 运行中的会话不能归档；命令对账只在所属会话可见。
     const archiveRunning = await httpJson(port, '/api/sessions/work-b/archive', 'POST');
     assert.equal(archiveRunning.status, 422);
+    const resetRunning = await httpJson(port, '/api/sessions/work-b/reset', 'POST', { commandId: 'reset-b' });
+    assert.equal(resetRunning.status, 422);
+    assert.match(resetRunning.body.error.message, /请先停止/);
     assert.equal((await httpJson(port, '/api/sessions/work-a/commands/cmd-a')).body.status, 'running');
     assert.equal((await httpJson(port, '/api/sessions/work-b/commands/cmd-a')).body.status, 'unknown');
 

@@ -8,6 +8,7 @@ import { checkSchema as Check } from '../modules/validation.js';
 import { Type } from 'typebox';
 
 interface SessionRow {
+  daily_bound: number;
   host_note_id?: string | null;
   host_note_title?: string | null;
   host_book_id?: string | null;
@@ -39,9 +40,20 @@ export const SESSION_PROGRESS_MIGRATION = `CREATE TABLE IF NOT EXISTS assistant_
   hint TEXT NOT NULL
 );`;
 
+export const SESSION_RESET_MIGRATION = `
+  CREATE INDEX IF NOT EXISTS app_daily_session ON app_daily_item(json_extract(data, '$.sessionId'));
+  CREATE TABLE IF NOT EXISTS assistant_session_reset (
+    source_id TEXT NOT NULL REFERENCES assistant_session_registry(session_id) ON DELETE CASCADE,
+    command_id TEXT NOT NULL,
+    target_id TEXT NOT NULL REFERENCES assistant_session_registry(session_id) ON DELETE CASCADE,
+    PRIMARY KEY(source_id, command_id)
+  ) STRICT;`;
+
+// SQLite 的表达式索引没有列亲和性，用一元 + 消除右侧 TEXT 亲和性，避免按每个会话扫描事项表。
 const SESSION_SELECT = `
   SELECT r.session_id, r.title, r.kind, r.workspace_id, r.created_at, r.archived_at,
          r.parent_session_id, r.origin_json, r.initial_model_json, r.working_directory_kind, r.working_directory_path,
+         EXISTS(SELECT 1 FROM app_daily_item WHERE json_extract(data, '$.sessionId') = +r.session_id) AS daily_bound,
          b.runtime_session_ref AS runtime_session_ref,
          CASE WHEN nd.note_id IS NULL AND d.book_id IS NULL THEN p.hint END AS progress_hint,
          nd.note_id AS host_note_id, json_extract(n.record_json, '$.title') AS host_note_title,
@@ -115,6 +127,7 @@ function sessionFromRow(row: SessionRow): SessionRecord {
   return {
     sessionId: row.session_id,
     title: row.title,
+    ...(row.daily_bound ? { dailyBound: true } : {}),
     kind: row.kind,
     ...(row.host_book_id ? { host: { kind: 'reading' as const, bookId: row.host_book_id, title: row.host_book_title ?? '书籍已失效' } } : {}),
     ...(row.host_note_id ? { host: { kind: 'note' as const, noteId: row.host_note_id, title: row.host_note_title ?? '笔记不可用' } } : {}),
@@ -143,6 +156,27 @@ export class SqliteSessionRegistryRepository implements SessionRegistryRepositor
     const row = this.database.prepare(`${SESSION_SELECT} WHERE r.session_id = ?`)
       .get(sessionId) as unknown as SessionRow | undefined;
     return row ? this.decodeSession(row) : undefined;
+  }
+
+  resetTarget(sourceId: string, commandId: string): string | undefined {
+    const row = this.database.prepare('SELECT target_id FROM assistant_session_reset WHERE source_id=? AND command_id=?').get(sourceId, commandId);
+    return row && String(row.target_id);
+  }
+
+  commitReset<T>(sourceId: string, commandId: string, targetId: string, persist: () => T): T {
+    return runInTransaction(this.database, () => {
+      const result = persist();
+      this.database.prepare('INSERT INTO assistant_session_reset VALUES (?, ?, ?)').run(sourceId, commandId, targetId);
+      return result;
+    });
+  }
+
+  discardPreparedReset(targetId: string): void {
+    runInTransaction(this.database, () => {
+      if (this.get(targetId)) return;
+      this.database.prepare('DELETE FROM assistant_model_selection WHERE assistant_id=?').run(targetId);
+      this.database.prepare('DELETE FROM assistant_session_binding WHERE assistant_id=?').run(targetId);
+    });
   }
 
   getProgress(sessionId: string): string | undefined {

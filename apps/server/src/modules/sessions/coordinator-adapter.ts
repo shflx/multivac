@@ -153,6 +153,8 @@ export type CoordinatorToolAuthorizer = (
 ) => Promise<CoordinatorToolAuthorizationDecision>;
 
 export interface CoordinatorHistorySnapshot {
+  /** 当前分支含有效上下文，即使没有可见的用户或助手正文。 */
+  hasContext?: boolean;
   /** 仅供内部续读核对分支前缀，不向模型公开底层 entry 标识。 */
   branchEntryIds?: readonly string[];
   runtimeSessionId: string;

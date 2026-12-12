@@ -348,8 +348,8 @@ function httpJson(
   });
 }
 
-async function startApplication(root: string) {
-  const app = createMultivacApplication(testApplicationEnvironment(root));
+async function startApplication(root: string, coordinatorAdapter?: FakeCoordinatorAdapter) {
+  const app = createMultivacApplication(testApplicationEnvironment(root), coordinatorAdapter ? { coordinatorAdapter } : {});
   await app.ready;
   await new Promise<void>((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const address = app.server.address();
@@ -502,4 +502,177 @@ test('旧版两栏现场升级为栏位现场，沿用并排会话、当前会�
     await running.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('重置：空白、无效智能体、事务失败均不归档；并发和重启重试只替换一次，恢复不覆盖新现场', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-reset-'));
+  let running = await startApplication(root);
+  const db = new DatabaseSync(join(testDataDir(root), 'multivac.sqlite'));
+  const api = (path: string, method = 'GET', body?: unknown) => httpJson(running.port, `/api/${path}`, method, body);
+  const reset = () => api('sessions/source/reset', 'POST', { commandId: 'reset-once' });
+  try {
+    for (const sessionId of ['source', 'other']) await api('sessions', 'POST', { sessionId, title: '保留工作配置' });
+    assert.equal((await reset()).status, 422);
+    assert.equal((await api(`sessions/${GLOBAL_ASSISTANT_SESSION_ID}/reset`, 'POST', { commandId: 'global' })).status, 400);
+    const old = (await api('sessions')).body.sessions[0];
+    await writeFile(join(old.workingDirectory.path, 'old.txt'), '不能复制');
+    await api('sessions/source/turns', 'POST', { commandId: 'send-old', assistantSessionId: 'source', text: '旧历史', contextRefs: [] });
+    const selectionPath = 'sessions/source/model-selection';
+    const options = await api(selectionPath);
+    const switched = await api(`${selectionPath}/model`, 'POST', { commandId: 'switch-model', sessionId: 'source',
+      revision: options.body.selection.revision, profileId: 'fixture-anthropic' });
+    assert.equal(switched.status, 200);
+    const thinking = await api(`${selectionPath}/thinking`, 'POST', { commandId: 'switch-thinking', sessionId: 'source',
+      revision: switched.body.selection.revision, thinkingLevel: 'high' });
+    assert.equal(thinking.status, 200);
+    const scene = { parallelCount: 2, slots: ['other', 'source'], focusedSessionId: 'source', viewMode: 'focus', widths: { 2: [0.3, 0.7] }, barVisible: false };
+    for (const id of ['default', 'recent']) assert.equal((await api(`workspaces/${id}/scene`, 'PUT', scene)).status, 200);
+    const state = new SqliteAssistantStore(join(testDataDir(root), 'multivac.sqlite'));
+    try {
+      const page = state.pageStates.save('source', { ...state.pageStates.get('source'), draft: '旧草稿', agentId: 'missing' });
+      assert.match((await reset()).body.error.message, /智能体/);
+      state.pageStates.save('source', { ...page, agentId: 'general' });
+      db.exec(`CREATE TRIGGER fail_reset BEFORE UPDATE ON workspace_scene WHEN NEW.workspace_id='recent' BEGIN SELECT RAISE(ABORT, 'injected'); END`);
+      assert.equal((await reset()).status, 500);
+      assert.equal(state.sessions.get('source')?.archivedAt, null);
+      assert.equal(state.sessions.list(null, 'work', { includeArchived: true }).length, 2);
+      assert.deepEqual(state.workspaceScenes.get('default')?.scene, scene);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM assistant_session_binding').get()?.n, 3);
+      db.exec('DROP TRIGGER fail_reset');
+      const cleanup = () => state.tempDirectoryCleanups.get(old.workingDirectory.path);
+      assert.equal(cleanup(), undefined);
+      db.exec(`CREATE TRIGGER fail_cleanup BEFORE INSERT ON temp_directory_cleanup BEGIN SELECT RAISE(ABORT, 'injected-cleanup'); END`);
+      assert.equal((await reset()).status, 500);
+      assert.equal(state.sessions.get('source')?.archivedAt, null);
+      assert.equal(state.sessions.list(null, 'work', { includeArchived: true }).length, 2);
+      assert.deepEqual(state.workspaceScenes.get('recent')?.scene, scene);
+      assert.equal(cleanup(), undefined);
+      db.exec('DROP TRIGGER fail_cleanup');
+      const [first, replay] = await Promise.all([reset(), reset()]);
+      assert.equal(first.status, 200, JSON.stringify(first.body));
+      const { session, archived } = first.body;
+      assert.equal(replay.body.session.sessionId, session.sessionId);
+      assert.ok(archived.archivedAt);
+      assert.equal(cleanup()?.since, archived.archivedAt);
+      assert.equal(cleanup()?.sessionId, 'source');
+      assert.equal(session.title, old.title);
+      assert.notEqual(session.workingDirectory.path, old.workingDirectory.path);
+      assert.deepEqual(readdirSync(session.workingDirectory.path), []);
+      assert.deepEqual(state.selections.getSelection(session.sessionId)?.model, state.selections.getSelection('source')?.model);
+      const selected = await api(`sessions/${session.sessionId}/model-selection`);
+      assert.equal(selected.body.selection.profileId, 'fixture-anthropic');
+      assert.equal(selected.body.selection.thinkingLevel, 'high');
+      assert.equal(state.pageStates.get(session.sessionId).agentId, 'general');
+      assert.equal(state.pageStates.get(session.sessionId).draft, '');
+      assert.deepEqual((await api(`sessions/${session.sessionId}/session`)).body.messages, []);
+      await running.close();
+      running = await startApplication(root);
+      assert.equal((await reset()).body.session.sessionId, session.sessionId);
+      assert.equal((await api('sessions/source/restore', 'POST')).status, 200);
+      assert.equal(cleanup(), undefined);
+      assert.ok(existsSync(join(old.workingDirectory.path, 'old.txt')));
+      for (const id of ['default', 'recent']) assert.deepEqual((await api(`workspaces/${id}/scene`)).body.scene,
+        { ...scene, slots: ['other', session.sessionId], focusedSessionId: session.sessionId });
+    } finally { state.close(); }
+  } finally { db.close(); await running.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test('重置按项目当前主目录分配，旧会话授权不外溢；绑定事项、子会话和任务目录不可重置', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-reset-project-'));
+  const running = await startApplication(root);
+  const api = (path: string, method = 'GET', body?: unknown) => httpJson(running.port, `/api/${path}`, method, body);
+  const path = join(testDataDir(root), 'multivac.sqlite');
+  const state = new SqliteAssistantStore(path);
+  const db = new DatabaseSync(path);
+  try {
+    const { project } = (await api('projects', 'POST', { name: '项目' })).body;
+    const workspaceId = project.projectId;
+    const create = (sessionId: string) => api('sessions', 'POST', { sessionId, workspaceId, title: '项目会话' });
+    const reset = (id: string) => api(`sessions/${id}/reset`, 'POST', { commandId: `reset-${id}` });
+    const { workingDirectory } = (await create('work')).body;
+    await create('daily');
+    db.prepare('INSERT INTO app_daily_item VALUES (?,?,NULL,NULL,0,?)').run('item', 'item', JSON.stringify({ sessionId: 'daily' }));
+    assert.equal((await api(`sessions?workspace=${workspaceId}`)).body.sessions.find((s: WorkspaceSession) => s.sessionId === 'daily').dailyBound, true);
+    assert.equal((await reset('daily')).status, 400);
+    const createdAt = new Date().toISOString();
+    const base = { workspaceId, title: '受限', kind: 'work' as const, createdAt, workingDirectory };
+    state.sessions.insertIfAbsent({ ...base, sessionId: 'child', parentSessionId: 'work' });
+    state.sessions.insertIfAbsent({ ...base, sessionId: 'task', workingDirectory: { ...workingDirectory, kind: 'task-isolated' } });
+    for (const id of ['child', 'task']) assert.equal((await reset(id)).status, 400);
+    const directory = await mkdtemp(join(root, 'independent-'));
+    const targetPath = join(directory, 'private.txt');
+    state.toolAuthorizations.create({ requestId: 'request', sessionId: 'work', commandId: null, toolName: 'read', toolCallId: 'call',
+      requestedPath: targetPath, targetPath, workingDirectory, createdAt, expiresAt: createdAt });
+    state.toolAuthorizations.resolve('request', 'approved', createdAt, { scope: 'session', grant: {
+      grantId: 'grant', sessionId: 'work', projectId: null, scope: 'session', access: 'read', directory, sourceRequestId: 'request', createdAt,
+    } });
+    const grant = (sessionId: string) => state.toolAuthorizations.findGrant({ sessionId, projectId: workspaceId, access: 'read', targetPath });
+    assert.ok(grant('work'));
+    await api('sessions/work/turns', 'POST', { commandId: 'send-work', assistantSessionId: 'work', text: '项目历史', contextRefs: [] });
+    const primary = await mkdtemp(join(root, 'primary-'));
+    assert.equal((await api(`projects/${workspaceId}`, 'PATCH', { directories: [primary, workingDirectory.path] })).status, 200);
+    const result = await reset('work');
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    const { session, archived } = result.body;
+    assert.equal(session.workspaceId, workspaceId);
+    assert.deepEqual(session.workingDirectory, { kind: 'project-mounted', path: primary });
+    assert.deepEqual(archived.workingDirectory, workingDirectory);
+    assert.equal(grant(session.sessionId), undefined);
+    assert.ok(grant('work'));
+  } finally { db.close(); state.close(); await running.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+
+test('重置提交失败保留原空目录，提交后删除空目录并撤销计划', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-reset-empty-'));
+  const running = await startApplication(root);
+  const db = new DatabaseSync(join(testDataDir(root), 'multivac.sqlite'));
+  const reset = () => httpJson(running.port, '/api/sessions/source/reset', 'POST', { commandId: 'retry' });
+  try {
+    const source = await httpJson(running.port, '/api/sessions', 'POST', { sessionId: 'source', title: '空目录' });
+    const path = source.body.workingDirectory.path;
+    await httpJson(running.port, '/api/sessions/source/turns', 'POST', { commandId: 'send', assistantSessionId: 'source', text: '历史', contextRefs: [] });
+    db.exec(`CREATE TRIGGER fail_commit BEFORE INSERT ON assistant_session_reset BEGIN SELECT RAISE(ABORT, 'injected'); END`);
+    assert.equal((await reset()).status, 500);
+    assert.deepEqual(readdirSync(path), []);
+    assert.equal(db.prepare('SELECT path FROM temp_directory_cleanup WHERE path=?').get(path), undefined);
+    db.exec('DROP TRIGGER fail_commit');
+    assert.equal((await reset()).status, 200);
+    assert.equal(existsSync(path), false);
+    assert.equal(db.prepare('SELECT path FROM temp_directory_cleanup WHERE path=?').get(path), undefined);
+  } finally { db.close(); await running.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test('重置预建模型失败保留原会话，重试同命令可成功，预建期间不暴露新会话', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-reset-failure-'));
+  let fail = true;
+  let enter!: () => void, resume!: () => void;
+  const entered = new Promise<void>(resolve => { enter = resolve; });
+  const barrier = new Promise<void>(resolve => { resume = resolve; });
+  class Adapter extends FakeCoordinatorAdapter {
+    override async createSession(input: Parameters<FakeCoordinatorAdapter['createSession']>[0]) {
+      if (input.assistantSessionId !== 'original') {
+        if (fail) return { ok: false as const, error: { code: 'RUNTIME_OPERATION_FAILED' as const, message: '注入初始化失败' } };
+        enter();
+        await barrier;
+      }
+      return super.createSession(input);
+    }
+  }
+  const running = await startApplication(root, new Adapter({ seedsHistory: () => false }));
+  const reset = (commandId = 'retry') => httpJson(running.port, '/api/sessions/original/reset', 'POST', { commandId });
+  try {
+    await httpJson(running.port, '/api/sessions', 'POST', { sessionId: 'original', title: '原会话' });
+    await httpJson(running.port, '/api/sessions/original/turns', 'POST', { commandId: 'seed', assistantSessionId: 'original', text: '历史', contextRefs: [] });
+    const failed = await reset();
+    assert.equal(failed.status, 503);
+    assert.match(failed.body.error.message, /模型/);
+    fail = false;
+    const pending = reset();
+    await entered;
+    assert.deepEqual((await httpJson(running.port, '/api/sessions')).body.sessions.map((s: WorkspaceSession) => s.sessionId), ['original']);
+    assert.equal((await reset('duplicate')).status, 422);
+    resume();
+    assert.equal((await pending).status, 200);
+  } finally { resume(); await running.close(); await rm(root, { recursive: true, force: true }); }
 });
