@@ -12,7 +12,7 @@ async function setupParallel(page: Page, titles: [string, string]): Promise<void
   await openPanel(page, 'workspace');
   for (const title of titles) {
     await openCreationDialog(page);
-    const dialog = page.getByRole('dialog', { name: '创建新会话' });
+    const dialog = page.getByRole('dialog', { name: '新建会话' });
     await dialog.getByLabel('会话名称').fill(title);
     await dialog.getByRole('button', { name: '创建' }).click();
     await expect(dialog).toHaveCount(0);
@@ -176,7 +176,7 @@ test('并排数可设为 3 / 4：各栏之间都可调整列宽，放不下时�
   await setupParallel(page, ['栏一', '栏二']);
   for (const title of ['栏三', '栏四']) {
     await openCreationDialog(page);
-    const dialog = page.getByRole('dialog', { name: '创建新会话' });
+    const dialog = page.getByRole('dialog', { name: '新建会话' });
     await dialog.getByLabel('会话名称').fill(title);
     await dialog.getByRole('button', { name: '创建' }).click();
     await expect(dialog).toHaveCount(0);

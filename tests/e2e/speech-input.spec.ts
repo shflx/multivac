@@ -70,7 +70,7 @@ test('真实 AudioWorklet 上传 WAV，文字插入全局草稿，取消保护�
 
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('语音输入工作会话');
   await dialog.getByRole('button', { name: '创建', exact: true }).click();
   const work = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '语音输入工作会话' }) });

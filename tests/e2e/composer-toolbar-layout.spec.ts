@@ -185,7 +185,7 @@ test.describe('输入工具栏按容器宽度分组', () => {
       await openPanel(page, 'workspace');
       for (const title of ['工具栏甲', '工具栏乙']) {
         await openCreationDialog(page);
-        const dialog = page.getByRole('dialog', { name: '创建新会话' });
+        const dialog = page.getByRole('dialog', { name: '新建会话' });
         await dialog.getByLabel('会话名称').fill(title);
         await dialog.getByRole('button', { name: '创建', exact: true }).click();
         await expect(dialog).toHaveCount(0);

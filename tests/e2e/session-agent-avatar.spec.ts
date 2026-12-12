@@ -12,7 +12,7 @@ for (const width of [1440, 900]) test(`智能体回复在流式、完成及历�
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('头像去重验证');
   await dialog.getByRole('button', { name: '创建', exact: true }).click();
   const panel = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '头像去重验证', exact: true }) });

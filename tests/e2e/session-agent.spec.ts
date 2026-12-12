@@ -6,7 +6,7 @@ test('智能体发送未到达服务端：刷新后可按原命令重试，保�
   await page.goto('/');
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('未知发送恢复');
   await dialog.getByRole('button', { name: '创建', exact: true }).click();
   const panel = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '未知发送恢复', exact: true }) });
@@ -73,7 +73,7 @@ for (const width of [1440, 900]) test(`工作会话 @ 搜索、键盘选择、�
   await expect(page.getByRole('button', { name: '选择本轮智能体' })).toHaveCount(0);
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('本轮调用验证');
   await dialog.getByRole('button', { name: '创建', exact: true }).click();
   const panel = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '本轮调用验证', exact: true }) });

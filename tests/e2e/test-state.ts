@@ -76,7 +76,7 @@ export async function openCreationDialog(page: Page): Promise<void> {
   await rail.locator('.rail-folder.active').getByRole('button', { name: /新建会话/ }).click();
   // 项目工作区可同时新建终端：按钮先展开新建菜单，再选会话。
   const menu = page.getByRole('menu', { name: '新建' });
-  await expect(menu.or(page.getByRole('dialog', { name: '创建新会话' }))).toBeVisible();
+  await expect(menu.or(page.getByRole('dialog', { name: '新建会话' }))).toBeVisible();
   if (await menu.isVisible()) await menu.getByRole('menuitem', { name: /^会话/ }).click();
 }
 

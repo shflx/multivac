@@ -55,8 +55,8 @@ async function listSessions(request: APIRequestContext): Promise<ListedSession[]
 
 async function createSession(page: Page, title: string, note: string | RegExp): Promise<void> {
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
-  await expect(dialog.locator('.creation-note')).toContainText(note);
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
+  await expect(dialog).toContainText(note);
   await dialog.getByLabel('会话名称').fill(title);
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);
@@ -117,7 +117,7 @@ test('切换工作区：菜单列出项目工作区与默认工作区及目录�
   await expect(switcherTrigger(page)).toContainText('默认工作区');
 
   // 默认工作区：两个会话，并排 3 栏、隐藏式布局之外的调整都属于现场。
-  await createSession(page, '随手提问', '新会话不属于任何项目，在自己的临时目录里工作。');
+  await createSession(page, '随手提问', '属于日常，不归入任何项目');
   await createSession(page, '临时探索', '临时目录');
   await selectWorkspaceLayout(page, 3);
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
@@ -133,7 +133,7 @@ test('切换工作区：菜单列出项目工作区与默认工作区及目录�
   await expect(page.getByRole('heading', { name: '技术研究还没有会话' })).toBeVisible();
   await expect(workspaceRail(page).getByRole('radio', { name: '并排 2 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
   await createSession(page, '资料整理', researchDir);
-  await createSession(page, '论文精读', '新会话属于项目“技术研究”');
+  await createSession(page, '论文精读', '属于项目「技术研究」');
   expect(await sessionMenuTitles(page)).toEqual(['论文精读', '资料整理']);
   await setWorkspaceMode(page, 'parallel');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);

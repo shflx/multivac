@@ -61,7 +61,7 @@ test('全局 Multivac 调用示例内部工具：轨迹写明“列出工作区�
 test('工作会话中没有内部工具：同名调用不可用，工具行失败，回复说明找不到', async ({ page }) => {
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('内部工具不可见');
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);

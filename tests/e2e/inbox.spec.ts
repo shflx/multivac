@@ -12,7 +12,7 @@ async function createSession(page: Page, title: string): Promise<WorkspaceSessio
   await page.goto('/');
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill(title);
   const created = page.waitForResponse(response => response.url().endsWith('/api/sessions') && response.request().method() === 'POST');
   await dialog.getByRole('button', { name: '创建', exact: true }).click();

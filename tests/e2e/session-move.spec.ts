@@ -42,7 +42,7 @@ async function authorizations(request: APIRequestContext, sessionId: string): Pr
 
 async function createSession(page: Page, title: string): Promise<string> {
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill(title);
   const created = page.waitForResponse((response) =>
     response.url().endsWith('/api/sessions') && response.request().method() === 'POST');

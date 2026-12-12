@@ -192,7 +192,8 @@ test('项目内保留匹配项默认选择，向上可用搜索词新建，空�
   const create = palette.getByRole('option', { name: /新建会话.*接口项目/ });
   await expect(create).toHaveAttribute('aria-selected', 'false');
   await create.click();
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
+  await expect(dialog).toHaveAccessibleDescription(/接口项目/);
   await expect(dialog.getByRole('button', { name: '创建', exact: true })).toBeDisabled();
   await dialog.getByLabel('会话名称').fill('新的项目会话');
   await dialog.getByRole('button', { name: '创建', exact: true }).click();

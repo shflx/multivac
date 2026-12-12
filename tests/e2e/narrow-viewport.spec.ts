@@ -152,7 +152,7 @@ test('700px 下管理显示“管理请在桌面使用”：未保存的修改�
 test('700px 下工作区显示“工作区请在桌面使用”，工作区不卸载：回到宽屏后会话、草稿与焦点原样', async ({ page }) => {
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('窄屏现场');
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);

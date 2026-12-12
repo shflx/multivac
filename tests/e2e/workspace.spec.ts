@@ -11,7 +11,7 @@ async function enterWorkspace(page: Page): Promise<void> {
 
 async function createSession(page: Page, title: string): Promise<void> {
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill(title);
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);
@@ -43,7 +43,7 @@ test('空状态打开新建对话框：名称输入框保持焦点，取消后�
   const emptyCreate = page.locator('.workspace-empty').getByRole('button', { name: '新会话' });
   await emptyCreate.click();
 
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   const nameInput = dialog.getByLabel('会话名称');
   await expect(nameInput).toBeFocused();
   // 打开后的后续渲染不得把焦点抢回按钮。
@@ -66,7 +66,7 @@ test('空工作区提供新会话；新建后出现在列表并聚焦，刷新�
 
   // 空状态里的“新会话”同样可以新建。
   await page.locator('.workspace-empty').getByRole('button', { name: '新会话' }).click();
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await expect(dialog.getByRole('button', { name: '创建' })).toBeDisabled();
   await dialog.getByLabel('会话名称').fill('梳理导航结构');
   await dialog.getByRole('button', { name: '创建' }).click();

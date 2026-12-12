@@ -56,7 +56,7 @@ async function sendAndRecord(
 }
 
 async function createSession(page: Page, title: string, project?: string): Promise<string> {
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   if (project) {
     await ensureWorkspaceRail(page);
     const rail = workspaceRail(page);

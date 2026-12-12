@@ -9,12 +9,13 @@ import {
   LoaderCircle,
   Maximize2,
   MessageSquare,
+  MessageSquarePlus,
   Pin,
   Plus,
   RefreshCw,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from 'react';
 import {
   assignSlotInScene,
   DEFAULT_WORKSPACE_ID,
@@ -49,7 +50,7 @@ import {
   putWorkspaceScene,
   resetWorkspaceSession,
 } from '../../data/workspace-api.js';
-import { useConfirm } from '../../components/confirm-card.js';
+import { ConfirmCard, useConfirm } from '../../components/confirm-card.js';
 import { confirmArchive, confirmReset } from './archive-confirm.js';
 import { ConversationPanel } from './conversation-panel.js';
 import { MoveToProjectCard } from './move-to-project-card.js';
@@ -903,7 +904,6 @@ export function WorkspaceView({
       {creating && (
         <CreationDialog
           workspaceId={creationWorkspaceId}
-          workspaceName={workspaceName(workspaces, creationWorkspaceId)}
           project={workspaces?.find((item) => item.workspaceId === creationWorkspaceId)?.project ?? null}
           onCancel={() => setCreating(false)}
           onCreated={handleCreated}
@@ -965,10 +965,11 @@ function WorkspacePanels({ ids, widths, onWidthsChange, renderPanel, titleOf }: 
 
 /**
  * 新建会话对话框：输入名称后在当前工作区创建独立的工作会话，并说明它将使用的工作目录。
+ * 复用确认卡的外框、键盘与焦点处理：Esc 或取消关闭并把焦点还给打开它的按钮；
+ * 创建成功后焦点交给新会话的输入区。
  */
-export function CreationDialog({ workspaceId, workspaceName, project, onCancel, onCreated }: {
+export function CreationDialog({ workspaceId, project, onCancel, onCreated }: {
   workspaceId: string;
-  workspaceName: string;
   project: Workspace['project'];
   onCancel: () => void;
   onCreated: (session: WorkspaceSession) => void;
@@ -978,37 +979,16 @@ export function CreationDialog({ workspaceId, workspaceName, project, onCancel, 
   const [error, setError] = useState('');
   // 同一次填写的重试沿用同一个 id，服务端据此幂等，不会重复新建。
   const sessionIdRef = useRef(newCommandId());
-  const triggerRef = useRef<Element | null>(document.activeElement);
-  // 取消时把焦点还给打开对话框的按钮；创建成功后焦点交给新会话的输入区。
-  const restoreFocusRef = useRef(true);
-  const dialogRef = useRef<HTMLFormElement>(null);
+  const inputId = useId();
+  const hintId = useId();
+  const title = normalizeWorkspaceSessionTitle(name);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    const trigger = triggerRef.current;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCancel();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      // 对话框仍在页面上时（父组件重渲染换了 onCancel、StrictMode 模拟卸载）不是真的关闭，
-      // 不交还焦点，否则名称输入框刚获得焦点就被抢回打开对话框的按钮。
-      if (dialog?.isConnected) return;
-      if (restoreFocusRef.current && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
-    };
-  }, [onCancel]);
-
-  async function submit(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    const title = normalizeWorkspaceSessionTitle(name);
+  async function submit(): Promise<void> {
     if (!title || submitting) return;
     setSubmitting(true);
     setError('');
     try {
-      const session = await createWorkspaceSession(sessionIdRef.current, title, { workspaceId });
-      restoreFocusRef.current = false;
-      onCreated(session);
+      onCreated(await createWorkspaceSession(sessionIdRef.current, title, { workspaceId }));
     } catch (cause) {
       setError(errorText(cause, '新建会话失败，请重试。'));
       setSubmitting(false);
@@ -1016,56 +996,34 @@ export function CreationDialog({ workspaceId, workspaceName, project, onCancel, 
   }
 
   return (
-    <div
-      className="creation-scrim"
-      role="presentation"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}
+    <ConfirmCard
+      title="新建会话"
+      description={project ? `属于项目「${project.name}」` : '属于日常，不归入任何项目'}
+      icon={MessageSquarePlus}
+      confirmLabel="创建"
+      confirmDisabled={!title}
+      busy={submitting}
+      error={error}
+      onConfirm={() => void submit()}
+      onCancel={onCancel}
     >
-      <form
-        ref={dialogRef}
-        className="creation-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="workspace-creation-title"
-        onSubmit={(event) => void submit(event)}
-      >
-        <div className="creation-header">
-          <div>
-            <span>{workspaceName}</span>
-            <h2 id="workspace-creation-title">创建新会话</h2>
-          </div>
-          <button type="button" className="icon-button" aria-label="关闭" title="关闭" onClick={onCancel}>
-            <X aria-hidden="true" />
-          </button>
-        </div>
-        <label>
-          <span>会话名称</span>
-          <input
-            autoFocus
-            value={name}
-            maxLength={WORKSPACE_SESSION_TITLE_MAX_LENGTH}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="例如：梳理导航结构"
-          />
-        </label>
-        <p className="creation-note">
+      <div className="confirm-card-field">
+        <label htmlFor={inputId}>会话名称</label>
+        <input
+          id={inputId}
+          autoFocus
+          value={name}
+          maxLength={WORKSPACE_SESSION_TITLE_MAX_LENGTH}
+          aria-describedby={hintId}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="例如：梳理导航结构"
+        />
+        <small id={hintId}>
           {project
-            ? <>新会话属于项目“{project.name}”，在项目目录中工作：<code>{project.directories[0]?.path}</code></>
-            : '新会话不属于任何项目，在自己的临时目录里工作。'}
-        </p>
-        {error && <p className="creation-error" role="alert">{error}</p>}
-        <div className="creation-actions">
-          <button type="button" className="secondary-button" onClick={onCancel}>取消</button>
-          <button
-            type="submit"
-            className="primary-button"
-            disabled={submitting || !normalizeWorkspaceSessionTitle(name)}
-          >
-            {submitting && <LoaderCircle className="spin" aria-hidden="true" />}
-            创建
-          </button>
-        </div>
-      </form>
-    </div>
+            ? <>在项目目录中工作：<code>{project.directories[0]?.path}</code></>
+            : '在自己的临时目录里工作。'}
+        </small>
+      </div>
+    </ConfirmCard>
   );
 }

@@ -4619,8 +4619,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   height: 13px;
 }
 
-.conversation-menu-error,
-.creation-error {
+.conversation-menu-error {
   margin: 0;
   padding: 8px 12px;
   color: var(--danger);
@@ -5522,93 +5521,6 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   color: var(--muted);
 }
 
-/* 新建会话对话框。 */
-.creation-scrim {
-  position: fixed;
-  z-index: 90;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: var(--scrim);
-}
-
-.creation-dialog {
-  width: min(420px, 100%);
-  padding: 20px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-menu);
-  animation: toolbar-pop 160ms ease-out;
-}
-
-.creation-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-}
-
-.creation-header span {
-  color: var(--accent);
-  font-size: var(--t-xs);
-  font-weight: 700;
-}
-
-.creation-header h2 {
-  margin: 3px 0 0;
-  font-size: var(--t-xl);
-}
-
-.creation-dialog > label {
-  display: grid;
-  gap: 7px;
-}
-
-.creation-dialog > label > span {
-  color: var(--muted);
-  font-size: var(--t-xs);
-  font-weight: 650;
-}
-
-.creation-dialog input {
-  width: 100%;
-  height: 39px;
-  padding: 0 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-  color: var(--ink);
-}
-
-.creation-dialog > .creation-note {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: var(--t-xs);
-  line-height: 1.6;
-}
-
-.creation-note code {
-  padding: 1px 4px;
-  border-radius: var(--r-sm);
-  background: var(--surface-subtle);
-  color: var(--ink);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  overflow-wrap: anywhere;
-}
-
-.creation-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 18px;
-  margin-top: 18px;
-  border-top: 1px solid var(--line);
-}
-
 /*
  * 确认卡：替代浏览器原生确认框的模态卡片，与 ⌘K 面板同属一套浮层视觉（同一遮罩、圆角、阴影与图标方块）。
  * 卡片本身不留内边距，头部、正文与底栏各自留白；正文（要点、自定义内容、错误）与标题文字列左对齐。
@@ -5743,6 +5655,34 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   }
 }
 
+/* 确认卡里的单个字段（如新建会话的名称）：标签在上，输入与说明在下。 */
+.confirm-card-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.confirm-card-field > label {
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 500;
+}
+
+.confirm-card-field small {
+  color: var(--faint);
+  font-size: var(--t-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* 路径单独成行，不把前面的说明拆开。 */
+.confirm-card-field small code {
+  display: block;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--t-xs);
+}
+
 /* 确认卡里的字段（如新建项目的名称、目录与执行规则）：左列标签，右列内容。 */
 .confirm-card-fields {
   display: grid;
@@ -5783,7 +5723,8 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   height: 34px;
 }
 
-.confirm-card-fields input {
+.confirm-card-fields input,
+.confirm-card-field input {
   width: 100%;
   min-width: 0;
   height: 34px;
@@ -5795,7 +5736,8 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   font-size: var(--t-sm);
 }
 
-.confirm-card-fields input:focus {
+.confirm-card-fields input:focus,
+.confirm-card-field input:focus {
   border-color: var(--accent-focus);
   outline: 0;
   box-shadow: var(--focus-halo);

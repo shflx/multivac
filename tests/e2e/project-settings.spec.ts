@@ -305,8 +305,8 @@ test('设置 · 项目：改名、挂载与卸载目录、切换主目录、默�
   await escapeFromManagement(page);
   await expect(switcherTrigger(page)).toContainText('技术调研');
   await openCreationDialog(page);
-  const creation = page.getByRole('dialog', { name: '创建新会话' });
-  await expect(creation.locator('.creation-note code')).toHaveText(docs);
+  const creation = page.getByRole('dialog', { name: '新建会话' });
+  await expect(creation.locator('.confirm-card-field code')).toHaveText(docs);
   await creation.getByLabel('会话名称').fill('改目录之后');
   await creation.getByRole('button', { name: '创建' }).click();
   await expect(creation).toHaveCount(0);

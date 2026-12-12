@@ -14,7 +14,7 @@ test('工作会话并行委派、委派行及只读会话视图，运行和用�
   const { agent: { agentId } } = await agent.json();
   await page.goto('/'); await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await openPanel(page, 'workspace'); await openCreationDialog(page);
-  const creation = page.getByRole('dialog', { name: '创建新会话' });
+  const creation = page.getByRole('dialog', { name: '新建会话' });
   await creation.getByLabel('会话名称').fill('委派验证'); await creation.getByRole('button', { name: '创建', exact: true }).click();
   const panel = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '委派验证', exact: true }) });
   const draft = panel.getByLabel('Multivac 草稿');

@@ -243,7 +243,7 @@ test('归入项目：卡片与界面归入卡内容一致，文件是否移入�
   // 在工作区新建会话，让它越界写入、等待授权（运行中）。
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('接口调研');
   const created = page.waitForResponse((response) => response.url().endsWith('/api/sessions') && response.request().method() === 'POST');
   await dialog.getByRole('button', { name: '创建' }).click();

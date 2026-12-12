@@ -11,7 +11,7 @@ async function openAgentSession(page: Page, request: APIRequestContext) {
   await page.goto('/');
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await openPanel(page, 'workspace'); await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('智能体保留验证');
   await dialog.getByRole('button', { name: '创建', exact: true }).click();
   const panel = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '智能体保留验证', exact: true }) });

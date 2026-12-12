@@ -33,7 +33,7 @@ const directoryDetail = (scope: Locator) => scope.getByRole('dialog', { name: '�
 
 async function createSession(page: Page, title: string): Promise<void> {
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill(title);
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);
@@ -60,7 +60,7 @@ async function createSessionIn(page: Page, project: string, title: string): Prom
   await workspaceRail(page).getByRole('button', { name: new RegExp(`^在「${project}」新建会话`, 'u') }).click();
   const item = page.getByRole('menuitem', { name: /^会话/u });
   if (await item.isVisible()) await item.click();
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill(title);
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);

@@ -73,7 +73,7 @@ test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且�
   await create.getByRole('button', { name: '创建任务', exact: true }).click();
   const { task } = await (await response).json(); await expect(create).toBeHidden();
   await openPanel(page, 'workspace'); await openCreationDialog(page);
-  const session = page.getByRole('dialog', { name: '创建新会话', exact: true });
+  const session = page.getByRole('dialog', { name: '新建会话', exact: true });
   await session.getByLabel('会话名称').fill('手机验收来源');
   await session.getByRole('button', { name: '创建', exact: true }).click();
   const panel = page.getByRole('region').filter({ has: page.getByRole('heading', { name: '手机验收来源', exact: true }) }).last();

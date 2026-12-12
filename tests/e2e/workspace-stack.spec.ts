@@ -61,7 +61,7 @@ test.beforeEach(async ({ page, request }) => {
   await page.goto('/');
   await openPanel(page, 'workspace');
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('导航结构');
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);
@@ -127,7 +127,7 @@ test('从选中内容深入两层：路径正确、可逐层返回，父会话�
 test('并排时深入与返回都留在原来那一栏：视图、其他栏与列宽不变，刷新后保持', async ({ page }) => {
   // beforeEach 已有“导航结构”；再建一个会话并切到并排：新会话在第 1 栏，“导航结构”在第 2 栏。
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('接口约定');
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);
@@ -251,7 +251,7 @@ test('深入创建的子会话显示父模型及等级，父后续切换与刷�
 
 test('放大会话后深入：创建回执晚于并排现场时仍在原聚焦位进入子会话', async ({ page, request }) => {
   await openCreationDialog(page);
-  const dialog = page.getByRole('dialog', { name: '创建新会话' });
+  const dialog = page.getByRole('dialog', { name: '新建会话' });
   await dialog.getByLabel('会话名称').fill('旁边的会话');
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);

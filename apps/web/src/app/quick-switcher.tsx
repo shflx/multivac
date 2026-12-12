@@ -96,7 +96,7 @@ export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClos
     onClose();
     onSession(session.workspaceId, session.sessionId);
   }
-  if (naming) return <CreationDialog workspaceId={naming.workspaceId} workspaceName={naming.name} project={naming.project} onCancel={onClose} onCreated={created} />;
+  if (naming) return <CreationDialog workspaceId={naming.workspaceId} project={naming.project} onCancel={onClose} onCreated={created} />;
   const error = loadError || (!sessions || !workspaces ? '正在读取工作区…' : !target ? '无法确定新建目标，请先打开工作区。' : '');
   return <QuickPalette
     commands={commands} items={[...items, ...terminalItems, ...taskItems]} recent={recentJumpItems([...items, ...terminalItems])}
