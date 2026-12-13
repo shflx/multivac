@@ -8,8 +8,8 @@ async function expandTraces(scope: Locator) {
 }
 
 const edges = (locator: Locator) => locator.evaluate(el => {
-  const { left, right } = el.getBoundingClientRect();
-  return { left, right };
+  const { left, right, width } = el.getBoundingClientRect();
+  return { left, right, width };
 });
 
 async function startParallelDelegations(page: Page, request: APIRequestContext) {
@@ -44,8 +44,10 @@ test('工作会话并行委派、委派卡片及只读会话视图，运行和�
     await page.setViewportSize({ width, height: 900 });
     const body = await edges(reply);
     const batch = await edges(panel.locator('.delegation-batch'));
+    // 委派卡片组与正文左对齐，宽度上限为 560px。
     expect(Math.abs(batch.left - body.left)).toBeLessThan(1);
-    expect(Math.abs(batch.right - body.right)).toBeLessThan(1);
+    expect(batch.right).toBeLessThanOrEqual(body.right + 1);
+    expect(batch.width).toBeLessThanOrEqual(560 + 1);
   }
   await cards.first().click();
   await expect(view).toContainText('子智能体会话只读'); await expect(view).toContainText('来自「委派验证」的委派');
