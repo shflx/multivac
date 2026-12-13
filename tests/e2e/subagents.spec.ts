@@ -27,7 +27,12 @@ test('工作会话并行委派、委派卡片及只读会话视图，运行和�
   await expect(cards.and(panel.getByRole('button', { name: /，已完成$/ }))).toHaveCount(2);
   await expect(panel.locator('.run-trace .delegation')).toHaveCount(0);
   await expect(panel.locator('.delegation-batch header')).toHaveText('2 项委派 · 2 项完成');
-  await expect(panel.locator('.collaboration-bar')).toHaveCount(0);
+  // 主轮结束后协作条保留为本轮结束汇总，只有此时出现关闭按钮。
+  const bar = panel.locator('.collaboration-bar');
+  const dismiss = bar.getByRole('button', { name: '关闭协作条' });
+  await expect(bar).toContainText('本轮已结束');
+  await expect(bar).toContainText('2 项委派 · 2 项完成');
+  await expect(dismiss).toBeVisible();
   const reply = panel.locator('.chat-row.assistant .chat-content').first();
   await expect(reply).toBeVisible();
   const edges = (locator: Locator) => locator.evaluate(el => {
@@ -52,37 +57,48 @@ test('工作会话并行委派、委派卡片及只读会话视图，运行和�
   const sessions = await (await request.get(`${fakeApiRoot}/api/sessions`)).json();
   const runs = await (await request.get(`${fakeApiRoot}/api/subagents?parentSessionId=${sessionId}`)).json();
   expect(runs.items.every((item: any) => !JSON.stringify(sessions).includes(item.sessionId))).toBe(true);
-  await draft.fill(delegate('运行局部检查', { mode: 'execute', writeScope: ['report.txt'], context: 'bash执行：' + JSON.stringify({ command: "sleep 3; printf '独立完整工具输出'", timeout: 5 }) }));
+  await draft.fill(delegate('运行局部检查', { mode: 'execute', writeScope: ['report.txt'], context: 'bash执行：' + JSON.stringify({ command: "sleep 6; printf '独立完整工具输出'", timeout: 10 }) }));
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
   const execute = panel.getByRole('button', { name: /^查看子智能体过程：运行局部检查/ });
-  const bar = panel.locator('.collaboration-bar');
   await expect(bar).toContainText('1 个智能体工作中');
+  await expect(bar.locator('.slots i')).toHaveCount(5);
+  await expect(dismiss).toHaveCount(0);
   await page.setViewportSize({ width: 2080, height: 900 });
   const composer = panel.locator('.assistant-composer');
   expect(await edges(bar)).toEqual(await edges(composer));
-  await bar.click();
+  await bar.getByRole('button', { name: /查看/ }).click();
   const collaboration = panel.getByRole('complementary', { name: '协作现场' });
-  await expect(collaboration.locator('.delegation')).toHaveCount(1);
-  // 卡片保持两行简明标题，不展示原始命令或结果摘要，详情在只读会话中查看。
-  await expect(collaboration.locator('.delegation .goal')).toHaveText('运行局部检查');
-  await expect(collaboration).not.toContainText('sleep 3');
+  const lane = collaboration.locator('.lane');
+  await expect(lane).toHaveCount(1);
+  // 泳道标题保持简明，运行中第 4 行展示当前步骤，详情在只读会话中查看。
+  await expect(lane.locator('.goal')).toHaveText('运行局部检查');
+  await expect(lane.locator('.step')).toContainText('sleep 6');
   await expect(collaboration).toHaveCSS('width', '360px');
   expect((await edges(composer)).right).toBeLessThanOrEqual((await edges(collaboration)).left);
-  await expect(collaboration.locator('.main-row')).toHaveText(/执行中\d+ 分 \d{2} 秒/);
-  await expect(collaboration.locator('.delegation .time')).toHaveText(/0:0[1-9]/);
+  await expect(collaboration.locator('.overview')).toContainText(/主智能体执行中\d+:\d{2}/);
+  await expect(collaboration.locator('.overview')).toContainText('并发 1 / 5');
+  await expect(collaboration.locator('.axis')).toContainText('现在');
+  await expect(lane.locator('.time')).toHaveText(/0:0[1-9]/);
+  await expect(lane.locator('.track .seg.running')).toHaveCount(1);
   await panel.screenshot({ path: testInfo.outputPath('collaboration-wide.png') });
   await page.setViewportSize({ width: 800, height: 900 });
   // 窄屏下协作现场直接全屏覆盖会话区，不再使用半屏抽屉与遮罩。
   expect(await collaboration.boundingBox()).toEqual(await panel.locator('.conversation-body').boundingBox());
   await panel.screenshot({ path: testInfo.outputPath('collaboration-narrow.png') });
-  await collaboration.locator('.delegation').click();
+  await lane.click();
   await expect(view).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
-  await expect(cards.and(panel.getByRole('button', { name: /，已完成$/ }))).toHaveCount(3);
+  await expect(cards.and(panel.getByRole('button', { name: /，已完成$/ }))).toHaveCount(3, { timeout: 10_000 });
+  // 全部结束后面板换成本轮交付，协作条出现关闭按钮；关闭后协作条与面板一起移除。
+  await expect(collaboration.getByRole('region', { name: '本轮交付' })).toContainText('完成1 项');
+  await expect(bar).toContainText(/^本轮已结束1 项委派 · 1 项完成/);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await panel.screenshot({ path: testInfo.outputPath('collaboration-ended.png') });
+  await dismiss.click();
   await expect(bar).toHaveCount(0);
   await expect(collaboration).toHaveCount(0);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(draft).toBeFocused();
   await page.reload();
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await openPanel(page, 'workspace');
@@ -91,7 +107,7 @@ test('工作会话并行委派、委派卡片及只读会话视图，运行和�
   await expect(execute).toBeVisible();
   await execute.click();
   const execution = view.locator('.run-trace-tool').last();
-  await expect(execution).toContainText("运行 sleep 3; printf '独立完整工具输出'");
+  await expect(execution).toContainText("运行 sleep 6; printf '独立完整工具输出'");
   await expect(execution).toHaveClass(/succeeded/);
   await expect(view.locator('article').last()).toContainText('独立完整工具输出');
   // 桌面保留全局顶栏：子智能体页从顶栏下沿起铺满其余区域，顶栏不被遮挡。
