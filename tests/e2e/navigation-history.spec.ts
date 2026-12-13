@@ -206,7 +206,7 @@ test('Mac 水平手势保护编辑区，显示边缘提示并吞掉同一次手�
   await page.waitForTimeout(300);
   const header = page.locator('.shell-header');
   await header.dispatchEvent('wheel', { deltaX: -48 });
-  await expect(page.locator('.history-edge.back')).toBeVisible();
+  await expect(page.locator('.history-edge[data-state="track"][data-direction="back"]')).toBeVisible();
   await header.dispatchEvent('wheel', { deltaX: -60 });
   await expect(tasks(page)).toBeVisible();
   await header.evaluate(node => {

@@ -7560,9 +7560,18 @@ html { overscroll-behavior-x: none; }
 .nav-history-tip { position: absolute; z-index: 5; display: flex; align-items: center; gap: 8px; max-width: 320px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); box-shadow: 0 6px 20px rgb(27 32 35 / 10%); font-size: var(--t-xs); line-height: 1.5; white-space: nowrap; pointer-events: none; }
 .nav-history-tip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 .palette.panel-switcher .nav-history-tip kbd { min-width: 18px; height: 18px; line-height: 15px; font-size: 10.5px; }
-.history-edge { position: fixed; z-index: 100; top: 50%; padding: 0 10px; border-radius: 20px; box-shadow: 0 2px 12px #0002; color: var(--ink); background: var(--surface); font-size: 26px; pointer-events: none; }
-.history-edge.back { left: 10px; }
-.history-edge.forward { right: 10px; }
+/* 触控板历史手势提示：hook 写入 data-state、data-direction 与 --history-progress（0..1）。
+   跟手时随进度从屏幕边缘滑入并放大，--history-ease = p(2-p) 让越接近阈值移动越慢，形成阻尼感；
+   触发时短暂放大确认，取消或静默后弹回边缘并淡出。 */
+.history-edge { --history-ease: calc(var(--history-progress, 0) * (2 - var(--history-progress, 0))); --history-side: -1; position: fixed; z-index: 100; top: 50%; left: 10px; padding: 0 10px; border-radius: 20px; box-shadow: 0 2px 12px #0002; color: var(--ink); background: var(--surface); font-size: 26px; pointer-events: none; visibility: hidden; opacity: 0; transform: translateX(calc(var(--history-side) * 32px)) scale(.7); transition: opacity 180ms ease, transform 260ms cubic-bezier(.2, .8, .2, 1), visibility 0s 260ms; }
+.history-edge::before { content: '‹'; }
+.history-edge[data-direction="forward"] { --history-side: 1; left: auto; right: 10px; }
+.history-edge[data-direction="forward"]::before { content: '›'; }
+.history-edge[data-state="track"] { visibility: visible; opacity: clamp(0, calc((var(--history-progress, 0) - .15) * 1.5), 1); transform: translateX(calc(var(--history-side) * (1 - var(--history-ease)) * 32px)) scale(calc(.7 + .3 * var(--history-ease))); transition: opacity 80ms linear, transform 80ms linear; }
+.history-edge[data-state="go"] { visibility: visible; opacity: 1; color: var(--accent); transform: scale(1.15); transition: color 80ms ease, transform 160ms cubic-bezier(.3, 1.6, .5, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .history-edge, .history-edge[data-state] { transform: none; transition-property: opacity, visibility; }
+}
 .panel-switcher-cycle { display: inline-flex; align-items: center; flex: none; color: var(--faint); }
 .palette.panel-switcher .palette-list { padding: 6px; margin: 0; }
 .palette.panel-switcher .palette-group { padding: 4px 8px 6px; font-weight: 500; }

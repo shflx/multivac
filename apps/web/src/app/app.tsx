@@ -176,7 +176,7 @@ export function App() {
   // 窄屏只保留 Multivac 首页：工作区与管理改为“请在桌面使用”的提示，外壳快捷键不响应。
   // 提示只替换呈现，工作区、管理页与侧栏仍保持挂载（隐藏），回到宽屏时现场原样。
   const narrow = useNarrowViewport();
-  const hint = useHistoryInput(!narrow, MOD_KEY === '⌘', step => !!history.target(step), moveHistory);
+  const historyEdge = useHistoryInput(!narrow, MOD_KEY === '⌘', step => !!history.target(step), moveHistory);
   const sidebarMustFloat = useMediaQuery(SIDEBAR_FORCE_OVERLAY_QUERY);
   const shellRef = useRef<HTMLDivElement>(null);
   useMobileKeyboard(shellRef, narrow);
@@ -738,7 +738,7 @@ export function App() {
         })}
       >
         <div ref={shellRef} className={`app-shell ${showManagement ? 'management-mode' : 'work-mode'}${showManagement && !managementNavVisible ? ' management-nav-collapsed' : ''}${narrow ? ' narrow' : ''}`}>
-          {hint && <span aria-hidden="true" className={`history-edge ${hint < 0 ? 'back' : 'forward'}`}>{hint < 0 ? '‹' : '›'}</span>}
+          <span ref={historyEdge} aria-hidden="true" className="history-edge" />
           {/* 顶栏：桌面端保留 Logo、每日一句与操作；窄屏隐藏全局顶栏，直接呈现内容。 */}
           {!narrow && (
             <header className="shell-header">

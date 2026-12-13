@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Direction } from './navigation-history.js';
 import type { ShortcutKeyInput } from './shell-shortcuts.js';
 
@@ -21,6 +21,8 @@ const DECAYED_RATIO = 0.6;
 /** 衰减后幅度回升到最低点的 1.5 倍且至少高出 8px，判定为新一次滑动。 */
 const RISE_RATIO = 1.5;
 const RISE_MIN = 8;
+/** 触发后提示保持确认态的时长（ms），之后收起。 */
+const GO_HOLD = 200;
 
 /** settle 表示事件仍属已触发手势的惯性：吞掉但不提示、不导航。 */
 export type GestureStage = 'ignore' | 'hint' | 'go' | 'settle';
@@ -39,6 +41,11 @@ export class HorizontalGesture {
   private settling = 0;
   private peak = 0;
   private floor = 0;
+
+  /** 跟手进度 0..1，供提示连续变化；让行或消退期间为 0。 */
+  get progress() {
+    return this.blocked || this.settling ? 0 : Math.min(Math.abs(this.distance) / TRIGGER_DISTANCE, 1);
+  }
 
   /** reserved 只在开启新一串 tracking 时调用，让较重的保留区检查不必逐事件执行。 */
   feed(time: number, x: number, y: number, reserved: () => boolean): GestureStage {
@@ -95,14 +102,36 @@ function scrollOwnsGesture(target: EventTarget | null) {
   return false;
 }
 
+type EdgeState = 'idle' | 'track' | 'go';
+
+/** 返回边缘提示元素的 ref；提示状态经 rAF 直接写入 DOM，滚动事件不触发 React 渲染。 */
 export function useHistoryInput(enabled: boolean, mac: boolean, available: (step: Direction) => boolean, move: (step: Direction) => void) {
-  const [hint, setHint] = useState<Direction | null>(null);
+  const edge = useRef<HTMLSpanElement>(null);
   const actions = useRef({ available, move });
   actions.current = { available, move };
   useEffect(() => {
     if (!enabled) return;
     const gesture = new HorizontalGesture();
-    let timer: number;
+    let timer = 0;
+    let frame = 0;
+    const next: { state: EdgeState; step: Direction; progress: number } = { state: 'idle', step: -1, progress: 0 };
+    // 每帧最多写一次 data-state / data-direction / --history-progress，动画交给 CSS。
+    function paint() {
+      frame = 0;
+      const node = edge.current;
+      if (!node) return;
+      node.dataset.state = next.state;
+      node.dataset.direction = next.step < 0 ? 'back' : 'forward';
+      node.style.setProperty('--history-progress', next.progress.toFixed(3));
+    }
+    function show(state: EdgeState, step = next.step, progress = 0) {
+      if (state === 'idle' && next.state === 'idle') return;
+      clearTimeout(timer);
+      // 跟手中静默即视为取消，确认态短暂停留后收起。
+      if (state !== 'idle') timer = window.setTimeout(() => show('idle'), state === 'go' ? GO_HOLD : TRACK_IDLE);
+      Object.assign(next, { state, step, progress });
+      frame ||= requestAnimationFrame(paint);
+    }
     const modal = () => [...document.querySelectorAll('[aria-modal="true"], [role="dialog"], [role="menu"]')].some(node => node.checkVisibility());
     function key(event: KeyboardEvent) {
       const step = historyKey(event, mac);
@@ -123,10 +152,14 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
         || modal() || !actions.current.available(step) || scrollOwnsGesture(event.target));
       if (stage !== 'ignore') event.preventDefault();
       if (stage === 'settle') return;
-      clearTimeout(timer);
-      setHint(stage === 'hint' ? step : null);
-      if (stage === 'hint') timer = window.setTimeout(() => setHint(null), 240);
-      if (stage === 'go') actions.current.move(step);
+      if (stage === 'go') {
+        show('go', step, 1);
+        actions.current.move(step);
+        return;
+      }
+      const progress = gesture.progress;
+      if (progress) show('track', step, progress);
+      else show('idle');
     }
     window.addEventListener('keydown', key, true);
     window.addEventListener('mousedown', side, true);
@@ -135,6 +168,8 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
     if (mac) window.addEventListener('wheel', wheel, { passive: false });
     return () => {
       clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      edge.current?.removeAttribute('data-state');
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('mousedown', side, true);
       window.removeEventListener('mouseup', side, true);
@@ -142,5 +177,5 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
       window.removeEventListener('wheel', wheel);
     };
   }, [enabled, mac]);
-  return hint;
+  return edge;
 }
