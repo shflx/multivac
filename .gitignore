@@ -7,6 +7,9 @@ dist/
 models.json
 .multivac/
 
+# Local working artifacts
+/.local/
+
 # Local research and notes
 /.my-docs/
 
