@@ -1,12 +1,6 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail } from './test-state.js';
 
-/** 任务会话仍在轨迹内展示委派行。 */
-async function expandTraces(scope: Locator) {
-  const closed = scope.locator('details.run-trace:not([open]) > summary');
-  while (await closed.count()) await closed.first().click();
-}
-
 const edges = (locator: Locator) => locator.evaluate(el => {
   const { left, right, width } = el.getBoundingClientRect();
   return { left, right, width };
@@ -184,9 +178,13 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
   await expect(inspector.locator('.subagent-open')).toHaveCount(2);
   await inspector.getByRole('button', { name: `打开任务会话：${task.title}`, exact: true }).click();
   const timeline = page.getByRole('region', { name: '任务会话视图' });
-  await expect(timeline.locator('.run-trace-tool.linked')).toHaveCount(2);
-  await expandTraces(timeline);
-  await timeline.locator('.run-trace-tool.linked').first().click();
+  const cards = timeline.locator('.delegation-batch .delegation');
+  await expect(cards).toHaveCount(2);
+  await expect(timeline.locator('.run-trace-tool.linked, .collaboration-bar')).toHaveCount(0);
+  await expect(timeline.locator('.run-trace ~ .delegation-batch ~ .chat-row.assistant').first()).toBeVisible();
+  const body = await edges(timeline.locator('.chat-row.assistant .chat-content').first());
+  expect(Math.abs((await edges(cards.first())).left - body.left)).toBeLessThanOrEqual(1);
+  await cards.first().click();
   const view = page.getByRole('dialog', { name: '子智能体会话' });
   await expect(view).toContainText('的委派'); await expect(view).toContainText('子智能体会话只读');
   const childClose = view.getByRole('button', { name: '关闭子智能体会话' });
@@ -258,4 +256,141 @@ test('真实重启中断执行子级并回收进程，原委派不重放，过�
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/subagents?parentSessionId=${sessionId}`)).json()).items[0].stopConfirmed, { timeout: 15000 }).toBe(true);
   const process = await (await request.get(`${fakeApiRoot}/api/subagents/${child.id}/process`)).json();
   expect(process.available).toBe(true); expect(process.items.some((item: any) => item.role === 'tool' && item.phase === 'input')).toBe(true);
+});
+
+test('任务会话中途进入与刷新恢复当前运行，现场随栏宽切换，确认停止后保留历史', async ({ page, request }) => {
+  await resetE2eState(request);
+  const { agent } = await (await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: crypto.randomUUID(), name: '现场检查', description: '适合独立检查', delegable: true, instructions: '' } })).json();
+  const goal = '内部工具：delegate_to_subagent ' + JSON.stringify({ agentId: agent.agentId, mode: 'read', goal: '检查现场', reason: '独立检查', context: '仅当前资料', deliverable: '简短结论' });
+  const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '现场验证', goal } })).json();
+  const barrier = `${fakeApiRoot}/api/__e2e/assistant/prompt-completion`;
+  expect((await request.post(`${barrier}/arm`)).ok()).toBe(true);
+  const timeline = page.getByRole('region', { name: '任务会话视图' });
+  const bar = timeline.locator('.collaboration-bar');
+  const panel = timeline.getByRole('complementary', { name: '协作现场' });
+  try {
+    expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: task.revision, action: 'start' } })).ok()).toBe(true);
+    await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/subagents?taskId=${task.taskId}`)).json()).items[0]?.status).toBe('running');
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
+    await openPanel(page, 'management');
+    await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+    await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
+    await page.getByRole('button', { name: `打开任务会话：${task.title}`, exact: true }).click();
+    await expect(bar).toContainText('主智能体执行中');
+    await page.reload();
+    await expect(bar).toContainText('1 个智能体工作中');
+    await expect(timeline.locator('.delegation')).toHaveCount(1);
+    await bar.getByRole('button').click();
+    await expect(panel.locator('.lane')).toHaveCount(1);
+    const root = timeline.locator('.conversation-body');
+    for (const width of [1080, 580]) {
+      await root.evaluate((element, px) => { element.parentElement!.style.flex = `0 0 ${px}px`; }, width);
+      const box = (await root.boundingBox())!;
+      const scene = (await panel.boundingBox())!;
+      expect(scene.x + scene.width).toBeCloseTo(box.x + box.width, 0);
+      expect(scene.y + scene.height).toBeCloseTo(box.y + box.height, 0);
+      if (width > 680) expect(scene.x).toBeGreaterThan(box.x);
+      else { expect(scene.y).toBeGreaterThan(box.y); expect(scene.width).toBeCloseTo(box.width, 0); }
+      expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      const dock = timeline.locator('.task-readonly');
+      expect(await edges(bar)).toEqual(await edges(dock));
+      const barBox = (await bar.boundingBox())!;
+      expect(barBox.y + barBox.height).toBeLessThanOrEqual((await dock.boundingBox())!.y + 1);
+    }
+  } finally {
+    await request.post(`${barrier}/release`);
+  }
+  await expect(panel).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+  await expect(timeline.locator('.delegation.completed')).toHaveCount(1);
+});
+
+test('任务会话暂停恢复后两轮委派分组保留，重连与重开现场只显示新运行', async ({ page, request }, testInfo) => {
+  await resetE2eState(request);
+  const { agent } = await (await request.post(`${fakeApiRoot}/api/agents`, { data: {
+    commandId: crypto.randomUUID(), name: '分轮核对', description: '独立检查', delegable: true, instructions: '',
+  } })).json();
+  const goal = '内部工具：delegate_to_subagent ' + JSON.stringify({ agentId: agent.agentId, mode: 'read', goal: '每轮检查', reason: '核对', context: '当前资料', deliverable: '结论' });
+  const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '跨轮验证', goal } })).json();
+  const url = `${fakeApiRoot}/api/tasks/${task.taskId}`;
+  const detail = async () => (await request.get(url)).json();
+  const children = async () => (await (await request.get(`${fakeApiRoot}/api/subagents?taskId=${task.taskId}`)).json()).items;
+  const control = async (action: 'start' | 'pause' | 'resume') => {
+    const { revision } = (await detail()).task;
+    const response = await request.post(`${url}/control`, { data: { commandId: crypto.randomUUID(), revision, action } });
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+  const barrier = `${fakeApiRoot}/api/__e2e/assistant/prompt-completion`;
+  const timeline = page.getByRole('region', { name: '任务会话视图' });
+  const bar = timeline.locator('.collaboration-bar');
+  const panel = timeline.getByRole('complementary', { name: '协作现场' });
+  const groups = timeline.locator('.delegation-batch');
+  const open = async () => {
+    await page.keyboard.press('ControlOrMeta+K');
+    const palette = page.getByRole('dialog', { name: '快速跳转' });
+    await palette.getByRole('combobox').fill(task.title);
+    await expect(palette.locator('.palette-title')).toHaveText(task.title);
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: `打开任务会话：${task.title}`, exact: true }).click();
+    await expect(bar).toContainText('1 个智能体工作中');
+  };
+  expect((await request.post(`${barrier}/arm`)).ok()).toBe(true);
+  try {
+    await control('start');
+    await expect.poll(async () => (await children())[0]?.status).toBe('running');
+    const [first] = await children();
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
+    await open();
+    await expect(groups).toHaveCount(1);
+    const pause = control('pause');
+    await expect.poll(async () => (await detail()).runs[0].stopIntent).toBe('pause');
+    await request.post(`${barrier}/release`);
+    await pause;
+    await expect.poll(async () => (await detail()).task.status).toBe('paused');
+    await expect(bar).toHaveCount(0);
+    await expect(groups).toHaveCount(1);
+
+    expect((await request.post(`${barrier}/arm`)).ok()).toBe(true);
+    // 仅让浏览器断网，独立 API 客户端在断线期间恢复任务，不能靠页面重载获取新运行。
+    await page.context().setOffline(true);
+    try {
+      const disconnected = await request.post(`${fakeApiRoot}/api/__e2e/events/disconnect`);
+      expect((await disconnected.json()).disconnected).toBeGreaterThan(0);
+      await control('resume');
+      await expect.poll(async () => (await children()).length).toBe(2);
+      await expect(bar).toHaveCount(0);
+    } finally {
+      await Promise.all([
+        page.waitForResponse(res => new URL(res.url()).pathname === '/api/events' && res.ok(), { timeout: 5000 }),
+        page.context().setOffline(false),
+      ]);
+    }
+    const [second] = await children();
+    expect(second.parentSessionId).toBe(first.parentSessionId);
+    expect(second.taskRunId).not.toBe(first.taskRunId);
+    expect(second.taskRunId).toBe((await detail()).task.currentRunId);
+    await expect(groups).toHaveCount(2);
+    await expect(groups.first().locator('.delegation.failed')).toHaveCount(1);
+    await expect(groups.last().locator('.delegation.running')).toHaveCount(1);
+    await expect(bar).toContainText('1 个智能体工作中');
+    await timeline.getByRole('button', { name: '返回工作区', exact: true }).click();
+    await expect(timeline).toHaveCount(0);
+    await open();
+    await bar.getByRole('button').click();
+    await expect(panel.locator('.lane')).toHaveCount(1);
+    await expect(panel.locator('.lane .track .seg.running')).toHaveCount(1);
+    await expect(groups).toHaveCount(2);
+    for (const child of [first, second]) {
+      await expect(timeline.locator(`[data-tool-call-id="${child.parentToolCallId}"]`)).toHaveCount(0);
+    }
+    await page.screenshot({ path: testInfo.outputPath('task-resumed.png') });
+  } finally {
+    await request.post(`${barrier}/release`);
+  }
+  await expect(bar).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
+  await expect(groups).toHaveCount(2);
+  await expect(groups.last().locator('.delegation.completed')).toHaveCount(1);
 });
