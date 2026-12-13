@@ -6,7 +6,7 @@ import {
   DEFAULT_TASK_BUDGET,
   type CreateTask, type UpdateTask, type CreateTaskGroup,
   type TaskRelations, type DeleteTask, type Task, type TaskDetail, type TaskGroup, type TaskList, type TaskQuery, type TaskReceipt,
-  type TaskBudget,
+  type TaskBudget, type TaskRun,
   type WorkbenchChangeOrigin,
 } from '@multivac/contracts';
 import { checkSchema as Check } from '../modules/validation.js';
@@ -101,9 +101,11 @@ export class TaskService {
   detail(taskId: string, before?: number): TaskDetail {
     if (before !== undefined && (!Number.isSafeInteger(before) || before < 1)) invalid('进展游标无效。');
     const task = this.get(taskId);
+    const cancellation = this.forceCancelPlan(task);
     const events = this.options.facts.tasks.events(taskId, before);
     const children = this.list({ parentTaskId: taskId, limit: 100 });
     return {
+      ...(cancellation ? { forceCancelScope: cancellation.scope } : {}),
       task, events: events.slice(0, 100), children: children.tasks.map((child) => child.taskId),
       totalChildren: children.total,
       nextEventBefore: events.length > 100 ? events[99]!.eventId : null,
@@ -115,6 +117,48 @@ export class TaskService {
         .filter(run => run.inputSnapshot).slice(0, 100).map(run => ({ runId: run.runId, sessionId: run.sessionId, createdAt: run.createdAt,
           inputSnapshot: { ...run.inputSnapshot!, attachments: run.inputSnapshot!.attachments.filter(item => run.taskId === taskId || item.taskId === taskId) } })),
     };
+  }
+
+  forceCancelPlan(task: Task) {
+    if (!task.currentRunId || task.status === 'done' || task.status === 'cancelled') return null;
+    const run = this.options.facts.runs.get(task.currentRunId);
+    if (!run || run.taskId !== task.taskId || run.stopConfirmed || run.cascadeCancelAt || (task.status !== 'recovery' && run.stopIntent !== 'cancel') || this.executionOwner(task.taskId)) return null;
+    const children = this.descendants(task.taskId).filter(child => child.status !== 'done' && child.status !== 'cancelled');
+    const ids = children.map(child => child.taskId).sort();
+    const digest = createHash('sha256').update(fingerprint(ids)).digest('hex');
+    return { children, scope: { count: ids.length, digest } };
+  }
+
+  /** 停止核对仍可读取软删除的历史，不向用户或工具开放已删除任务。 */
+  executionRecord(taskId: string): Task {
+    const task = this.options.facts.tasks.get(taskId);
+    if (!task) throw new TaskServiceError('NOT_FOUND', '运行所属任务不存在。');
+    return task;
+  }
+
+  /** 强制取消后只允许更新原运行，不让迟到事件改写任务或复活软删除记录。 */
+  transitionRun(run: TaskRun, kind: string, summary: string, change: TaskChange): void {
+    const task = this.executionRecord(run.taskId);
+    if (task.forceCancellation?.runId === run.runId) {
+      this.facts(facts => { change(task, facts, []); });
+      return;
+    }
+    const command = { commandId: `run-event:${randomUUID()}`, key: fingerprint({ runId: run.runId, kind }), kind, summary };
+    this.transition(run.taskId, command, (current, facts, related) => {
+      const next = change(current, facts, related);
+      // 独立执行的后代若也有固定处理范围，共用该运行的子项随停止结果一起结算。
+      if (run.cascadeCancelAt && next.status === 'cancelled') {
+        for (const snapshot of run.treeTasks ?? []) {
+          const child = facts.tasks.get(snapshot.taskId);
+          if (!child || child.deletedAt || child.currentRunId !== run.runId || ['done', 'cancelled'].includes(child.status)) continue;
+          related.push(this.saveDecisionChild(facts, child, {
+            status: 'cancelled', pauseSource: null, humanResumeIntent: null, reason: next.reason, nextStep: next.nextStep,
+            ...(next.forceCancellation ? { forceCancellation: next.forceCancellation } : {}),
+          }, command.commandId, 'cascade-cancel'));
+        }
+      }
+      return next;
+    });
   }
 
   relations(taskId: string, ancestorOffset = 0): TaskRelations {
@@ -335,7 +379,7 @@ export class TaskService {
     }, origin);
   }
 
-  /** 从待办移除已停止的任务，保留运行、会话、成果与命令历史的稳定引用。 */
+  /** 从待办移除任务，保留运行、会话、成果与命令历史的稳定引用。 */
   remove(taskId: string, input: DeleteTask, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): TaskReceipt {
     if (!Check(DeleteTaskSchema, input)) invalid('删除任务参数无效。');
     return this.transition(taskId, {
@@ -343,12 +387,14 @@ export class TaskService {
       key: fingerprint({ kind: 'delete', taskId, ...input }), kind: 'deleted',
       summary: '已从待办删除任务，会话与成果保留。',
     }, (task) => {
-      if (this.executionOwner(taskId)) invalid('由父任务会话统一执行，不能删除。');
+      const exempt = task.status === 'cancelled' ? task.forceCancellation?.runId : undefined;
+      if (!exempt && this.executionOwner(taskId)) invalid('由父任务会话统一执行，不能删除。');
       if (!['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status)) invalid('请先取消任务并等待执行停止，再删除。');
       const runs = this.options.facts.runs.list(taskId);
-      if (this.options.facts.runs.active().some((run) => run.taskId === taskId) || runs.some((run) => !run.stopConfirmed || run.pendingToolIds.length || run.nativePendingIds?.length)) {
+      if (this.options.facts.runs.active().some(run => run.taskId === taskId && run.runId !== exempt) || runs.some(run => run.runId !== exempt && (!run.stopConfirmed || run.pendingToolIds.length || run.nativePendingIds?.length))) {
         throw new TaskServiceError('TASK_CONFLICT', '执行停止尚未确认，请等待停止确认后再删除。');
       }
+      if (exempt && this.pendingExternalOperation(taskId)) invalid('请先完成外发操作对账，再删除任务。');
       if (this.pendingRequest(taskId)) invalid('请先取消任务，使待处理请求失效后再删除。');
       if (this.options.facts.tasks.list({ parentTaskId: taskId, limit: 1 }).total || this.options.facts.tasks.list({ dependencyId: taskId, limit: 1 }).total) {
         invalid('此任务仍有子任务或被其他任务依赖，请先解除关联。');
@@ -441,11 +487,11 @@ export class TaskService {
     return { commandId: command.commandId, task };
   }
 
-  /** 整体验收与子任务状态写入同一事务，提交后再发布子任务事件。 */
-  saveReviewChild(facts: TaskFacts, previous: Task, change: Partial<Task>, decisionId: string): Task {
+  /** 父任务决策与子任务状态写入同一事务，提交后再发布子任务事件。 */
+  saveDecisionChild(facts: TaskFacts, previous: Task, change: Partial<Task>, decisionId: string, kind: 'group-review' | 'cascade-cancel'): Task {
     const task = { ...previous, ...change, revision: previous.revision + 1, updatedAt: this.now() };
     facts.tasks.save(task, previous.revision);
-    this.record(`group-review:${createHash('sha256').update(fingerprint([decisionId, task.taskId])).digest('hex')}`, decisionId, task, 'group-review', task.reason);
+    this.record(`${kind}:${createHash('sha256').update(fingerprint([decisionId, task.taskId])).digest('hex')}`, decisionId, task, kind, task.reason);
     return task;
   }
 

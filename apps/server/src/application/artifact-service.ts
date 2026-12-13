@@ -25,7 +25,7 @@ export class ArtifactService {
 
   /** 任务事实提交后：子任务被退回时父任务回到修改，任务进入等待或审核时复核成果。 */
   afterTaskCommit(task: Task): void {
-    if (this.disposed) return;
+    if (this.disposed || task.deletedAt) return;
     if (task.status === 'cancelled' && !task.parentTaskId && !task.humanOnly) {
       // 保留固定成果，但解除已经没有整体验收入口的子项。
       for (const child of this.tasks.descendants(task.taskId)) {

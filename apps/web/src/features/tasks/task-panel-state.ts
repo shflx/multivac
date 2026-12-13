@@ -11,6 +11,7 @@ export function taskColumn(task: Task, requests: readonly HumanRequest[] = []): 
   return taskViewStatus(task, requests);
 }
 export function taskLabel(task: Task, requests: readonly HumanRequest[] = []): string {
+  if (task.status === 'cancelled') return task.forceCancellation ? '已取消 · 停止未核实' : '已取消';
   if (task.status === 'failed') return '执行失败';
   if (task.status === 'recovery') return '恢复待确认';
   if (task.status === 'queued') return '排队中';

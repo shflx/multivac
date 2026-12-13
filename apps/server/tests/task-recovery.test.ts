@@ -211,10 +211,20 @@ for (const canResume of [false, true]) test(`真实应用重启补齐 Inbox 恢�
       const at = new Date().toISOString();
       const run: TaskRun = { runId: 'restart-run', taskId: task.taskId, sessionId: 'restart-session', commandId: 'old-command',
         status: 'running', stopIntent: null, stopConfirmed: false, ownerId: 'old-service', ownerPid: 99999999,
-        hasStarted: true, nativeLeaseFenced: true, nativePendingIds: canResume ? [] : ['unconfirmed-tool'], pendingToolIds: [], toolFailures: 0,
+        hasStarted: true, nativeLeaseFenced: true, nativePendingIds: canResume ? ['subagent:interrupted', 'subagent:released'] : ['unconfirmed-tool'], pendingToolIds: [], toolFailures: 0,
         directory: { kind: 'task-isolated', path: join(root, 'work', 'old-task') }, baseline: null,
         projectId: null, goal: task.goal, scope: '', runtimeSessionId: 'old-pi', runtimeEntryId: 'old-checkpoint',
         reason: '旧服务执行中', createdAt: at, updatedAt: at };
+      if (canResume) for (const id of ['interrupted', 'released']) {
+        store.subagents.save({ context: '', fingerprint: id, workingDirectory: run.directory!, execution: null, runtimeConfig: null,
+          markers: { 'event:old-tool': true }, run: {
+            id, sessionId: `session-${id}`, parentSessionId: run.sessionId, parentCommandId: run.commandId, parentToolCallId: id,
+            taskId: task.taskId, taskRunId: run.runId, agent: store.agents.list()[0]!, executor: null, mode: 'execute',
+            goal: '核对', deliverable: '报告', reason: '', writeScope: [], status: 'interrupted', summary: '', summaryTruncated: false,
+            outputBytes: 0, elapsedMs: 0, toolCalls: 1, totalTokens: null, currentStep: null, changedFiles: [], commitHashes: [],
+            maxMillis: 1000, maxOutputBytes: 1024, stopConfirmed: id === 'released', createdAt: at, startedAt: at, endedAt: at,
+          } });
+      }
       store.taskRuns.save(run);
       tasks.transition(task.taskId, { commandId: 'seed-old-run', key: task.taskId, kind: 'fixture', summary: '模拟进程重启前的持久化事实' },
         current => ({ ...current, status: 'running', currentRunId: run.runId, sessionId: run.sessionId }));
@@ -244,7 +254,132 @@ for (const canResume of [false, true]) test(`真实应用重启补齐 Inbox 恢�
       assert.equal(app.tasks.get(task.taskId).status, 'recovery');
       assert.equal(app.humanRequests.pending(task.taskId), false);
       assert.equal(app.humanRequests.list(task.taskId).length, 1);
+      await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
+      const address = app.server.address();
+      assert.ok(address && typeof address !== 'string');
+      const url = `http://127.0.0.1:${address.port}/api/tasks/${task.taskId}`;
+      const detail = await (await fetch(url)).json();
+      const send = (revision: number) => fetch(`${url}/force-cancel`, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: 'force-recovery', revision, scope: detail.forceCancelScope }) });
+      assert.equal((await send(detail.task.revision - 1)).status, 409);
+      const response = await send(detail.task.revision);
+      assert.equal(response.status, 200);
+      const cancelled = (await response.json()).task;
+      assert.equal(cancelled.status, 'cancelled');
+      app.server.close();
+      await app.close();
+      app = createMultivacApplication(environment, { coordinatorAdapter: new FakeCoordinatorAdapter() });
+      await app.ready;
+      assert.deepEqual(app.tasks.get(task.taskId), cancelled);
+      assert.equal(app.tasks.detail(task.taskId).runs![0]!.stopConfirmed, false);
+      app.tasks.remove(task.taskId, { commandId: 'delete-recovery', revision: cancelled.revision });
+      await app.close();
+      app = createMultivacApplication(environment, { coordinatorAdapter: new FakeCoordinatorAdapter() });
+      await app.ready;
+      assert.throws(() => app.tasks.get(task.taskId), /已删除/);
       assert.equal(app.humanRequests.get(request.requestId).decision, 'stop');
     }
   } finally { await app.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+for (const late of [false, true]) test(`旧运行补齐停止证明后结算已保存的取消与未结束工具：${late ? '迟到凭据' : '启动时'}`, async () => {
+  const f = fixture();
+  try {
+    const { task, run } = f.seed('saved-cancel');
+    f.store.taskRuns.save({ ...run, stopIntent: 'cancel', pendingToolIds: ['ordinary'] });
+    f.setProcessesStopped(!late);
+    f.recover();
+    if (late) {
+      assert.equal(f.tasks.get(task.taskId).status, 'recovery');
+      f.setProcessesStopped(true);
+      f.reconcile();
+    }
+    const stopped = f.store.taskRuns.get(run.runId)!;
+    assert.equal(stopped.status, 'cancelled');
+    assert.equal(stopped.stopConfirmed, true);
+    assert.deepEqual(stopped.pendingToolIds, []);
+    assert.equal(stopped.toolFailures, 1);
+    const cancelled = f.tasks.get(task.taskId);
+    assert.equal(cancelled.status, 'cancelled');
+    f.tasks.remove(task.taskId, { commandId: 'remove', revision: cancelled.revision });
+  } finally { await f.close(); }
+});
+
+test('子运行跨实例补证仅清除对应父运行的标记', async () => {
+  const f = fixture();
+  try {
+    const { task, run } = f.seed('child-proof', 'recovery', false, ['subagent:child']);
+    f.store.taskRuns.save({ ...run, stopIntent: 'cancel' });
+    f.recover();
+    const child = { id: 'child', taskId: task.taskId, taskRunId: run.runId, parentSessionId: run.sessionId, parentCommandId: run.commandId, stopConfirmed: true };
+    f.execution.reconcileSubagentLease({ ...child, stopConfirmed: false });
+    f.execution.reconcileSubagentLease({ ...child, parentCommandId: 'other' });
+    f.reconcile();
+    assert.deepEqual(f.store.taskRuns.get(run.runId)?.nativePendingIds, ['subagent:child']);
+    f.execution.reconcileSubagentLease(child);
+    f.reconcile();
+    assert.equal(f.tasks.get(task.taskId).status, 'cancelled');
+    assert.equal(f.store.taskRuns.get(run.runId)?.stopConfirmed, true);
+  } finally { await f.close(); }
+});
+
+test('停止未核实：强制取消幂等、保留审计与租约，外发对账后才允许软删除', async () => {
+  const f = fixture();
+  try {
+    const { task, run } = f.seed('force', 'running', false, ['subagent:child']);
+    f.store.taskRuns.save({ ...run, pendingToolIds: ['ordinary'] });
+    f.recover();
+    const requests = f.startRequests();
+    const detail = f.tasks.detail(task.taskId);
+    const input = { commandId: 'force', revision: detail.task.revision, scope: detail.forceCancelScope! };
+    const publish = { id: 'publish', sessionId: run.sessionId, taskId: task.taskId, revision: 1, status: 'unknown' as const,
+      repository: '/repo', remote: 'origin', target: 'origin/main', ref: 'main', commit: 'abc', summary: '发布', account: '', createdAt: run.createdAt, updatedAt: run.createdAt, result: '' };
+    f.tasks.facts(facts => facts.externalOperations.saveOperation(publish));
+    await assert.rejects(f.execution.forceCancel(task.taskId, { ...input, revision: 1 }), { code: 'TASK_CONFLICT' });
+    const [first, replay] = await Promise.all([f.execution.forceCancel(task.taskId, input), f.execution.forceCancel(task.taskId, input)]);
+    assert.deepEqual(replay, first);
+    const cancelled = first.task;
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal(requests.list(task.taskId)[0]?.status, 'invalidated');
+    assert.ok(Date.parse(cancelled.forceCancellation!.at));
+    assert.deepEqual(cancelled.forceCancellation, { at: cancelled.forceCancellation!.at, runId: run.runId, nativePendingIds: ['subagent:child'], pendingToolIds: ['ordinary'], requiredProcessIds: [] });
+    assert.equal(f.store.taskRuns.get(run.runId)?.stopConfirmed, false);
+    await assert.rejects(f.execution.control(task.taskId, { commandId: 'resume', action: 'resume', revision: cancelled.revision }));
+    const remove = { commandId: 'delete', revision: cancelled.revision };
+    assert.throws(() => f.tasks.remove(task.taskId, remove), /外发操作对账/);
+    assert.deepEqual(f.tasks.facts(facts => facts.externalOperations.operation(publish.id)), publish);
+    f.tasks.facts(facts => facts.externalOperations.saveOperation({ ...publish, status: 'succeeded', revision: 2 }));
+    f.tasks.remove(task.taskId, remove);
+    const conflict = { ...run, runId: 'other', sessionId: 'other' };
+    assert.throws(() => f.store.taskRuns.save(conflict), /task_run_directory_lease/);
+    assert.throws(() => f.store.taskRuns.save({ ...conflict, sessionId: run.sessionId, directory: null }), /UNIQUE/);
+    f.execution.reconcileSubagentLease({ id: 'child', taskId: task.taskId, taskRunId: run.runId, parentSessionId: run.sessionId, parentCommandId: run.commandId, stopConfirmed: true });
+    f.reconcile();
+    assert.equal(f.store.taskRuns.get(run.runId)?.stopConfirmed, true);
+    assert.throws(() => f.tasks.get(task.taskId), /已删除/);
+    assert.deepEqual(f.tasks.executionRecord(task.taskId).forceCancellation, cancelled.forceCancellation);
+  } finally { await f.close(); }
+});
+
+test('仅恢复或已保存取消意图且未证实停止时可强制取消；按确认范围级联后代', async () => {
+  const f = fixture();
+  try {
+    const { task, run } = f.seed('parent');
+    assert.equal(f.tasks.detail(task.taskId).forceCancelScope, undefined);
+    await assert.rejects(f.execution.forceCancel(task.taskId, { commandId: 'bad', revision: task.revision, scope: { count: 0, digest: '0'.repeat(64) } }), /只有恢复/);
+    f.store.taskRuns.save({ ...run, stopIntent: 'cancel' });
+    const initial = f.tasks.detail(task.taskId).forceCancelScope!;
+    const child = f.tasks.create({ commandId: 'child', title: '子任务', goal: '子任务', parentTaskId: task.taskId }).task;
+    const grandchild = f.tasks.create({ commandId: 'grandchild', title: '后代', goal: '后代', parentTaskId: child.taskId }).task;
+    f.tasks.transition(child.taskId, { commandId: 'shared', key: 'shared', kind: 'fixture', summary: '共享执行' }, current => ({ ...current, currentRunId: run.runId, executionTaskId: task.taskId, status: 'waiting' }));
+    const input = { commandId: 'force', revision: task.revision, scope: initial };
+    await assert.rejects(f.execution.forceCancel(task.taskId, input), { code: 'TASK_CONFLICT' });
+    const scope = f.tasks.detail(task.taskId).forceCancelScope!;
+    assert.equal(scope.count, 2);
+    await f.execution.forceCancel(task.taskId, { ...input, scope });
+    assert.equal(f.tasks.get(child.taskId).status, 'cancelled');
+    assert.equal(f.tasks.get(child.taskId).forceCancellation?.runId, run.runId);
+    assert.equal(f.tasks.get(grandchild.taskId).status, 'cancelled');
+    assert.equal(f.tasks.get(grandchild.taskId).forceCancellation, undefined);
+  } finally { await f.close(); }
 });

@@ -72,12 +72,12 @@ export function applyTaskReviewItems(tasks: TaskService, facts: TaskFacts, items
       const version = facts.artifacts.get(item.versionId)!;
       facts.artifacts.save({ ...version, status: decision.accept ? 'accepted' : 'changes', feedback: decision.feedback });
     }
-    changed.push(tasks.saveReviewChild(facts, task, decision.accept ? {
+    changed.push(tasks.saveDecisionChild(facts, task, decision.accept ? {
       status: 'done', completedAt: new Date().toISOString(), pauseSource: null,
       reason: decision.automatic ? '子任务成果随顶层任务通过服务端自检。' : '子任务成果已随顶层任务验收。', nextStep: '查看成果。',
     } : {
       status: 'paused', pauseSource: 'user', feedback: decision.feedback, completedAt: null,
       reason: '顶层验收已退回本次子任务成果。', nextStep: '按修改意见重新提交成果。',
-    }, decision.id));
+    }, decision.id, 'group-review'));
   }
 }

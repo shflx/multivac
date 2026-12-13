@@ -1,8 +1,9 @@
 import { satisfiesTaskDependency } from '@multivac/contracts';
 import { randomUUID } from 'node:crypto';
 import { freemem } from 'node:os';
-import type { Task, TaskStatus } from '@multivac/contracts';
+import type { Task, TaskRun, TaskStatus } from '@multivac/contracts';
 import type { TaskRunRepository, TaskRuntimeRepository } from '../modules/tasks/task.js';
+import { settlePendingTools } from '../modules/tasks/task-control.js';
 import { TaskService } from './task-service.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
 import { TaskExecutionService } from './task-execution-service.js';
@@ -10,6 +11,9 @@ import { TaskExecutionService } from './task-execution-service.js';
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; }
   catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
+}
+export function previousOwnerStopped(run: TaskRun): boolean {
+  return run.ownerPid !== undefined && !alive(run.ownerPid) && run.nativeLeaseFenced === true;
 }
 const PRIORITY = { high: 0, medium: 1, low: 2 };
 
@@ -51,32 +55,49 @@ export class TaskScheduler {
   assertOwner(): void {
     if (this.disposed || this.runtime.owner()?.ownerId !== this.execution.ownerId) throw new TaskServiceError('TASK_CONFLICT', '任务调度租约已失效。');
   }
-  /** 监护退出凭据补齐后只解除旧租约，保留恢复状态，绝不自动重发执行。 */
   reconcileProcessExits(): void {
     if (this.disposed) return;
+    this.assertOwner();
     for (const run of this.runs.active()) {
-      if (run.ownerId === this.execution.ownerId || run.status !== 'recovery' || run.ownerPid === undefined || alive(run.ownerPid)
-        || run.nativeLeaseFenced !== true || run.nativePendingIds?.length || !this.execution.requiredProcessesStopped(run.runId)) continue;
-      this.tasks.transition(run.taskId, { commandId: `process-proof:${run.runId}`, key: run.runId, kind: 'recovery-proof', summary: '托管退出凭据已补齐，等待用户恢复决定。' }, (task, facts) => {
-        run.stopConfirmed = true; facts.runs.save(run);
-        return { ...task, reason: '旧执行与依赖进程均已确认停止，检查点保留，等待用户恢复决定。' };
-      });
+      if (run.ownerId !== this.execution.ownerId && run.status === 'recovery' && this.provenStopped(run)) this.reconcile(run, true);
     }
+  }
+  private provenStopped(run: TaskRun): boolean {
+    return previousOwnerStopped(run) && !run.nativePendingIds?.length && this.execution.requiredProcessesStopped(run.runId);
   }
   private recover(): void {
     for (const old of this.runs.active()) {
-      if (old.ownerId === this.execution.ownerId) continue;
-      this.tasks.transition(old.taskId, { commandId: `recovery:${randomUUID()}`, key: old.runId, kind: 'recovery', summary: '服务启动时核对上次执行记录。' }, (task, facts) => {
-        if (old.executionMode === 'workspace' && old.schedulerManaged && old.hasStarted === false && !old.stopIntent && task.status === 'queued') {
-          old.ownerId = this.execution.ownerId; old.ownerPid = process.pid; facts.runs.save(old); return task;
-        }
-        const parentStopped = old.ownerPid !== undefined && !alive(old.ownerPid);
-        old.stopConfirmed = this.execution.requiredProcessesStopped(old.runId) && parentStopped && old.nativeLeaseFenced === true && (old.nativePendingIds ?? []).length === 0;
-        old.status = 'recovery'; old.reason = old.stopConfirmed ? '旧服务已停止，检查点保留，等待用户恢复决定。' : '旧执行停止或副作用结果未确认，保留原租约。';
-        facts.runs.save(old);
-        return { ...task, status: 'recovery', pauseSource: 'environment', reason: old.reason, nextStep: '核对检查点、工具结果与恢复请求。' };
-      });
+      if (old.ownerId !== this.execution.ownerId) this.reconcile(old, this.provenStopped(old));
     }
+    // 旧版可能已写入停止证明，却没有消费取消意图；此时运行已不在 active 中。
+    const pending: TaskRun[] = [];
+    let offset: number | null = 0;
+    do {
+      const page = this.tasks.list({ status: 'recovery', limit: 100, offset });
+      for (const task of page.tasks) {
+        const run = task.currentRunId && this.runs.get(task.currentRunId);
+        if (run && run.taskId === task.taskId && run.stopConfirmed && run.stopIntent === 'cancel' && !run.nativePendingIds?.length) pending.push(run);
+      }
+      offset = page.nextOffset;
+    } while (offset !== null);
+    for (const run of pending) this.reconcile(run, true);
+  }
+  private reconcile(old: TaskRun, stopped: boolean): void {
+    const cancelled = stopped && old.stopIntent === 'cancel';
+    this.tasks.transitionRun(old, 'recovery', cancelled ? '停止已核实，已完成取消。' : '核对上次执行记录。', (task, facts) => {
+      if (old.executionMode === 'workspace' && old.schedulerManaged && old.hasStarted === false && !old.stopIntent && task.status === 'queued') {
+        old.ownerId = this.execution.ownerId; old.ownerPid = process.pid; facts.runs.save(old); return task;
+      }
+      old.stopConfirmed = stopped;
+      settlePendingTools(old);
+      old.status = cancelled ? 'cancelled' : 'recovery';
+      old.reason = cancelled ? '旧执行已确认停止，任务已取消。' : stopped ? '旧服务已停止，检查点保留，等待用户恢复决定。' : '旧执行停止或副作用结果未确认，保留原租约。';
+      facts.runs.save(old);
+      if (old.cascadeCancelAt && !stopped) return this.execution.unverifiedCancellation(task, old, old.cascadeCancelAt);
+      if (cancelled) return { ...task, status: 'cancelled', pauseSource: null, humanResumeIntent: null, reason: old.reason, nextStep: '查看已有记录和目录。' };
+      return { ...task, status: 'recovery', pauseSource: 'environment', reason: old.reason, nextStep: '核对检查点、工具结果与恢复请求。' };
+    });
+    if (cancelled) this.execution.releaseCancelledChildren(old.taskId);
   }
   /** 安排一次调度核对；未启动、正在停止或已释放时不调度。 */
   wake(): void {

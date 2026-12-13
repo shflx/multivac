@@ -1,7 +1,7 @@
 import type { RunsService } from '../../application/runs-service.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { checkSchema as Check } from '../../modules/validation.js';
-import { ConfirmHumanTaskSchema, CreateTaskSchema, UpdateTaskSchema, DeleteTaskSchema, CreateTaskGroupSchema, TaskQuerySchema, TaskControlSchema, type TaskQuery } from '@multivac/contracts';
+import { ForceCancelTaskSchema, ConfirmHumanTaskSchema, CreateTaskSchema, UpdateTaskSchema, DeleteTaskSchema, CreateTaskGroupSchema, TaskQuerySchema, TaskControlSchema, type TaskQuery } from '@multivac/contracts';
 import type { TaskExecutionService } from '../../application/task-execution-service.js';
 import type { HumanRequestService } from '../../application/human-request-service.js';
 import { AskTaskInputSchema } from '@multivac/contracts';
@@ -21,7 +21,7 @@ function json(response: ServerResponse, status: number, value: unknown): void {
 export function createTaskRequestHandler(service: TaskService, execution?: TaskExecutionService, requests?: HumanRequestService, runs?: RunsService) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
-    const match = /^\/api\/(tasks|task-groups|task-session|runs)(?:\/([A-Za-z0-9._:-]+))?(?:\/(control|requests|relations|confirm-completion))?$/.exec(url.pathname);
+    const match = /^\/api\/(tasks|task-groups|task-session|runs)(?:\/([A-Za-z0-9._:-]+))?(?:\/(control|force-cancel|requests|relations|confirm-completion))?$/.exec(url.pathname);
     if (!match) return false;
     try {
       if (match[1] === 'runs') {
@@ -74,6 +74,11 @@ export function createTaskRequestHandler(service: TaskService, execution?: TaskE
         if (group || !id || !execution || request.method !== 'POST') throw new TaskServiceError('NOT_FOUND', '接口不存在。');
         if (url.searchParams.size || !request.headers['content-type']?.toLowerCase().startsWith('application/json')) throw new TaskServiceError('INVALID_REQUEST', '任务控制必须使用 JSON，且不接受查询参数。');
         const input = await readJsonBody(request);
+        if (match[3] === 'force-cancel') {
+          if (!Check(ForceCancelTaskSchema, input)) throw new TaskServiceError('INVALID_REQUEST', '强制取消参数无效。');
+          json(response, 200, await execution.forceCancel(id, input, requestOrigin(request)));
+          return true;
+        }
         if (!Check(TaskControlSchema, input)) throw new TaskServiceError('INVALID_REQUEST', '控制参数无效。');
         json(response, 200, await execution.control(id, input, requestOrigin(request)));
         return true;

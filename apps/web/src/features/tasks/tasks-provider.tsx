@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { TaskListSchema, TaskReceiptSchema, TaskDetailSchema, TaskRelationsSchema, type TaskRelationSummary, type Task, type TaskDetail, type TaskList, type TaskControl, type CreateTask, type UpdateTask, type TaskQuery } from '@multivac/contracts';
+import { TaskListSchema, TaskReceiptSchema, TaskDetailSchema, TaskRelationsSchema, type TaskRelationSummary, type Task, type TaskDetail, type TaskList, type ForceCancelTask, type TaskControl, type CreateTask, type UpdateTask, type TaskQuery } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { AssistantApiError, fetchJson } from '../../data/assistant-api.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -268,6 +268,13 @@ export class TasksStore {
   };
   update = async (task: Task, patch: UpdateTask['patch'], commandId: string = newCommandId()) => {
     const result = await fetchJson(`/api/tasks/${encodeURIComponent(task.taskId)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId, revision: task.revision, patch }) }, TaskReceiptSchema); this.apply(result.task); this.reconcile(); return result.task;
+  };
+  forceCancel = async (taskId: string, input: ForceCancelTask) => {
+    const result = await fetchJson(`/api/tasks/${encodeURIComponent(taskId)}/force-cancel`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+    }, TaskReceiptSchema);
+    this.apply(result.task);
+    this.reconcile();
   };
   remove = async (task: Task, commandId = newCommandId()) => {
     const result = await fetchJson(`/api/tasks/${encodeURIComponent(task.taskId)}`, {

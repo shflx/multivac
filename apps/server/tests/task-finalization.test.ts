@@ -200,3 +200,22 @@ test('收尾故障落盘后重启只核对退出证据，保留原失败并且�
     assert.equal(sends, 0);
   } finally { scheduler.dispose(); execution.dispose(); store.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test('本实例强制取消后即使任务被软删除仍能继续收尾并补证', async () => {
+  let stopped = false;
+  const f = fixture({ stopRequiredProcesses: async () => stopped, requiredProcessIds: () => ['process'] });
+  try {
+    await f.start(); await f.execution.idle();
+    const { task, forceCancelScope } = f.tasks.detail(f.task.taskId);
+    const { task: cancelled } = await f.execution.forceCancel(task.taskId, { commandId: 'force', revision: task.revision, scope: forceCancelScope! });
+    assert.deepEqual(cancelled.forceCancellation?.requiredProcessIds, ['process']);
+    await f.execution.reconcileFinalizations();
+    assert.equal(f.current().status, 'cancelled');
+    assert.equal(f.run().stopConfirmed, false);
+    f.tasks.remove(task.taskId, { commandId: 'remove', revision: cancelled.revision });
+    stopped = true;
+    await f.execution.reconcileFinalizations();
+    assert.equal(f.store.taskRuns.get(task.currentRunId!)?.stopConfirmed, true);
+    assert.throws(() => f.current(), /已删除/);
+  } finally { f.close(); }
+});

@@ -246,6 +246,18 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
       if (store.snapshot().selected === taskId) setDetailError(failure instanceof Error ? failure.message : '进展未读取。');
     } finally { setProgressLoading((current) => current === taskId ? null : current); }
   }
+  async function forceCancel(task: Task) {
+    const scope = detail?.forceCancelScope;
+    if (!scope || busy) return;
+    const input = { commandId: newCommandId(), revision: task.revision, scope };
+    await confirm({
+      title: `强制取消「${task.title}」`, tone: 'danger', icon: CircleAlert,
+      description: '任务将变为已取消，不能恢复。旧执行可能仍在运行，停止未核实前保留目录与会话占用，后台继续核对。',
+      details: [`将一并取消 ${scope.count} 个未终结子任务（含全部后代）。`], confirmLabel: '强制取消',
+      fallbackFocus: () => panelRef.current,
+      action: () => store!.forceCancel(task.taskId, input),
+    });
+  }
   async function removeTask(task: Task) {
     const commandId = newCommandId();
     await confirm({
@@ -353,11 +365,12 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   const management = (task: Task) => <>
     {(pendingHumanResume(task) || ['queued', 'running', 'waiting'].includes(task.status)) && <button type="button" disabled={busy === task.taskId} onClick={() => void act(task, 'pause')}><Pause />暂停任务</button>}
     {!['done', 'cancelled'].includes(task.status) && <button type="button" className="task-cancel-action" aria-label={`取消任务：${task.title}`} disabled={busy === task.taskId} onClick={() => void act(task, 'cancel')}><CircleX />取消任务</button>}
+    {detail?.task.taskId === task.taskId && detail.task.revision === task.revision && detail.forceCancelScope && <button type="button" className="task-cancel-action" aria-label={`强制取消：${task.title}`} disabled={busy === task.taskId} onClick={() => void forceCancel(task)}><CircleAlert />强制取消</button>}
     <button type="button" className="task-cancel-action" title={['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status) ? '删除任务' : '请先取消任务并等待执行停止'} aria-label={`删除任务：${task.title}`} disabled={busy === task.taskId || !['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status)} onClick={() => void removeTask(task)}><Trash2 />删除任务</button>
   </>;
   const status = (task: Task) => {
     const label = taskLabel(task, requests);
-    return <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{task.status === 'cancelled' ? '已取消' : label}</span>;
+    return <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{label}</span>;
   };
   const tree = (items: readonly Task[]) => <TaskTreeList agents={agents} visible={items} selected={selected} projectName={projectName} summary={summary} actions={(task) => actions(task, 'list')} onOpen={(id) => openTaskRow(id)} status={status} />;
 
@@ -371,7 +384,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
         <strong title={title}>{title}{task?.humanOnly && <small>我来处理</small>}</strong>
         {detailText && <span title={detailText}>{detailText}</span>}
       </button>
-      {run ? <RunStateBadge item={run} /> : task && status(task)}
+      {run && !task?.forceCancellation ? <RunStateBadge item={run} /> : task && status(task)}
       <dl className="task-run-facts">
         {run && runs.data && (run.elapsedMs !== null || run.startedAt) && <div><dt>已用时</dt><dd>{runElapsed(run, runs.data.observedAt, now)}</dd></div>}
         {run?.lastTool && <div><dt>最近工具</dt><dd><Terminal aria-hidden="true" /><span title={run.lastTool}>{run.lastTool}</span>{run.lastToolAt && <small title={new Date(run.lastToolAt).toLocaleString()}>{recentToolAge(run.lastToolAt, now)}</small>}</dd></div>}

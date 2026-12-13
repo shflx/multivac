@@ -3,7 +3,7 @@ import { satisfiesTaskDependency } from '@multivac/contracts';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_AGENT_ID, DEFAULT_TASK_BUDGET } from '@multivac/contracts';
 import { checkSchema as Check } from '../modules/validation.js';
-import { DEFAULT_WORKSPACE_ID, TaskControlSchema, UNKNOWN_CHANGE_ORIGIN, type Task, type TaskBudget, type TaskControl, type TaskReceipt, type TaskRun, type WorkingDirectory, type AssistantCommandReceipt, type AssistantPublicEvent, type WorkbenchChangeOrigin } from '@multivac/contracts';
+import { DEFAULT_WORKSPACE_ID, ForceCancelTaskSchema, type ForceCancelTask, TaskControlSchema, UNKNOWN_CHANGE_ORIGIN, type Task, type TaskBudget, type TaskControl, type TaskReceipt, type TaskRun, type WorkingDirectory, type AssistantCommandReceipt, type AssistantPublicEvent, type WorkbenchChangeOrigin } from '@multivac/contracts';
 import type { TaskRunRepository } from '../modules/tasks/task.js';
 import type { HumanRequestRepository } from '../modules/tasks/human-request.js';
 import type { AssistantTurnCommandService } from './assistant-turn-command-service.js';
@@ -48,6 +48,7 @@ export interface TaskExecutionOptions {
   /** 首响应或输出静默上限；工具和人工等待不计入，由事件刷新活动时间。 */
   requestIdleTimeoutMs?: number;
   stopRequiredProcesses?: (runId: string) => Promise<boolean>;
+  requiredProcessIds?: (runId: string) => string[];
   requiredProcessesStopped?: (runId: string) => boolean;
   directoryOccupied?: (directory: string) => boolean;
   confirmedStopped?: (sessionId: string) => boolean;
@@ -109,7 +110,7 @@ export class TaskExecutionService {
     return current;
   }
   budget(rootId: string) {
-    const task = this.options.tasks.get(rootId);
+    const task = this.options.tasks.executionRecord(rootId);
     return taskBudgetBalance(this.options.runs.tree(rootId), task.budget ?? this.options.defaultBudget?.() ?? DEFAULT_TASK_BUDGET, Date.parse(this.now()));
   }
   private budgetReason(run: TaskRun): string {
@@ -137,7 +138,7 @@ export class TaskExecutionService {
     let remaining = 0;
     const run = facts.runs.bySession(sessionId);
     if (!run || run.ownerId !== this.ownerId || run.stopConfirmed) throw new Error('任务执行租约已失效。');
-    const task = this.options.tasks.get(run.taskId);
+    const task = this.options.tasks.executionRecord(run.taskId);
     const pending = run.nativePendingIds ?? [];
     if (phase === 'starting' || phase === 'check') {
       if (task.currentRunId !== run.runId || task.status !== 'running' || run.stopIntent) throw new Error('任务当前不能执行工具。');
@@ -155,6 +156,18 @@ export class TaskExecutionService {
     run.outputBytes = (run.outputBytes ?? 0) + bytes;
     facts.runs.save(run);
     return remaining;
+  }
+
+  reconcileSubagentLease(child: Pick<import('@multivac/contracts').SubagentRun, 'id' | 'taskId' | 'taskRunId' | 'parentSessionId' | 'parentCommandId' | 'stopConfirmed'>): void {
+    const { taskRunId } = child;
+    if (!child.stopConfirmed || !taskRunId) return;
+    this.options.tasks.facts(facts => {
+      const run = facts.runs.get(taskRunId);
+      const marker = `subagent:${child.id}`;
+      if (!run || run.taskId !== child.taskId || run.sessionId !== child.parentSessionId || run.commandId !== child.parentCommandId || !run.nativePendingIds?.includes(marker)) return;
+      run.nativePendingIds = run.nativePendingIds.filter(id => id !== marker);
+      facts.runs.save(run);
+    });
   }
 
   /** 只结算已由托管后端核实的原进程退出凭据，不恢复旧工具或改变停止意图。 */
@@ -180,8 +193,9 @@ export class TaskExecutionService {
     } finally { this.budgetStops.delete(runId); }
   }
 
-  private releaseCancelledChildren(taskId: string): void {
-    const task = this.options.tasks.get(taskId);
+  releaseCancelledChildren(taskId: string): void {
+    const task = this.options.tasks.executionRecord(taskId);
+    if (task.forceCancellation) return;
     const run = task.currentRunId ? this.options.runs.get(task.currentRunId) : null;
     if (task.status !== 'cancelled' || !run?.stopConfirmed || run.taskId !== taskId) return;
     for (const child of run.treeTasks ?? []) {
@@ -301,6 +315,50 @@ export class TaskExecutionService {
             ? { ...task, reason, nextStep: '核对停止、请求、依赖、预算或模型配置后继续；也可由用户保持暂停。' } : task);
       } catch { /* 所有权或存储不可用时保留原意图，重启后重新核对。 */ }
     }
+  }
+
+  async forceCancel(taskId: string, input: ForceCancelTask, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): Promise<TaskReceipt> {
+    if (this.closing || this.disposed) throw new TaskServiceError('TASK_CONFLICT', '任务执行器正在关闭。');
+    this.assertOwner?.();
+    if (!Check(ForceCancelTaskSchema, input)) throw new TaskServiceError('INVALID_REQUEST', '强制取消参数无效。');
+    const stops = new Set<string>();
+    const command = { commandId: input.commandId, revision: input.revision, key: fingerprint({ taskId, kind: 'force-cancel', ...input }),
+      kind: 'force-cancel', summary: '停止未核实，由用户强制取消。' };
+    const result = this.options.tasks.transition(taskId, command, (task, facts, related) => {
+      const plan = this.options.tasks.forceCancelPlan(task);
+      if (!plan) throw new TaskServiceError('INVALID_REQUEST', '只有恢复核对中或取消后停止未确认的任务可以强制取消。');
+      if (fingerprint(plan.scope) !== fingerprint(input.scope)) throw new TaskServiceError('TASK_CONFLICT', '子任务范围已变化，请刷新后重新确认。');
+      const at = this.now();
+      const cancel = (item: Task): Task => {
+        const run = item.currentRunId ? facts.runs.get(item.currentRunId) : null;
+        const ownedHere = run?.ownerId === this.ownerId;
+        const decision = requestStop({ task: item, run, action: 'cancel', pauseSource: 'user', now: at, ownedHere,
+          unstartedHere: !!run && ownedHere && !this.active.has(run.runId) });
+        const next = decision.run;
+        if (next && next.taskId === item.taskId) {
+          if (decision.awaitStop && ownedHere && !this.active.get(next.runId)?.controller.signal.aborted) stops.add(next.runId);
+          // 独立运行中的后代先按普通取消等待；超时、收尾失败或服务重启时沿用本次确认。
+          if (item !== task && decision.awaitStop && stops.has(next.runId) && this.active.has(next.runId)) next.cascadeCancelAt = at;
+          facts.runs.save(next);
+        }
+        if (next && decision.awaitStop && !next.cascadeCancelAt) return this.unverifiedCancellation(item, next, at);
+        return { ...decision.task, humanResumeIntent: null };
+      };
+      const parent = cancel(task);
+      for (const child of plan.children) {
+        related.push(this.options.tasks.saveDecisionChild(facts, child, cancel(child), input.commandId, 'cascade-cancel'));
+      }
+      return parent;
+    }, origin);
+    await Promise.all([...stops].map(id => this.awaitStop(id)));
+    return result;
+  }
+
+  unverifiedCancellation(task: Task, run: TaskRun, at: string): Task {
+    return { ...task, status: 'cancelled', pauseSource: null, humanResumeIntent: null,
+      reason: '停止未核实，由用户强制取消。', nextStep: '保留执行占用，后台继续核对停止结果。',
+      forceCancellation: { at, runId: run.runId, nativePendingIds: run.nativePendingIds ?? [], pendingToolIds: run.pendingToolIds,
+        requiredProcessIds: this.options.requiredProcessIds?.(run.runId) ?? [] } };
   }
 
   async control(taskId: string, input: TaskControl, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN, pauseSource: TaskPauseSource = 'user'): Promise<TaskReceipt> {
@@ -533,7 +591,7 @@ export class TaskExecutionService {
     this.finalizing.add(runId);
     try {
       const before = this.options.runs.get(runId);
-      if (!before || before.ownerId !== this.ownerId || this.options.tasks.get(before.taskId).currentRunId !== runId) {
+      if (!before || before.ownerId !== this.ownerId || this.options.tasks.executionRecord(before.taskId).currentRunId !== runId) {
         this.finalizations.delete(runId); return;
       }
       // 先保存执行终结事实，再停止资源；停止失败不再遗留 running。
@@ -615,14 +673,16 @@ export class TaskExecutionService {
     this.assertOwner?.();
     const run = this.options.runs.get(runId);
     if (!run || run.ownerId !== this.ownerId || this.disposed || this.closing) return;
-    this.options.tasks.transition(run.taskId, { commandId: `run-event:${randomUUID()}`, key: fingerprint({ runId, kind }), kind, summary: `运行记录：${kind}。` }, (task, facts) => {
+    this.options.tasks.transitionRun(run, kind, `运行记录：${kind}。`, (task, facts) => {
       if (task.currentRunId !== runId) return task;
       const current = facts.runs.get(runId)!;
       const next = change(current, task);
       current.updatedAt = this.now();
       facts.runs.save(current);
+      if (current.cascadeCancelAt && current.status === 'recovery' && !current.stopConfirmed) return this.unverifiedCancellation(task, current, current.cascadeCancelAt);
       return next;
     });
+    if (this.options.tasks.executionRecord(run.taskId).forceCancellation) return;
     const settled = this.options.runs.get(runId);
     if (settled?.stopConfirmed) {
       for (const child of settled.treeTasks ?? []) {
@@ -637,7 +697,7 @@ export class TaskExecutionService {
   private checkRequestTimeout(runId: string, timeoutMs: number): void {
     if (this.closing || this.disposed) return;
     const run = this.options.runs.get(runId);
-    if (!run || this.options.tasks.pendingRequest(run.taskId)) return;
+    if (!run || run.stopIntent || this.options.tasks.pendingRequest(run.taskId)) return;
     const timeout = requestIdleTimeout(run, Date.parse(this.now()), timeoutMs);
     if (!timeout) return;
     this.updateRun(runId, 'request-timeout', (current, task) => {
@@ -722,7 +782,7 @@ export class TaskExecutionService {
   requiredProcessesStopped(runId: string): boolean { return this.options.requiredProcessesStopped?.(runId) ?? true; }
   observeProgress(now = Date.now()): void {
     for (const run of this.options.runs.active()) {
-      if (run.ownerId !== this.ownerId) continue;
+      if (run.ownerId !== this.ownerId || run.stopIntent) continue;
       const since = noProgressSince(this.options.tasks.get(run.taskId), run, now);
       if ((run.noProgressSince ?? null) === since) continue;
       this.updateRun(run.runId, 'progress-observation', (current, task) => {

@@ -89,7 +89,7 @@ import { TaskServiceError } from '../modules/tasks/task-error.js';
 import { TaskExecutionService } from '../application/task-execution-service.js';
 import { TaskWorkingDirectories } from '../application/task-working-directories.js';
 import { describeNodeDependencies } from '../application/task-node-dependencies.js';
-import { TaskScheduler } from '../application/task-scheduler.js';
+import { previousOwnerStopped, TaskScheduler } from '../application/task-scheduler.js';
 import { ExecutionDiagnostics, diagnosticError } from '../application/execution-diagnostics.js';
 import { ModelUsageService } from '../application/model-usage-service.js';
 import { UsageStatisticsService } from '../application/usage-statistics-service.js';
@@ -1235,8 +1235,13 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const task = tasks.get(boundary.taskId);
     if (!run || run.stopIntent || run.stopConfirmed || run.status !== 'running' || task.status !== 'running' || task.currentRunId !== run.runId || run.sessionId !== boundary.sessionId || run.directory?.path !== boundary.directory) throw new Error('任务执行边界已失效。');
   });
-  function reconcileBashLeases() {
+  function reconcileNativeLeases() {
     for (const run of store.taskRuns.active()) for (const marker of run.nativePendingIds ?? []) {
+      if (marker.startsWith('subagent:')) {
+        // 子运行已落盘但父标记未清理时，子运行不会再出现在 unsettled 查询中。
+        const child = store.subagents.get(marker.slice('subagent:'.length));
+        if (child) taskExecution.reconcileSubagentLease(child.run);
+      }
       if (!marker.startsWith('bash-process:')) continue;
       const record = store.managedProcesses.get(marker.slice('bash-process:'.length));
       if (record) taskExecution.reconcileBashLease(record);
@@ -1257,7 +1262,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     await subagents.stopParent(id);
     await managedProcesses.stopSession(id, commandId);
   };
-  const processObservation = setInterval(() => { void managedProcesses.observe().then(() => { subagents.reconcileStops(); reconcileBashLeases(); taskScheduler.reconcileProcessExits(); }).catch(() => undefined); }, 2000);
+  const processObservation = setInterval(() => { void managedProcesses.observe().then(() => { subagents.reconcileStops(); reconcileNativeLeases(); taskScheduler.reconcileProcessExits(); }).catch(() => undefined); }, 2000);
   processObservation.unref();
   // 任务目录、Git 通道与只读 Git 不得触及的执行器内部目录；非 Pi 执行器只保护数据目录。
   const taskProtectedPaths = [...new Set([...adapter.protectedPaths, paths.dataDir])];
@@ -1270,6 +1275,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       if (run) await subagents.stopParent(run.sessionId);
       return managedProcesses.stopRequired(id);
     },
+    requiredProcessIds: id => store.managedProcesses.unfinished({ runId: id }, true).map(record => record.public.processId),
     requiredProcessesStopped: (id) => {
       const run = store.taskRuns.get(id);
       return !managedProcesses.hasUnfinished({ runId: id }, true) && (!run || mcp.stopped(run.sessionId) && !subagents.occupies(run.sessionId));
@@ -1349,6 +1355,14 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     stopTools: (id, commandId) => managedProcesses.bash.stopExecution(id, commandId),
     stopped: id => {
       const busy = adapter.isBusy(id);
+      if (!busy.ok) {
+        // 任务子会话不在内存中不是停止证明，须另有旧服务退出与原生租约围栏。
+        const child = store.subagents.bySession(id)?.run;
+        if (child?.taskId) {
+          const parent = child.taskRunId && store.taskRuns.get(child.taskRunId);
+          if (!parent || parent.taskId !== child.taskId || !previousOwnerStopped(parent)) return false;
+        }
+      }
       return !subagentRuntimes.get(id)?.commands.isRunning() && (!busy.ok || !busy.value) &&
         (!busy.ok || adapter.capabilities.toolStopProof && adapter.taskToolsStopped(id)) && taskGit.processesStopped(id) && webAccess.stopped(id) &&
         !managedProcesses.hasUnfinished({ sessionId: id });
@@ -1367,7 +1381,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     }),
     release: id => {
       const record = store.subagents.bySession(id)!;
-      if (record.run.taskId && store.taskRuns.get(record.run.taskRunId!)?.nativePendingIds?.includes(`subagent:${record.run.id}`)) taskExecution.nativeLease(record.run.parentSessionId, 'settled', `subagent:${record.run.id}`, 0);
+      taskExecution.reconcileSubagentLease(record.run);
       subagentRuntimes.release(id);
     },
     changed: run => {
@@ -1815,7 +1829,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     remoteAccess,
     paths,
     workPaths,
-    ready: ready.then(async () => { await initialAttachmentCleanup; await managedProcesses.recover(); await mcpManagement.discoverReadyAccounts(); subagents.reconcileStops(); reconcileBashLeases(); taskScheduler.reconcileProcessExits(); }),
+    ready: ready.then(async () => { await initialAttachmentCleanup; await managedProcesses.recover(); await mcpManagement.discoverReadyAccounts(); subagents.reconcileStops(); reconcileNativeLeases(); taskScheduler.reconcileProcessExits(); }),
     close() {
       const subagentsStopped = Promise.all(store.subagents.unsettled().map(record => subagents.stop(record.run.id, '应用正在退出。')));
       const schedulesStopped = scheduleScheduler.close();

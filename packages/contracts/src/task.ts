@@ -69,6 +69,10 @@ export const TaskSchema = Type.Object({
   createdAt: Type.String(), updatedAt: Type.String(),
   completedAt: Type.Union([Type.String(), Type.Null()]),
   deletedAt: Type.Optional(Type.String()),
+  forceCancellation: Type.Optional(Type.Object({
+    at: Type.String(), runId: TaskIdSchema, nativePendingIds: Type.Array(TaskIdSchema),
+    pendingToolIds: Type.Array(TaskIdSchema), requiredProcessIds: Type.Array(TaskIdSchema),
+  }, { additionalProperties: false })),
   pauseSource: Type.Optional(Type.Union([Type.Literal('user'), Type.Literal('human'), Type.Literal('budget'), Type.Literal('environment'), Type.Null()])),
   feedback: Type.Optional(Text),
   /** 已保存人工决定后的待继续意图；后台核对后与新 Run 原子结算，回执本身不表示执行开始。 */
@@ -198,6 +202,11 @@ export const DeleteTaskSchema = Type.Object({
   commandId: TaskIdSchema, revision: Type.Integer({ minimum: 1 }),
 }, { additionalProperties: false });
 export type DeleteTask = Type.Static<typeof DeleteTaskSchema>;
+const ForceCancelScope = Type.Object({ count: Type.Integer({ minimum: 0 }), digest: Type.String({ pattern: '^[a-f0-9]{64}$' }) }, { additionalProperties: false });
+export const ForceCancelTaskSchema = Type.Object({
+  commandId: TaskIdSchema, revision: Type.Integer({ minimum: 1 }), scope: ForceCancelScope,
+}, { additionalProperties: false });
+export type ForceCancelTask = Type.Static<typeof ForceCancelTaskSchema>;
 export const TaskControlSchema = Type.Object({
   commandId: TaskIdSchema, revision: Type.Integer({ minimum: 1 }),
   action: Type.Union([Type.Literal('start'), Type.Literal('pause'), Type.Literal('resume'), Type.Literal('cancel')]),
@@ -238,6 +247,7 @@ export const TaskRunSchema = Type.Object({
   schedulerManaged: Type.Optional(Type.Boolean()), hasStarted: Type.Optional(Type.Boolean()),
   elapsedMs: Type.Optional(Type.Integer({ minimum: 0 })), outputBytes: Type.Optional(Type.Integer({ minimum: 0 })),
   startedAt: Type.Optional(Type.String()),
+  cascadeCancelAt: Type.Optional(Type.String()),
   nativeLeaseFenced: Type.Optional(Type.Boolean()), nativePendingIds: Type.Optional(Type.Array(TaskIdSchema, { maxItems: 100 })),
   runId: TaskIdSchema, taskId: TaskIdSchema, sessionId: TaskIdSchema, commandId: TaskIdSchema,
   status: Type.Union([Type.Literal('preparing'), Type.Literal('running'), Type.Literal('stopping'), Type.Literal('settled'), Type.Literal('failed'), Type.Literal('paused'), Type.Literal('cancelled'), Type.Literal('recovery')]),
@@ -254,6 +264,7 @@ export const TaskRunSchema = Type.Object({
 }, { additionalProperties: false });
 export type TaskRun = Type.Static<typeof TaskRunSchema>;
 export const TaskDetailSchema = Type.Object({
+  forceCancelScope: Type.Optional(ForceCancelScope),
   task: TaskSchema, events: Type.Array(TaskEventSchema, { maxItems: 100 }),
   children: Type.Array(TaskIdSchema, { maxItems: 100 }),
   nextEventBefore: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),

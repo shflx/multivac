@@ -175,11 +175,7 @@ export function settleRun(run: TaskRun, task: Task, settlement: Settlement): Tas
   run.stopConfirmed = settlement.processesStopped && (run.nativePendingIds ?? []).length === 0
     && (run.pendingToolIds.length === 0 || settlement.toolsStopped());
   run.elapsedMs = Math.max(0, Date.parse(settlement.now) - Date.parse(run.startedAt ?? run.createdAt));
-  if (run.stopConfirmed && run.pendingToolIds.length) {
-    // 停止已证明但工具没有结束事实：按失败计入，不再等待。
-    run.toolFailures += run.pendingToolIds.length;
-    run.pendingToolIds = [];
-  }
+  settlePendingTools(run);
 
   if (!run.stopConfirmed) {
     outcome.recovery = true;
@@ -212,4 +208,12 @@ export function settleRun(run: TaskRun, task: Task, settlement: Settlement): Tas
   run.status = succeeded ? 'settled' : 'failed';
   run.reason = outcome.failure ?? outcome.receipt?.error?.message ?? (succeeded ? '本轮执行已结束，尚未判定长期任务完成。' : '本轮执行未成功。');
   return { ...task, status: succeeded ? 'waiting' : 'failed', reason: run.reason, nextStep: succeeded ? '提交成果与验证证据。' : '检查失败原因后继续。' };
+}
+
+export function settlePendingTools(run: TaskRun): void {
+  if (run.stopConfirmed && run.pendingToolIds.length) {
+    // 停止已证明但工具没有结束事实：按失败计入，不再等待。
+    run.toolFailures += run.pendingToolIds.length;
+    run.pendingToolIds = [];
+  }
 }
