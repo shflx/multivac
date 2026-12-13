@@ -36,6 +36,7 @@ import {
   type SubmitHooks,
 } from './session-controller.js';
 import { useSessionModelController, type SessionModel, type SessionModelState } from './session-model.js';
+import { sessionStatus, type SessionStatus } from './session-status.js';
 import { deriveSessionView } from './session-view.js';
 import type { VisibleAssistantMessage } from './streaming-messages.js';
 import type { FailedSubmission, ReadingDraftQuote } from './submission-recovery.js';
@@ -400,4 +401,13 @@ export function useAssistantSession(
   }, [release, retain, sessionId, active]);
 
   return useSyncExternalStore(store.subscribe, () => store.get(sessionId));
+}
+
+/** 导航只观察已有宿主的快照，不打开会话，也不延长其生命周期。 */
+export function useNavigationSessionStatus(sessionId: string, readCursor: number): SessionStatus | null {
+  const context = useContext(AssistantSessionsContext);
+  if (!context) throw new Error('useNavigationSessionStatus 必须在 AssistantSessionsProvider 内使用。');
+  const { store } = context;
+  const session = useSyncExternalStore(store.subscribe, () => store.get(sessionId)?.session);
+  return sessionStatus(session, readCursor);
 }

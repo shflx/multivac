@@ -1,6 +1,34 @@
 import { test, expect } from '@playwright/test';
 import { fakeApiRoot, resetE2eState, openPanel, ensureWorkspaceRail } from './test-state.js';
 
+test('侧栏和快速跳转不加载未打开的会话，选中后才加载', async ({ page, request }) => {
+  await resetE2eState(request);
+  for (let i = 0; i < 5; i++) {
+    const data = { sessionId: `nav-${i}`, title: `导航会话 ${i}` };
+    expect((await request.post(`${fakeApiRoot}/api/sessions`, { data })).ok()).toBeTruthy();
+  }
+  const paths: string[] = [];
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith('/api/sessions/nav-0/')) paths.push(path);
+  });
+  await page.goto('/');
+  await openPanel(page, 'workspace');
+  await ensureWorkspaceRail(page);
+  const row = page.getByRole('complementary', { name: '工作区会话导航' }).getByRole('button', { name: '导航会话 0' }).first();
+  await expect(row).toBeVisible();
+  const panel = page.locator('.conversation-panel[data-session-id="nav-0"]');
+  await expect(panel).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+K');
+  const option = page.getByRole('option').filter({ hasText: '导航会话 0' });
+  await expect(option).toBeVisible();
+  await expect(option.locator('.session-status-badge')).toHaveCount(0);
+  expect(paths).toEqual([]);
+  await option.click();
+  await expect(panel.getByLabel('Multivac 草稿')).toBeFocused();
+  expect(paths).toContain('/api/sessions/nav-0/session');
+});
+
 test('侧栏与快速跳转只用图标呈现三态，查看后消除未读并跨刷新保留', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const sessionId = 'status-session';
@@ -62,6 +90,7 @@ test('失败也按是否查看区分，后台窗口不自动读掉结果，阅�
   await openPanel(page, 'workspace');
   await ensureWorkspaceRail(page);
   const row = page.getByRole('complementary', { name: '工作区会话导航' }).locator(`[data-session-id="${sessionId}"]`).first();
+  await page.locator('.conversation-panel.active').getByLabel('Multivac 草稿').focus();
   await expect(page.locator('.conversation-panel.active').getByLabel('Multivac 草稿')).toBeFocused();
   // 无头浏览器的多个页面可能同时报告可见；显式模拟后台标签页的可见性事件。
   await page.evaluate(() => {
@@ -70,7 +99,9 @@ test('失败也按是否查看区分，后台窗口不自动读掉结果，阅�
   });
   const other = await context.newPage();
   await other.goto('/');
-  // 第二个窗口从首页打开全局跳转，避免工作区自动打开被观察的会话。
+  // 由工作区持有控制器，跳转列表只观察，焦点留在列表中。
+  await openPanel(other, 'workspace');
+  await expect(other.locator('.conversation-panel.active').getByLabel('Multivac 草稿')).toBeVisible();
   await other.keyboard.press('ControlOrMeta+K');
   const palette = other.getByRole('dialog', { name: '快速跳转' });
   expect((await request.post(`${fakeApiRoot}/api/sessions/${sessionId}/turns`, { data: { commandId: 'failed-status-turn', assistantSessionId: sessionId, text: '失败场景：状态展示', contextRefs: [] } })).ok()).toBeTruthy();
