@@ -1298,20 +1298,33 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 }
 
 .jump-to-latest {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   place-self: end center;
   z-index: 1;
-  margin-bottom: 12px;
-  padding: 7px 12px;
-  gap: 5px;
+  height: 28px;
+  margin-bottom: 4px;
+  padding: 0 11px 0 9px;
+  gap: 4px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
+  background: var(--surface-glass);
+  box-shadow: 0 2px 8px rgb(27 32 35 / 8%), 0 1px 2px rgb(27 32 35 / 4%);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.jump-to-latest:hover { background: var(--surface-subtle); }
-.jump-to-latest svg { width: 16px; height: 16px; }
+.jump-to-latest:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+.jump-to-latest svg { flex-shrink: 0; width: 13px; height: 13px; }
 
 .message-scroll {
   position: relative;
