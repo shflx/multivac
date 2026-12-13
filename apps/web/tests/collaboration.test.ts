@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SubagentListItem } from '@multivac/contracts';
-import { batches, buildAxis, collaboration, laneGeometry, lowBudget, partition, roundElapsedMs, selectRound, statusLabel, summarizeRound }
+import { batches, buildAxis, collaboration, laneGeometry, lowBudget, partition, roundElapsedMs, selectRound, selectTaskRound, type TaskFacts, statusLabel, summarizeRound }
   from '../src/features/subagents/collaboration.js';
+
+import { readHistory, taskRunReader } from '../src/features/subagents/collaboration-data.js';
 
 function child(id: string, fields: Partial<SubagentListItem> = {}): SubagentListItem {
   return {
@@ -138,4 +140,71 @@ test('本轮用时：主轮结束取轨迹结束时刻，仍有委派运行时�
   assert.equal(roundElapsedMs(selectRound(items, null, [trace('turn', 'succeeded', iso(300))])!, T0 + 999_000), 300_000);
   const running = [child('1', { status: 'running', stopConfirmed: false, createdAt: iso(10), startedAt: iso(11), endedAt: null })];
   assert.equal(roundElapsedMs(selectRound(running, 'turn', [trace('turn', 'running', null)])!, T0 + 50_000), 50_000);
+});
+
+test('任务历史同命令同批次也不跨运行合并，未定位调用不从工具行移除', () => {
+  const items = [child('a', { taskRunId: 'r1' }), child('b', { taskRunId: 'r2' }), child('legacy')];
+  const result = collaboration([child('missing', { parentCommandId: 'other' }), ...items.reverse()], [
+    { kind: 'trace', key: 'trace', commandId: 'turn', tools: [] },
+    { kind: 'trace', key: 'detached', commandId: 'other', unanchored: true, tools: [] },
+  ], [], 'task');
+  assert.deepEqual(batches(result.after.get(0)!).map(group => group.map(item => item.id)), [['a'], ['b'], ['legacy']]);
+  assert.equal(result.calls.has('call:missing'), false);
+});
+
+const run = { taskId: 'task', runId: 'r2', sessionId: 'work', commandId: 'turn', status: 'running', stopConfirmed: false, createdAt: iso(0) } as const;
+const facts = (currentRunId: string | null): TaskFacts => ({ task: { taskId: 'task', currentRunId }, runs: [run] });
+
+test('当前现场仅取同任务同会话的当前运行，跨命令但不跨运行，缺失归属不推断', () => {
+  const current = child('current', { taskId: 'task', taskRunId: 'r2', createdAt: iso(1) });
+  const later = { ...current, id: 'later', parentCommandId: 'other', createdAt: iso(2) };
+  const items = [later, current, { ...current, taskRunId: 'r1' }, { ...current, taskRunId: null },
+    { ...current, parentSessionId: 'other' }, { ...current, taskId: 'other' }];
+  const select = (detail: TaskFacts | null) => selectTaskRound(items, 'task', 'work', detail);
+  assert.deepEqual(select(facts('r2'))?.items, [current, later]);
+  for (const detail of [null, facts(null), facts('r3'), { task: facts('r2').task },
+    { ...facts('r2'), runs: [{ ...run, sessionId: 'other' }] }]) assert.equal(select(detail), null);
+  const next = { ...facts('r3'), runs: [run, { ...run, runId: 'r3' }] };
+  assert.equal(select(next), null);
+  const resumed = { ...current, taskRunId: 'r3' };
+  assert.deepEqual(selectTaskRound([...items, resumed], 'task', 'work', next)?.items, [resumed]);
+});
+
+test('子项全部结束仍保留主运行状态，确认停止才收起', () => {
+  const items = [child('done', { taskId: 'task', taskRunId: 'r2' })];
+  assert.equal(selectTaskRound([], 'task', 'work', facts('r2')), null);
+  for (const [status, label] of [['running', '执行中'], ['stopping', '停止中'], ['recovery', '停止待核对'], ['paused', '停止待核对']] as const) {
+    const detail = { ...facts('r2'), runs: [{ ...run, status }] };
+    const round = selectTaskRound(items, 'task', 'work', detail)!;
+    assert.deepEqual(round.main, { kind: 'task', runId: 'r2', label, startedAt: iso(0) });
+    assert.equal(summarizeRound(round.items).completed.length, 1);
+    assert.equal(selectTaskRound(items, 'task', 'work', { ...detail, runs: [{ ...run, status, stopConfirmed: true }] }), null);
+  }
+});
+
+test('会话历史超过百项读全，缓存尾页未结束的委派继续核对', async () => {
+  const items = Array.from({ length: 205 }, (_, i) => child(String(i), { taskRunId: `r${Math.floor(i / 100)}`, stopConfirmed: i !== 204 }));
+  const read = async (offset: number) => ({ items: items.slice(offset, offset + 100), total: items.length,
+    nextOffset: offset + 100 < items.length ? offset + 100 : null });
+  const page = await readHistory(read, null);
+  assert.deepEqual(page.items, items);
+  items[204] = { ...items[204]!, stopConfirmed: true };
+  assert.deepEqual((await readHistory(read, page)).items, items);
+});
+
+test('慢返回的旧运行或已离开的会话不能覆盖当前运行', async () => {
+  const old = Promise.withResolvers<TaskFacts>();
+  const leaving = Promise.withResolvers<TaskFacts>();
+  const responses = [old.promise, Promise.resolve(facts('r2')), leaving.promise];
+  const published: TaskFacts[] = [];
+  const reader = taskRunReader(() => responses.shift()!, detail => { if (detail) published.push(detail); });
+  const first = reader.refresh();
+  await reader.refresh();
+  old.resolve(facts('r1'));
+  await first;
+  const last = reader.refresh();
+  reader.stop();
+  leaving.resolve(facts('r3'));
+  await last;
+  assert.deepEqual(published, [facts('r2')]);
 });

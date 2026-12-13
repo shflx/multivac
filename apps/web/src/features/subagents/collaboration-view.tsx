@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'rea
 import { createPortal } from 'react-dom';
 import { Bot, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
 import { type SubagentListItem } from '@multivac/contracts';
-import { batches, clock, lowBudget, modes, partition, phase, statusLabel, summarizeRound, type Round } from './collaboration.js';
+import { batches, clock, lowBudget, modes, partition, phase, roundKey, statusLabel, summarizeRound, type Round } from './collaboration.js';
 import { RoundOverview, RoundTimeline, Slots } from './collaboration-timeline.js';
 import './collaboration.css';
 
@@ -17,11 +17,9 @@ type BarProps = {
   mainStatus: string;
 };
 
-/** 跨会话切换、工作区并排/聚焦切换重挂保留每轮协作现场的展开与关闭意图；键为 sessionId:commandId。 */
+/** 跨会话切换、工作区并排/聚焦切换重挂保留每轮协作现场的展开与关闭意图；按会话和命令或任务运行隔离。 */
 const expandedCommands = new Set<string>();
 const dismissedCommands = new Set<string>();
-
-const roundKey = (sessionId: string, commandId: string) => `${sessionId}:${commandId}`;
 
 function useClock(active: boolean) {
   const [now, setNow] = useState(Date.now);
@@ -86,7 +84,8 @@ export function DelegationCards({ items, open }: Props) {
 }
 
 export function CollaborationBar({ sessionId, round, open, mainStatus, root, onExpandSession }: BarProps) {
-  const key = roundKey(sessionId, round.commandId);
+  const task = round.main.kind === 'task' ? round.main : null;
+  const key = roundKey(sessionId, round);
   const [expanded, setExpanded] = useState(() => expandedCommands.has(key));
   const [dismissed, setDismissed] = useState(() => dismissedCommands.has(key));
   const [, setPortalReady] = useState(false);
@@ -98,7 +97,7 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
   // 面板与协作条共用这一个时钟；没有运行中的委派时停止计时。
   const nowMs = useClock(busy > 0);
   if (dismissed) return null;
-  const mainLabel = round.main.kind === 'active' ? mainStatus : round.main.kind === 'ended' ? '已结束' : '待核对';
+  const mainLabel = task?.label ?? (round.main.kind === 'active' ? mainStatus : round.main.kind === 'ended' ? '已结束' : '待核对');
   // 只有主轮轨迹确认结束且委派全部结束，才宣告本轮结束并允许关闭协作条。
   const done = busy === 0 && round.main.kind === 'ended';
   const budgets = summary.running.flatMap(item => lowBudget(item, nowMs)?.leftMs ?? []);
@@ -152,7 +151,7 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
     {expanded && root.current && createPortal(
       <aside id={id} className="collaboration-panel" aria-label="协作现场"
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
-        <header><b>协作现场</b><small>当前请求</small>
+        <header><b>协作现场</b><small>{task ? '当前运行' : '当前请求'}</small>
           <button type="button" className="icon-btn" aria-label="关闭协作现场" autoFocus onClick={close}><X /></button>
         </header>
         <div className="panel-body">

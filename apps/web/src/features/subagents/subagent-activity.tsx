@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, CheckCircle2, ChevronRight, CircleAlert, LoaderCircle } from 'lucide-react';
-import { SubagentPageSchema, type SubagentListItem, type SubagentPage } from '@multivac/contracts';
+import { TaskDetailSchema, SubagentPageSchema, type SubagentListItem, type SubagentPage } from '@multivac/contracts';
 import { fetchJson } from '../../data/assistant-api.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { SUBAGENT_STATES as states, formatElapsed } from './subagent-labels.js';
+import type { TaskFacts } from './collaboration.js';
+import { readHistory, taskRunReader } from './collaboration-data.js';
 import './subagents.css';
 
 const elapsed = (item: SubagentListItem) => formatElapsed(item.elapsedMs);
@@ -20,30 +22,14 @@ export function useSubagents({ parentSessionId, taskId, activeOnly, active = tru
   const refresh = useCallback(async (nextOffset = 0) => {
     if (!active) return;
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
-    const params = new URLSearchParams(JSON.parse(key) as Record<string, string>); params.set('offset', String(nextOffset)); params.set('limit', String(limit));
+    const params = new URLSearchParams(JSON.parse(key) as Record<string, string>); params.set('limit', String(limit));
     try {
-      const read = () => fetchJson(`/api/subagents?${params}`, { signal: controller.signal }, SubagentPageSchema);
-      let page = await read();
-      if (history) {
-        // 新委派只从首页插入；与上次记录衔接后可复用已确认结束的历史，避免每次事件全量重读。
-        const items = new Map(page.items.map(item => [item.id, item]));
-        while (page.nextOffset !== null) {
-          const cached = previous.current;
-          const start = cached?.items.findIndex(item => item.id === page.items.at(-1)?.id) ?? -1;
-          if (cached && start >= 0) {
-            const tail = cached.items.slice(start + 1);
-            if (items.size + tail.length === page.total && tail.every(item => item.stopConfirmed)) {
-              for (const item of tail) items.set(item.id, item);
-              break;
-            }
-          }
-          params.set('offset', String(page.nextOffset));
-          page = await read();
-          for (const item of page.items) items.set(item.id, item);
-        }
-        page = { ...page, items: [...items.values()], nextOffset: null };
-        if (!controller.signal.aborted) previous.current = page;
-      }
+      const read = (offset: number) => {
+        params.set('offset', String(offset));
+        return fetchJson(`/api/subagents?${params}`, { signal: controller.signal }, SubagentPageSchema);
+      };
+      const page = history ? await readHistory(read, previous.current) : await read(nextOffset);
+      if (history && !controller.signal.aborted) previous.current = page;
       if (!controller.signal.aborted) { setSnapshot({ key, page }); setOffset(nextOffset); setError(''); }
     } catch (error) { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : '委派读取失败。'); }
   }, [active, key, limit, history]);
@@ -58,6 +44,34 @@ export function useSubagents({ parentSessionId, taskId, activeOnly, active = tru
     if (event.type === 'workbench.connected' || event.type === 'subagent.changed' && (!parentSessionId || event.parentSessionId === parentSessionId) && (!taskId || event.taskId === taskId)) void refresh(offset);
   });
   return { page: snapshot?.key === key ? snapshot.page : null, error, offset, refresh };
+}
+
+export function useTaskRunDetail(taskId: string | null, sessionId: string) {
+  const [snapshot, setSnapshot] = useState<{ sessionId: string; detail: TaskFacts } | null>(null);
+  const reader = useRef<ReturnType<typeof taskRunReader> | null>(null);
+  useEffect(() => {
+    setSnapshot(null);
+    if (!taskId) return;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const current = taskRunReader(
+      signal => fetchJson(`/api/tasks/${encodeURIComponent(taskId)}`, { signal }, TaskDetailSchema),
+      detail => {
+        clearTimeout(retry);
+        setSnapshot(detail ? { sessionId, detail } : null);
+        if (!detail) retry = setTimeout(current.refresh, 5000);
+      },
+    );
+    reader.current = current;
+    void current.refresh();
+    return () => { clearTimeout(retry); current.stop(); reader.current = null; };
+  }, [taskId, sessionId]);
+  useOptionalWorkbenchEvents(event => {
+    if (event.type === 'workbench.connected' || (event.type === 'task.changed' && event.task.taskId === taskId)) {
+      if (event.type === 'task.changed' && event.task.currentRunId !== snapshot?.detail.task.currentRunId) setSnapshot(null);
+      void reader.current?.refresh();
+    }
+  });
+  return snapshot?.sessionId === sessionId && snapshot.detail.task.taskId === taskId ? snapshot.detail : null;
 }
 
 /** 一次委派动作的卡片：每项展示实际状态，点击打开对应的只读过程。 */

@@ -19,7 +19,7 @@ export function Slots({ busy }: { busy: number }) {
 
 /** 运行中显示主智能体与并发概况；委派全部结束后换成本轮交付汇总。 */
 export function RoundOverview({ round, summary, mainLabel, nowMs }: { round: Round; summary: Summary; mainLabel: string; nowMs: number }) {
-  if (summary.running.length) {
+  if (summary.running.length || round.main.kind === 'task') {
     return <section className="overview" aria-label="概览">
       <span className="main"><LoaderCircle className="spin" aria-hidden="true" />主智能体{mainLabel}</span>
       <span className="clock">{clock(roundElapsedMs(round, nowMs))}</span>

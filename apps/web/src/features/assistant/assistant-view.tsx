@@ -1,7 +1,7 @@
 import { SpeechInputButton } from '../speech/speech-input-button.js';
-import { collaboration, selectRound } from '../subagents/collaboration.js';
+import { collaboration, roundKey, selectRound, selectTaskRound } from '../subagents/collaboration.js';
 import { CollaborationBar, DelegationCards } from '../subagents/collaboration-view.js';
-import { useSubagents } from '../subagents/subagent-activity.js';
+import { useSubagents, useTaskRunDetail } from '../subagents/subagent-activity.js';
 import { SubagentSessionView } from '../subagents/subagent-session-view.js';
 import { SUBAGENT_STATES, formatElapsed } from '../subagents/subagent-labels.js';
 import { FileDraftPreview, MessageFiles } from './file-input.js';
@@ -300,19 +300,23 @@ function AssistantSessionView({
   const writesAnchor = variant !== 'sidebar';
   // 对话内的确认卡只属于全局 Multivac（首页与侧栏共用同一份提议）。
   const isCoordinator = session.sessionId === GLOBAL_ASSISTANT_SESSION_ID;
-  const workConversation = variant === 'panel' && !taskId && !remote && !isCoordinator;
-  const subagents = useSubagents({ parentSessionId: session.sessionId, active: active && !remote && !isCoordinator, limit: 100, history: workConversation });
+  const collaborative = variant === 'panel' && !remote && !isCoordinator;
+  const taskDetail = useTaskRunDetail(active && collaborative ? taskId : null, session.sessionId);
+  const subagents = useSubagents({ parentSessionId: session.sessionId, active: active && !remote && !isCoordinator, limit: 100, history: collaborative });
   const children = subagents.page?.items ?? [];
-  const delegation = workConversation && children.length ? collaboration(children, timeline, session.commandAnchors) : null;
-  // 协作条展示最新一轮：委派列表按 created_at 降序，须在任何反转前选轮。
+  const delegation = collaborative && children.length ? collaboration(children, timeline, session.commandAnchors, taskId ? 'task' : 'work') : null;
   const subagentItems = subagents.page?.items;
-  const round = useMemo(() => workConversation && subagentItems ? selectRound(subagentItems, session.activeCommandId, session.runTraces) : null,
-    [workConversation, subagentItems, session.activeCommandId, session.runTraces]);
+  const round = useMemo(() => {
+    if (!collaborative || !subagentItems) return null;
+    return taskId ? selectTaskRound(subagentItems, taskId, session.sessionId, taskDetail)
+      : selectRound(subagentItems, session.activeCommandId, session.runTraces);
+  }, [collaborative, subagentItems, taskId, session.sessionId, taskDetail, session.activeCommandId, session.runTraces]);
   const [openedSubagent, setOpenedSubagent] = useState<string | null>(null);
   const mainStatus = cancelling ? '停止中' : runFeedback.phase === 'authorization' ? '等待授权'
     : runFeedback.phase === 'retry' ? '重试中' : runFeedback.phase === 'compaction' ? '压缩中'
     : runFeedback.phase === 'unknown' ? '待核对' : '执行中';
-  const subagentLinks = new Map<string, ToolLink>((workConversation ? [] : children).map(child => [child.parentToolCallId, {
+  const linkedChildren = collaborative && !taskId ? [] : children.filter(child => !delegation?.calls.has(child.parentToolCallId));
+  const subagentLinks = new Map<string, ToolLink>(linkedChildren.map(child => [child.parentToolCallId, {
     label: `查看子智能体过程：${child.goal}`,
     text: `委派子智能体（${child.agent.name}）`,
     state: !child.stopConfirmed ? 'running' : child.status === 'succeeded' ? 'succeeded' : 'failed',
@@ -332,7 +336,7 @@ function AssistantSessionView({
   const [quoteTarget, setQuoteTarget] = useState<MessageQuote | null>(null);
   const [quoteLocationError, setQuoteLocationError] = useState('');
   const assistantRootRef = useRef<HTMLElement & HTMLDivElement>(null);
-  const collaborationBar = round ? <CollaborationBar key={`${session.sessionId}:${round.commandId}`}
+  const collaborationBar = round ? <CollaborationBar key={roundKey(session.sessionId, round)}
     sessionId={session.sessionId} round={round}
     root={assistantRootRef}
     onExpandSession={onExpandSession}
@@ -1217,9 +1221,12 @@ function AssistantSessionView({
           )}
 
           {taskId ? (
-            <div className="assistant-composer task-readonly">
-              {runStatusBar}
-              <TaskSessionNotice />
+            <div className="assistant-composer-dock">
+              {collaborationBar}
+              <div className="assistant-composer task-readonly">
+                {runStatusBar}
+                <TaskSessionNotice />
+              </div>
             </div>
           ) : composerCollapsed ? (
             <div className="assistant-composer-dock">

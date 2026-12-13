@@ -1,4 +1,4 @@
-import type { AssistantCommandAnchor, AssistantRunTraceView, SubagentListItem } from '@multivac/contracts';
+import type { AssistantCommandAnchor, AssistantRunTraceView, SubagentListItem, Task, TaskRun } from '@multivac/contracts';
 import type { AssistantGroupedTimelineItem } from '../assistant/tool-executions.js';
 import { SUBAGENT_STATES } from './subagent-labels.js';
 
@@ -31,7 +31,8 @@ export function batches(items: readonly SubagentListItem[]) {
   const result: SubagentListItem[][] = [];
   for (const item of items) {
     const last = result.at(-1);
-    if (item.batchId && last?.[0]?.batchId === item.batchId && last[0].parentCommandId === item.parentCommandId) last.push(item);
+    if (item.batchId && last?.[0]?.batchId === item.batchId && last[0].parentCommandId === item.parentCommandId
+      && last[0].taskRunId === item.taskRunId) last.push(item);
     else result.push([item]);
   }
   return result;
@@ -39,12 +40,13 @@ export function batches(items: readonly SubagentListItem[]) {
 
 /** 插入消息会把同一命令拆成多段；优先按调用定位，工具尚未同步时才退到命令锚点。 */
 export function collaboration(items: readonly SubagentListItem[], timeline: readonly AssistantGroupedTimelineItem[],
-  anchors: readonly AssistantCommandAnchor[]) {
+  anchors: readonly AssistantCommandAnchor[], scope: 'task' | 'work' = 'work') {
   const byCall = new Map<string, number>();
   const byCommand = new Map<string, number>();
   const byEntry = new Map(anchors.map(anchor => [anchor.runtimeEntryId, anchor.commandId]));
   timeline.forEach((entry, index) => {
     if (entry.kind === 'trace') {
+      if (scope === 'task' && entry.unanchored) return;
       if (entry.commandId) byCommand.set(entry.commandId, index);
       for (const tool of entry.tools) byCall.set(tool.toolCallId, index);
     } else if (entry.message.role === 'user') {
@@ -68,8 +70,29 @@ export function collaboration(items: readonly SubagentListItem[], timeline: read
 type RoundTrace = Pick<AssistantRunTraceView, 'commandId' | 'status' | 'startedAt' | 'endedAt'>;
 
 /** active：主轮仍在执行；ended：轨迹确认结束；unknown：无匹配轨迹或仍待对账，不能宣告结束。 */
-export type MainState = { kind: 'active'; startedAt: string | null } | { kind: 'ended'; startedAt: string; endedAt: string } | { kind: 'unknown' };
+export type MainState = { kind: 'task'; runId: string; label: string; startedAt: string }
+  | { kind: 'active'; startedAt: string | null } | { kind: 'ended'; startedAt: string; endedAt: string } | { kind: 'unknown' };
 export type Round = { commandId: string; items: SubagentListItem[]; main: MainState };
+
+export function roundKey(sessionId: string, round: Round) {
+  return `${sessionId}:${round.main.kind === 'task' ? round.main.runId : round.commandId}`;
+}
+
+type RunFacts = Pick<TaskRun, 'taskId' | 'sessionId' | 'runId' | 'commandId' | 'stopConfirmed' | 'status' | 'startedAt' | 'createdAt'>;
+export type TaskFacts = { task: Pick<Task, 'taskId' | 'currentRunId'>; runs?: RunFacts[] };
+
+/** 任务会话可跨多次运行，当前现场不按最近命令或最近委派推断。 */
+export function selectTaskRound(items: readonly SubagentListItem[], taskId: string, sessionId: string, detail: TaskFacts | null): Round | null {
+  if (!detail || detail.task.taskId !== taskId || !detail.task.currentRunId) return null;
+  const run = detail.runs?.find(entry => entry.runId === detail.task.currentRunId);
+  if (!run || run.taskId !== taskId || run.sessionId !== sessionId || run.stopConfirmed) return null;
+  const own = items.filter(item => item.taskId === taskId && item.parentSessionId === sessionId && item.taskRunId === run.runId)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  if (!own.length) return null;
+  const label = run.status === 'running' ? '执行中' : run.status === 'preparing' ? '准备中'
+    : run.status === 'stopping' ? '停止中' : '停止待核对';
+  return { commandId: run.commandId, items: own, main: { kind: 'task', runId: run.runId, label, startedAt: run.startedAt ?? run.createdAt } };
+}
 
 /**
  * 选出协作条展示的轮次：有委派的活动命令优先，否则取最新委派所属命令。
