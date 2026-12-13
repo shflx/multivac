@@ -69,29 +69,39 @@ export function collaboration(items: readonly SubagentListItem[], timeline: read
 
 type RoundTrace = Pick<AssistantRunTraceView, 'commandId' | 'status' | 'startedAt' | 'endedAt'>;
 
-/** active：主轮仍在执行；ended：轨迹确认结束；unknown：无匹配轨迹或仍待对账，不能宣告结束。 */
-export type MainState = { kind: 'task'; runId: string; label: string; startedAt: string }
+/** active：主轮仍在执行；ended：主轮确认结束；unknown：无匹配轨迹或仍待对账，不能宣告结束。 */
+export type MainState = { kind: 'task'; label: string; startedAt: string }
   | { kind: 'active'; startedAt: string | null } | { kind: 'ended'; startedAt: string; endedAt: string } | { kind: 'unknown' };
-export type Round = { commandId: string; items: SubagentListItem[]; main: MainState };
+export type Round = { commandId: string; runId?: string; items: SubagentListItem[]; main: MainState };
 
 export function roundKey(sessionId: string, round: Round) {
-  return `${sessionId}:${round.main.kind === 'task' ? round.main.runId : round.commandId}`;
+  return `${sessionId}:${round.runId ?? round.commandId}`;
 }
 
-type RunFacts = Pick<TaskRun, 'taskId' | 'sessionId' | 'runId' | 'commandId' | 'stopConfirmed' | 'status' | 'startedAt' | 'createdAt'>;
+type RunFacts = Pick<TaskRun, 'taskId' | 'sessionId' | 'runId' | 'commandId' | 'stopConfirmed' | 'status' | 'startedAt' | 'createdAt' | 'executionEndedAt' | 'updatedAt'>;
 export type TaskFacts = { task: Pick<Task, 'taskId' | 'currentRunId'>; runs?: RunFacts[] };
 
-/** 任务会话可跨多次运行，当前现场不按最近命令或最近委派推断。 */
+/** 当前运行有委派时优先展示，否则保留本会话最近有委派的运行。 */
 export function selectTaskRound(items: readonly SubagentListItem[], taskId: string, sessionId: string, detail: TaskFacts | null): Round | null {
-  if (!detail || detail.task.taskId !== taskId || !detail.task.currentRunId) return null;
-  const run = detail.runs?.find(entry => entry.runId === detail.task.currentRunId);
-  if (!run || run.taskId !== taskId || run.sessionId !== sessionId || run.stopConfirmed) return null;
-  const own = items.filter(item => item.taskId === taskId && item.parentSessionId === sessionId && item.taskRunId === run.runId)
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  if (!own.length) return null;
+  if (!detail?.runs || detail.task.taskId !== taskId) return null;
+  const own = items.filter(item => item.taskId === taskId && item.parentSessionId === sessionId);
+  const delegated = new Set(own.map(item => item.taskRunId));
+  const runs = detail.runs.filter(run => run.taskId === taskId && run.sessionId === sessionId && delegated.has(run.runId));
+  const current = runs.find(run => run.runId === detail.task.currentRunId && !run.stopConfirmed);
+  const run = current ?? runs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  if (!run) return null;
+
+  const round = { commandId: run.commandId, runId: run.runId, items: own.filter(item => item.taskRunId === run.runId)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)) };
+  const startedAt = run.startedAt ?? run.createdAt;
+  if (!current) {
+    return { ...round, main: run.stopConfirmed
+      ? { kind: 'ended', startedAt, endedAt: run.executionEndedAt ?? run.updatedAt }
+      : { kind: 'unknown' } };
+  }
   const label = run.status === 'running' ? '执行中' : run.status === 'preparing' ? '准备中'
     : run.status === 'stopping' ? '停止中' : '停止待核对';
-  return { commandId: run.commandId, items: own, main: { kind: 'task', runId: run.runId, label, startedAt: run.startedAt ?? run.createdAt } };
+  return { ...round, main: { kind: 'task', label, startedAt } };
 }
 
 /**

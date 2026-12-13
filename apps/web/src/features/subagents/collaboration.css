@@ -271,6 +271,3 @@
 }
 
 .task-timeline .delegation-batch { margin-left: 0; max-width: min(560px, 100%); }
-@container (max-width: 680px) {
-  .task-session-view .collaboration-panel { top: 30%; border-top: 1px solid var(--line); }
-}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SubagentListItem } from '@multivac/contracts';
-import { batches, buildAxis, collaboration, laneGeometry, lowBudget, partition, roundElapsedMs, selectRound, selectTaskRound, type TaskFacts, statusLabel, summarizeRound }
+import { batches, buildAxis, collaboration, laneGeometry, lowBudget, partition, roundElapsedMs, roundKey, selectRound, selectTaskRound, type TaskFacts, statusLabel, summarizeRound }
   from '../src/features/subagents/collaboration.js';
 
 import { readHistory, taskRunReader } from '../src/features/subagents/collaboration-data.js';
@@ -152,7 +152,7 @@ test('任务历史同命令同批次也不跨运行合并，未定位调用不�
   assert.equal(result.calls.has('call:missing'), false);
 });
 
-const run = { taskId: 'task', runId: 'r2', sessionId: 'work', commandId: 'turn', status: 'running', stopConfirmed: false, createdAt: iso(0) } as const;
+const run = { taskId: 'task', runId: 'r2', sessionId: 'work', commandId: 'turn', status: 'running', stopConfirmed: false, createdAt: iso(0), updatedAt: iso(10) } as const;
 const facts = (currentRunId: string | null): TaskFacts => ({ task: { taskId: 'task', currentRunId }, runs: [run] });
 
 test('当前现场仅取同任务同会话的当前运行，跨命令但不跨运行，缺失归属不推断', () => {
@@ -162,23 +162,42 @@ test('当前现场仅取同任务同会话的当前运行，跨命令但不跨�
     { ...current, parentSessionId: 'other' }, { ...current, taskId: 'other' }];
   const select = (detail: TaskFacts | null) => selectTaskRound(items, 'task', 'work', detail);
   assert.deepEqual(select(facts('r2'))?.items, [current, later]);
-  for (const detail of [null, facts(null), facts('r3'), { task: facts('r2').task },
-    { ...facts('r2'), runs: [{ ...run, sessionId: 'other' }] }]) assert.equal(select(detail), null);
-  const next = { ...facts('r3'), runs: [run, { ...run, runId: 'r3' }] };
-  assert.equal(select(next), null);
-  const resumed = { ...current, taskRunId: 'r3' };
-  assert.deepEqual(selectTaskRound([...items, resumed], 'task', 'work', next)?.items, [resumed]);
+  for (const detail of [null, { task: facts('r2').task }, { ...facts('r2'), runs: [{ ...run, sessionId: 'other' }] }]) {
+    assert.equal(select(detail), null);
+  }
+  assert.equal(selectTaskRound([{ ...current, taskRunId: null }], 'task', 'work', facts('r2')), null);
+  for (const detail of [facts(null), facts('r3')]) assert.equal(select(detail)?.main.kind, 'unknown');
 });
 
-test('子项全部结束仍保留主运行状态，确认停止才收起', () => {
+test('新运行首次委派前保留最近有委派的结束轮，关闭键不跨运行', () => {
+  const previous = { ...run, stopConfirmed: true, startedAt: iso(1), executionEndedAt: iso(9) };
+  const older = { ...previous, runId: 'r1', createdAt: iso(-10), startedAt: iso(-9) };
+  const next = { ...facts('r3'), runs: [older, { ...run, runId: 'r3', createdAt: iso(11) }, previous] };
+  const done = child('done', { taskId: 'task', taskRunId: 'r2' });
+  const items = [{ ...done, taskRunId: 'r1' }, done];
+  const ended = selectTaskRound(items, 'task', 'work', next)!;
+  assert.deepEqual(ended.items, [done]);
+  assert.deepEqual(ended.main, { kind: 'ended', startedAt: iso(1), endedAt: iso(9) });
+  assert.equal(roundKey('work', ended), 'work:r2');
+  const resumed = { ...done, taskRunId: 'r3' };
+  const active = selectTaskRound([...items, resumed], 'task', 'work', next)!;
+  assert.deepEqual(active.items, [resumed]);
+  assert.equal(active.main.kind, 'task');
+  assert.equal(roundKey('work', active), 'work:r3');
+});
+
+test('子项全部结束仍保留主运行状态，确认停止后同轮可关闭', () => {
   const items = [child('done', { taskId: 'task', taskRunId: 'r2' })];
   assert.equal(selectTaskRound([], 'task', 'work', facts('r2')), null);
-  for (const [status, label] of [['running', '执行中'], ['stopping', '停止中'], ['recovery', '停止待核对'], ['paused', '停止待核对']] as const) {
+  for (const [status, label] of [['preparing', '准备中'], ['running', '执行中'], ['stopping', '停止中'], ['recovery', '停止待核对'], ['paused', '停止待核对']] as const) {
     const detail = { ...facts('r2'), runs: [{ ...run, status }] };
     const round = selectTaskRound(items, 'task', 'work', detail)!;
-    assert.deepEqual(round.main, { kind: 'task', runId: 'r2', label, startedAt: iso(0) });
+    assert.deepEqual(round.main, { kind: 'task', label, startedAt: iso(0) });
     assert.equal(summarizeRound(round.items).completed.length, 1);
-    assert.equal(selectTaskRound(items, 'task', 'work', { ...detail, runs: [{ ...run, status, stopConfirmed: true }] }), null);
+    const ended = selectTaskRound(items, 'task', 'work', { ...facts(null), runs: [{ ...run, status, stopConfirmed: true }] })!;
+    assert.deepEqual(ended.main, { kind: 'ended', startedAt: iso(0), endedAt: iso(10) });
+    assert.equal(roundKey('work', ended), roundKey('work', round));
+    assert.equal(summarizeRound(ended.items).running.length, 0);
   }
 });
 

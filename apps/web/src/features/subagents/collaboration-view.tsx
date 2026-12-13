@@ -98,7 +98,7 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
   const nowMs = useClock(busy > 0);
   if (dismissed) return null;
   const mainLabel = task?.label ?? (round.main.kind === 'active' ? mainStatus : round.main.kind === 'ended' ? '已结束' : '待核对');
-  // 只有主轮轨迹确认结束且委派全部结束，才宣告本轮结束并允许关闭协作条。
+  // 只有主轮确认结束且委派全部结束，才宣告本轮结束并允许关闭协作条。
   const done = busy === 0 && round.main.kind === 'ended';
   const budgets = summary.running.flatMap(item => lowBudget(item, nowMs)?.leftMs ?? []);
   const shortest = budgets.length ? Math.min(...budgets) : null;
@@ -151,7 +151,7 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
     {expanded && root.current && createPortal(
       <aside id={id} className="collaboration-panel" aria-label="协作现场"
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
-        <header><b>协作现场</b><small>{task ? '当前运行' : '当前请求'}</small>
+        <header><b>协作现场</b><small>{task ? '当前运行' : round.runId ? '本轮运行' : '当前请求'}</small>
           <button type="button" className="icon-btn" aria-label="关闭协作现场" autoFocus onClick={close}><X /></button>
         </header>
         <div className="panel-body">
