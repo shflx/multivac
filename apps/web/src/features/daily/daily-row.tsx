@@ -3,19 +3,22 @@ import type { DailyCommand, DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { Check, MessageCircle, Pencil, Star, Trash2 } from 'lucide-react';
 import { DailyItemImages } from './daily-image-thumbnail.js';
+import { useDailyMemo, type MemoPanel } from './daily-memo.js';
 import { DailyFields } from './daily-tags.js';
 import { dailyDraft, type DailyProject } from './daily-view.js';
 
 export type DailyMutate = (command: DailyCommand) => Promise<boolean>;
 
-export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSession, openingSession, soon, overdue, onDrag, onDrop }: {
-  item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onOpenTask?: (id: string) => void;
+export function DailyRow({ item, today, projects, mutate, onChange, onOpenTask, onOpenSession, openingSession, soon, overdue, onDrag, onDrop }: {
+  item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onChange: () => void; onOpenTask?: (id: string) => void;
   onOpenSession?: (item: DailyItem) => void; openingSession: boolean;
   soon?: boolean; overdue?: boolean;
   onDrag?: (event: DragEvent, item: DailyItem) => void;
   onDrop?: (event: DragEvent, item: DailyItem) => void;
 }) {
-  const [tags, setTags] = useState(false);
+  const [panel, setPanel] = useState<'tags' | MemoPanel>(null);
+  const tags = panel === 'tags';
+  const memo = useDailyMemo({ item, panel: tags ? null : panel, setPanel, onChange });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deleteArea = useRef<HTMLDivElement>(null);
@@ -26,8 +29,13 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
   const version = () => ({ commandId: newCommandId(), id: item.id, revision: item.revision });
   const project = projects.find(p => p.projectId === item.projectId);
   const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
-  const openTags = () => { setConfirmingDelete(false); setPatch({}); setTags(open => !open); };
-  const closeTags = () => { setPatch({}); setTags(false); };
+  const openTags = () => {
+    if (panel === 'saving') return;
+    setConfirmingDelete(false);
+    setPatch({});
+    setPanel(tags ? null : 'tags');
+  };
+  const closeTags = () => { setPatch({}); setPanel(null); };
   async function saveEdit() {
     const nextTitle = edited.title.trim();
     if (!nextTitle) return;
@@ -64,8 +72,8 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
     };
   }, [confirmingDelete]);
   return <div className="daily-row-wrap">
-    <div className={`daily-row${item.completedAt ? ' finished' : ''}${item.important ? ' starred' : ''}${soon ? ' soon' : ''}${overdue ? ' overdue' : ''}${tags ? ' editing' : ''}${confirmingDelete ? ' confirming-delete' : ''}`}
-      draggable={!!onDrag && !tags && !confirmingDelete} onDragStart={event => onDrag?.(event, item)}
+    <div className={`daily-row${item.completedAt ? ' finished' : ''}${item.important ? ' starred' : ''}${soon ? ' soon' : ''}${overdue ? ' overdue' : ''}${panel ? ' editing' : ''}${confirmingDelete ? ' confirming-delete' : ''}`}
+      draggable={!!onDrag && !panel && !confirmingDelete} onDragStart={event => onDrag?.(event, item)}
       onDragOver={onDrop ? event => event.preventDefault() : undefined} onDrop={event => onDrop?.(event, item)}>
       <button type="button" className="daily-check" role="checkbox" aria-checked={!!item.completedAt} disabled={!!item.taskId}
         aria-label={item.completedAt ? `取消完成 ${item.title}` : `完成 ${item.title}`}
@@ -101,6 +109,7 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
           onClick={() => void mutate({ ...version(), kind: 'edit', item: { ...draft, important: !item.important } })}>
           <Star size={13} strokeWidth={1.75} aria-hidden="true" />
         </button>
+        {memo.button}
         {!item.taskId && <button type="button" title="编辑详情" aria-label={`编辑详情 ${item.title}`} aria-expanded={tags} onClick={openTags}>
           <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
         </button>}
@@ -114,6 +123,7 @@ export function DailyRow({ item, today, projects, mutate, onOpenTask, onOpenSess
       </div>}
       {!!item.images?.length && <DailyItemImages images={item.images} />}
     </div>
+    {memo.editor}
     {tags && <form className="daily-edit-tags" onSubmit={event => {
       event.preventDefault();
       void saveEdit();

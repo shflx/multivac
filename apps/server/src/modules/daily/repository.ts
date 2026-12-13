@@ -265,10 +265,14 @@ export class DailyRepository {
         position: start + index, createdAt: now, completedAt: null, taskId: null }));
     }
     const current = this.require(input.id, input.revision);
-    if (current.taskId && input.kind !== 'delete') throw new DailyError('该开发事项已转成任务。', 409, current);
+    if (current.taskId && input.kind !== 'delete' && input.kind !== 'memo') throw new DailyError('该开发事项已转成任务。', 409, current);
     const item = { ...current, revision: current.revision + 1 };
     switch (input.kind) {
       case 'edit': return [this.save({ ...item, ...this.validate(input.item) })];
+      case 'memo':
+        if (input.memo?.trim()) item.memo = input.memo;
+        else delete item.memo;
+        return [this.save(item)];
       case 'complete': {
         const saved = this.save({ ...item, completedAt: input.completed ? item.completedAt ?? now : null });
         if (input.completed && !current.completedAt) this.queueSessionArchive(saved);

@@ -1,17 +1,25 @@
 import { Type } from 'typebox';
-import { DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
+import { Check } from 'typebox/value';
+import { DailyItemSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
 
 const DailyProjectsResponseSchema = Type.Object({
   projects: Type.Array(Type.Object({ projectId: Type.String(), name: Type.String() })),
 });
 
+const DailyErrorSchema = Type.Object({ error: Type.Object({ message: Type.String(), current: Type.Optional(DailyItemSchema) }) });
+
+export class DailyConflict extends Error {
+  constructor(message: string, readonly current: DailyItem) { super(message); }
+}
+
 const errors: JsonRequestErrors = {
   unreadable: () => new Error('无法读取日常服务的响应。'),
   invalid: () => new Error('日常服务的响应格式无效。'),
   failed: (body, status) => {
-    const error = (body as { error?: { message?: unknown } } | null)?.error;
-    return new Error(typeof error?.message === 'string' ? error.message : `日常请求失败（${status}）。`);
+    if (!Check(DailyErrorSchema, body)) return new Error(`日常请求失败（${status}）。`);
+    const { message, current } = body.error;
+    return status === 409 && current ? new DailyConflict(message, current) : new Error(message);
   },
 };
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import type { DailyDraft } from '@multivac/contracts';
+import { Check } from 'typebox/value';
+import { DailyCommandSchema, type DailyDraft } from '@multivac/contracts';
 import { DAILY_MIGRATION, DailyError, DailyRepository } from '../src/modules/daily/repository.js';
 import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
 
@@ -70,4 +71,50 @@ test('只排序时保留各事项的原日期', () => {
   assert.ok(first && second);
   repo.command({ kind: 'sort', commandId: 'sort', id: second.id, revision: second.revision, beforeId: first.id });
   assert.deepEqual(repo.list('today', 'UTC', 0, 50).items.map(item => [item.id, item.date]), [[second.id, second.date], [first.id, first.date]]);
+});
+
+test('便签独立保存原文，详情编辑、幂等重放和过期写入不会覆盖便签', () => {
+  using db = new DatabaseSync(':memory:');
+  db.exec(DAILY_MIGRATION);
+  const repo = new DailyRepository(db, () => new Date('2026-11-27T12:00:00Z'));
+  const [item] = repo.command({ kind: 'create', commandId: 'add', items: [draft] }).items;
+  assert.ok(item);
+  const { id } = item;
+  const memo = '  议题\n  核对时间  ';
+  const command = { kind: 'memo', commandId: 'note', id, revision: 1, memo } as const;
+  const receipt = repo.command(command);
+  assert.deepEqual(receipt.items, [{ ...item, revision: 2, memo }]);
+  const [edited] = repo.command({ kind: 'edit', commandId: 'edit', id, revision: 2, item: { ...draft, title: '例会' } }).items;
+  assert.equal(edited?.memo, memo);
+  const changed = repo.command({ ...command, commandId: 'change', revision: 3, memo: '确认参会人' }).items[0];
+  assert.deepEqual(changed, { ...edited, memo: '确认参会人', revision: 4 });
+  assert.deepEqual(repo.command(command), receipt);
+  assert.deepEqual(repo.get(id), changed);
+  assert.throws(() => repo.command({ ...command, commandId: 'stale' }), error => {
+    assert.ok(error instanceof DailyError && error.status === 409);
+    assert.deepEqual(error.current, changed);
+    return true;
+  });
+  repo.command({ ...command, revision: 4, commandId: 'clear', memo: null });
+  assert.deepEqual(repo.get(id), { ...item, title: '例会', revision: 5 });
+  assert.ok(Check(DailyCommandSchema, { ...command, memo: '字'.repeat(10000) }));
+  assert.ok(!Check(DailyCommandSchema, { ...command, memo: '字'.repeat(10001) }));
+  assert.ok(!Check(DailyCommandSchema, { kind: 'edit', commandId: 'edit', id, revision: 5, item: { ...draft, memo } }));
+});
+
+test('旧版已完成、已转任务的事项可添加和清空便签，不影响状态与关联', () => {
+  using db = new DatabaseSync(':memory:');
+  db.exec(DAILY_MIGRATION);
+  const repo = new DailyRepository(db, () => new Date('2026-11-27T12:00:00Z'));
+  for (const taskId of [null, 'task']) {
+    const id = taskId ?? 'done';
+    const old = { ...draft, kind: taskId ? 'bug' : 'item', id, taskId, sessionId: 'session', position: 5, revision: 8,
+      createdAt: '2026-11-27T10:00:00Z', completedAt: '2026-11-27T11:00:00Z' };
+    db.prepare('INSERT INTO app_daily_item VALUES (?, ?, ?, ?, ?, ?)').run(id, old.kind, old.date, old.completedAt, old.position, JSON.stringify(old));
+    assert.deepEqual(repo.get(id), old);
+    repo.command({ kind: 'memo', id, commandId: `add-${id}`, revision: 8, memo: '归档' });
+    assert.deepEqual(repo.get(id), { ...old, revision: 9, memo: '归档' });
+    repo.command({ kind: 'memo', id, commandId: `remove-${id}`, revision: 9, memo: ' \n ' });
+    assert.deepEqual(repo.get(id), { ...old, revision: 10 });
+  }
 });

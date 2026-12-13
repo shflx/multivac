@@ -154,7 +154,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
   }
 
   const row = (item: DailyItem, options: { draggable?: boolean; soon?: boolean; overdue?: boolean } = {}) => <DailyRow
-    key={item.id} item={item} today={today} projects={projects} mutate={mutate}
+    key={item.id} item={item} today={today} projects={projects} mutate={mutate} onChange={() => setRefresh(value => value + 1)}
     {...(!remote && onOpenTask ? { onOpenTask } : {})}
     {...(!remote && onOpenSession ? { onOpenSession: openSession } : {})}
     openingSession={openingSession} {...options}

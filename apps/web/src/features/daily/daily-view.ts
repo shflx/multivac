@@ -27,3 +27,10 @@ export function dayLabel(date: string, today: string, weekday = true): string {
 export function dailyDraft({ title, kind, date, time, deadline, important, projectId, source, images }: DailyItem): DailyDraft {
   return { title, kind, date, time, deadline, important, projectId, source, ...(images?.length ? { images } : {}) };
 }
+
+/** 只允许在已看过的便签内容未变时自动推进一次修订号。 */
+export function memoConflictAction(base: DailyItem, current: DailyItem, retried: boolean) {
+  if (base.id !== current.id) return 'stop';
+  if (base.memo !== current.memo) return 'compare';
+  return retried ? 'stop' : 'retry';
+}

@@ -5,6 +5,7 @@ import { newCommandId } from '../../data/command-id.js';
 import { useTasks } from '../tasks/tasks-provider.js';
 import { convertDailyDevelopment } from './daily-api.js';
 import { DailyItemImages } from './daily-image-thumbnail.js';
+import { useDailyMemo, type MemoPanel } from './daily-memo.js';
 import type { DailyMutate } from './daily-row.js';
 import { ProjectSelect } from './daily-tags.js';
 import { dayLabel, groupDaily, type DailyProject } from './daily-view.js';
@@ -90,12 +91,14 @@ function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask }: {
   </dialog>;
 }
 
-function DevelopmentCard({ item, day, timeText, openingSession, mutate, onOpenSession, onConvert }: {
+function DevelopmentCard({ item, day, timeText, openingSession, mutate, onChange, onOpenSession, onConvert }: {
   item: DailyItem; day: string; timeText: string; openingSession: boolean;
-  mutate: DailyMutate; onOpenSession?: (item: DailyItem) => void; onConvert?: (item: DailyItem) => void;
+  mutate: DailyMutate; onChange: () => void; onOpenSession?: (item: DailyItem) => void; onConvert?: (item: DailyItem) => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [panel, setPanel] = useState<MemoPanel>(null);
+  const memo = useDailyMemo({ item, panel, setPanel, onChange, className: 'daily-development-icon', disabled: busy });
   const deleteArea = useRef<HTMLDivElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
@@ -154,6 +157,7 @@ function DevelopmentCard({ item, day, timeText, openingSession, mutate, onOpenSe
         <button type="button" className="daily-development-icon" title="完成事项" aria-label={`完成 ${item.title}`} disabled={busy} onClick={() => void complete()}>
           <Check size={13} strokeWidth={2} aria-hidden="true" />
         </button>
+        {memo.button}
         {onOpenSession && <button type="button" className={`daily-development-icon${item.sessionId ? ' linked' : ''}`} title={sessionLabel} aria-label={`${sessionLabel} ${item.title}`}
           disabled={openingSession || busy} onClick={() => onOpenSession(item)}>
           <MessageCircle size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -164,6 +168,7 @@ function DevelopmentCard({ item, day, timeText, openingSession, mutate, onOpenSe
         </button>
       </div>}
     </div>
+    {memo.editor}
   </article>;
 }
 
@@ -192,7 +197,7 @@ export function DailyDevelopment({ loaded, items, projects, today, zone, active,
             const at = new Date(item.createdAt);
             const day = dayLabel(dailyDate(at, zone), today, false).split(' · ')[0]!;
             return <DevelopmentCard key={item.id} item={item} day={day} timeText={formatTime.format(at)}
-              openingSession={openingSession} mutate={mutate}
+              openingSession={openingSession} mutate={mutate} onChange={onChange}
               {...(onOpenSession ? { onOpenSession } : {})}
               {...(onOpenTask ? { onConvert: setSelected } : {})} />;
           })}

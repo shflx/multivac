@@ -706,3 +706,111 @@ test('会话空闲后再归档，取消完成撤回待办并保留手动归档',
     await running.catch(() => undefined);
   }
 });
+
+for (const mobile of [false, true]) {
+  const layout = mobile ? 'mobile' : 'desktop';
+  test(`日常便签持久化、快捷键、失败恢复与并发冲突 (${layout})`, async ({ page, request }, testInfo) => {
+    await resetE2eState(request);
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const date = dailyDate(new Date(), 'UTC');
+    const post = (data: object) => request.post(`${api}/daily`, { data: { ...data, commandId: crypto.randomUUID() } });
+    const seed = await post({ kind: 'create', items: [{ ...draft, date, title: '项目例会' }, { ...draft, date, title: '整理会议资料' }] });
+    expect(seed.ok()).toBeTruthy();
+    const { id } = (await seed.json()).items[0];
+    const open = async () => {
+      if (!mobile) await openPanel(page, 'management');
+      const nav = mobile ? page.getByRole('navigation', { name: '手机导航' }) : page.getByRole('complementary', { name: '管理导航' });
+      await nav.getByRole('button', { name: '日常', exact: true }).click();
+    };
+    const capture = async (state: string) => {
+      await page.mouse.move(0, 0);
+      await page.screenshot({ path: testInfo.outputPath(`${layout}-${state}.png`), animations: 'disabled' });
+    };
+    const button = page.getByRole('button', { name: '便签 项目例会' });
+    const editor = page.getByRole('textbox', { name: '便签内容' });
+    const save = page.getByRole('button', { name: '保存', exact: true });
+    await page.goto('/');
+    await open();
+    await expect(button).toHaveAttribute('title', '添加便签');
+    await capture('empty');
+    await button.click();
+    await expect(editor).toBeFocused();
+    const memo = '讨论下周的发布计划\n确认负责人和时间节点';
+    await editor.fill(memo);
+    await capture('editing');
+    await editor.press(mobile ? 'Control+Enter' : 'Meta+Enter');
+    await expect(button).toHaveAttribute('title', memo);
+    await expect(button).toBeFocused();
+    await page.reload();
+    await open();
+    await expect(button).toHaveAttribute('title', memo);
+    await expect(button).toHaveAccessibleDescription('已有便签');
+    await capture('saved');
+    await button.click();
+    await expect(editor).toHaveValue(memo);
+    await editor.fill('不保留');
+    await editor.press('Escape');
+    await expect(button).toBeFocused();
+    await button.click();
+    await expect(editor).toHaveValue(memo);
+
+    // 排序只改修订号，便签应自动重试一次。
+    expect((await post({ kind: 'sort', id, revision: 2, beforeId: null })).ok()).toBeTruthy();
+    await editor.fill('更新后的计划');
+    await save.click();
+    await expect(editor).toBeHidden();
+    await expect(page.locator('.daily-title').last()).toHaveText('项目例会');
+    await button.click();
+    await expect(editor).toHaveValue('更新后的计划');
+    expect((await post({ kind: 'memo', id, revision: 4, memo: '同事补充了新的议题' })).ok()).toBeTruthy();
+    await editor.fill('我的会议记录');
+    await page.route('**/api/daily', route => route.fulfill({ status: 500, json: { error: { message: '暂时无法保存' } } }), { times: 1 });
+    await save.click();
+    await expect(page.getByText('暂时无法保存')).toBeVisible();
+    await expect(editor).toHaveValue('我的会议记录');
+    await save.click();
+    await expect(page.getByRole('alert').filter({ hasText: '便签已在别处更新' })).toContainText('同事补充了新的议题');
+    await expect(editor).toHaveValue('我的会议记录');
+    await capture('conflict');
+    await page.getByRole('button', { name: mobile ? '采用最新' : '用我的覆盖' }).click();
+    await expect(editor).toBeHidden();
+    await button.click();
+    await expect(editor).toHaveValue(mobile ? '同事补充了新的议题' : '我的会议记录');
+    await page.getByRole('button', { name: '清空', exact: true }).click();
+    await save.click();
+    await expect(button).toHaveAttribute('title', '添加便签');
+    await expect(button).not.toHaveClass(/has-memo/);
+
+    const input = page.getByRole('textbox', { name: '写下事项' });
+    await input.fill('dev: 优化图片预览');
+    await input.press('Enter');
+    const showDevelopment = async () => {
+      if (mobile) await page.getByRole('navigation', { name: '日常视图' }).getByRole('button', { name: /^开发/ }).click();
+    };
+    await showDevelopment();
+    const development = page.getByRole('complementary', { name: '开发事项' });
+    const devButton = development.getByRole('button', { name: '便签 优化图片预览', exact: true });
+    await devButton.click();
+    await expect(editor).toBeFocused();
+    const note = '支持左右切换图片，保留缩放比例。\n检查窄屏下的手势操作。';
+    await editor.fill(note);
+    await save.click();
+    await expect(devButton).toHaveAccessibleDescription('已有便签');
+    await page.reload();
+    await open();
+    await showDevelopment();
+    await expect(devButton).toHaveAttribute('title', note);
+    await devButton.click();
+    await expect(editor).toHaveValue(note);
+    await capture('development-memo');
+    const prefix = '字'.repeat(119) + '📌';
+    await editor.fill(prefix + '更多内容');
+    await save.click();
+    await expect(devButton).toHaveAttribute('title', prefix + '…');
+    await devButton.click();
+    await development.getByRole('button', { name: '清空', exact: true }).click();
+    await save.click();
+    await expect(devButton).toHaveAttribute('title', '添加便签');
+    await expect(devButton).not.toHaveClass(/has-memo/);
+  });
+}
