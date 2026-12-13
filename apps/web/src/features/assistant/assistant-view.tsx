@@ -1,5 +1,5 @@
 import { SpeechInputButton } from '../speech/speech-input-button.js';
-import { collaboration } from '../subagents/collaboration.js';
+import { collaboration, selectRound } from '../subagents/collaboration.js';
 import { CollaborationBar, DelegationCards } from '../subagents/collaboration-view.js';
 import { useSubagents } from '../subagents/subagent-activity.js';
 import { SubagentSessionView } from '../subagents/subagent-session-view.js';
@@ -42,7 +42,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../components/focus-return.js';
 import {
@@ -303,7 +303,11 @@ function AssistantSessionView({
   const workConversation = variant === 'panel' && !taskId && !remote && !isCoordinator;
   const subagents = useSubagents({ parentSessionId: session.sessionId, active: active && !remote && !isCoordinator, limit: 100, history: workConversation });
   const children = subagents.page?.items ?? [];
-  const delegation = workConversation && children.length ? collaboration(children, timeline, session.commandAnchors, session.activeCommandId) : null;
+  const delegation = workConversation && children.length ? collaboration(children, timeline, session.commandAnchors) : null;
+  // 协作条展示最新一轮：委派列表按 created_at 降序，须在任何反转前选轮。
+  const subagentItems = subagents.page?.items;
+  const round = useMemo(() => workConversation && subagentItems ? selectRound(subagentItems, session.activeCommandId, session.runTraces) : null,
+    [workConversation, subagentItems, session.activeCommandId, session.runTraces]);
   const [openedSubagent, setOpenedSubagent] = useState<string | null>(null);
   const mainStatus = cancelling ? '停止中' : runFeedback.phase === 'authorization' ? '等待授权'
     : runFeedback.phase === 'retry' ? '重试中' : runFeedback.phase === 'compaction' ? '压缩中'
@@ -328,11 +332,10 @@ function AssistantSessionView({
   const [quoteTarget, setQuoteTarget] = useState<MessageQuote | null>(null);
   const [quoteLocationError, setQuoteLocationError] = useState('');
   const assistantRootRef = useRef<HTMLElement & HTMLDivElement>(null);
-  const collaborationBar = delegation?.current.length ? <CollaborationBar key={session.activeCommandId}
-    commandId={session.activeCommandId ?? ''} items={delegation.current}
+  const collaborationBar = round ? <CollaborationBar key={`${session.sessionId}:${round.commandId}`}
+    sessionId={session.sessionId} round={round}
     root={assistantRootRef}
     onExpandSession={onExpandSession}
-    startedAt={session.runTraces.find(trace => trace.commandId === session.activeCommandId)?.startedAt}
     open={setOpenedSubagent} mainStatus={mainStatus} /> : null;
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);

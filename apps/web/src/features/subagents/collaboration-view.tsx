@@ -1,43 +1,37 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Bot, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
 import { type SubagentListItem } from '@multivac/contracts';
-import { batches, modes, partition, phase, sections, statusLabel } from './collaboration.js';
+import { batches, clock, lowBudget, modes, partition, phase, statusLabel, summarizeRound, type Round } from './collaboration.js';
+import { RoundOverview, RoundTimeline, Slots } from './collaboration-timeline.js';
 import './collaboration.css';
 
 type Props = { items: readonly SubagentListItem[]; open: (id: string) => void };
-type BarProps = Props & {
-  commandId: string;
+type BarProps = {
+  sessionId: string;
+  round: Round;
+  open: (id: string) => void;
   root: RefObject<HTMLElement | null>;
   onExpandSession?: (() => void) | undefined;
+  /** 仅描述当前活动命令的主智能体状态，不用于旧轮。 */
   mainStatus: string;
-  startedAt: string | null | undefined;
 };
 
-/** 跨工作区并排/聚焦切换重挂保留本轮协作现场的展开意图。 */
+/** 跨会话切换、工作区并排/聚焦切换重挂保留每轮协作现场的展开与关闭意图；键为 sessionId:commandId。 */
 const expandedCommands = new Set<string>();
+const dismissedCommands = new Set<string>();
 
-function duration(ms: number, long = false) {
-  const seconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const rest = String(seconds % 60).padStart(2, '0');
-  return long ? `${minutes} 分 ${rest} 秒` : `${minutes}:${rest}`;
-}
+const roundKey = (sessionId: string, commandId: string) => `${sessionId}:${commandId}`;
 
 function useClock(active: boolean) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!active) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [active]);
   return now;
-}
-
-function MainDuration({ startedAt }: Pick<BarProps, 'startedAt'>) {
-  const now = useClock(!!startedAt);
-  const elapsed = startedAt ? now - Date.parse(startedAt) : NaN;
-  return elapsed >= 0 ? <span>{duration(elapsed, true)}</span> : null;
 }
 
 /** 卡片默认保持两行；仅失败或异常态补充简短原因，详细过程点开只读会话查看。 */
@@ -55,7 +49,7 @@ function Delegations({ items, open }: Props) {
     const failure = failureDetail(item);
     // 服务端按 createdAt 计时，只在事件时更新 elapsedMs；停止待核对时不能推算仍在执行。
     const live = item.status === 'running' && !item.stopConfirmed ? now - Date.parse(item.createdAt) : 0;
-    const time = duration(live > item.elapsedMs ? live : item.elapsedMs);
+    const time = clock(Math.max(live, item.elapsedMs));
     return <button type="button" className={`delegation ${state}`} key={item.id}
       aria-label={`查看子智能体过程：${heading}，${item.agent.name}，${statusLabel(item)}`} aria-haspopup="dialog" onClick={() => open(item.id)}>
       <Icon className={`st${state === 'running' ? ' spin' : ''}`} aria-hidden="true" />
@@ -91,46 +85,70 @@ export function DelegationCards({ items, open }: Props) {
   });
 }
 
-export function CollaborationBar({ commandId, items, open, mainStatus, startedAt, root, onExpandSession }: BarProps) {
-  const [expanded, setExpanded] = useState(() => Boolean(commandId && expandedCommands.has(commandId)));
+export function CollaborationBar({ sessionId, round, open, mainStatus, root, onExpandSession }: BarProps) {
+  const key = roundKey(sessionId, round.commandId);
+  const [expanded, setExpanded] = useState(() => expandedCommands.has(key));
+  const [dismissed, setDismissed] = useState(() => dismissedCommands.has(key));
   const [, setPortalReady] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   useEffect(() => { if (expanded && root.current) setPortalReady(true); }, [expanded, root]);
-  const groups = partition(items);
-  const { running, failed } = groups;
-  const ended = items.length - running.length;
+  const summary = useMemo(() => summarizeRound(round.items), [round.items]);
+  const busy = summary.running.length;
+  // 面板与协作条共用这一个时钟；没有运行中的委派时停止计时。
+  const nowMs = useClock(busy > 0);
+  if (dismissed) return null;
+  const mainLabel = round.main.kind === 'active' ? mainStatus : round.main.kind === 'ended' ? '已结束' : '待核对';
+  // 只有主轮轨迹确认结束且委派全部结束，才宣告本轮结束并允许关闭协作条。
+  const done = busy === 0 && round.main.kind === 'ended';
+  const budgets = summary.running.flatMap(item => lowBudget(item, nowMs)?.leftMs ?? []);
+  const shortest = budgets.length ? Math.min(...budgets) : null;
   function toggle() {
     if (expanded) {
-      if (commandId) expandedCommands.delete(commandId);
+      expandedCommands.delete(key);
       setExpanded(false);
       return;
     }
-    if (commandId) expandedCommands.add(commandId);
+    expandedCommands.add(key);
     // 并排窄栏下点查看先自动放大会话，重挂后依据 expandedCommands 直接展示协作现场。
     if (onExpandSession && root.current && root.current.clientWidth <= 680) onExpandSession();
     setExpanded(true);
   }
   function close() {
-    if (commandId) expandedCommands.delete(commandId);
+    expandedCommands.delete(key);
     setExpanded(false);
     trigger.current?.focus({ preventScroll: true });
   }
+  function dismiss() {
+    expandedCommands.delete(key);
+    dismissedCommands.add(key);
+    setDismissed(true);
+    // 协作条移除后把焦点交给输入区，避免焦点落回页面顶部。
+    root.current?.querySelector<HTMLElement>('.assistant-composer-dock textarea, .composer-collapsed-trigger')?.focus({ preventScroll: true });
+  }
   return <>
-    <button type="button" ref={trigger} className="collaboration-bar" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
-      onClick={toggle}>
-      <span className="main-state"><LoaderCircle className="spin" aria-hidden="true" />主智能体{mainStatus}</span>
-      <span className="sep" />
-      <span className="text">
-        {running.length ? <>
-          <span><b>{running.length}</b> 个智能体工作中</span>
-          <span className="wide">：{running.map(item => item.agent.name).join('、')}
-            {ended > 0 && ` · 已结束 ${ended} 项`}</span>
-        </> : <span>{ended} 项委派已<span className="wide">全部</span>结束</span>}
-        <Failures count={failed.length} />
-      </span>
-      <span className="open">{expanded ? '收起' : '查看'}</span>
-    </button>
+    <div className={`collaboration-bar${expanded ? ' expanded' : ''}`}>
+      <button type="button" ref={trigger} className="collaboration-toggle" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
+        onClick={toggle}>
+        {done
+          ? <span className="main-state done"><CircleCheck aria-hidden="true" />本轮已结束</span>
+          : <span className="main-state"><LoaderCircle className="spin" aria-hidden="true" />主智能体{mainLabel}</span>}
+        <span className="sep" />
+        {busy > 0 && <Slots busy={busy} />}
+        <span className="text">
+          {busy > 0 ? <>
+            <b>{busy}</b> 个智能体工作中
+            {shortest !== null && <> · 剩余时限最短 <b className="warn">{clock(shortest)}</b></>}
+          </> : done ? <>
+            {summary.total} 项委派 · {summary.completed.length} 项完成
+            {summary.failed.length > 0 && <> · <span className="fail">{summary.failed.length} 项失败</span></>}
+            {summary.changedFiles > 0 && ` · 改动 ${summary.changedFiles} 个文件`}
+          </> : `${summary.total} 项委派已全部结束`}
+        </span>
+        <span className="open">{expanded ? '收起' : '查看'}</span>
+      </button>
+      {done && <button type="button" className="collaboration-dismiss" aria-label="关闭协作条" title="关闭协作条" onClick={dismiss}><X aria-hidden="true" /></button>}
+    </div>
     {expanded && root.current && createPortal(
       <aside id={id} className="collaboration-panel" aria-label="协作现场"
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
@@ -138,15 +156,8 @@ export function CollaborationBar({ commandId, items, open, mainStatus, startedAt
           <button type="button" className="icon-btn" aria-label="关闭协作现场" autoFocus onClick={close}><X /></button>
         </header>
         <div className="panel-body">
-          <h4>主智能体</h4>
-          <div className="main-row"><LoaderCircle className="spin" aria-hidden="true" /><b>{mainStatus}</b><MainDuration startedAt={startedAt} /></div>
-          {sections.map(([key, title]) => {
-            const group = groups[key];
-            return group.length > 0 && <section key={key}>
-              <h4>{title} · {group.length}</h4>
-              <Delegations items={group} open={open} />
-            </section>;
-          })}
+          <RoundOverview round={round} summary={summary} mainLabel={mainLabel} nowMs={nowMs} />
+          <RoundTimeline round={round} nowMs={nowMs} open={open} />
         </div>
       </aside>,
       root.current,

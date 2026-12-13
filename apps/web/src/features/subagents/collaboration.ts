@@ -1,9 +1,14 @@
-import type { AssistantCommandAnchor, SubagentListItem } from '@multivac/contracts';
+import type { AssistantCommandAnchor, AssistantRunTraceView, SubagentListItem } from '@multivac/contracts';
 import type { AssistantGroupedTimelineItem } from '../assistant/tool-executions.js';
 import { SUBAGENT_STATES } from './subagent-labels.js';
 
-export const sections = [['running', '执行中'], ['failed', '失败'], ['completed', '已完成']] as const;
 export const modes = { read: '只读', write: '分工写', execute: '执行' } as const;
+
+/** 排队不足 5 秒时绘制不足 1 像素，只在超过阈值时画出。 */
+export const QUEUE_VISIBLE_MS = 5000;
+const AXIS_MIN_MS = 120_000;
+/** 刻度间隔候选（分钟），长轮次逐级放大，使标签保持在 7 个以内。 */
+const AXIS_STEPS = [2, 5, 10, 15, 30, 60, 120, 240];
 
 export function phase(item: SubagentListItem) {
   if (!item.stopConfirmed) return 'running';
@@ -16,7 +21,7 @@ export function statusLabel(item: SubagentListItem) {
 }
 
 export function partition(items: readonly SubagentListItem[]) {
-  const groups: Record<typeof sections[number][0], SubagentListItem[]> = { running: [], failed: [], completed: [] };
+  const groups: Record<ReturnType<typeof phase>, SubagentListItem[]> = { running: [], failed: [], completed: [] };
   for (const item of items) groups[phase(item)].push(item);
   return groups;
 }
@@ -34,7 +39,7 @@ export function batches(items: readonly SubagentListItem[]) {
 
 /** 插入消息会把同一命令拆成多段；优先按调用定位，工具尚未同步时才退到命令锚点。 */
 export function collaboration(items: readonly SubagentListItem[], timeline: readonly AssistantGroupedTimelineItem[],
-  anchors: readonly AssistantCommandAnchor[], activeCommandId: string | null) {
+  anchors: readonly AssistantCommandAnchor[]) {
   const byCall = new Map<string, number>();
   const byCommand = new Map<string, number>();
   const byEntry = new Map(anchors.map(anchor => [anchor.runtimeEntryId, anchor.commandId]));
@@ -48,10 +53,8 @@ export function collaboration(items: readonly SubagentListItem[], timeline: read
     }
   });
   const after = new Map<number, SubagentListItem[]>();
-  const current: SubagentListItem[] = [];
   const calls = new Set<string>();
   for (const item of [...items].reverse()) {
-    if (item.parentCommandId === activeCommandId) current.push(item);
     const index = byCall.get(item.parentToolCallId) ?? byCommand.get(item.parentCommandId);
     if (index === undefined) continue;
     calls.add(item.parentToolCallId);
@@ -59,5 +62,126 @@ export function collaboration(items: readonly SubagentListItem[], timeline: read
     group.push(item);
     after.set(index, group);
   }
-  return { after, current, calls };
+  return { after, calls };
+}
+
+type RoundTrace = Pick<AssistantRunTraceView, 'commandId' | 'status' | 'startedAt' | 'endedAt'>;
+
+/** active：主轮仍在执行；ended：轨迹确认结束；unknown：无匹配轨迹或仍待对账，不能宣告结束。 */
+export type MainState = { kind: 'active'; startedAt: string | null } | { kind: 'ended'; startedAt: string; endedAt: string } | { kind: 'unknown' };
+export type Round = { commandId: string; items: SubagentListItem[]; main: MainState };
+
+/**
+ * 选出协作条展示的轮次：有委派的活动命令优先，否则取最新委派所属命令。
+ * items 须为服务端 created_at 降序；始终只看最新一轮，关闭后不会回退到更早的轮次。
+ */
+export function selectRound(items: readonly SubagentListItem[], activeCommandId: string | null,
+  traces: readonly RoundTrace[]): Round | null {
+  const commandId = activeCommandId && items.some(item => item.parentCommandId === activeCommandId)
+    ? activeCommandId : items[0]?.parentCommandId;
+  if (!commandId) return null;
+  const own = items.filter(item => item.parentCommandId === commandId)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const trace = traces.find(entry => entry.commandId === commandId);
+  // 新命令的主状态不能套到旧轮上：旧轮只依据自身轨迹判断是否结束。
+  const main: MainState = commandId === activeCommandId ? { kind: 'active', startedAt: trace?.startedAt ?? null }
+    : trace && trace.status !== 'running' && trace.endedAt ? { kind: 'ended', startedAt: trace.startedAt, endedAt: trace.endedAt }
+    : { kind: 'unknown' };
+  return { commandId, items: own, main };
+}
+
+export function summarizeRound(items: readonly SubagentListItem[]) {
+  const { running, completed, failed } = partition(items);
+  const files = new Set(items.flatMap(item => item.changedFiles));
+  const commits = [...new Set(items.flatMap(item => item.commitHashes))];
+  return { total: items.length, running, completed, failed, changedFiles: files.size, commits };
+}
+
+/** 服务端按 createdAt 扣减时限；剩余不足 20% 或 1 分钟才提示，平时不显示。 */
+export function lowBudget(item: SubagentListItem, nowMs: number) {
+  if (item.status !== 'running' || item.stopConfirmed) return null;
+  const deadlineMs = Date.parse(item.createdAt) + item.maxMillis;
+  const leftMs = deadlineMs - nowMs;
+  if (!Number.isFinite(leftMs)) return null;
+  return leftMs < item.maxMillis * 0.2 || leftMs < 60_000 ? { deadlineMs, leftMs: Math.max(0, leftMs) } : null;
+}
+
+const finite = (value: number) => Number.isFinite(value) ? value : null;
+/** 委派结束时刻；缺少 endedAt 时按服务端记录的耗时推算，运行中取当前时刻。 */
+function itemEndMs(item: SubagentListItem, nowMs: number) {
+  if (!item.stopConfirmed) return nowMs;
+  return finite(Date.parse(item.endedAt ?? '')) ?? Date.parse(item.createdAt) + item.elapsedMs;
+}
+
+/** 本轮时间窗：起点取主轮开始与最早委派的较早者；仍有委派运行时终点为当前时刻。 */
+export function roundWindow(round: Round, nowMs: number) {
+  const created = round.items.map(item => Date.parse(item.createdAt)).filter(Number.isFinite);
+  const mainStart = round.main.kind === 'unknown' ? null : finite(Date.parse(round.main.startedAt ?? ''));
+  const startMs = Math.min(...created, mainStart ?? Infinity);
+  const ends = round.items.map(item => itemEndMs(item, nowMs)).filter(Number.isFinite);
+  if (round.main.kind === 'ended') ends.push(Date.parse(round.main.endedAt));
+  const endMs = Math.max(...ends.filter(Number.isFinite), startMs);
+  return Number.isFinite(startMs) ? { startMs, endMs } : { startMs: nowMs, endMs: nowMs };
+}
+
+export function roundElapsedMs(round: Round, nowMs: number) {
+  const { startMs, endMs } = roundWindow(round, nowMs);
+  return Math.max(0, endMs - startMs);
+}
+
+export type AxisTick = { pct: number; label: string; align: 'start' | 'center' | 'end' };
+
+/** 跨度至少 2 分钟并向上取整到刻度间隔；运行中补“现在”，省略与之相撞的刻度。 */
+export function buildAxis(elapsedMs: number, live: boolean) {
+  const elapsed = Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0);
+  let stepMs = AXIS_STEPS[0]! * 60_000;
+  let spanMs = AXIS_MIN_MS;
+  for (const minutes of AXIS_STEPS) {
+    stepMs = minutes * 60_000;
+    spanMs = Math.max(stepMs, Math.ceil(Math.max(elapsed, AXIS_MIN_MS) / stepMs) * stepMs);
+    if (spanMs / stepMs <= 6) break;
+  }
+  const nowPct = clampPct(elapsed / spanMs * 100);
+  const ticks: AxisTick[] = [];
+  for (let ms = 0; ms <= spanMs; ms += stepMs) {
+    const pct = ms / spanMs * 100;
+    if (live && Math.abs(pct - nowPct) < 20) continue;
+    ticks.push({ pct, label: ms ? `${ms / 60_000} 分` : '0', align: ms === 0 ? 'start' : ms === spanMs ? 'end' : 'center' });
+  }
+  if (live) ticks.push({ pct: nowPct, label: '现在', align: nowPct < 10 ? 'start' : nowPct > 90 ? 'end' : 'center' });
+  return { spanMs, ticks, nowPct: live ? nowPct : null };
+}
+
+function clampPct(value: number) {
+  return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
+}
+
+export type Segment = { left: number; width: number };
+
+/** 泳道几何值（百分比，均为 [0,100] 内的有限数）；startedAt 缺失时只画排队段，不伪造执行段。 */
+export function laneGeometry(item: SubagentListItem, originMs: number, spanMs: number, nowMs: number) {
+  const pct = (ms: number) => clampPct((ms - originMs) / spanMs * 100);
+  const segment = (from: number, to: number): Segment => {
+    const left = pct(from);
+    return { left, width: Math.max(0, pct(to) - left) };
+  };
+  const createdMs = Date.parse(item.createdAt);
+  const startedMs = finite(Date.parse(item.startedAt ?? ''));
+  const endMs = itemEndMs(item, nowMs);
+  const queuedMs = (startedMs ?? endMs) - createdMs;
+  const queue = queuedMs > QUEUE_VISIBLE_MS ? { ...segment(createdMs, startedMs ?? endMs), ms: queuedMs } : null;
+  const run = startedMs === null ? null : segment(startedMs, Math.max(startedMs, endMs));
+  const budget = lowBudget(item, nowMs);
+  const limit = budget ? { left: pct(budget.deadlineMs), leftMs: budget.leftMs } : null;
+  return { queue, run, limit };
+}
+
+/** 分:秒，用于泳道耗时与时限。 */
+export function clock(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export function tokens(count: number) {
+  return count < 1000 ? String(count) : `${(count / 1000).toFixed(1)}k`;
 }
