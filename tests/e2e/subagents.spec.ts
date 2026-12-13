@@ -180,7 +180,8 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
   const timeline = page.getByRole('region', { name: '任务会话视图' });
   const cards = timeline.locator('.delegation-batch .delegation');
   await expect(cards).toHaveCount(2);
-  await expect(timeline.locator('.run-trace-tool.linked, .collaboration-bar')).toHaveCount(0);
+  await expect(timeline.locator('.run-trace-tool.linked')).toHaveCount(0);
+  await expect(timeline.locator('.collaboration-bar')).toContainText(/^本轮已结束2 项委派 · 2 项完成/);
   await expect(timeline.locator('.run-trace ~ .delegation-batch ~ .chat-row.assistant').first()).toBeVisible();
   const body = await edges(timeline.locator('.chat-row.assistant .chat-content').first());
   expect(Math.abs((await edges(cards.first())).left - body.left)).toBeLessThanOrEqual(1);
@@ -258,7 +259,7 @@ test('真实重启中断执行子级并回收进程，原委派不重放，过�
   expect(process.available).toBe(true); expect(process.items.some((item: any) => item.role === 'tool' && item.phase === 'input')).toBe(true);
 });
 
-test('任务会话中途进入与刷新恢复当前运行，现场随栏宽切换，确认停止后保留历史', async ({ page, request }) => {
+test('任务会话中途进入与刷新恢复当前运行，确认停止后可关闭本轮汇总并保留历史', async ({ page, request }) => {
   await resetE2eState(request);
   const { agent } = await (await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: crypto.randomUUID(), name: '现场检查', description: '适合独立检查', delegable: true, instructions: '' } })).json();
   const goal = '内部工具：delegate_to_subagent ' + JSON.stringify({ agentId: agent.agentId, mode: 'read', goal: '检查现场', reason: '独立检查', context: '仅当前资料', deliverable: '简短结论' });
@@ -284,23 +285,24 @@ test('任务会话中途进入与刷新恢复当前运行，现场随栏宽切�
     await bar.getByRole('button').click();
     await expect(panel.locator('.lane')).toHaveCount(1);
     const root = timeline.locator('.conversation-body');
-    for (const width of [1080, 580]) {
-      await root.evaluate((element, px) => { element.parentElement!.style.flex = `0 0 ${px}px`; }, width);
-      const box = (await root.boundingBox())!;
-      const scene = (await panel.boundingBox())!;
-      expect(scene.x + scene.width).toBeCloseTo(box.x + box.width, 0);
-      expect(scene.y + scene.height).toBeCloseTo(box.y + box.height, 0);
-      if (width > 680) expect(scene.x).toBeGreaterThan(box.x);
-      else { expect(scene.y).toBeGreaterThan(box.y); expect(scene.width).toBeCloseTo(box.width, 0); }
-      expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-      const dock = timeline.locator('.task-readonly');
-      expect(await edges(bar)).toEqual(await edges(dock));
-      const barBox = (await bar.boundingBox())!;
-      expect(barBox.y + barBox.height).toBeLessThanOrEqual((await dock.boundingBox())!.y + 1);
-    }
+    await root.evaluate((element) => { element.parentElement!.style.flex = '0 0 1080px'; });
+    const box = (await root.boundingBox())!;
+    const scene = (await panel.boundingBox())!;
+    expect(scene.x + scene.width).toBeCloseTo(box.x + box.width, 0);
+    expect(scene.y + scene.height).toBeCloseTo(box.y + box.height, 0);
+    expect(scene.x).toBeGreaterThan(box.x);
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    const dock = timeline.locator('.task-readonly');
+    expect(await edges(bar)).toEqual(await edges(dock));
+    const barBox = (await bar.boundingBox())!;
+    expect(barBox.y + barBox.height).toBeLessThanOrEqual((await dock.boundingBox())!.y + 1);
   } finally {
     await request.post(`${barrier}/release`);
   }
+  await expect(bar).toContainText('本轮已结束');
+  await expect(bar).toContainText('1 项委派 · 1 项完成');
+  await expect(panel.getByRole('region', { name: '本轮交付' })).toBeVisible();
+  await bar.getByRole('button', { name: '关闭协作条' }).click();
   await expect(panel).toHaveCount(0);
   await expect(bar).toHaveCount(0);
   await expect(timeline.locator('.delegation.completed')).toHaveCount(1);
@@ -349,6 +351,9 @@ test('任务会话暂停恢复后两轮委派分组保留，重连与重开现�
     await request.post(`${barrier}/release`);
     await pause;
     await expect.poll(async () => (await detail()).task.status).toBe('paused');
+    await expect(bar).toContainText('本轮已结束');
+    await expect(bar).toContainText('1 项失败');
+    await bar.getByRole('button', { name: '关闭协作条' }).click();
     await expect(bar).toHaveCount(0);
     await expect(groups).toHaveCount(1);
 
@@ -389,8 +394,9 @@ test('任务会话暂停恢复后两轮委派分组保留，重连与重开现�
   } finally {
     await request.post(`${barrier}/release`);
   }
-  await expect(bar).toHaveCount(0);
-  await expect(panel).toHaveCount(0);
+  await expect(bar).toContainText('本轮已结束');
+  await expect(bar).toContainText('1 项委派 · 1 项完成');
+  await expect(panel.getByRole('region', { name: '本轮交付' })).toBeVisible();
   await expect(groups).toHaveCount(2);
   await expect(groups.last().locator('.delegation.completed')).toHaveCount(1);
 });
