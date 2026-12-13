@@ -215,12 +215,14 @@ export function createFakeAssistantTestRequestHandler(options: FakeAssistantTest
         const body = request.headers['content-type']?.startsWith('application/json')
           ? await readJson(request) : {};
         if (typeof body !== 'object' || body === null ||
+            ('responseText' in body && typeof body.responseText !== 'string') ||
             ('terminalHistory' in body && !['persist', 'omit'].includes(String(body.terminalHistory))) ||
             ('simulateFollowUps' in body && typeof body.simulateFollowUps !== 'boolean')) {
           writeJson(response, 400, { error: 'invalid streaming test options' });
           return true;
         }
         options.adapter.armPromptCompletionBarrier(url.pathname.endsWith('arm-streaming'), {
+          ...('responseText' in body && typeof body.responseText === 'string' ? { responseText: body.responseText } : {}),
           ...('terminalHistory' in body ? { terminalHistory: body.terminalHistory as 'persist' | 'omit' } : {}),
           ...('simulateFollowUps' in body ? { simulateFollowUps: body.simulateFollowUps as boolean } : {}),
         });

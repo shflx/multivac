@@ -90,6 +90,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export interface FakeStreamingTestOptions {
+  responseText?: string;
   terminalHistory?: 'persist' | 'omit';
   simulateFollowUps?: boolean;
 }
@@ -602,9 +603,12 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     session.aborted = false;
     session.promptNumber += 1;
     const promptNumber = session.promptNumber;
-    const runtimeMessageId = `assistant:prompt-${promptNumber}`;
     const streamResponse = this.streamNextPrompt;
     const streamingOptions = this.nextStreamingOptions;
+    const responseText = streamingOptions.responseText ?? this.assistantResponseText;
+    // 重置后 prompt 编号从头开始，自定义正文不能与其他用例复用流式消息身份。
+    const runtimeMessageId = streamingOptions.responseText === undefined ? `assistant:prompt-${promptNumber}`
+      : `assistant:prompt-${promptNumber}:fixture-${generation}`;
     this.streamNextPrompt = false;
     this.nextStreamingOptions = {};
     const failed = scenario === 'failure' || scenario === 'failureWithReason' || scenario === 'toolFailureThenFailure' ||
@@ -664,6 +668,9 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
         this.appendHistory(session, 'assistant', text, `prompt-${promptNumber}-${event.messageId.replaceAll(':', '-')}`);
         session.history.at(-1)!.runtimeMessageId = event.messageId;
       }
+    } else if (scenario === 'success' && streamingOptions.responseText !== undefined) {
+      // 自定义纯正文不混入默认成功样例中的工具调用。
+      this.emitEvents(session, COORDINATOR_EVENT_FIXTURES.success.slice(0, 1));
     } else if (intermediateFailureScenario) {
       // 流式最终回复在工具步骤结束后才开始，保持与 Pi 的事件顺序一致。
       const initialCount = streamResponse ? COORDINATOR_EVENT_FIXTURES[scenario].length - 1
@@ -678,7 +685,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     }
 
     if (streamResponse) {
-      const partialText = this.assistantResponseText.slice(0, Math.ceil(this.assistantResponseText.length / 2));
+      const partialText = responseText.slice(0, Math.ceil(responseText.length / 2));
       session.activeStreamingMessage = {
         messageId: runtimeMessageId, partialText, promptNumber,
         terminalHistory: streamingOptions.terminalHistory ?? 'persist',
@@ -715,7 +722,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
       this.emitEvents(session, [{
         ...COORDINATOR_EVENT_FIXTURES.success[2]!,
         type: 'coordinator.message.delta', messageId: runtimeMessageId, channel: 'text',
-        delta: this.assistantResponseText.slice(Math.ceil(this.assistantResponseText.length / 2)),
+        delta: responseText.slice(Math.ceil(responseText.length / 2)),
       }]);
     }
 
@@ -729,7 +736,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
       this.appendHistory(
         session,
         'assistant',
-        this.assistantResponseText,
+        responseText,
         `prompt-${promptNumber}-assistant`,
       );
       session.history.at(-1)!.runtimeMessageId = runtimeMessageId;
