@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, selectWorkspaceLayout, selectWorkspace, expectTurnRunning, expectTurnSettled } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, selectWorkspaceLayout, selectWorkspace, expectTurnRunning, expectTurnSettled, workspaceLayout } from './test-state.js';
 
 interface CreatedProject {
   project: { projectId: string; name: string; directories: Array<{ kind: string; path: string }> };
@@ -18,7 +18,7 @@ interface ListedSession {
 }
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
-const switcherTrigger = (page: Page) => workspaceRail(page).locator('.rail-folder.active .rail-folder-toggle');
+const switcherTrigger = (page: Page) => workspaceRail(page).locator('.rail-folder.active .rail-folder-open');
 const switcherMenu = (page: Page) => workspaceRail(page);
 const sessionMenu = (page: Page) => currentWorkspaceGroup(page);
 const sidebar = (page: Page) => page.locator('.multivac-sidebar');
@@ -124,14 +124,14 @@ test('切换工作区：菜单列出项目工作区与默认工作区及目录�
 
   // 左侧分组按项目、默认工作区排列；目录由真实项目与新建会话验证。
   await ensureWorkspaceRail(page);
-  const options = workspaceRail(page).locator('.rail-group:not([data-workspace-id="recent"]) .rail-folder-toggle .nav-label');
+  const options = workspaceRail(page).locator('.rail-group:not([data-workspace-id="recent"]) .rail-folder-open .nav-label');
   await expect(options).toHaveText(['技术研究', 'Multivac 开发', '默认工作区']);
   await expect(workspaceRail(page).getByRole('button', { name: '新建项目…' })).toBeVisible();
 
   // 项目工作区：只有它自己的会话；新建的会话以项目目录为工作目录，同一项目的会话共用它。
   await switchWorkspace(page, '技术研究');
   await expect(page.getByRole('heading', { name: '技术研究还没有会话' })).toBeVisible();
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 2 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
   await createSession(page, '资料整理', researchDir);
   await createSession(page, '论文精读', '属于项目「技术研究」');
   expect(await sessionMenuTitles(page)).toEqual(['论文精读', '资料整理']);
@@ -162,7 +162,7 @@ test('切换工作区：菜单列出项目工作区与默认工作区及目录�
 
   // 切回默认工作区：它的会话与现场（并排 3 栏）原样恢复，看不到项目里的会话。
   await switchWorkspace(page, '默认工作区');
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 3 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 3 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   expect(await sessionMenuTitles(page)).toEqual(['临时探索', '随手提问']);
 
@@ -178,7 +178,7 @@ test('切换工作区：菜单列出项目工作区与默认工作区及目录�
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   await expect(panel(page, '资料整理')).toHaveClass(/active/);
   await switchWorkspace(page, '默认工作区');
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 3 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 3 栏' })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('挂载目录在归档期间被移走：工作区与会话页恢复失败时写明原因，会话保持归档；放回后恢复成功', async ({ page, request }) => {
@@ -357,7 +357,7 @@ test('⌘K 重置当前会话：关键词搜索并展示名称，全局与空白
   await expect(target).not.toHaveAttribute('data-session-id', 'k-reset');
   await expect(target.locator('article.chat-row')).toHaveCount(0);
   await expect(target.getByLabel('Multivac 草稿')).toBeFocused();
-  await expect(workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
 
   const sessions = await listSessions(request);
   const replacement = sessions.find((session) => session.title === '日常整理' && session.archivedAt === null)!;
@@ -380,7 +380,7 @@ test('在“最近”中重置：留在最近不跳转，新会话原位接替�
   await page.reload();
   await openPanel(page, 'workspace');
   const recent = page.locator('.rail-group[data-workspace-id="recent"]');
-  await ensureWorkspaceRail(page);
+  await selectWorkspace(page, '最近');
   await recent.getByRole('button', { name: '最近重置', exact: true }).click();
   await expect(recent.locator('.rail-folder')).toHaveClass(/active/u);
   await sendIn(page, '最近重置', '最近里的历史');

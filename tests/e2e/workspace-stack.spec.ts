@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, expectTurnSettled } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, expectTurnSettled, workspaceLayout, selectWorkspace } from './test-state.js';
 import { chooseOption } from './select-helpers.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
@@ -40,6 +40,7 @@ async function drillDown(page: Page, needle: string): Promise<void> {
 
 test('最近中的栈式深入与返回保持真实归属和同一会话身份', async ({ page, request }) => {
   await sendInPanel(page, '从最近继续深入');
+  await selectWorkspace(page, '最近');
   await workspaceRail(page).locator('[data-workspace-id="recent"]').getByRole('button', { name: '导航结构', exact: true }).click();
   await setWorkspaceMode(page, 'focus');
   await drillDown(page, 'Fake Multivac 已处理当前消息');
@@ -78,7 +79,7 @@ test('从选中内容深入两层：路径正确、可逐层返回，父会话�
   await expect(panel(page).locator('.stack-source-popover p')).toHaveText('Fake Multivac 已处理当前消息');
   await page.keyboard.press('Escape');
   await expect(panel(page).locator('.stack-source-popover')).toHaveCount(0);
-  await expect(workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
   await sendInPanel(page, '展开讲讲子话题');
 
   // 再深入一层到孙会话。
@@ -140,7 +141,7 @@ test('并排时深入与返回都留在原来那一栏：视图、其他栏与�
   expect(Number(split)).toBeLessThan(50);
 
   await drillDown(page, 'Fake Multivac 已处理当前消息');
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 2 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(panel(page).locator('h2')).toHaveText(['接口约定', 'Fake Multivac 已处理当前消息']);
   await expect(panel(page).nth(1)).toHaveClass(/active/);
   await expect(panel(page).nth(1).locator('.slot-tag')).toHaveText('第 2 栏');
@@ -151,7 +152,7 @@ test('并排时深入与返回都留在原来那一栏：视图、其他栏与�
   await expect(panel(page).locator('h2')).toHaveText(['接口约定', 'Fake Multivac 已处理当前消息']);
 
   await panel(page).nth(1).getByRole('button', { name: '返回父会话' }).click();
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 2 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(panel(page).locator('h2')).toHaveText(['接口约定', '导航结构']);
   await expect(panel(page).nth(1)).toHaveClass(/active/);
   await expect(page.getByRole('separator')).toHaveAttribute('aria-valuenow', split!);

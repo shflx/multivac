@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, railSessionAction } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, railSessionAction, workspaceLayout } from './test-state.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 const homeDraft = (page: Page) => page.locator('.work-surface').first().getByLabel('Multivac 草稿');
@@ -75,7 +75,7 @@ test('空工作区提供新会话；新建后出现在列表并聚焦，刷新�
   await expect(created).toBeVisible();
   await expect(created).toHaveClass(/active/);
   await expect(created.getByLabel('Multivac 草稿')).toBeFocused();
-  await expect(workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
 
   await createSession(page, '核对接口');
   const menu = await openSessionMenu(page);
@@ -101,7 +101,7 @@ test('会话列表指定每一栏展示哪个会话：替换该栏、已在另�
   await expect(page.locator('.conversation-panel .slot-tag')).toHaveText(['第 1 栏', '第 2 栏']);
 
   let menu = await openSessionMenu(page);
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 2 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
   const row = (title: string) => menu.locator('.rail-item').filter({ hasText: title });
   await expect(row('会话一').locator('small')).toHaveCount(0);
   await expect(row('会话一').getByRole('button', { name: '更多「会话一」' })).toBeVisible();
@@ -121,13 +121,13 @@ test('会话列表指定每一栏展示哪个会话：替换该栏、已在另�
   // 点会话名聚焦查看，栏位不变；聚焦中选栏会切回并排。
   menu = await openSessionMenu(page);
   await row('会话二').locator('.rail-session-open').click();
-  await expect(workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.conversation-panel h2')).toHaveText(['会话二']);
   await expect(page.locator('.conversation-panel .slot-tag')).toHaveCount(0);
   menu = await openSessionMenu(page);
   await expect(row('会话二')).toHaveClass(/selected/);
   await railSessionAction(page, '会话二', 2);
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 2 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.conversation-panel h2')).toHaveText(['会话一', '会话二']);
   await expect(panel(page, '会话二')).toHaveClass(/active/);
 

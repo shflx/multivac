@@ -82,37 +82,42 @@ export async function openCreationDialog(page: Page): Promise<void> {
 
 export const workspaceRail = (page: Page) => page.getByRole('complementary', { name: '工作区会话导航', includeHidden: true });
 export const currentWorkspaceGroup = (page: Page) => workspaceRail(page).locator('.rail-group').filter({ has: page.locator('.rail-folder.active') });
+/** 应用顶栏中的工作区布局：聚焦按钮与并排栏数，侧栏隐藏时仍可用。 */
+export const workspaceLayout = (page: Page) => page.getByRole('group', { name: '工作区布局' });
 
+/** 展开侧栏；在项目视图时展开当前项目（项目默认折叠）。 */
 export async function ensureWorkspaceRail(page: Page): Promise<void> {
+  // 面板切换中判断可见性会误按 ⌘B 把已展开的侧栏收起：先等侧栏或左缘触发条（二者互斥）之一可见。
+  await expect(workspaceRail(page).or(page.locator('.workspace-rail-edge'))).toBeVisible();
   if (!await workspaceRail(page).isVisible()) await page.keyboard.press('ControlOrMeta+B');
   await expect(workspaceRail(page)).toBeVisible();
   const active = workspaceRail(page).locator('.rail-folder.active .rail-folder-toggle');
-  if (await active.getAttribute('aria-expanded') === 'false') await active.click();
+  if (await active.count() && await active.getAttribute('aria-expanded') === 'false') await active.click();
 }
 
 export async function setWorkspaceMode(page: Page, mode: 'parallel' | 'focus'): Promise<void> {
-  if (mode === 'parallel') {
-    const back = page.locator('.conversation-panel:visible').getByRole('button', { name: '返回并排', exact: true });
-    if (await back.count()) await back.first().click();
-  } else {
-    await ensureWorkspaceRail(page);
-    await workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话' }).click();
-  }
+  const focus = workspaceLayout(page).getByRole('button', { name: /^聚焦当前/ });
+  if ((await focus.getAttribute('aria-pressed') === 'true') !== (mode === 'focus')) await focus.click();
 }
 
 export async function selectWorkspaceLayout(page: Page, count: number): Promise<void> {
-  await ensureWorkspaceRail(page);
-  await workspaceRail(page).getByRole('radio', { name: `并排 ${count} 栏` }).click();
+  await workspaceLayout(page).getByRole('radio', { name: `并排 ${count} 栏` }).click();
 }
 
-/** 目录行只负责展开收起；像用户一样打开分组里的第一项来切换工作区，空分组须经「新建」进入。 */
+/** 侧栏左下切换最近与项目；项目视图中点项目名称直接恢复它的现场。 */
 export async function selectWorkspace(page: Page, name: string): Promise<void> {
   await ensureWorkspaceRail(page);
-  const group = workspaceRail(page).locator('.rail-group').filter({ has: page.locator('.rail-folder-toggle').filter({ hasText: name }) }).first();
-  const toggle = group.locator('.rail-folder-toggle');
-  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
-  await group.locator('.rail-session-open').first().click();
-  await expect(workspaceRail(page).locator('.rail-folder.active')).toContainText(name);
+  const rail = workspaceRail(page);
+  if (name === '最近') {
+    const toRecent = rail.getByRole('button', { name: '切换到最近（跨项目）' });
+    if (await toRecent.count()) await toRecent.click();
+  } else {
+    const back = rail.getByRole('button', { name: /^返回项目 / });
+    if (await back.count()) await back.click();
+    await rail.locator('.rail-folder-open').filter({ hasText: name }).first().click();
+  }
+  await expect(rail.locator('.rail-folder.active')).toContainText(name);
+  await ensureWorkspaceRail(page);
 }
 
 export async function railSessionAction(page: Page, title: string, action: '改名' | '归档' | '归入项目…' | number): Promise<void> {

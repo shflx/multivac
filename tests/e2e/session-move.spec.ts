@@ -12,7 +12,7 @@ import { chooseOption, openOptions, selectTrigger } from './select-helpers.js';
  */
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
-const switcherTrigger = (page: Page) => workspaceRail(page).locator('.rail-folder.active .rail-folder-toggle');
+const switcherTrigger = (page: Page) => workspaceRail(page).locator('.rail-folder.active .rail-folder-open');
 const sessionMenu = (page: Page) => currentWorkspaceGroup(page);
 const moveCard = (page: Page, title: string) => page.getByRole('dialog', { name: `把「${title}」归入项目` });
 const notice = (page: Page) => page.locator('.workspace-notice');

@@ -2,12 +2,9 @@ import { lazy, Suspense } from 'react';
 import { useTerminals } from '../terminals/terminals-provider.js';
 const LazyTerminalView = lazy(() => import('../terminals/terminal-view.js').then(module => ({ default: module.TerminalView })));
 import {
-  Columns2,
-  Columns3,
-  Columns4,
   Folder,
   LoaderCircle,
-  Maximize2,
+  Maximize,
   MessageSquare,
   MessageSquarePlus,
   Pin,
@@ -16,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   assignSlotInScene,
   DEFAULT_WORKSPACE_ID,
@@ -62,10 +60,10 @@ import type { WorkspaceOpenRequest } from './workspace-shell.js';
 import type { WorkspaceViewReport } from '../assistant/current-view.js';
 import { rebaseSceneChanges, sceneEventAction } from '../workbench/workbench-sync.js';
 import { useWorkspaces, useWorkspaceSessions } from './workspace-sessions-provider.js';
-import { workspaceName } from './workspaces.js';
+import { validProjectWorkspaceId, workspaceName } from './workspaces.js';
 import { usePreferences } from '../preferences/use-preferences.js';
 import { MOD_KEY } from '../../app/shortcut-help.js';
-import type { WorkspaceRailController } from './workspace-rail.js';
+import { railFallbackFocus, type WorkspaceRailController } from './workspace-rail.js';
 
 /** 现场变化后延迟保存，拖动分隔线等连续操作只写一次。 */
 const SCENE_SAVE_DELAY_MS = 300;
@@ -80,6 +78,10 @@ interface WorkspaceViewProps {
   /** 当前工作区；切换工作区时外层以新的 key 重建本组件。 */
   workspaceId: string;
   onSwitchWorkspace: (workspaceId: string) => Promise<boolean>;
+  /** 最后进入的项目工作区（含默认）：侧栏从最近返回、或最近被关闭时回到这里。 */
+  lastProjectId: string;
+  /** 应用顶栏中放置布局控件的位置；只在本工作区显示时把控件放进去。 */
+  layoutSlot: HTMLElement | null;
   /** 本页各工作区的最新现场（带服务端版本）：进入时优先使用，离开后切回来原样恢复。 */
   sceneCache: Map<string, WorkspaceScene>;
   /** 工作区是否正在显示；隐藏时会话保持挂载但不抢焦点。 */
@@ -124,7 +126,7 @@ interface WorkspaceNotice {
  * 会话列表、现场与“已归档”区只看本工作区；项目工作区中新建的会话使用项目目录。
  */
 export function WorkspaceView({
-  workspaceId, onSwitchWorkspace, sceneCache, active, onManageModels, openRequest = null, onOpenHandled,
+  workspaceId, onSwitchWorkspace, lastProjectId, layoutSlot, sceneCache, active, onManageModels, openRequest = null, onOpenHandled,
   onFocusChange, onHandToMultivac, onOpenSession, onViewChange, resetRef, railRef: pickerRef, railControllerRef, railPinned, railCrowded, onToggleRailPin, onCloseOverlay, onChooseLayout,
 }: WorkspaceViewProps) {
   // 工作区与工作会话列表在应用内只有一份，其他界面的改名、归档、恢复在这里即时可见。
@@ -154,7 +156,9 @@ export function WorkspaceView({
     const selected = terminals.selectionOf(RECENT_WORKSPACE_ID);
     if (selected && !members.has(selected.terminalId)) terminals.select(RECENT_WORKSPACE_ID, null);
   }, [terminals, recentTerminals, preferences]);
-  useEffect(() => { if (active && workspaceId === RECENT_WORKSPACE_ID && preferences && !recentDays) void onSwitchWorkspace(DEFAULT_WORKSPACE_ID); }, [active, workspaceId, preferences, recentDays, onSwitchWorkspace]);
+  // 关闭最近（时间范围为 0）时回到最后进入的项目；它已失效时回到默认工作区。
+  const returnProjectId = validProjectWorkspaceId(workspaces, lastProjectId);
+  useEffect(() => { if (active && workspaceId === RECENT_WORKSPACE_ID && preferences && !recentDays) void onSwitchWorkspace(returnProjectId); }, [active, workspaceId, preferences, recentDays, onSwitchWorkspace, returnProjectId]);
   // 本工作区的全部会话（含已归档），按创建时间升序；栏位、现场与计数只看未归档的。
   const sessions = workspaceSessions.sessions === null ? null : workspaceId === RECENT_WORKSPACE_ID
     ? recentSessions(workspaceSessions.sessions, recentDays, now).reverse()
@@ -280,7 +284,8 @@ export function WorkspaceView({
   const terminalShown = visibleIds.some(isTerminalKey);
   // 选中的终端正在显示时它是当前对象，会话不再显示为当前。
   const currentTerminalId = selectedTerminal && visibleIds.includes(terminalKey(selectedTerminal.terminalId)) ? selectedTerminal.terminalId : null;
-  const focusLabel = currentTerminalId ? '聚焦：只看当前终端' : '聚焦：只看当前会话';
+  const focusLabel = currentTerminalId || terminalFocused ? '聚焦当前终端' : '聚焦当前会话';
+  const focusPressed = viewMode === 'focus' || terminalFocused;
 
   // Multivac 应用户要求打开终端：给出栏位时放进该栏并切回并排，否则单独查看。
   // 切换工作区时视图会重建，请求可能早于本视图挂载；只处理最近 10 秒内、尚未处理的请求。
@@ -667,7 +672,7 @@ export function WorkspaceView({
       title: titleOf(id),
       action: () => workspaceSessions.archive(id),
       // 会话随之离开栏位，焦点交给会话列表入口。
-      fallbackFocus: () => pickerRef.current?.querySelector<HTMLElement>('.rail-folder-toggle'),
+      fallbackFocus: () => railFallbackFocus(pickerRef.current),
     });
   }
 
@@ -700,7 +705,7 @@ export function WorkspaceView({
       // 原会话面板随替换卸载，关闭确认卡后焦点交给新会话的输入区。
       fallbackFocus: () => (nextId
         ? document.querySelector<HTMLElement>(`.conversation-panel[data-session-id="${CSS.escape(nextId)}"] textarea`)
-        : null) ?? pickerRef.current?.querySelector<HTMLElement>('.rail-folder-toggle'),
+        : null) ?? railFallbackFocus(pickerRef.current),
     });
   }
 
@@ -744,7 +749,7 @@ export function WorkspaceView({
   // 切换现场时保留侧边栏的 DOM；绘制前更新导航，点击过程不再重建容器或回写滚动位置。
   useLayoutEffect(() => {
     railControllerRef.current?.update({
-      workspaces: workspaces ?? [], recentDays, clock: now, recentTerminals, workspaceId, slots: columnKeys,
+      workspaces: workspaces ?? [], recentDays, clock: now, recentTerminals, lastProjectId, workspaceId, slots: columnKeys,
       currentId: currentTerminalId ? null : currentId, parallelCount,
       onSwitch: onSwitchWorkspace,
       onOpenTerminal: (target, terminalId) => {
@@ -761,31 +766,46 @@ export function WorkspaceView({
       onCreate: (id) => { setCreationWorkspaceId(id); setCreating(true); },
       onAssign: assignSlot, onAssignTerminal: assignTerminal, onMove: setMoving,
       children: (
-        <div className="rail-view" role="group" aria-label="布局">
-          <button
-            type="button"
-            className={`icon-button rail-pin-button${railPinned ? ' pinned' : ''}`}
-            aria-label={railPinned ? '收起工作区侧栏' : railCrowded ? '收起工作区侧栏' : '固定工作区侧栏'}
-            aria-pressed={railPinned}
-            title={railPinned ? `取消固定工作区侧栏（${MOD_KEY}B）` : railCrowded ? '收起工作区侧栏' : `固定工作区侧栏（${MOD_KEY}B）`}
-            onClick={onToggleRailPin}
-          >
-            <Pin aria-hidden="true" />
-          </button>
-          <div className="rail-layout" role="radiogroup" aria-label="工作区布局">
-            <button type="button" role="radio" title={focusLabel} aria-label={focusLabel} aria-checked={viewMode === 'focus' || terminalFocused} disabled={!currentId && !currentTerminalId} onClick={() => switchViewMode('focus')}><Maximize2 /></button>
-            {WORKSPACE_PARALLEL_OPTIONS.map((count) => {
-              const Icon = count === 2 ? Columns2 : count === 3 ? Columns3 : Columns4;
-              return <button type="button" role="radio" key={count} title={`并排 ${count} 栏`} aria-label={`并排 ${count} 栏`} aria-checked={viewMode === 'parallel' && !terminalFocused && count === parallelCount} onClick={() => count === parallelCount ? switchViewMode('parallel') : changeParallelCount(count)}><Icon /></button>;
-            })}
-          </div>
-        </div>
+        <button
+          type="button"
+          className={`icon-button rail-pin-button${railPinned ? ' pinned' : ''}`}
+          aria-label={railPinned ? '收起工作区侧栏' : railCrowded ? '收起工作区侧栏' : '固定工作区侧栏'}
+          aria-pressed={railPinned}
+          title={railPinned ? `取消固定工作区侧栏（${MOD_KEY}B）` : railCrowded ? '收起工作区侧栏' : `固定工作区侧栏（${MOD_KEY}B）`}
+          onClick={onToggleRailPin}
+        >
+          <Pin aria-hidden="true" />
+        </button>
       ),
     });
   });
 
+  // 布局控件在应用顶栏：侧栏隐藏时仍可用；聚焦按钮再按一次回到并排。
+  const layoutSwitch = active && layoutSlot && createPortal(
+    <div className="workspace-layout-switch" role="group" aria-label="工作区布局">
+      <button
+        type="button"
+        className="icon-button workspace-focus-button"
+        aria-label={focusLabel}
+        aria-pressed={focusPressed}
+        title={focusPressed ? `返回并排 ${parallelCount} 栏` : focusLabel}
+        disabled={!focusPressed && !currentId && !currentTerminalId}
+        onClick={() => switchViewMode(focusPressed ? 'parallel' : 'focus')}
+      >
+        <Maximize aria-hidden="true" />
+      </button>
+      <div className="workspace-layout-counts" role="radiogroup" aria-label="并排栏数">
+        {WORKSPACE_PARALLEL_OPTIONS.map((count) => (
+          <button type="button" role="radio" key={count} title={`并排 ${count} 栏`} aria-label={`并排 ${count} 栏`} aria-checked={!focusPressed && count === parallelCount} onClick={() => count === parallelCount ? switchViewMode('parallel') : changeParallelCount(count)}>{count}</button>
+        ))}
+      </div>
+    </div>,
+    layoutSlot,
+  );
+
   return (
     <>
+      {layoutSwitch}
       <div className="workspace-main">
 
       {actionError && <p className="workspace-error" role="alert">{actionError}</p>}
@@ -933,7 +953,7 @@ export function WorkspaceView({
           onCancel={() => setMoving(null)}
           // 会话离开本工作区后打开卡片的按钮随之消失：焦点交给结果提示，或会话列表入口。
           fallbackFocus={() => noticeRef.current?.querySelector<HTMLElement>('button')
-            ?? pickerRef.current?.querySelector<HTMLElement>('.rail-folder-toggle')}
+            ?? railFallbackFocus(pickerRef.current)}
         />
       )}
     </>

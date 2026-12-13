@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, ensureWorkspaceRail, setWorkspaceMode, railSessionAction } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, ensureWorkspaceRail, setWorkspaceMode, railSessionAction, workspaceLayout } from './test-state.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 
@@ -64,7 +64,7 @@ test('调整布局后刷新，并排会话与顺序、当前会话、列宽和�
   await page.reload();
   await enterWorkspace(page);
   await expect(page.locator('.conversation-panel h2')).toHaveText(['现场一']);
-  await expect(workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('归档正在展示的会话后现场自动补位，刷新后不再出现', async ({ page }) => {

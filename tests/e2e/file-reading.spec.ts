@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, selectWorkspace, workspaceRail } from './test-state.js';
 
 test('阅读历史与纵横滚动、查找、目录展开在关闭、刷新及并排切换后恢复', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -69,10 +69,12 @@ test('最近与真实工作区隔离；损坏记录与归入项目后的同名�
   const browser = panel.getByRole('region', { name: '工作目录文件浏览' });
   await browser.getByRole('button', { name: 'notes.txt', exact: true }).click();
   await expect(browser.getByRole('article')).toContainText('旧目录原文');
+  await selectWorkspace(page, '最近');
   await workspaceRail(page).locator('.rail-group[data-workspace-id="recent"]').getByRole('button', { name: '隔离阅读现场', exact: true }).click();
   await expect(browser).toBeHidden();
   await panel.getByRole('button', { name: '查看文件', exact: true }).click();
   await expect(browser.getByRole('heading', { name: '工作目录文件' })).toBeVisible();
+  await selectWorkspace(page, '默认工作区');
   await workspaceRail(page).locator('.rail-group[data-workspace-id="default"]').getByRole('button', { name: '隔离阅读现场', exact: true }).click();
   await expect(browser.getByRole('article')).toContainText('旧目录原文');
   await page.evaluate((id) => localStorage.setItem(`multivac.reading.v1:${JSON.stringify(['default', id])}`, '{broken'), sessionId);
@@ -87,6 +89,7 @@ test('最近与真实工作区隔离；损坏记录与归入项目后的同名�
   const stale = await request.get(`${fakeApiRoot}/api/sessions/${sessionId}/files/content`, { params: { path: 'notes.txt', root } });
   expect(stale.status()).toBe(409);
   await page.reload(); await openPanel(page, 'workspace');
+  await selectWorkspace(page, '阅读迁移目标');
   await workspaceRail(page).locator(`.rail-group[data-workspace-id="${project.projectId}"]`).getByRole('button', { name: '隔离阅读现场', exact: true }).click();
   await panel.getByRole('button', { name: '查看文件', exact: true }).click();
   await expect(browser.getByRole('heading', { name: '工作目录文件' })).toBeVisible();

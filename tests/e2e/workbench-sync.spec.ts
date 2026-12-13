@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { ToolAuthorizationRequest, WorkspaceScene, WorkspaceSceneState } from '@multivac/contracts';
-import { currentWorkspaceGroup, ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openPanel, railSessionAction, resetE2eState, selectWorkspaceLayout, setWorkspaceMode, workspaceRail } from './test-state.js';
+import { currentWorkspaceGroup, ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openPanel, railSessionAction, resetE2eState, selectWorkspaceLayout, setWorkspaceMode, workspaceRail, workspaceLayout } from './test-state.js';
 
 /**
  * 工作台变更推送：两个窗口（同一浏览器上下文中的两个页面）之间的改名、归档、恢复、记住的授权与工作区现场
@@ -189,7 +189,7 @@ test('Multivac 在本窗口发起的一轮中改名会话、调整现场：界�
   });
   const appliedRevision = (await applied.json() as WorkspaceScene).revision;
   await expect(panelTitles(page)).toHaveText(['现场甲', '现场乙（Multivac 改名）', '现场丙']);
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 3 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 3 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(panel(page, '现场丙')).toHaveClass(/active/);
   await expect(panel(page, '现场甲')).not.toHaveClass(/active/);
   await expect(draft).toHaveValue('甲的草稿');
@@ -222,8 +222,8 @@ test('两个窗口看着同一个工作区：一个窗口切换当前会话，�
   await expect(panelTitles(other)).toHaveText(['镜像甲']);
   const before = (await readScene(request)).revision;
 
-  // B 的焦点在工作区条的并排数上。
-  const count = workspaceRail(other).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true });
+  // B 的焦点在顶栏的聚焦按钮上。
+  const count = workspaceLayout(other).getByRole('button', { name: '聚焦当前会话' });
   await count.focus();
   const otherWrites: string[] = [];
   other.on('request', (request) => {

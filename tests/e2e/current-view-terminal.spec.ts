@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { CurrentViewSnapshot } from '@multivac/contracts';
-import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspace, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
 
 /** 发送真实快照并经 Fake 调用真实查询工具；不向终端输入。 */
 async function inspectView(page: Page, scope: Locator, turnPath = '/api/assistant/turns'): Promise<CurrentViewSnapshot> {
@@ -48,8 +48,6 @@ test('终端快照：可见且选中才报告，切回会话、管理、首页�
     await expect(home(page).getByLabel('Multivac 草稿')).toBeEditable();
     await openPanel(page, 'workspace');
     await ensureWorkspaceRail(page);
-    const group = page.locator(`[data-workspace-id="${project.projectId}"]`);
-    await group.locator('.rail-folder-toggle').click();
     await selectWorkspaceLayout(page, 2);
     await expect(page.locator('.terminal-view')).toBeVisible();
     const conversation = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '并排会话', exact: true }) });
@@ -77,7 +75,8 @@ test('终端快照：可见且选中才报告，切回会话、管理、首页�
     await expect(conversation.locator('article.chat-row.assistant').last()).toContainText('当前面板：工作区');
     // 单独查看终端也报告；离开工作区后清除快照中的终端字段。
     await setWorkspaceMode(page, 'focus');
-    await group.locator(`[data-terminal-id="${terminal.terminalId}"] .rail-session-open`).click();
+    await ensureWorkspaceRail(page);
+    await page.locator(`[data-workspace-id="${project.projectId}"] [data-terminal-id="${terminal.terminalId}"] .rail-session-open`).click();
     await expect(page.locator('.terminal-view')).toHaveClass(/focused/);
     await expect(conversation).toBeHidden();
     expect((await inspectView(page, sidebar(page))).workspace?.terminalId).toBe(terminal.terminalId);
@@ -138,12 +137,11 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
 
     await page.goto('/');
     await openPanel(page, 'workspace');
-    await ensureWorkspaceRail(page);
     const recent = page.locator('[data-workspace-id="recent"]');
     const projectGroup = page.locator(`[data-workspace-id="${owner}"]`);
-    // 目录行只负责展开收起；打开分组内的终端才切换到该分组。
+    // 最近与项目互斥：先切到对应视图，再从分组内打开终端。
     const selectGroup = async (group: Locator) => {
-      await ensureWorkspaceRail(page);
+      await selectWorkspace(page, group === recent ? '最近' : '最近多目录项目');
       await group.getByRole('button', { name: terminalTitle, exact: true }).click();
       await expect(group.locator('.rail-folder')).toHaveClass(/active/);
     };
@@ -168,6 +166,7 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
         await expect.poll(async () => (await terminalPane.locator('.xterm-rows > div').allTextContents()).map(line => line.trim()).join(''), { timeout: 4000 }).toContain(`CWD-${path}${suffix}`);
       }).toPass({ timeout: 20000 });
     };
+    await selectWorkspace(page, '最近');
     const mixed = recent.locator('.rail-item');
     await expect(mixed).toHaveCount(3);
     await expect(mixed.nth(0)).toHaveAttribute('data-terminal-id', terminal.terminalId);
@@ -184,9 +183,7 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
     await page.keyboard.press('Enter');
     await pwd('/');
 
-    await ensureWorkspaceRail(page);
-    await recent.getByRole('button', { name: terminalTitle, exact: true }).click();
-    await expect(recent.locator('.rail-folder')).toHaveClass(/active/);
+    await selectGroup(recent);
     await expect(terminalPane).toHaveClass(/focused/);
     await pwd('/');
     expect((await list(owner))[0].instanceId).toBe(terminal.instanceId);

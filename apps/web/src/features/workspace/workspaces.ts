@@ -1,4 +1,4 @@
-import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, type Workspace } from '@multivac/contracts';
+import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, RECENT_WORKSPACE_ID, type Workspace } from '@multivac/contracts';
 import { WORKING_DIRECTORY_KINDS } from './working-directory.js';
 
 /**
@@ -121,10 +121,32 @@ export function rememberedWorkspaceId(): string {
   }
 }
 
+/** 本机记住的最后一个项目工作区（含默认工作区，不含最近）：侧栏从最近返回项目时回到这里。 */
+const LAST_PROJECT_STORAGE_KEY = 'multivac.workspace.last-project';
+
 export function rememberWorkspaceId(workspaceId: string): void {
   try {
     localStorage.setItem(CURRENT_WORKSPACE_STORAGE_KEY, workspaceId);
+    if (workspaceId !== RECENT_WORKSPACE_ID) localStorage.setItem(LAST_PROJECT_STORAGE_KEY, workspaceId);
   } catch {
     // 本机存储不可用时不记住，下次从默认工作区开始。
   }
+}
+
+/** 最后进入的项目工作区；尚未记录时沿用当前工作区（最近除外），都没有时为默认工作区。 */
+export function rememberedProjectWorkspaceId(): string {
+  try {
+    const last = localStorage.getItem(LAST_PROJECT_STORAGE_KEY);
+    if (last) return last;
+  } catch {
+    return DEFAULT_WORKSPACE_ID;
+  }
+  const current = rememberedWorkspaceId();
+  return current === RECENT_WORKSPACE_ID ? DEFAULT_WORKSPACE_ID : current;
+}
+
+/** 记住的项目已不存在（项目被删除等）时回到默认工作区；列表尚未读取时先信任记录。 */
+export function validProjectWorkspaceId(workspaces: readonly Workspace[] | null, workspaceId: string): string {
+  if (!workspaces || workspaceId === DEFAULT_WORKSPACE_ID) return workspaceId;
+  return workspaces.some((item) => item.workspaceId === workspaceId) ? workspaceId : DEFAULT_WORKSPACE_ID;
 }

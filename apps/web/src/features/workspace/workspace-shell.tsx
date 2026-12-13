@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import type { AssistantQuote, WorkspaceScene } from '@multivac/contracts';
+import { RECENT_WORKSPACE_ID, type AssistantQuote, type WorkspaceScene } from '@multivac/contracts';
 import { windowId } from '../../data/window-id.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { isOwnDirectChange } from '../workbench/workbench-sync.js';
@@ -7,7 +7,7 @@ import type { WorkspaceViewReport } from '../assistant/current-view.js';
 import { railIsCrowded, rememberedRailOpen, RAIL_STORAGE_KEY } from './rail-layout.js';
 import { WorkspaceView } from './workspace-view.js';
 import { WorkspaceRailHost, type WorkspaceRailController } from './workspace-rail.js';
-import { rememberedWorkspaceId, rememberWorkspaceId } from './workspaces.js';
+import { rememberedProjectWorkspaceId, rememberedWorkspaceId, rememberWorkspaceId } from './workspaces.js';
 import { useWorkspaceSessions } from './workspace-sessions-provider.js';
 import { TaskSessionView, rememberedTaskSessionId, rememberTaskSessionId } from '../tasks/task-session-view.js';
 
@@ -29,6 +29,8 @@ interface WorkspaceShellProps {
   onRailVisibleChange?: (visible: boolean) => void;
   /** 当前工作区发起重置会话的入口（快速跳转使用）；工作区显示时由工作区视图填入。 */
   resetRef?: MutableRefObject<((sessionId: string) => void) | null>;
+  /** 应用顶栏中工作区布局控件的位置。 */
+  layoutSlot?: HTMLElement | null;
 }
 
 /**
@@ -57,7 +59,7 @@ export interface WorkspaceOpenRequest extends WorkspaceTarget {
  * 侧栏与全局 Multivac 不随工作区变化。
  */
 export function WorkspaceShell({
-  active, onManageModels, openRequest, onNavigate, onOpenResult, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange, resetRef,
+  active, onManageModels, openRequest, onNavigate, onOpenResult, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange, resetRef, layoutSlot = null,
 }: WorkspaceShellProps) {
   const { sessions } = useWorkspaceSessions();
   const [currentTaskSessionId, setCurrentTaskSessionId] = useState(rememberedTaskSessionId);
@@ -179,6 +181,8 @@ export function WorkspaceShell({
   const [workspaceId, setWorkspaceId] = useState(() => {
     return openRequest && !missingSession && !target?.taskId ? openRequest.workspaceId : rememberedWorkspaceId();
   });
+  // 启动时沿用记住的工作区，未经打开请求；这里补记最后的项目，保证从最近返回时回到它。
+  useEffect(() => { if (workspaceId !== RECENT_WORKSPACE_ID) rememberWorkspaceId(workspaceId); }, [workspaceId]);
   // 本页各工作区的最新现场（带服务端版本）：切回来时直接恢复，不必等离开时的保存与重新读取往返。
   const [sceneCache] = useState(() => new Map<string, WorkspaceScene>());
   const [pendingOpen, setPendingOpen] = useState<WorkspaceOpenRequest | null>(null);
@@ -264,6 +268,9 @@ export function WorkspaceShell({
           key={workspaceId}
           workspaceId={workspaceId}
           onSwitchWorkspace={switchWorkspace}
+          // 进入工作区时已记下最后的项目（见 rememberWorkspaceId），这里随工作区切换重新读取。
+          lastProjectId={workspaceId === RECENT_WORKSPACE_ID ? rememberedProjectWorkspaceId() : workspaceId}
+          layoutSlot={layoutSlot}
           sceneCache={sceneCache}
           active={active && !taskSessionId}
           railRef={railRef} railControllerRef={railControllerRef}

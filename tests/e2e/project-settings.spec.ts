@@ -19,7 +19,7 @@ interface ListedProject {
 }
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
-const switcherTrigger = (page: Page) => workspaceRail(page).locator('.rail-folder.active .rail-folder-toggle');
+const switcherTrigger = (page: Page) => workspaceRail(page).locator('.rail-folder.active .rail-folder-open');
 const switcherMenu = (page: Page) => workspaceRail(page);
 const newProjectCard = (page: Page) => page.getByRole('dialog', { name: '新建项目' });
 const projectsPage = (page: Page) => page.getByRole('main', { name: '项目' });
@@ -131,7 +131,7 @@ test('从工作区切换菜单新建托管项目：确认卡写明目录、类�
   await expect(switcherTrigger(page)).toContainText('读书笔记');
   await expect(page.getByRole('heading', { name: '读书笔记还没有会话' })).toBeVisible();
   await ensureWorkspaceRail(page);
-  const options = switcherMenu(page).locator('.rail-group:not([data-workspace-id="recent"]) .rail-folder-toggle');
+  const options = switcherMenu(page).locator('.rail-group:not([data-workspace-id="recent"]) .rail-folder-open');
   await expect(options.locator('.nav-label')).toHaveText(['读书笔记', '默认工作区']);
   await expect(workspaceRail(page).locator('.rail-folder.active')).toContainText('读书笔记');
   await page.keyboard.press('Escape');
@@ -206,7 +206,7 @@ test('在设置 · 项目新建挂载项目：非法目录在卡上说明原因�
   await escapeFromManagement(page);
   await enterWorkspace(page);
   await ensureWorkspaceRail(page);
-  await expect(switcherMenu(page).locator('.rail-group:not([data-workspace-id="recent"]) .rail-folder-toggle .nav-label')).toHaveText(['Multivac 开发', '默认工作区']);
+  await expect(switcherMenu(page).locator('.rail-group:not([data-workspace-id="recent"]) .rail-folder-open .nav-label')).toHaveText(['Multivac 开发', '默认工作区']);
 });
 
 test('设置 · 项目：改名、挂载与卸载目录、切换主目录、默认约束；改目录后新会话用新目录，已有会话不变', async ({ page, request }) => {

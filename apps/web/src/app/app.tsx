@@ -144,6 +144,8 @@ export function App() {
   // 工作区显示时由工作区视图填入：快速跳转的「重置当前会话」经此走与标题栏菜单相同的流程。
   const workspaceResetRef = useRef<((sessionId: string) => void) | null>(null);
   const [railVisible, setRailVisible] = useState(false);
+  // 顶栏中工作区布局控件的位置：工作区视图显示时把控件放进来，其他界面为空。
+  const [workspaceLayoutSlot, setWorkspaceLayoutSlot] = useState<HTMLDivElement | null>(null);
   const [managementNavOpen, setManagementNavOpen] = useState(rememberedManagementNavOpen);
   const [managementNavPeek, setManagementNavPeek] = useState<'closed' | 'hover' | 'unpinned'>('closed');
   const peekCloseTimer = useRef<number | null>(null);
@@ -760,6 +762,7 @@ export function App() {
               <DailyQuote />
 
               <div className="shell-actions">
+                <div ref={setWorkspaceLayoutSlot} className="shell-layout-slot" />
                 <RunIndicator onViewRuns={() => void openManagementPage('runs')} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} />
                 <InboxButton open={inboxOpen} inboxVisible={inboxOpen || (showManagement && currentPage === 'inbox')} visibleSessionIds={visibleSessionIds} onClick={openInboxDrawer} />
                 {navigationError && <span role="alert" className="shell-navigation-error">{navigationError}</span>}
@@ -892,6 +895,7 @@ export function App() {
                     active={workspaceVisible}
                     railToggleRef={railToggleRef} onRailVisibleChange={setRailVisible}
                     resetRef={workspaceResetRef}
+                    layoutSlot={workspaceLayoutSlot}
                     onManageModels={() => openManagementPage('models')}
                     openRequest={workspaceOpenRequest}
                     onNavigate={enterWorkspace}

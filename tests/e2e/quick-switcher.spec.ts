@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openModelSettings, openPanel, resetE2eState, selectWorkspace } from './test-state.js';
 
 async function openHome(page: Page) {
   await page.goto('/');
@@ -215,6 +215,7 @@ test('最近视图无匹配时在日常新建，失败保留搜索词且可重�
   await openHome(page);
   await openPanel(page, 'workspace');
   const recent = page.locator('.rail-group[data-workspace-id="recent"]');
+  await selectWorkspace(page, '最近');
   await recent.getByRole('button', { name: '最近的项目会话', exact: true }).click();
   await expect(recent.locator('.rail-folder')).toHaveClass(/active/);
   await page.keyboard.press('ControlOrMeta+K');

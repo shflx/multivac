@@ -1,15 +1,15 @@
 import { useTerminals } from '../terminals/terminals-provider.js';
 import { railStatus, PRESET_LABELS, TerminalActivityBadge, TerminalBadge } from '../terminals/terminal-presentation.js';
 import { terminalAction } from '../../data/terminal-api.js';
-import { Archive, Bell, Check, Clock3, Columns2, Command, Folder, FolderInput, FolderOpen, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
-import { useEffect, useImperativeHandle, useRef, useState, type RefObject, type ReactNode, type MouseEvent } from 'react';
+import { Archive, Bell, Check, ChevronDown, ChevronRight, Clock3, Columns2, Command, Folder, FolderInput, FolderOpen, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { normalizeWorkspaceSessionTitle, terminalIsActive, terminalWorkspaceId, TERMINAL_TITLE_MAX_LENGTH, WORKSPACE_SESSION_TITLE_MAX_LENGTH, RECENT_WORKSPACE_ID, recentSessions, type ProjectTerminal, type TerminalPreset, type Workspace, type WorkspaceSession } from '@multivac/contracts';
 import { SessionStatusBadge } from '../assistant/session-status-badge.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { NewProjectCard } from '../projects/new-project-card.js';
 import { confirmArchive } from './archive-confirm.js';
-import { workspaceName } from './workspaces.js';
+import { validProjectWorkspaceId, workspaceName } from './workspaces.js';
 import { useWorkspaceSessions } from './workspace-sessions-provider.js';
 
 /** 现场组件只更新导航的展示与操作，侧边栏自身由工作区外壳持续挂载。 */
@@ -23,6 +23,8 @@ export interface WorkspaceRailProps {
   recentDays: number;
   clock: number;
   recentTerminals: readonly ProjectTerminal[];
+  /** 最后进入的项目工作区（含默认）：从最近返回项目时的目标。 */
+  lastProjectId: string;
   /** 并排各栏实际显示的对象：会话 id，或 `terminal:<终端 id>`。 */
   slots: readonly (string | null)[];
   currentId: string | null;
@@ -34,14 +36,16 @@ export interface WorkspaceRailProps {
   onAssign: (id: string, slot: number) => void;
   onAssignTerminal: (terminalId: string, slot: number) => void;
   onMove: (session: WorkspaceSession) => void;
+  /** 侧栏右下角的固定按钮。 */
   children: ReactNode;
 }
 
-const RAIL_COLLAPSED_STORAGE_KEY = 'multivac.rail-collapsed';
+/** 项目分组默认折叠，只记住用户主动展开的项目。 */
+const RAIL_EXPANDED_STORAGE_KEY = 'multivac.rail-expanded';
 
-function readCollapsedWorkspaces(): string[] {
+function readExpandedWorkspaces(): string[] {
   try {
-    const raw = window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY);
+    const raw = window.localStorage.getItem(RAIL_EXPANDED_STORAGE_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
@@ -50,9 +54,9 @@ function readCollapsedWorkspaces(): string[] {
   }
 }
 
-function writeCollapsedWorkspaces(ids: readonly string[]): void {
+function writeExpandedWorkspaces(ids: readonly string[]): void {
   try {
-    window.localStorage.setItem(RAIL_COLLAPSED_STORAGE_KEY, JSON.stringify(ids));
+    window.localStorage.setItem(RAIL_EXPANDED_STORAGE_KEY, JSON.stringify(ids));
   } catch {
     // 隐私模式或存储不可用时静默忽略。
   }
@@ -72,6 +76,13 @@ function focusWithoutScrolling(event: MouseEvent<HTMLButtonElement>) {
   event.currentTarget.focus({ preventScroll: true });
 }
 
+/** 会话离开侧栏后的焦点去处：当前项目的名称，最近视图中为左下的视图切换。 */
+export function railFallbackFocus(rail: ParentNode | null | undefined): HTMLElement | null {
+  return rail?.querySelector<HTMLElement>('.rail-folder.active .rail-folder-open')
+    ?? rail?.querySelector<HTMLElement>('.rail-scope-button')
+    ?? rail?.querySelector<HTMLElement>('.rail-folder-open') ?? null;
+}
+
 /** 分组与会话共同标识一行；同一会话出现在多个集合时不会串改名状态。 */
 export function WorkspaceRail(props: WorkspaceRailProps) {
   const terminals = useTerminals();
@@ -81,22 +92,34 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
   const terminalMenuRef = useRef<HTMLDivElement>(null);
   const { sessions, rename, archive } = useWorkspaceSessions();
   const confirm = useConfirm();
-  const [collapsed, setCollapsed] = useState<string[]>(readCollapsedWorkspaces);
-  const toggleCollapsed = (id: string) => {
-    setCollapsed((current) => {
+  const [expanded, setExpanded] = useState<string[]>(readExpandedWorkspaces);
+  const toggleExpanded = (id: string) => {
+    setExpanded((current) => {
       const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
-      writeCollapsedWorkspaces(next);
+      writeExpandedWorkspaces(next);
       return next;
     });
   };
   const expandWorkspace = (id: string) => {
-    setCollapsed((current) => {
-      if (!current.includes(id)) return current;
-      const next = current.filter((item) => item !== id);
-      writeCollapsedWorkspaces(next);
+    setExpanded((current) => {
+      if (current.includes(id)) return current;
+      const next = [...current, id];
+      writeExpandedWorkspaces(next);
       return next;
     });
   };
+  // 最近与项目互斥显示：当前在最近时只列跨项目的活动平铺，否则列出各项目。
+  const view = props.workspaceId === RECENT_WORKSPACE_ID ? 'recent' : 'projects';
+  const lastProjectId = validProjectWorkspaceId(props.workspaces, props.lastProjectId);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // 两种视图各自记住滚动位置，切回来时在绘制前恢复。
+  const scrollTops = useRef<Record<string, number>>({});
+  const viewRef = useRef(view);
+  useLayoutEffect(() => {
+    if (viewRef.current === view) return;
+    viewRef.current = view;
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current[view] ?? 0;
+  }, [view]);
   const [creatingProject, setCreatingProject] = useState(false);
   const [menu, setMenu] = useState<{ key: string; session: WorkspaceSession; top: number; left: number; trigger: HTMLElement } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -175,8 +198,8 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
   }
 
   return <aside className="workspace-rail" aria-label="工作区会话导航" ref={root}>
-    <div className="rail-scroll">
-      {[...(props.recentDays ? [{ workspaceId: RECENT_WORKSPACE_ID, name: '最近', project: null }] : []), ...props.workspaces].map((workspace) => {
+    <div className="rail-scroll" ref={scrollRef} onScroll={(event) => { scrollTops.current[viewRef.current] = event.currentTarget.scrollTop; }}>
+      {(view === 'recent' ? [{ workspaceId: RECENT_WORKSPACE_ID, name: '最近' }] : props.workspaces).map((workspace) => {
         const id = workspace.workspaceId;
         const current = id === props.workspaceId;
         const logical = id === RECENT_WORKSPACE_ID;
@@ -188,13 +211,23 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
           ...live.map(session => ({ type: 'session' as const, session, at: session.lastActivityAt ?? session.createdAt })),
           ...workspaceTerminals.map(terminal => ({ type: 'terminal' as const, terminal, at: terminal.lastActivityAt })),
         ].sort((a, b) => b.at.localeCompare(a.at));
-        const open = !collapsed.includes(id);
+        // 最近不可折叠；项目默认折叠，箭头只管展开收起，名称直接恢复该项目的现场。
+        const open = logical || expanded.includes(id);
         return <section className="rail-group" key={id} data-workspace-id={id}>
           <div className={`rail-folder${current ? ' active' : ''}`}>
-            <button type="button" className="rail-folder-toggle" onMouseDown={(event) => { if (event.button === 0) event.preventDefault(); }} aria-current={current ? 'true' : undefined} aria-expanded={open} onClick={() => toggleCollapsed(id)}>
-              <span className="rail-folder-icon">{logical ? <Clock3 aria-hidden="true" /> : open ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />}</span>
-              <span className="nav-label">{workspace.name}</span>{logical && <small>{props.recentDays} 天</small>}
-            </button>
+            {logical ? <h2 className="rail-folder-heading">
+              <span className="rail-folder-icon"><Clock3 aria-hidden="true" /></span>
+              <span className="nav-label">{workspace.name}</span><small>{props.recentDays} 天</small>
+            </h2> : <>
+              <button type="button" className="rail-folder-toggle" onMouseDown={focusWithoutScrolling} aria-expanded={open} aria-label={`${open ? '折叠' : '展开'}「${workspace.name}」`} title={open ? '折叠' : '展开'} onClick={() => toggleExpanded(id)}>
+                {/* 常态显示文件夹，悬停或键盘聚焦时原位换成箭头，提示这里只管折叠。 */}
+                <span className="rail-folder-icon">{open ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />}</span>
+                <span className="rail-folder-arrow">{open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}</span>
+              </button>
+              <button type="button" className="rail-folder-open" onMouseDown={focusWithoutScrolling} aria-current={current ? 'true' : undefined} onClick={() => { if (!current) void props.onSwitch(id); }}>
+                <span className="nav-label">{workspace.name}</span>
+              </button>
+            </>}
             {!logical && <button type="button" className="icon-button rail-folder-add" aria-label={terminals.available ? `在「${workspace.name}」新建会话或终端` : `在「${workspace.name}」新建会话`} title={terminals.available ? '新建会话或终端' : '新建会话'} aria-haspopup={terminals.available ? 'menu' : undefined} aria-expanded={terminals.available ? createMenu?.workspaceId === id : undefined} onClick={(event) => {
               if (!terminals.available) { expandWorkspace(id); props.onCreate(id); return; }
               const trigger = event.currentTarget;
@@ -257,7 +290,7 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                   <button type="submit" className="icon-button" aria-label="保存名称" disabled={busy || !normalizeWorkspaceSessionTitle(title)}><Check /></button>
                   <button type="button" className="icon-button" aria-label="取消改名" onClick={() => setEditing(null)}><X /></button>
                 </form> : <>
-                  <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={session.title} aria-describedby={`rail-status-${id}-${session.sessionId}`} title={logical ? `${session.title} · ${workspaceName(props.workspaces, session.workspaceId)}` : session.title} onClick={() => props.onOpen(id, session.sessionId)}><span className="nav-label">{session.title}</span><span className="rail-status-slot"><SessionStatusBadge id={`rail-status-${id}-${session.sessionId}`} sessionId={session.sessionId} /></span>{slot >= 0 && <small className="rail-slot">{slot + 1}</small>}</button>
+                  <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={session.title} aria-describedby={`rail-status-${id}-${session.sessionId}`} title={logical ? `${session.title} · ${workspaceName(props.workspaces, session.workspaceId)}` : session.title} onClick={() => props.onOpen(id, session.sessionId)}><span className="nav-label">{session.title}</span>{logical && <small className="nav-label rail-owner">{workspaceName(props.workspaces, session.workspaceId)}</small>}<span className="rail-status-slot"><SessionStatusBadge id={`rail-status-${id}-${session.sessionId}`} sessionId={session.sessionId} /></span>{slot >= 0 && <small className="rail-slot">{slot + 1}</small>}</button>
                   <button type="button" className="icon-button rail-more" onMouseDown={focusWithoutScrolling} aria-label={`更多「${session.title}」`} title="更多" aria-expanded={menu?.key === key} onClick={(event) => {
                     const trigger = event.currentTarget;
                     const rect = trigger.getBoundingClientRect();
@@ -266,16 +299,22 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                 </>}
               </div>;
             })}
-            {/* 只在当前工作区为空时提示，其他空项目只显示名称，避免满屏占位文字。 */}
-            {!mixed.length && current && <p className="rail-empty">还没有会话或终端</p>}
+            {/* 只在主动展开的空分组中提示，折叠的项目只显示名称。 */}
+            {!mixed.length && <p className="rail-empty">{logical ? `最近 ${props.recentDays} 天没有活动` : '还没有会话或终端'}</p>}
           </div>}
         </section>;
       })}
-      <button type="button" className="rail-new-project" ref={projectTrigger} onClick={() => setCreatingProject(true)}><Plus />新建项目</button>
+      {view === 'projects' && <button type="button" className="rail-new-project" ref={projectTrigger} onClick={() => setCreatingProject(true)}><Plus />新建项目</button>}
       {error && <p className="workspace-error" role="alert">{error}</p>}
     </div>
     {terminals.error && <p className="rail-empty workspace-error" role="alert">{terminals.error}</p>}
-    {props.children}
+    <div className="rail-view">
+      {/* 纯图标切换：图标表示切换后的视图；关闭最近（时间范围为 0）时不提供切换。 */}
+      {view === 'recent'
+        ? <button type="button" className="icon-button rail-scope-button" aria-label={`返回项目 ${workspaceName(props.workspaces, lastProjectId)}`} title={`返回项目 ${workspaceName(props.workspaces, lastProjectId)}`} onClick={() => void props.onSwitch(lastProjectId)}><Folder aria-hidden="true" /></button>
+        : props.recentDays > 0 && <button type="button" className="icon-button rail-scope-button" aria-label="切换到最近（跨项目）" title="切换到最近（跨项目）" onClick={() => void props.onSwitch(RECENT_WORKSPACE_ID)}><Clock3 aria-hidden="true" /></button>}
+      {props.children}
+    </div>
     {menu && createPortal(<div ref={menuRef} className="rail-menu" role="menu" aria-label={`会话操作：${menu.session.title}`} style={{ top: menu.top, left: menu.left }} onKeyDown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); menu.trigger.focus(); setMenu(null); }
       else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
@@ -294,7 +333,7 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
         const trigger = menu.trigger;
         trigger.focus();
         setMenu(null);
-        void confirmArchive(confirm, { sessionId: session.sessionId, title: session.title, action: () => archive(session.sessionId), fallbackFocus: () => trigger.isConnected ? trigger : root.current?.querySelector<HTMLElement>('.rail-folder.active .rail-folder-toggle') ?? root.current?.querySelector<HTMLElement>('.rail-folder-toggle') });
+        void confirmArchive(confirm, { sessionId: session.sessionId, title: session.title, action: () => archive(session.sessionId), fallbackFocus: () => trigger.isConnected ? trigger : railFallbackFocus(root.current) });
       }}><Archive />归档</button>
     </div>, document.body)}
     {createMenu && createPortal(<div ref={createMenuRef} className="rail-create-menu" role="menu" aria-label="新建" style={{ top: createMenu.top, left: createMenu.left }} onKeyDown={(event) => {

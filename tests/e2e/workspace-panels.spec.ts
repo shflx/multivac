@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { currentWorkspaceGroup, ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, selectWorkspaceLayout, setWorkspaceMode, workspaceRail } from './test-state.js';
+import { currentWorkspaceGroup, ensureWorkspaceRail, expectTurnSettled, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, selectWorkspaceLayout, setWorkspaceMode, workspaceRail, workspaceLayout } from './test-state.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 
@@ -115,7 +115,7 @@ test('非当前会话输入区折叠，有草稿时保持展开；并排与聚�
   // 聚焦模式只展示当前会话，返回并排后草稿仍在。
   await current.getByRole('button', { name: '放大「折叠乙」' }).click();
   await expect(page.locator('.conversation-panel')).toHaveCount(1);
-  await expect(workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: '返回并排' }).click();
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   await expect(panel(page, '折叠甲').getByLabel('Multivac 草稿')).toHaveValue('甲的草稿');
@@ -181,12 +181,12 @@ test('并排数可设为 3 / 4：各栏之间都可调整列宽，放不下时�
     await dialog.getByRole('button', { name: '创建' }).click();
     await expect(dialog).toHaveCount(0);
   }
-  await expect(workspaceRail(page).getByRole('radio', { name: '聚焦：只看当前会话', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
-  await expect(workspaceRail(page).getByRole('radio')).toHaveCount(4);
+  await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(workspaceLayout(page).getByRole('radio')).toHaveCount(3);
 
   // 调大并排数回到并排视图，新会话在前。
   await selectWorkspaceLayout(page, 3);
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 3 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 3 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.conversation-panel h2')).toHaveText(['栏四', '栏三', '栏二']);
   await expect(page.getByRole('separator')).toHaveCount(2);
   const middle = page.getByRole('separator', { name: '调整「栏三」与「栏二」的列宽' });
@@ -225,7 +225,7 @@ test('并排数可设为 3 / 4：各栏之间都可调整列宽，放不下时�
   }).toBe(3);
   await page.reload();
   await openPanel(page, 'workspace');
-  await expect(workspaceRail(page).getByRole('radio', { name: '并排 3 栏', includeHidden: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(workspaceLayout(page).getByRole('radio', { name: '并排 3 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.conversation-panel')).toHaveCount(3);
   await expect(page.getByRole('separator').nth(1)).toHaveAttribute('aria-valuenow', adjusted!);
 });
