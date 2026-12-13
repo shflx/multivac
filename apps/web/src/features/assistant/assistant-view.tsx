@@ -19,6 +19,7 @@ import { ComposerAddMenu } from './composer-add-menu.js';
 import { ComposerCapabilitiesMenu, type ComposerCapabilitySection } from './composer-capabilities-menu.js';
 import { useSkillPicker } from '../skills/skill-picker.js';
 import {
+  ArrowDown,
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
@@ -88,6 +89,26 @@ import { useShowMobileTaskPrompts } from '../../app/mobile-preferences.js';
 
 /** 距底部多少像素以内视为“贴近底部”，此时新内容会继续跟随。 */
 const FOLLOW_THRESHOLD_PX = 24;
+type FollowMode = 'bottom' | 'turn' | 'capped' | 'paused';
+
+function readingLimit(container: HTMLElement): number {
+  const reply = container.querySelector<HTMLElement>('[data-reading-anchor="reply"] .markdown-body');
+  if (!reply) return Infinity;
+  const question = container.querySelector<HTMLElement>('[data-reading-anchor="question"] .chat-content > p');
+  let anchor = reply;
+  if (question) {
+    const style = getComputedStyle(question);
+    const height = question.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (height <= parseFloat(style.lineHeight) * 3 + 1) anchor = question;
+  }
+  // 提问回显带位移动画，按布局位置测量，避免把动画中的临时位移计入上限。
+  let top = 0;
+  for (let node: Element | null = anchor; node instanceof HTMLElement && node !== container; node = node.offsetParent) {
+    top += node.offsetTop;
+  }
+  return top;
+}
+
 /** 展开的输入区里仍显示状态条的运行阶段：等授权、重试、压缩上下文、结果待核对、已取消。 */
 const ATTENTION_PHASES = new Set<RunFeedback['phase']>(['authorization', 'retry', 'compaction', 'unknown', 'cancelled']);
 /** “处理完成”状态条的停留时长；之后淡出收起，失败与取消仍保持可见。 */
@@ -359,9 +380,9 @@ function AssistantSessionView({
     height: number;
     top: number;
   } | null>(null);
-  const followLatestRef = useRef(false);
+  const followMode = useRef<FollowMode>('paused');
+  const [showJump, setShowJump] = useState(false);
   const lastScrollTopRef = useRef(0);
-  const userPausedFollowRef = useRef(false);
   const scrollFrameRef = useRef<number | undefined>(undefined);
   const quoteDraggingRef = useRef(false);
   // 已停留够时长的成功反馈；反馈对象换新（下一轮运行）时自然失效。
@@ -465,8 +486,7 @@ function AssistantSessionView({
       container.scrollTop = container.scrollHeight;
     }
     lastScrollTopRef.current = container.scrollTop;
-    followLatestRef.current = container.scrollHeight - container.clientHeight - container.scrollTop <= FOLLOW_THRESHOLD_PX;
-    userPausedFollowRef.current = !followLatestRef.current;
+    followMode.current = anchor ? 'paused' : 'bottom';
   }, [active, messages, pageState.anchorEntryId, pageState.anchorOffsetPx, session.loadGeneration, status,
     writesAnchor]);
 
@@ -516,9 +536,21 @@ function AssistantSessionView({
     if (!active || status !== 'ready' || !container || !stream) return;
     // 思考、工具、确认卡、轨迹开合和输入区高度都会改变可滚动范围，不能只监听正文。
     const follow = () => {
-      if (!followLatestRef.current || container.getClientRects().length === 0) return;
-      container.scrollTop = container.scrollHeight;
-      lastScrollTopRef.current = container.scrollTop;
+      if (container.getClientRects().length === 0) return;
+      const bottom = container.scrollHeight - container.clientHeight;
+      if (followMode.current !== 'paused') {
+        const limit = followMode.current === 'bottom' ? Infinity : readingLimit(container);
+        // 已到阅读起点时，结束态摘要收紧也不能把读者往上拉。
+        const target = followMode.current === 'capped' ? Math.max(container.scrollTop, limit) : limit;
+        container.scrollTop = Math.min(bottom, target);
+        lastScrollTopRef.current = container.scrollTop;
+        if (followMode.current !== 'bottom') {
+          followMode.current = bottom > limit ? 'capped' : 'turn';
+          // 到达上限后可能不再触发 scroll，正文转入持久历史时仍要更新阅读位置。
+          captureAnchor();
+        }
+      }
+      setShowJump(bottom - container.scrollTop > 1);
     };
     const observer = new ResizeObserver(follow);
     observer.observe(container);
@@ -595,15 +627,7 @@ function AssistantSessionView({
     if (!expanded || !active || !focusOnActivate) return;
     const origin = document.activeElement;
     const frame = window.requestAnimationFrame(() => {
-      followLatestRef.current = true;
-      userPausedFollowRef.current = false;
-      prependRef.current = null;
-      const container = scrollRef.current;
-      if (container) {
-        container.scrollTop = container.scrollHeight;
-        lastScrollTopRef.current = container.scrollTop;
-        captureAnchor();
-      }
+      jumpToLatest('bottom');
       // 用户已明确把焦点交给别处（如叫出侧栏）时，不执行此前排队的输入区聚焦。
       const current = document.activeElement;
       if (current === origin || current === document.body || assistantRootRef.current?.contains(current)) composerRef.current?.focus({ preventScroll: true });
@@ -695,21 +719,20 @@ function AssistantSessionView({
     };
   }
 
-  /** 发送后回到最新消息并恢复跟随；发送被拒绝则停止跟随。 */
+  function jumpToLatest(mode: 'turn' | 'bottom') {
+    followMode.current = mode;
+    prependRef.current = null;
+    const container = scrollRef.current;
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
+    lastScrollTopRef.current = container.scrollTop;
+    setShowJump(false);
+    captureAnchor();
+  }
+
   const followHooks = {
-    onStart() {
-      followLatestRef.current = true;
-      userPausedFollowRef.current = false;
-      prependRef.current = null;
-      const container = scrollRef.current;
-      if (!container) return;
-      // 流式内容会连续改变终点；直接定位避免平滑动画与后续跟随相互覆盖。
-      container.scrollTop = container.scrollHeight;
-      lastScrollTopRef.current = container.scrollTop;
-    },
-    onRejected() {
-      followLatestRef.current = false;
-    },
+    onStart: () => jumpToLatest('turn'),
+    onRejected: pauseLatestFollow,
   };
 
   /**
@@ -735,7 +758,7 @@ function AssistantSessionView({
       const container = scrollRef.current;
       if (!container || container.getClientRects().length === 0) return;
       // 跟随最新消息时保存“贴底”语义；内容或输入区增长不应反复改写阅读锚点。
-      if (followLatestRef.current) {
+      if (followMode.current === 'bottom' || followMode.current === 'turn') {
         session.setReadingAnchor(null, 0);
         return;
       }
@@ -752,8 +775,7 @@ function AssistantSessionView({
   }
 
   function pauseLatestFollow(): void {
-    followLatestRef.current = false;
-    userPausedFollowRef.current = true;
+    followMode.current = 'paused';
   }
 
   function loadEarlier(): void {
@@ -767,6 +789,12 @@ function AssistantSessionView({
   function traceExecutor(item: Extract<AssistantGroupedTimelineItem, { kind: 'trace' }>) {
     return item.trace?.executor ?? (item.commandId ? session.executors[item.commandId] : undefined);
   }
+
+  const questionIndex = timeline.findLastIndex(item => item.kind === 'message' && item.message.role === 'user');
+  const replyIndex = timeline.findLastIndex(item => item.kind === 'message' && item.message.role === 'assistant' && !!item.message.text);
+  // 每轮都有用时摘要，只有真实的执行过程才隔开提问与最终正文。
+  const processIndex = timeline.findLastIndex(item => item.kind === 'trace' && !item.unanchored &&
+    !!(item.tools.length || item.notes?.length || item.images?.length || item.trace?.entries.some(entry => entry.kind === 'thinking' || entry.kind === 'tool')));
 
   const titledCommands = new Set<string>();
   const traceTitles = timeline.map((item) => {
@@ -993,13 +1021,16 @@ function AssistantSessionView({
             tabIndex={0}
             onScroll={(event) => {
               const container = event.currentTarget;
-              // 只在贴近底部时跟随；用户上翻后，迟到的程序滚动事件不能重新开启跟随。
-              if (container.scrollHeight - container.clientHeight - container.scrollTop <= FOLLOW_THRESHOLD_PX &&
-                  (!userPausedFollowRef.current || container.scrollTop > lastScrollTopRef.current)) {
-                followLatestRef.current = true;
-                userPausedFollowRef.current = false;
-              } else if (container.scrollTop < lastScrollTopRef.current) {
-                pauseLatestFollow();
+              const distance = container.scrollHeight - container.clientHeight - container.scrollTop;
+              setShowJump(distance > 1);
+              // 程序定位已同步记录 scrollTop，不能把迟到的滚动事件当成用户操作。
+              if (container.scrollTop !== lastScrollTopRef.current) {
+                if (container.scrollTop > lastScrollTopRef.current && distance <= FOLLOW_THRESHOLD_PX) {
+                  followMode.current = 'bottom';
+                } else if (distance > 1) {
+                  // 内容收紧时浏览器会把 scrollTop 压回新的底部，这不是用户上翻。
+                  pauseLatestFollow();
+                }
               }
               lastScrollTopRef.current = container.scrollTop;
               captureAnchor();
@@ -1094,6 +1125,8 @@ function AssistantSessionView({
                         continuesSpeaker(index) && !taskReplies?.before.has(index) ? 'continued' : '',
                         item.message.id === echoId ? 'pending' : '',
                       ].filter(Boolean).join(' ')}
+                      data-reading-anchor={index === questionIndex && processIndex < questionIndex ? 'question'
+                        : index === replyIndex && index > Math.max(questionIndex, processIndex) ? 'reply' : undefined}
                       data-entry-id={item.message.streamCursor === undefined ? item.message.runtimeEntryId : undefined}
                       key={item.message.id}
                     >
@@ -1183,6 +1216,11 @@ function AssistantSessionView({
             </div>
           </div>
 
+          {showJump && (
+            <button type="button" className="jump-to-latest" onClick={() => jumpToLatest('bottom')}>
+              <ArrowDown aria-hidden="true" />跳到末尾
+            </button>
+          )}
           {quoteSelection && (
             <div
               className="selection-toolbar"

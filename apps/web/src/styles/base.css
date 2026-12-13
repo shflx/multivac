@@ -1296,7 +1296,29 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   margin: 0 auto;
 }
 
+.assistant-conversation > .message-scroll,
+.jump-to-latest {
+  grid-area: 1 / 1;
+}
+
+.jump-to-latest {
+  place-self: end center;
+  z-index: 1;
+  margin-bottom: 12px;
+  padding: 7px 12px;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.jump-to-latest:hover { background: var(--surface-subtle); }
+.jump-to-latest svg { width: 16px; height: 16px; }
+
 .message-scroll {
+  position: relative;
   min-height: 0;
   overflow: auto;
   overflow-anchor: none;
