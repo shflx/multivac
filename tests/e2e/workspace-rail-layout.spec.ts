@@ -56,7 +56,7 @@ test('侧栏按可读空间停靠或浮层，布局与开合偏好各自保持',
   const rail = page.getByRole('complementary', { name: '工作区会话导航' });
   const layout = workspaceLayout(page);
   await expect(rail).toBeVisible();
-  await rail.getByRole('button', { name: '展开「默认工作区」' }).click();
+  await rail.locator('[data-workspace-id="default"] .rail-folder-open').click();
   await layout.getByRole('radio', { name: '并排 4 栏' }).click();
   await expect(page.locator('.workspace-rail-wrap.overlay')).toBeVisible();
   await expect(page.locator('.conversation-panel')).toHaveCount(4);
@@ -145,21 +145,21 @@ test('最近与项目互斥：左下纯图标切换，返回最后的项目，�
   const project = rail.locator(`[data-workspace-id="${projectId}"]`);
   const fallback = rail.locator('[data-workspace-id="default"]');
 
-  // 项目默认都折叠；名称直接恢复项目，不改变折叠。
-  await expect(rail.locator('.rail-folder-toggle[aria-expanded="true"]')).toHaveCount(0);
+  // 项目默认都折叠；点整行只展开或折叠，不切换当前工作区。
+  await expect(rail.locator('.rail-folder-open[aria-expanded="true"]')).toHaveCount(0);
   await expect(rail.locator('[data-workspace-id="recent"]')).toHaveCount(0);
   await project.getByRole('button', { name: '图标验收', exact: true }).click();
-  await expect(project.locator('.rail-folder')).toHaveClass(/active/);
-  await expect(project.locator('.rail-item')).toHaveCount(0);
-  await expect(page.locator('.conversation-panel')).toHaveCount(2);
-
-  // 箭头只管折叠，展开状态按项目独立记住。
-  await project.getByRole('button', { name: '展开「图标验收」' }).click();
+  await expect(project.locator('.rail-folder')).not.toHaveClass(/active/);
   await expect(project.locator('.rail-item')).toHaveCount(2);
   await expect(fallback.locator('.rail-item')).toHaveCount(0);
+  // 再次点击可折叠，再点重新展开；点击其中的会话才切换到该项目工作区。
+  await project.getByRole('button', { name: '图标验收', exact: true }).click();
+  await expect(project.locator('.rail-item')).toHaveCount(0);
+  await project.getByRole('button', { name: '图标验收', exact: true }).click();
+  await expect(project.locator('.rail-item')).toHaveCount(2);
+  await project.getByRole('button', { name: '项目会话 1', exact: true }).click();
   await expect(project.locator('.rail-folder')).toHaveClass(/active/);
   await workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' }).click();
-  await project.getByRole('button', { name: '项目会话 1', exact: true }).click();
   await page.locator('.conversation-panel.active').getByLabel('Multivac 草稿').fill('切换后仍在');
 
   // 左下纯图标：项目视图中是时钟，去最近（跨项目平铺，标出所属项目，不可折叠）。
@@ -169,7 +169,7 @@ test('最近与项目互斥：左下纯图标切换，返回最后的项目，�
   await toRecent.click();
   const recent = rail.locator('[data-workspace-id="recent"]');
   await expect(recent.getByRole('heading', { name: /最近/ })).toContainText('7 天');
-  await expect(recent.locator('.rail-folder-toggle')).toHaveCount(0);
+  await expect(recent.locator('.rail-folder-open')).toHaveCount(0);
   await expect(rail.locator('.rail-group')).toHaveCount(1);
   await expect(rail.getByRole('button', { name: '新建项目' })).toHaveCount(0);
   await expect(recent.locator('.rail-item')).toHaveCount(3);
@@ -282,10 +282,10 @@ test('切换会话、项目与视图保持侧边导航的垂直阅读位置', as
   const scroll = rail.locator('.rail-scroll');
   const own = rail.locator(`[data-workspace-id="${projectId}"]`);
   await own.getByRole('button', { name: '滚动项目', exact: true }).click();
-  await expect(own.locator('.rail-folder')).toHaveClass(/active/);
-  await own.getByRole('button', { name: '展开「滚动项目」' }).click();
-  await workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' }).click();
   await expect(own.locator('.rail-item')).toHaveCount(30);
+  await own.getByRole('button', { name: '滚动位置 1', exact: true }).click();
+  await expect(own.locator('.rail-folder')).toHaveClass(/active/);
+  await workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' }).click();
   await scroll.evaluate((element) => { element.scrollTop = 200; });
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(200);
   const target = own.getByRole('button', { name: '滚动位置 20', exact: true });

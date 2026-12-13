@@ -14,7 +14,7 @@ for (const cli of ['claude', 'codex'] as const) test(`真实已登录 ${cli}：�
   const { project } = await created.json();
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   const group = page.locator(`[data-workspace-id="${project.projectId}"]`);
-  await group.locator('.rail-folder-toggle').click(); await group.getByRole('button', { name: `在「${cli} 实机验收」新建会话或终端`, exact: true }).click();
+  await group.locator('.rail-folder-open').click(); await group.getByRole('button', { name: `在「${cli} 实机验收」新建会话或终端`, exact: true }).click();
   const responsePromise = page.waitForResponse(response => new URL(response.url()).pathname === '/api/terminals' && response.request().method() === 'POST');
   await page.getByRole('menuitem', { name: new RegExp(cli === 'claude' ? '^Claude Code' : '^Codex') }).click();
   const response = await responsePromise; expect(response.status()).toBe(200); const { terminal } = await response.json();

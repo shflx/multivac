@@ -690,67 +690,63 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   display: contents;
 }
 
-/* 工作区布局：聚焦按钮 + 并排栏数，固定尺寸，不压缩其后的运行状态与 Inbox。 */
+/* 工作区布局：聚焦按钮与并排栏数合为统一分段槽，固定尺寸，不压缩其后的运行状态与 Inbox。 */
 .workspace-layout-switch {
-  display: flex;
+  display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  margin-right: 4px;
-}
-
-.icon-button.workspace-focus-button {
-  width: 28px;
+  gap: 1px;
   height: 28px;
-  color: var(--muted);
-}
-
-.icon-button.workspace-focus-button svg {
-  width: 15px;
-  height: 15px;
-}
-
-.icon-button.workspace-focus-button[aria-pressed="true"],
-.icon-button.workspace-focus-button[aria-pressed="true"]:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent);
+  margin-right: 6px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-subtle);
 }
 
 .workspace-layout-counts {
-  display: flex;
-  gap: 1px;
-  padding: 2px;
-  border-radius: var(--r-md);
-  background: var(--n-100);
+  display: contents;
 }
 
+.icon-button.workspace-focus-button,
 .workspace-layout-counts button {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 26px;
-  height: 24px;
+  height: 22px;
   padding: 0;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: calc(var(--r-md) - 2px);
   background: transparent;
-  color: var(--muted);
+  color: var(--faint);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 550;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
-.workspace-layout-counts button:hover {
+.icon-button.workspace-focus-button svg {
+  width: 13px;
+  height: 13px;
+}
+
+.icon-button.workspace-focus-button:hover:not(:disabled),
+.workspace-layout-counts button:hover:not(:disabled) {
+  background: transparent;
   color: var(--ink);
 }
 
-.workspace-layout-counts button[aria-checked="true"] {
+.icon-button.workspace-focus-button[aria-pressed="true"],
+.icon-button.workspace-focus-button[aria-pressed="true"]:hover:not(:disabled),
+.workspace-layout-counts button[aria-checked="true"],
+.workspace-layout-counts button[aria-checked="true"]:hover:not(:disabled) {
+  border-color: transparent;
   background: var(--surface);
-  box-shadow: 0 1px 2px #0002;
-  color: var(--accent);
+  box-shadow: 0 1px 2px rgb(27 32 35 / 10%), 0 0 0 1px rgb(27 32 35 / 5%);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .logo-area {
@@ -7520,14 +7516,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .rail-folder { display: flex; align-items: center; min-height: 26px; border-radius: var(--r-md); color: var(--muted); font-size: 12px; font-weight: 550; transition: background-color 120ms ease, color 120ms ease; }
 .rail-folder:hover:not(:has(.rail-folder-heading)) { background: var(--n-100); color: var(--ink); }
 .rail-folder.active { color: var(--ink); font-weight: 600; }
-.rail-folder-toggle { display: flex; align-items: center; justify-content: center; width: 22px; height: 26px; flex: 0 0 22px; margin-left: 2px; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--faint); cursor: pointer; transition: color 120ms ease; }
-.rail-folder-toggle:hover { color: var(--ink); }
-/* 箭头只管折叠：常态显示文件夹，悬停或键盘聚焦时原位换成箭头。 */
-.rail-folder-arrow { display: none; }
-.rail-folder-toggle:hover .rail-folder-icon, .rail-folder-toggle:focus-visible .rail-folder-icon { display: none; }
-.rail-folder-toggle:hover .rail-folder-arrow, .rail-folder-toggle:focus-visible .rail-folder-arrow { display: flex; }
-.rail-folder-arrow svg { width: 14px; height: 14px; }
-.rail-folder-open { display: flex; align-items: center; flex: 1; min-width: 0; padding: 4px 6px 4px 4px; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.rail-folder-open { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .rail-folder-heading { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin: 0; padding: 4px 6px; font: inherit; }
 .rail-folder-heading small { margin-left: auto; font-size: 11px; font-weight: 450; color: var(--faint); }
 .rail-folder-icon { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: 0 0 14px; color: var(--faint); transition: color 120ms ease; }

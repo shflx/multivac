@@ -1,7 +1,7 @@
 import { useTerminals } from '../terminals/terminals-provider.js';
 import { railStatus, PRESET_LABELS, TerminalActivityBadge, TerminalBadge } from '../terminals/terminal-presentation.js';
 import { terminalAction } from '../../data/terminal-api.js';
-import { Archive, Bell, Check, ChevronDown, ChevronRight, Clock3, Columns2, Command, Folder, FolderInput, FolderOpen, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
+import { Archive, Bell, Check, Clock3, Columns2, Command, Folder, FolderInput, FolderOpen, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { normalizeWorkspaceSessionTitle, terminalIsActive, terminalWorkspaceId, TERMINAL_TITLE_MAX_LENGTH, WORKSPACE_SESSION_TITLE_MAX_LENGTH, RECENT_WORKSPACE_ID, recentSessions, type ProjectTerminal, type TerminalPreset, type Workspace, type WorkspaceSession } from '@multivac/contracts';
@@ -211,23 +211,24 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
           ...live.map(session => ({ type: 'session' as const, session, at: session.lastActivityAt ?? session.createdAt })),
           ...workspaceTerminals.map(terminal => ({ type: 'terminal' as const, terminal, at: terminal.lastActivityAt })),
         ].sort((a, b) => b.at.localeCompare(a.at));
-        // 最近不可折叠；项目默认折叠，箭头只管展开收起，名称直接恢复该项目的现场。
+        // 最近不可折叠；项目默认折叠，点整行只管展开收起，不切换当前工作区。
         const open = logical || expanded.includes(id);
         return <section className="rail-group" key={id} data-workspace-id={id}>
           <div className={`rail-folder${current ? ' active' : ''}`}>
             {logical ? <h2 className="rail-folder-heading">
               <span className="rail-folder-icon"><Clock3 aria-hidden="true" /></span>
               <span className="nav-label">{workspace.name}</span><small>{props.recentDays} 天</small>
-            </h2> : <>
-              <button type="button" className="rail-folder-toggle" onMouseDown={focusWithoutScrolling} aria-expanded={open} aria-label={`${open ? '折叠' : '展开'}「${workspace.name}」`} title={open ? '折叠' : '展开'} onClick={() => toggleExpanded(id)}>
-                {/* 常态显示文件夹，悬停或键盘聚焦时原位换成箭头，提示这里只管折叠。 */}
-                <span className="rail-folder-icon">{open ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />}</span>
-                <span className="rail-folder-arrow">{open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}</span>
-              </button>
-              <button type="button" className="rail-folder-open" onMouseDown={focusWithoutScrolling} aria-current={current ? 'true' : undefined} onClick={() => { if (!current) void props.onSwitch(id); }}>
-                <span className="nav-label">{workspace.name}</span>
-              </button>
-            </>}
+            </h2> : <button
+              type="button"
+              className="rail-folder-open"
+              onMouseDown={focusWithoutScrolling}
+              aria-expanded={open}
+              aria-current={current ? 'true' : undefined}
+              onClick={() => toggleExpanded(id)}
+            >
+              <span className="rail-folder-icon">{open ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />}</span>
+              <span className="nav-label">{workspace.name}</span>
+            </button>}
             {!logical && <button type="button" className="icon-button rail-folder-add" aria-label={terminals.available ? `在「${workspace.name}」新建会话或终端` : `在「${workspace.name}」新建会话`} title={terminals.available ? '新建会话或终端' : '新建会话'} aria-haspopup={terminals.available ? 'menu' : undefined} aria-expanded={terminals.available ? createMenu?.workspaceId === id : undefined} onClick={(event) => {
               if (!terminals.available) { expandWorkspace(id); props.onCreate(id); return; }
               const trigger = event.currentTarget;

@@ -91,7 +91,7 @@ export async function ensureWorkspaceRail(page: Page): Promise<void> {
   await expect(workspaceRail(page).or(page.locator('.workspace-rail-edge'))).toBeVisible();
   if (!await workspaceRail(page).isVisible()) await page.keyboard.press('ControlOrMeta+B');
   await expect(workspaceRail(page)).toBeVisible();
-  const active = workspaceRail(page).locator('.rail-folder.active .rail-folder-toggle');
+  const active = workspaceRail(page).locator('.rail-folder.active .rail-folder-open');
   if (await active.count() && await active.getAttribute('aria-expanded') === 'false') await active.click();
 }
 

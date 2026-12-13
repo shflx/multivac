@@ -123,7 +123,7 @@ test('真实shell：新建、echo、改名、刷新、第二窗口、断网输�
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   expect(modules.some(url => url.includes('terminal-view') || url.includes('@xterm'))).toBe(false);
   const group = page.locator(`[data-workspace-id="${project.projectId}"]`);
-  await group.locator('.rail-folder-toggle').click();
+  await group.locator('.rail-folder-open').click();
   await group.getByRole('button', { name: '在「终端验收」新建会话或终端', exact: true }).click();
   // 只有一个项目目录时，预设直接启动，不经创建卡。
   await page.getByRole('menuitem', { name: /^空白终端/ }).click();
@@ -227,7 +227,7 @@ test('侧栏和快速跳转同步显示 CLI 活动，并可用方向键进入等
     await browserPage.goto('/'); await expect(browserPage.getByRole('button', { name: '快捷键' })).toBeVisible(); await openPanel(browserPage, 'workspace'); await ensureWorkspaceRail(browserPage);
     const group = browserPage.locator(`.workspace-rail [data-workspace-id="${project.projectId}"]`);
     await expect(group).toBeVisible();
-    if (!(await row(browserPage, claude).isVisible())) await group.locator('.rail-folder-toggle').click();
+    if (!(await row(browserPage, claude).isVisible())) await group.locator('.rail-folder-open').click();
   };
   try {
     await readStatuses(page);
