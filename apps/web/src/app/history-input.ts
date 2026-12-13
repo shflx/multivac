@@ -7,26 +7,81 @@ export function historyKey(event: ShortcutKeyInput, mac: boolean): Direction | n
   return event.key === (mac ? '[' : 'ArrowLeft') ? -1 : event.key === (mac ? ']' : 'ArrowRight') ? 1 : null;
 }
 
-/** Web WheelEvent 不提供触控板的惯性阶段，整串事件直到静默都归同一手势。 */
+/** 跟手累计达到该横向距离（px）才显示提示，达到触发距离即导航。 */
+const HINT_DISTANCE = 28;
+const TRIGGER_DISTANCE = 96;
+/** 未触发的跟手序列静默超过该时长（ms）即视为结束。 */
+const TRACK_IDLE = 240;
+/** 触发后横向事件静默超过该时长（ms），惯性必然已结束。 */
+const SETTLE_IDLE = 560;
+/** 反向幅度超过该值（px）才算明确反向，过滤惯性末端的微小回摆。 */
+const REVERSE_MIN = 4;
+/** 幅度回落到峰值的该比例以下，才认为惯性已在衰减。 */
+const DECAYED_RATIO = 0.6;
+/** 衰减后幅度回升到最低点的 1.5 倍且至少高出 8px，判定为新一次滑动。 */
+const RISE_RATIO = 1.5;
+const RISE_MIN = 8;
+
+/** settle 表示事件仍属已触发手势的惯性：吞掉但不提示、不导航。 */
+export type GestureStage = 'ignore' | 'hint' | 'go' | 'settle';
+
+/**
+ * Web WheelEvent 不提供触控板的惯性阶段，只能按事件幅度推断：
+ * tracking 跟手累计（距离为 0 即空闲），达到触发距离后 go，随后进入 settling 吞掉惯性，
+ * 直到明确反向、幅度回升或长时间静默，当前事件再计入新的 tracking。
+ */
 export class HorizontalGesture {
   private last = -Infinity;
+  /** tracking：累计横向距离；blocked 表示本串已让行，静默前不再识别。 */
   private distance = 0;
   private blocked = false;
+  /** settling：触发方向（0 表示不在消退中），以及惯性峰值和峰值之后的最低幅度。 */
+  private settling = 0;
+  private peak = 0;
+  private floor = 0;
 
-  feed(time: number, x: number, y: number, reserved: boolean): 'ignore' | 'hint' | 'go' {
-    if (time - this.last > 240) {
+  /** reserved 只在开启新一串 tracking 时调用，让较重的保留区检查不必逐事件执行。 */
+  feed(time: number, x: number, y: number, reserved: () => boolean): GestureStage {
+    const horizontal = x !== 0 && Math.abs(x) >= Math.abs(y) * 2;
+    if (this.settling) {
+      // 纵向事件不属于横向惯性，交还浏览器，也不计入静默判断。
+      if (!horizontal) return 'ignore';
+      const gap = time - this.last;
+      this.last = time;
+      if (!this.released(gap, x)) return 'settle';
+      this.settling = 0;
       this.distance = 0;
       this.blocked = false;
+    } else {
+      if (time - this.last > TRACK_IDLE) {
+        this.distance = 0;
+        this.blocked = false;
+      }
+      this.last = time;
     }
-    this.last = time;
-    if (reserved || Math.abs(x) < Math.abs(y) * 2 || x * this.distance < 0) this.blocked = true;
-    if (this.blocked || !x) return 'ignore';
-    this.distance += x;
-    if (Math.abs(this.distance) >= 96) {
+    if (this.blocked) return 'ignore';
+    if (!horizontal || x * this.distance < 0 || !this.distance && reserved()) {
       this.blocked = true;
+      return 'ignore';
+    }
+    this.distance += x;
+    if (Math.abs(this.distance) >= TRIGGER_DISTANCE) {
+      this.settling = Math.sign(x);
+      this.peak = this.floor = Math.abs(x);
       return 'go';
     }
-    return Math.abs(this.distance) >= 28 ? 'hint' : 'ignore';
+    return Math.abs(this.distance) >= HINT_DISTANCE ? 'hint' : 'ignore';
+  }
+
+  /** 判断 settling 中的横向事件是否开启新手势；否则更新惯性包络。 */
+  private released(gap: number, x: number) {
+    const size = Math.abs(x);
+    if (gap > SETTLE_IDLE || x * this.settling < 0 && size > REVERSE_MIN) return true;
+    if (this.floor <= this.peak * DECAYED_RATIO && size >= this.floor * RISE_RATIO && size >= this.floor + RISE_MIN) return true;
+    // 尚未衰减时幅度继续增大，仍是同一次滑动的手指加速，抬高峰值。
+    if (size >= this.peak) this.peak = this.floor = size;
+    else this.floor = Math.min(this.floor, size);
+    return false;
   }
 }
 
@@ -63,10 +118,11 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
     }
     function wheel(event: WheelEvent) {
       const step = event.deltaX < 0 ? -1 : 1;
-      const reserved = event.defaultPrevented || event.deltaMode !== 0 || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey
-        || !event.deltaX || modal() || !actions.current.available(step) || scrollOwnsGesture(event.target);
-      const stage = gesture.feed(event.timeStamp, event.deltaX, event.deltaY, reserved);
+      const stage = gesture.feed(event.timeStamp, event.deltaX, event.deltaY, () => event.defaultPrevented || event.deltaMode !== 0
+        || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey
+        || modal() || !actions.current.available(step) || scrollOwnsGesture(event.target));
       if (stage !== 'ignore') event.preventDefault();
+      if (stage === 'settle') return;
       clearTimeout(timer);
       setHint(stage === 'hint' ? step : null);
       if (stage === 'hint') timer = window.setTimeout(() => setHint(null), 240);
