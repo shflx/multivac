@@ -303,7 +303,7 @@ body > .task-filter-menu { z-index: 1000; }
 .task-group.done .task-list-row > button strong { color: var(--muted); }
 
 /* 执行中一行：标题与说明 | 运行状态 | 已用时与最近工具 | 暂停与进入现场。 */
-.task-run-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 260px) auto; align-items: center; gap: 16px; padding: 0 14px; border-bottom: 1px solid var(--n-100); border-radius: var(--r-md); }
+.task-run-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, max-content) auto; align-items: center; gap: 16px; padding: 0 14px; border-bottom: 1px solid var(--n-100); border-radius: var(--r-md); }
 .task-run-row:hover { background: var(--surface-subtle); }
 .task-run-row.selected, .task-run-row.selected:hover { background: var(--surface-strong); }
 .task-run-row.stalled { box-shadow: inset 2px 0 var(--warn-line); }
@@ -312,10 +312,10 @@ body > .task-filter-menu { z-index: 1000; }
 .task-run-open strong { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--t-sm); font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .task-run-open strong small { color: var(--muted); font-size: var(--t-xs); font-weight: 500; }
 .task-run-open > span { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--t-xs); line-height: 1.55; text-overflow: ellipsis; white-space: nowrap; }
-.task-run-facts { display: flex; gap: 18px; min-width: 0; margin: 0; }
-.task-run-facts > div { min-width: 0; }
-.task-run-facts dt { color: var(--faint); font-size: var(--t-xs); }
-.task-run-facts dd { display: flex; align-items: center; gap: 4px 6px; margin: 2px 0 0; min-width: 0; font-size: var(--t-sm); white-space: nowrap; }
+.task-run-facts { display: flex; align-items: center; gap: 16px; min-width: 0; max-width: 300px; margin: 0; }
+.task-run-facts > div { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.task-run-facts dt { flex: none; color: var(--faint); font-size: var(--t-xs); white-space: nowrap; }
+.task-run-facts dd { display: flex; align-items: center; gap: 4px 6px; margin: 0; min-width: 0; font-size: var(--t-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .task-run-facts dd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .task-run-facts dd svg { flex-shrink: 0; width: 13px; height: 13px; color: var(--muted); }
 .task-run-facts dd small { color: var(--muted); font-size: var(--t-xs); }
