@@ -29,7 +29,7 @@ export const SubagentRunSchema = Type.Object({
   id: Type.String(), sessionId: Type.String(), parentSessionId: Type.String(), parentCommandId: Type.String(),
   parentToolCallId: Type.String(), batchId: Type.Optional(Type.String()), taskId: Type.Union([Type.String(), Type.Null()]), taskRunId: Type.Union([Type.String(), Type.Null()]),
   agent: AgentSchema, executor: Type.Union([AssistantExecutorSchema, Type.Null()]),
-  mode: SubagentModeSchema, goal: Type.String(), deliverable: Type.String(), reason: Type.String(),
+  mode: SubagentModeSchema, title: Type.Optional(Type.String({ maxLength: 80 })), goal: Type.String(), deliverable: Type.String(), reason: Type.String(),
   writeScope: Type.Array(Type.String()), status: SubagentStatusSchema,
   summary: Type.String({ maxLength: SUBAGENT_SUMMARY_MAX_LENGTH }), summaryTruncated: Type.Boolean(),
   outputBytes: Type.Integer({ minimum: 0 }), elapsedMs: Type.Integer({ minimum: 0 }), toolCalls: Type.Integer({ minimum: 0 }),

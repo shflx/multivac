@@ -93,6 +93,7 @@ import { TaskScheduler } from '../application/task-scheduler.js';
 import { ExecutionDiagnostics, diagnosticError } from '../application/execution-diagnostics.js';
 import { ModelUsageService } from '../application/model-usage-service.js';
 import { UsageStatisticsService } from '../application/usage-statistics-service.js';
+import { SubagentTitleSummarizer } from '../application/subagent-title-summarizer.js';
 import { HumanRequestService } from '../application/human-request-service.js';
 import { ArtifactService } from '../application/artifact-service.js';
 import { ReadingService } from '../application/reading-service.js';
@@ -737,6 +738,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const record = sessionRegistry.get(id);
     if (record?.workingDirectory && !record.archivedAt && !record.host) workspaceSessionService.publishActivity(record);
   };
+  const resolveSummaryModel = createSessionSummaryModelResolver(
+    () => preferencesService.sessionSummaryModelProfileId(),
+    (profileId, opts) => modelSettingsService.getModelProfileRuntimeConfig(profileId, opts),
+  );
   const sessionProgress = new SessionProgress({
     cache: sessionRegistry,
     commands: commandRepository,
@@ -745,10 +750,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return snapshot.ok ? snapshot.value : undefined;
     },
     changed: publishSessionProgress,
-    resolveSummaryModel: createSessionSummaryModelResolver(
-      () => preferencesService.sessionSummaryModelProfileId(),
-      (profileId, opts) => modelSettingsService.getModelProfileRuntimeConfig(profileId, opts),
-    ),
+    resolveSummaryModel,
     ...(!options.coordinatorAdapter && harness.summarizeSessionProgress ? { summarize: harness.summarizeSessionProgress } : {}),
   });
   // Multivac 读取其他会话的最近内容：只读，打开中的读内存，未打开或已归档的读 Pi session 文件，不建立运行时。
@@ -1315,6 +1317,14 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         projectResources: { readForSession: (_id, resourceId) => internalToolServices.projectResources!.readForSession(record.run.parentSessionId, resourceId) } },
       calls: store.subagentToolCalls, currentTurn: () => ({ commandId: `subagent-send:${record.run.id}`, windowId: null }) }),
     record => { if (parentContextForSubagent(record.run.parentSessionId).commandId !== record.run.parentCommandId) throw new Error('父级原轮次已停止或变化。'); });
+  const publishSubagentChanged = (run: import('@multivac/contracts').SubagentRun) =>
+    workbenchEvents.publish({ type: 'subagent.changed', parentSessionId: run.parentSessionId, taskId: run.taskId });
+  const subagentTitles = new SubagentTitleSummarizer({
+    repository: store.subagents,
+    changed: publishSubagentChanged,
+    resolveSummaryModel,
+    ...(!options.coordinatorAdapter && harness.summarizeSubagentTitle ? { summarize: harness.summarizeSubagentTitle } : {}),
+  });
   const subagents: SubagentExecution = new SubagentExecution(store.subagents, {
     parent: parentContextForSubagent, agent: id => agents.get(id), normalize: record => writeCoordinator.normalize(record), admit: record => writeCoordinator.admit(record),
     async prepare(record) {
@@ -1360,7 +1370,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       if (record.run.taskId && store.taskRuns.get(record.run.taskRunId!)?.nativePendingIds?.includes(`subagent:${record.run.id}`)) taskExecution.nativeLease(record.run.parentSessionId, 'settled', `subagent:${record.run.id}`, 0);
       subagentRuntimes.release(id);
     },
-    changed: run => workbenchEvents.publish({ type: 'subagent.changed', parentSessionId: run.parentSessionId, taskId: run.taskId }),
+    changed: run => {
+      subagentTitles.observe(run);
+      publishSubagentChanged(run);
+    },
   });
   subagents.recover();
   function delegationAllowed(id: string): boolean {
@@ -1837,6 +1850,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       unsubscribeProgress();
       progressBackfill.abort();
       sessionProgress.close();
+      subagentTitles.close();
       tempDirectoryCleaner.stop();
       toolAuthorization.dispose();
       void modelAccessService.close();
