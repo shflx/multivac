@@ -86,12 +86,25 @@ export function DelegationCards({ items, open }: Props) {
 export function CollaborationBar({ sessionId, round, open, mainStatus, root, onExpandSession }: BarProps) {
   const task = round.main.kind === 'task' ? round.main : null;
   const key = roundKey(sessionId, round);
-  const [expanded, setExpanded] = useState(() => expandedCommands.has(key));
+  // 返回并排分屏（存在 onExpandSession）时不自动恢复展开态，避免协作面板覆盖分栏会话。
+  const [expanded, setExpanded] = useState(() => !onExpandSession && expandedCommands.has(key));
   const [dismissed, setDismissed] = useState(() => dismissedCommands.has(key));
   const [, setPortalReady] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   useEffect(() => { if (expanded && root.current) setPortalReady(true); }, [expanded, root]);
+  useEffect(() => {
+    if (!onExpandSession) return;
+    expandedCommands.delete(key);
+    const host = root.current;
+    if (!expanded || !host) return;
+    const collapseIfNarrow = () => { if (host.clientWidth <= 680) setExpanded(false); };
+    collapseIfNarrow();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(collapseIfNarrow);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [onExpandSession, key, expanded, root]);
   const summary = useMemo(() => summarizeRound(round.items), [round.items]);
   const busy = summary.running.length;
   // 面板与协作条共用这一个时钟；没有运行中的委派时停止计时。
@@ -109,8 +122,11 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
       return;
     }
     expandedCommands.add(key);
-    // 并排窄栏下点查看先自动放大会话，重挂后依据 expandedCommands 直接展示协作现场。
-    if (onExpandSession && root.current && root.current.clientWidth <= 680) onExpandSession();
+    // 并排窄栏下不原地展开面板，直接放大会话，重挂进入聚焦模式后再展开。
+    if (onExpandSession && root.current && root.current.clientWidth <= 680) {
+      onExpandSession();
+      return;
+    }
     setExpanded(true);
   }
   function close() {
