@@ -134,6 +134,8 @@ interface AssistantViewProps {
   collapseComposer?: boolean;
   /** 折叠入口的可访问名称中使用的会话名。 */
   composerLabel?: string;
+  /** 工作区并排模式下的窄栏点击展开协作现场时，先放大会话到聚焦视图。 */
+  onExpandSession?: () => void;
   /**
    * 任务会话所属任务：任务会话只由任务系统推进，user 消息呈现为任务系统命令，
    * 用户回应按决定时间插入对话，输入区换成说明。
@@ -222,7 +224,7 @@ export function AssistantView({ sessionId = GLOBAL_ASSISTANT_SESSION_ID, ...prop
 function AssistantSessionView({
   session, active = true, variant = 'page', focusOnActivate = variant === 'page',
   mobileTaskPrompts = false, collapseComposer = false, composerLabel = 'Multivac', context = null, allowAgentSelection = false, allowSpeechInput = false, taskId = null,
-  onHandToMultivac, onDrillDown, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, draftCursorAtEnd = false, projectId = null, onManageModels,
+  onHandToMultivac, onDrillDown, onExpandSession, onOpenFileReference, incomingQuote = null, onIncomingQuoteHandled, focusRequest, draftCursorAtEnd = false, projectId = null, onManageModels,
   readCurrentView, sessionContext, coordinatorProject,
 }: Omit<AssistantViewProps, 'sessionId'> & {
   session: AssistantSession;
@@ -326,8 +328,10 @@ function AssistantSessionView({
   const [quoteTarget, setQuoteTarget] = useState<MessageQuote | null>(null);
   const [quoteLocationError, setQuoteLocationError] = useState('');
   const assistantRootRef = useRef<HTMLElement & HTMLDivElement>(null);
-  const collaborationBar = delegation?.current.length ? <CollaborationBar key={session.activeCommandId} items={delegation.current}
-    earlier={children.filter(item => item.parentCommandId !== session.activeCommandId)} root={assistantRootRef}
+  const collaborationBar = delegation?.current.length ? <CollaborationBar key={session.activeCommandId}
+    commandId={session.activeCommandId ?? ''} items={delegation.current}
+    root={assistantRootRef}
+    onExpandSession={onExpandSession}
     startedAt={session.runTraces.find(trace => trace.commandId === session.activeCommandId)?.startedAt}
     open={setOpenedSubagent} mainStatus={mainStatus} /> : null;
   const scrollRef = useRef<HTMLDivElement>(null);

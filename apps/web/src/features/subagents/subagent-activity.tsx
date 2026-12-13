@@ -73,12 +73,13 @@ export function SubagentGroups({ items }: { items: readonly SubagentListItem[] }
       {titled && <header><Bot aria-hidden="true" /><span>子智能体 · {group.length} 项{running ? ` · ${running} 项处理中` : ''}</span></header>}
       {group.map(item => {
         const done = item.stopConfirmed;
+        const heading = item.title?.trim() || item.goal;
         const Icon = !done ? LoaderCircle : item.status === 'succeeded' ? CheckCircle2 : CircleAlert;
         return <div className={`subagent-item ${item.status}`} key={item.id}>
-          <button type="button" className="subagent-open" aria-label={`查看子智能体过程：${item.goal}`} aria-haspopup="dialog" title={item.goal} onClick={() => setSelected(item)}>
+          <button type="button" className="subagent-open" aria-label={`查看子智能体过程：${heading}`} aria-haspopup="dialog" title={item.goal} onClick={() => setSelected(item)}>
             <Icon className={done ? '' : 'spin'} aria-hidden="true" />
             <span className="subagent-item-main">
-              <strong>{item.goal}</strong>
+              <strong>{heading}</strong>
               <small>{titled ? '' : '子智能体 · '}{item.agent.name} · {!done && item.currentStep ? item.currentStep : `${elapsed(item)} · ${item.toolCalls} 次工具`}</small>
             </span>
             {item.status !== 'succeeded' && <span className="subagent-item-state">{states[item.status]}</span>}

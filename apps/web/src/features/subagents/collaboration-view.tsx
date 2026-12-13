@@ -1,17 +1,21 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Bot, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
-import { assistantToolDisplayName, assistantToolInputSummary, type SubagentListItem } from '@multivac/contracts';
+import { Bot, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
+import { type SubagentListItem } from '@multivac/contracts';
 import { batches, modes, partition, phase, sections, statusLabel } from './collaboration.js';
 import './collaboration.css';
 
 type Props = { items: readonly SubagentListItem[]; open: (id: string) => void };
 type BarProps = Props & {
-  earlier: readonly SubagentListItem[];
+  commandId: string;
   root: RefObject<HTMLElement | null>;
+  onExpandSession?: (() => void) | undefined;
   mainStatus: string;
   startedAt: string | null | undefined;
 };
+
+/** 跨工作区并排/聚焦切换重挂保留本轮协作现场的展开意图。 */
+const expandedCommands = new Set<string>();
 
 function duration(ms: number, long = false) {
   const seconds = Math.floor(ms / 1000);
@@ -36,17 +40,10 @@ function MainDuration({ startedAt }: Pick<BarProps, 'startedAt'>) {
   return elapsed >= 0 ? <span>{duration(elapsed, true)}</span> : null;
 }
 
-function detail(item: SubagentListItem) {
-  const summary = item.summary.trim();
-  if (phase(item) === 'completed') return summary || '未记录成果摘要';
-  if (phase(item) === 'failed') return `${statusLabel(item)}：${summary || '未记录具体原因'}`;
-  if (item.status !== 'running') return [statusLabel(item), summary || item.currentStep].filter(Boolean).join('：');
-  if (!item.currentStep) return summary || statusLabel(item);
-  const [tool = '', ...args] = item.currentStep.split(' ');
-  const input = args.join(' ');
-  const text = assistantToolInputSummary(tool, input);
-  if (!text) return assistantToolDisplayName(tool);
-  return tool === 'bash' ? `执行命令 ${text.replace(/^运行 /, '')}` : text;
+/** 卡片默认保持两行；仅失败或异常态补充简短原因，详细过程点开只读会话查看。 */
+function failureDetail(item: SubagentListItem) {
+  if (phase(item) !== 'failed') return '';
+  return `${statusLabel(item)}：${item.summary.trim() || '未记录具体原因'}`;
 }
 
 function Delegations({ items, open }: Props) {
@@ -54,23 +51,25 @@ function Delegations({ items, open }: Props) {
   return items.map(item => {
     const state = phase(item);
     const Icon = state === 'running' ? LoaderCircle : state === 'completed' ? CircleCheck : CircleAlert;
-    const text = detail(item);
+    const heading = item.title?.trim() || item.goal;
+    const failure = failureDetail(item);
     // 服务端按 createdAt 计时，只在事件时更新 elapsedMs；停止待核对时不能推算仍在执行。
     const live = item.status === 'running' && !item.stopConfirmed ? now - Date.parse(item.createdAt) : 0;
     const time = duration(live > item.elapsedMs ? live : item.elapsedMs);
-    const separator = text.indexOf(' ');
     return <button type="button" className={`delegation ${state}`} key={item.id}
-      aria-label={`查看子智能体过程：${item.goal}，${item.agent.name}，${statusLabel(item)}`} aria-haspopup="dialog" onClick={() => open(item.id)}>
+      aria-label={`查看子智能体过程：${heading}，${item.agent.name}，${statusLabel(item)}`} aria-haspopup="dialog" onClick={() => open(item.id)}>
       <Icon className={`st${state === 'running' ? ' spin' : ''}`} aria-hidden="true" />
-      <span>
-        <strong className="goal" title={item.goal}>{item.goal}</strong>
-        <span className="who"><span title={item.agent.name}>{item.agent.name}</span>
-          <span className={`tag ${item.mode}`}>{modes[item.mode]}</span><span className="time-inline">· {time}</span>
-        </span>
-        <span className="delegation-detail" title={text}>{state === 'running' && separator > 0
-          ? <><span className="verb">{text.slice(0, separator)}</span>{text.slice(separator)}</> : text}</span>
+      <span className="delegation-body">
+        <span className="goal" title={item.goal}>{heading}</span>
+        {failure && <span className="delegation-detail" title={failure}>{failure}</span>}
       </span>
-      <span className="time">{time}</span><ChevronRight className="chev" aria-hidden="true" />
+      <span className="delegation-meta">
+        <span className="agent" title={item.agent.name}>{item.agent.name}</span>
+        {item.mode !== 'read' && <><span className="sep" aria-hidden="true">·</span><span className={`mode ${item.mode}`}>{modes[item.mode]}</span></>}
+        <span className="sep" aria-hidden="true">·</span>
+        <span className="time">{time}</span>
+      </span>
+      <ChevronRight className="chev" aria-hidden="true" />
     </button>;
   });
 }
@@ -92,21 +91,34 @@ export function DelegationCards({ items, open }: Props) {
   });
 }
 
-export function CollaborationBar({ items, earlier, open, mainStatus, startedAt, root }: BarProps) {
-  const [panel, setPanel] = useState<'current' | 'earlier' | null>(null);
+export function CollaborationBar({ commandId, items, open, mainStatus, startedAt, root, onExpandSession }: BarProps) {
+  const [expanded, setExpanded] = useState(() => Boolean(commandId && expandedCommands.has(commandId)));
+  const [, setPortalReady] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
+  useEffect(() => { if (expanded && root.current) setPortalReady(true); }, [expanded, root]);
   const groups = partition(items);
   const { running, failed } = groups;
   const ended = items.length - running.length;
-  const Chevron = panel ? ChevronDown : ChevronRight;
+  function toggle() {
+    if (expanded) {
+      if (commandId) expandedCommands.delete(commandId);
+      setExpanded(false);
+      return;
+    }
+    if (commandId) expandedCommands.add(commandId);
+    // 并排窄栏下点查看先自动放大会话，重挂后依据 expandedCommands 直接展示协作现场。
+    if (onExpandSession && root.current && root.current.clientWidth <= 680) onExpandSession();
+    setExpanded(true);
+  }
   function close() {
-    setPanel(null);
+    if (commandId) expandedCommands.delete(commandId);
+    setExpanded(false);
     trigger.current?.focus({ preventScroll: true });
   }
   return <>
-    <button type="button" ref={trigger} className="collaboration-bar" aria-expanded={!!panel} aria-controls={panel ? id : undefined}
-      onClick={() => setPanel(panel ? null : 'current')}>
+    <button type="button" ref={trigger} className="collaboration-bar" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
+      onClick={toggle}>
       <span className="main-state"><LoaderCircle className="spin" aria-hidden="true" />主智能体{mainStatus}</span>
       <span className="sep" />
       <span className="text">
@@ -117,34 +129,27 @@ export function CollaborationBar({ items, earlier, open, mainStatus, startedAt, 
         </> : <span>{ended} 项委派已<span className="wide">全部</span>结束</span>}
         <Failures count={failed.length} />
       </span>
-      <span className="open">{panel ? '收起' : '查看'}<Chevron aria-hidden="true" /></span>
+      <span className="open">{expanded ? '收起' : '查看'}</span>
     </button>
-    {panel && root.current && createPortal(<>
-      <div className="collaboration-scrim" onClick={close} />
+    {expanded && root.current && createPortal(
       <aside id={id} className="collaboration-panel" aria-label="协作现场"
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
-        <div className="grabber" />
-        <header><b>协作现场</b><small>{panel === 'current' ? '当前请求' : '更早委派'}</small>
+        <header><b>协作现场</b><small>当前请求</small>
           <button type="button" className="icon-btn" aria-label="关闭协作现场" autoFocus onClick={close}><X /></button>
         </header>
-        {panel === 'current' ? <>
-          <div className="panel-body">
-            <h4>主智能体</h4>
-            <div className="main-row"><LoaderCircle className="spin" aria-hidden="true" /><b>{mainStatus}</b><MainDuration startedAt={startedAt} /></div>
-            {sections.map(([key, title]) => {
-              const group = groups[key];
-              return group.length > 0 && <section key={key}>
-                <h4>{title} · {group.length}</h4>
-                <Delegations items={group} open={open} />
-              </section>;
-            })}
-          </div>
-          {earlier.length > 0 && <div className="panel-foot">本会话更早的 {earlier.length} 项委派 · <button type="button" onClick={() => setPanel('earlier')}>查看</button></div>}
-        </> : <div className="panel-body">
-          <div className="panel-foot"><button type="button" autoFocus onClick={() => setPanel('current')}><ArrowLeft />返回当前请求</button></div>
-          <Delegations items={earlier} open={open} />
-        </div>}
-      </aside>
-    </>, root.current)}
+        <div className="panel-body">
+          <h4>主智能体</h4>
+          <div className="main-row"><LoaderCircle className="spin" aria-hidden="true" /><b>{mainStatus}</b><MainDuration startedAt={startedAt} /></div>
+          {sections.map(([key, title]) => {
+            const group = groups[key];
+            return group.length > 0 && <section key={key}>
+              <h4>{title} · {group.length}</h4>
+              <Delegations items={group} open={open} />
+            </section>;
+          })}
+        </div>
+      </aside>,
+      root.current,
+    )}
   </>;
 }

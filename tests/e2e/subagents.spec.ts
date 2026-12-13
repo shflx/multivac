@@ -54,7 +54,7 @@ test('工作会话并行委派、委派卡片及只读会话视图，运行和�
   expect(runs.items.every((item: any) => !JSON.stringify(sessions).includes(item.sessionId))).toBe(true);
   await draft.fill(delegate('运行局部检查', { mode: 'execute', writeScope: ['report.txt'], context: 'bash执行：' + JSON.stringify({ command: "sleep 3; printf '独立完整工具输出'", timeout: 5 }) }));
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
-  const execute = panel.getByRole('button', { name: '查看子智能体过程：运行局部检查' });
+  const execute = panel.getByRole('button', { name: /^查看子智能体过程：运行局部检查/ });
   const bar = panel.locator('.collaboration-bar');
   await expect(bar).toContainText('1 个智能体工作中');
   await page.setViewportSize({ width: 2080, height: 900 });
@@ -63,20 +63,17 @@ test('工作会话并行委派、委派卡片及只读会话视图，运行和�
   await bar.click();
   const collaboration = panel.getByRole('complementary', { name: '协作现场' });
   await expect(collaboration.locator('.delegation')).toHaveCount(1);
-  await expect(collaboration).toContainText('执行命令 sleep 3');
+  // 卡片保持两行简明标题，不展示原始命令或结果摘要，详情在只读会话中查看。
+  await expect(collaboration.locator('.delegation .goal')).toHaveText('运行局部检查');
+  await expect(collaboration).not.toContainText('sleep 3');
   await expect(collaboration).toHaveCSS('width', '360px');
   expect((await edges(composer)).right).toBeLessThanOrEqual((await edges(collaboration)).left);
-  await expect(collaboration).toContainText('本会话更早的 2 项委派');
-  await collaboration.getByRole('button', { name: '查看', exact: true }).click();
-  await expect(collaboration.locator('.delegation')).toHaveCount(2);
-  await collaboration.getByRole('button', { name: '返回当前请求' }).click();
   await expect(collaboration.locator('.main-row')).toHaveText(/执行中\d+ 分 \d{2} 秒/);
   await expect(collaboration.locator('.delegation .time')).toHaveText(/0:0[1-9]/);
   await panel.screenshot({ path: testInfo.outputPath('collaboration-wide.png') });
   await page.setViewportSize({ width: 800, height: 900 });
-  await expect(panel.locator('.collaboration-scrim')).toBeVisible();
-  await expect(collaboration.locator('.grabber')).toBeVisible();
-  expect(await edges(collaboration)).toEqual(await edges(panel.locator('.conversation-body')));
+  // 窄屏下协作现场直接全屏覆盖会话区，不再使用半屏抽屉与遮罩。
+  expect(await collaboration.boundingBox()).toEqual(await panel.locator('.conversation-body').boundingBox());
   await panel.screenshot({ path: testInfo.outputPath('collaboration-narrow.png') });
   await collaboration.locator('.delegation').click();
   await expect(view).toBeVisible();

@@ -253,6 +253,7 @@ export function ConversationPanel({
         focusOnActivate={visible && current && claimFocus && !browserVisible}
         {...(focusRequest ? { focusRequest, draftCursorAtEnd: draftCursorAtEnd === true } : {})}
         collapseComposer={collapseComposer}
+        {...(!focused ? { onExpandSession: onFocusMode } : {})}
         composerLabel={title}
         onManageModels={onManageModels}
         onOpenFileReference={(reference) => void openOriginal(reference)}
