@@ -89,6 +89,20 @@ test('短回复贴底，长回复可主动跳到末尾继续跟随，新一轮�
   expect(await scroll.evaluate(el => el.scrollTop)).toBe(top);
 });
 
+test('已激活会话生成长回复时按下正文，不滚动也暂停跟随', async ({ page, request }) => {
+  await start(page, request, '按下正文阅读');
+  const scroll = page.locator('.message-scroll');
+  await page.getByRole('button', { name: '跳到末尾' }).click();
+  await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+  await scroll.locator('.markdown-body p').last().hover();
+  const top = await scroll.evaluate(el => el.scrollTop);
+  await page.mouse.down();
+  await finish(page, request);
+  await expect(scroll.locator('article.chat-row').last().locator('.markdown-body p')).toHaveCount(91);
+  expect(await scroll.evaluate(el => el.scrollTop)).toBe(top);
+  await page.mouse.up();
+});
+
 for (const mode of ['parallel', 'focus'] as const) {
   test(`工作区${mode === 'parallel' ? '并排' : '聚焦'}切回会话保留上翻位置和贴底状态`, async ({ page, request }) => {
     await expect(page.getByLabel('Multivac 草稿')).toBeEditable();

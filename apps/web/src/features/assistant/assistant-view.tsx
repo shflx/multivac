@@ -620,6 +620,8 @@ function AssistantSessionView({
       content: <McpSessionPanel sessionId={session.sessionId} state={mcpTools} />,
     }] : []),
   ];
+  // 并排时所有可见面板都 active，只有非当前会话收到折叠请求，即使有草稿仍然展开。
+  const currentConversation = active && !collapseComposer;
   const composerCollapsedNow = collapseComposer && !pageState.draft.trim() && !pageState.agentId && !pageState.quote && !pageState.dailyItems;
   useLayoutEffect(() => {
     const expanded = wasCollapsedRef.current && !composerCollapsedNow;
@@ -1038,7 +1040,14 @@ function AssistantSessionView({
               refreshQuoteSelection();
             }}
             onWheel={(event) => { if (event.deltaY < 0) pauseLatestFollow(); }}
-            onPointerDown={() => { quoteDraggingRef.current = true; }}
+            onPointerDownCapture={() => {
+              if (currentConversation) pauseLatestFollow();
+              quoteDraggingRef.current = true;
+            }}
+            onTouchStart={() => {
+              // 同一次触摸的 pointerdown 已按激活前的状态处理，不能在面板激活后再次暂停。
+              if (currentConversation && !quoteDraggingRef.current) pauseLatestFollow();
+            }}
             onKeyDown={(event) => {
               if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) pauseLatestFollow();
             }}
