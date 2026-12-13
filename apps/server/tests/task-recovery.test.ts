@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import test from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,8 +17,8 @@ import { TaskService } from '../src/application/task-service.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 
-function fixture() {
-  const store = new SqliteAssistantStore(':memory:');
+function fixture(database = ':memory:', onSend?: () => Promise<void>) {
+  const store = new SqliteAssistantStore(database);
   const events = new WorkbenchEvents();
   const assistantEvents = new AssistantEventStream();
   // 人工请求服务在下方按需重建；任务提交后的协作在调用时才引用当前实例。
@@ -24,12 +26,21 @@ function fixture() {
   let sends = 0;
   let processesStopped = true;
   const execution = new TaskExecutionService({ settleArtifacts: async () => {}, tasks, requests: store.humanRequests, runs: store.taskRuns, events: assistantEvents,
-    prepare: async () => { throw new Error('恢复必须保留原目录'); },
+    ...(onSend ? { stopTimeoutMs: 50 } : {}),
+    prepare: async task => {
+      if (onSend) return { directory: { kind: 'task-isolated', path: `/test-only/${task.taskId}` }, baseline: null };
+      throw new Error('恢复必须保留原目录');
+    },
     createSession: async () => {}, requiredProcessesStopped: () => processesStopped,
     runtime: () => ({ commands: {
       currentPromptCommandId: () => null, cancel: async () => { throw new Error('旧服务已经退出'); },
       send: async (command) => {
         sends++;
+        if (onSend) {
+          assistantEvents.publish({ cursor: '1', eventId: 'started', assistantSessionId: command.assistantSessionId, commandId: command.commandId,
+            type: 'assistant.command.handed_to_pi', data: { kind: 'send', dispatchMode: 'prompt' }, occurredAt: new Date().toISOString() });
+          await onSend();
+        }
         return { ...command, kind: 'send', status: 'terminal', terminalOutcome: 'succeeded', error: null,
           runtimeSessionId: 'pi', runtimeEntryId: 'checkpoint', runtimeTurnRef: null, createdAt: '', updatedAt: '' };
       },
@@ -383,3 +394,163 @@ test('仅恢复或已保存取消意图且未证实停止时可强制取消；�
     assert.equal(f.tasks.get(grandchild.taskId).forceCancellation, undefined);
   } finally { await f.close(); }
 });
+
+for (const mode of ['正常停止', '停止超时', '重启已补证', '重启未补证'] as const) test(`级联取消独立运行的后代及其固定子项：${mode}`, { timeout: 10000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-cascade-'));
+  const db = join(root, 'tasks.sqlite');
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const barrier = new Promise<void>(resolve => { release = resolve; });
+  let f = fixture(db, () => { entered(); return barrier; });
+  try {
+    const { task: parent } = f.seed('root', 'recovery', false, ['unconfirmed']);
+    const child = f.tasks.create({ commandId: 'child', parentTaskId: parent.taskId, title: '独立执行', goal: '整合' }).task;
+    const leaf = f.tasks.create({ commandId: 'leaf', parentTaskId: child.taskId, title: '固定子项', goal: '核对' }).task;
+    await f.execution.control(child.taskId, { commandId: 'start', action: 'start', revision: child.revision });
+    await started;
+    const running = f.tasks.get(child.taskId);
+    assert.equal(running.status, 'running');
+    assert.equal(f.tasks.executionOwner(leaf.taskId)?.taskId, child.taskId);
+    const runId = running.currentRunId!;
+    const detail = f.tasks.detail(parent.taskId);
+    const cancelling = f.execution.forceCancel(parent.taskId, { commandId: 'force', revision: detail.task.revision, scope: detail.forceCancelScope! });
+    const pending = f.store.taskRuns.get(runId)!;
+    assert.equal(pending.stopIntent, 'cancel');
+    assert.equal(pending.stopConfirmed, false);
+    assert.ok(pending.cascadeCancelAt);
+    const confirmed = mode === '正常停止' || mode === '重启已补证';
+    if (mode.startsWith('重启')) {
+      // 已落盘但还没有执行终态回执；只替换旧 PID，重建服务后由调度器核实进程状态。
+      f.execution.dispose();
+      release();
+      await cancelling;
+      f.store.taskRuns.save({ ...f.store.taskRuns.get(runId)!, ownerPid: 99999999 });
+      await f.close();
+      f = fixture(db);
+      f.setProcessesStopped(confirmed);
+      f.recover();
+      assert.equal(f.sends(), 0);
+    } else {
+      if (confirmed) release();
+      await cancelling;
+    }
+    const run = f.store.taskRuns.get(runId)!;
+    assert.equal(run.stopConfirmed, confirmed);
+    assert.equal(f.tasks.get(parent.taskId).status, 'cancelled');
+    const cancelled = [child, leaf].map(item => f.tasks.get(item.taskId));
+    for (const item of cancelled) {
+      assert.equal(item.status, 'cancelled');
+      if (confirmed) assert.equal(item.forceCancellation, undefined);
+      else {
+        assert.equal(item.forceCancellation?.runId, runId);
+        assert.equal(item.forceCancellation?.at, pending.cascadeCancelAt);
+      }
+    }
+    if (!confirmed) {
+      const other = { ...run, runId: 'other', sessionId: 'other' };
+      assert.throws(() => f.store.taskRuns.save(other), /task_run_directory_lease/);
+      assert.throws(() => f.store.taskRuns.save({ ...other, sessionId: run.sessionId, directory: null }), /UNIQUE/);
+      if (mode === '停止超时') { release(); await f.execution.idle(); }
+      else { f.setProcessesStopped(true); f.reconcile(); }
+      assert.equal(f.store.taskRuns.get(runId)?.stopConfirmed, true);
+      assert.deepEqual([child, leaf].map(item => f.tasks.get(item.taskId)), cancelled);
+    }
+  } finally { release(); await f.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+/** 用独立存活的进程作为旧服务，避免把测试主动写入的停止标记当成退出证明。 */
+async function withLiveOwner(check: (app: ReturnType<typeof createMultivacApplication>, adapter: FakeCoordinatorAdapter, run: TaskRun, stop: () => Promise<void>) => Promise<void>) {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-live-owner-'));
+  const environment = testApplicationEnvironment(root);
+  const old = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const exited = once(old, 'exit');
+  const stop = async () => { old.stdin.end(); await exited; };
+  const adapter = new FakeCoordinatorAdapter();
+  let app = createMultivacApplication(environment, { coordinatorAdapter: new FakeCoordinatorAdapter() });
+  try {
+    await app.ready;
+    const db = app.paths.databasePath;
+    await app.close();
+    const f = fixture(db);
+    let run: TaskRun;
+    try {
+      assert.ok(old.pid);
+      run = { ...f.seed('live-owner').run, ownerPid: old.pid, directory: { kind: 'task-isolated', path: join(root, 'original') } };
+      f.store.taskRuns.save(run);
+    } finally { await f.close(); }
+    app = createMultivacApplication(environment, { coordinatorAdapter: adapter });
+    await app.ready;
+    assert.equal(app.tasks.get(run.taskId).status, 'recovery');
+    await check(app, adapter, run, stop);
+  } finally {
+    adapter.releasePromptCompletionBarrier();
+    if (old.exitCode === null) await stop();
+    if (app.server.listening) app.server.close();
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test('级联取消后固定范围的执行方无法再上报或改写子项', { timeout: 15000 }, () => withLiveOwner(async (app, adapter, root) => {
+  const branch = app.tasks.create({ commandId: 'branch', title: '分支', goal: '整合', parentTaskId: root.taskId }).task;
+  const leaf = app.tasks.create({ commandId: 'leaf', title: '子项', goal: '核对', parentTaskId: branch.taskId }).task;
+  adapter.armPromptCompletionBarrier();
+  await app.taskExecution.control(branch.taskId, { action: 'start', commandId: 'start', revision: branch.revision });
+  await adapter.waitForPromptCompletionBarrierEntry();
+  assert.equal(app.tasks.executionOwner(leaf.taskId)?.taskId, branch.taskId);
+  await assert.rejects(app.taskExecution.control(leaf.taskId, { commandId: 'duplicate', action: 'start', revision: app.tasks.get(leaf.taskId).revision }), { code: 'TASK_CONFLICT' });
+  const session = app.tasks.get(branch.taskId).sessionId!;
+  app.artifacts.reportChild(session, 'before', leaf.taskId, '正在处理');
+  assert.equal(app.tasks.get(leaf.taskId).executionProgress, 'processing');
+  const detail = app.tasks.detail(root.taskId);
+  const pending = app.taskExecution.forceCancel(root.taskId, { commandId: 'force', revision: detail.task.revision, scope: detail.forceCancelScope! });
+  try {
+    assert.throws(() => app.artifacts.reportChild(session, 'during', leaf.taskId, '取消期间改写'), { code: 'INVALID_REQUEST' });
+  } finally { adapter.releasePromptCompletionBarrier(); await pending; }
+  await app.taskExecution.idle();
+  const cancelled = app.tasks.get(leaf.taskId);
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(app.tasks.get(branch.taskId).status, 'cancelled');
+  assert.throws(() => app.artifacts.reportChild(session, 'after', leaf.taskId, '迟到改写'), { code: 'INVALID_REQUEST' });
+  assert.deepEqual(app.tasks.get(leaf.taskId), cancelled);
+}));
+
+test('真实 HTTP 强制取消与删除：旧进程退出前目录仍独占，退出后释放且不复活', () => withLiveOwner(async (app, adapter, run, stop) => {
+  await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  const address = app.server.address();
+  assert.ok(address && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}/api/tasks/${run.taskId}`;
+  const detail = await (await fetch(url)).json();
+  const headers = { 'content-type': 'application/json' };
+  const force = await fetch(`${url}/force-cancel`, { method: 'POST', headers,
+    body: JSON.stringify({ commandId: 'force', revision: detail.task.revision, scope: detail.forceCancelScope }) });
+  assert.equal(force.status, 200);
+  const cancelled = (await force.json()).task;
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.forceCancellation.runId, run.runId);
+  const deletion = await fetch(url, { method: 'DELETE', headers, body: JSON.stringify({ commandId: 'remove', revision: cancelled.revision }) });
+  assert.equal(deletion.status, 200);
+  assert.equal((await fetch(url)).status, 404);
+  const restart = await fetch(`${url}/control`, { method: 'POST', headers,
+    body: JSON.stringify({ commandId: 'restart', revision: cancelled.revision, action: 'resume' }) });
+  assert.equal(restart.status, 404);
+  const deleted = app.tasks.executionRecord(run.taskId);
+  assert.ok(deleted.deletedAt);
+  assert.deepEqual(deleted.forceCancellation, cancelled.forceCancellation);
+  const other = app.tasks.create({ commandId: 'other', title: '竞争任务', goal: '核对' }).task;
+  const candidate = { ...run, runId: 'new-run', taskId: other.taskId, sessionId: 'new-session', commandId: 'new-command' };
+  // HTTP 不接受调用方指定目录，直接用同一候选运行在持久化边界验证互斥与释放。
+  const claim = () => app.tasks.facts(facts => facts.runs.save(candidate));
+  app.taskScheduler.reconcileProcessExits();
+  assert.equal(app.tasks.facts(facts => facts.runs.get(run.runId))?.stopConfirmed, false);
+  assert.throws(claim, /task_run_directory_lease/);
+  assert.equal(app.tasks.detail(other.taskId).runs?.length, 0);
+  await stop();
+  app.taskScheduler.reconcileProcessExits();
+  assert.equal(app.tasks.facts(facts => facts.runs.get(run.runId))?.stopConfirmed, true);
+  assert.deepEqual(app.tasks.executionRecord(run.taskId), deleted);
+  assert.equal((await fetch(url)).status, 404);
+  claim();
+  assert.equal(app.tasks.detail(other.taskId).runs?.[0]?.directory?.path, run.directory!.path);
+  assert.equal(adapter.calls.some(call => call.method === 'prompt'), false);
+}));
