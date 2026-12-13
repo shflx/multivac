@@ -550,7 +550,7 @@ function AssistantSessionView({
           captureAnchor();
         }
       }
-      setShowJump(bottom - container.scrollTop > 1);
+      setShowJump(bottom - container.scrollTop > FOLLOW_THRESHOLD_PX);
     };
     const observer = new ResizeObserver(follow);
     observer.observe(container);
@@ -627,7 +627,6 @@ function AssistantSessionView({
     if (!expanded || !active || !focusOnActivate) return;
     const origin = document.activeElement;
     const frame = window.requestAnimationFrame(() => {
-      jumpToLatest('bottom');
       // 用户已明确把焦点交给别处（如叫出侧栏）时，不执行此前排队的输入区聚焦。
       const current = document.activeElement;
       if (current === origin || current === document.body || assistantRootRef.current?.contains(current)) composerRef.current?.focus({ preventScroll: true });
@@ -1022,10 +1021,11 @@ function AssistantSessionView({
             onScroll={(event) => {
               const container = event.currentTarget;
               const distance = container.scrollHeight - container.clientHeight - container.scrollTop;
-              setShowJump(distance > 1);
+              const atBottom = distance <= FOLLOW_THRESHOLD_PX;
+              setShowJump(!atBottom);
               // 程序定位已同步记录 scrollTop，不能把迟到的滚动事件当成用户操作。
               if (container.scrollTop !== lastScrollTopRef.current) {
-                if (container.scrollTop > lastScrollTopRef.current && distance <= FOLLOW_THRESHOLD_PX) {
+                if (container.scrollTop > lastScrollTopRef.current && atBottom) {
                   followMode.current = 'bottom';
                 } else if (distance > 1) {
                   // 内容收紧时浏览器会把 scrollTop 压回新的底部，这不是用户上翻。
@@ -1038,11 +1038,7 @@ function AssistantSessionView({
               refreshQuoteSelection();
             }}
             onWheel={(event) => { if (event.deltaY < 0) pauseLatestFollow(); }}
-            onTouchStart={pauseLatestFollow}
-            onPointerDown={() => {
-              pauseLatestFollow();
-              quoteDraggingRef.current = true;
-            }}
+            onPointerDown={() => { quoteDraggingRef.current = true; }}
             onKeyDown={(event) => {
               if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) pauseLatestFollow();
             }}

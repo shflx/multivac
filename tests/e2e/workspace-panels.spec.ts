@@ -9,6 +9,7 @@ function panel(page: Page, title: string) {
 
 async function setupParallel(page: Page, titles: [string, string]): Promise<void> {
   await page.goto('/');
+  await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await openPanel(page, 'workspace');
   for (const title of titles) {
     await openCreationDialog(page);
@@ -122,7 +123,7 @@ test('非当前会话输入区折叠，有草稿时保持展开；并排与聚�
 });
 
 for (const entry of ['标题', '折叠入口', '消息正文'] as const) {
-  test(`并排点击非当前会话的${entry}后展开输入区并滚动到底部`, async ({ page, request }) => {
+  test(`并排点击非当前会话的${entry}后展开输入区，保持贴底或上翻位置`, async ({ page, request }) => {
     await setupParallel(page, ['贴底甲', '贴底乙']);
     const other = panel(page, '贴底甲');
     await expect(other.getByRole('button', { name: '在「贴底甲」中继续' })).toBeVisible();
@@ -135,12 +136,6 @@ for (const entry of ['标题', '折叠入口', '消息正文'] as const) {
     const scroll = other.locator('.message-scroll');
     const bottomGap = () => scroll.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
     await expect.poll(bottomGap).toBeLessThanOrEqual(2);
-    // 模拟这个会话此前暂停跟随；激活后必须按展开后的可视高度重新贴底。
-    await scroll.evaluate((element) => {
-      element.scrollTop = element.scrollHeight - element.clientHeight - 100;
-      element.dispatchEvent(new Event('scroll'));
-    });
-    await expect.poll(bottomGap).toBeGreaterThan(90);
     if (entry === '标题') await other.locator('h2').click();
     else if (entry === '折叠入口') await other.getByRole('button', { name: '在「贴底甲」中继续' }).click();
     else await other.locator('.markdown-body p').last().click();
@@ -151,12 +146,16 @@ for (const entry of ['标题', '折叠入口', '消息正文'] as const) {
     const viewport = await scroll.boundingBox();
     expect(lastParagraph!.y + lastParagraph!.height).toBeLessThanOrEqual(viewport!.y + viewport!.height);
 
-    // 已激活后的普通点击不重置用户重新上翻的位置。
+    // 上翻后再次激活不重置阅读位置。
     await scroll.hover();
     await page.mouse.wheel(0, -300);
     await expect.poll(bottomGap).toBeGreaterThan(100);
     const readingTop = await scroll.evaluate((element) => element.scrollTop);
+    await panel(page, '贴底乙').locator('h2').click();
+    await expect(other.getByRole('button', { name: '在「贴底甲」中继续' })).toBeVisible();
     await other.locator('h2').click();
+    await expect(other.getByLabel('Multivac 草稿')).toBeVisible();
+    await scroll.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeCloseTo(readingTop, 0);
   });
 }
