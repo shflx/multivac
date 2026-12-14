@@ -19,6 +19,7 @@ import {
 } from './tool-executions.js';
 import type { VisibleAssistantMessage } from './streaming-messages.js';
 import { approvalLabel, reviewSummary } from './tool-authorizations.js';
+import { NativeSearchEvidenceView } from './native-search-evidence.js';
 import { ObjectRefLinks } from './object-links.js';
 import { ImageGallery, type ImageSource } from './image-gallery.js';
 
@@ -128,6 +129,15 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
           <ChevronRight className="run-trace-link-chevron" aria-hidden="true" />
         </button>
       );
+    }
+    if (record.toolName === 'native_web_search') {
+      const evidence = record.result?.nativeSearch;
+      const label = record.status === 'running' ? '搜索中' : evidence ? '已完成' : cancelled ? '已中断' : '搜索失败或未完成';
+      return <div key={`tool:${record.toolCallId}`} data-tool-call-id={record.toolCallId}>
+        <div className={`run-trace-tool ${className}`}><Icon aria-hidden="true" />
+          <span>{record.result?.summary ?? record.displayName}</span><em>{label}</em></div>
+        {evidence && <NativeSearchEvidenceView evidence={evidence} />}
+      </div>;
     }
     const stateLabel = toolExecutionStateLabel(record);
     // 兼容历史记录中与“已完成”语义重复的泛化摘要，避免出现“已完成 · 网页搜索已完成”。

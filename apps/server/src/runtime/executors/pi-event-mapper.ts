@@ -1,3 +1,4 @@
+import type { SearchActivity } from '../../modules/web/native-search.js';
 import type {
   CoordinatorAdapterEvent,
   CoordinatorRunResult,
@@ -227,6 +228,13 @@ export class PiCoordinatorEventMapper {
     this.lastSummarizationRetryAttempt = 0;
   }
 
+  mapSearchActivity(activity: SearchActivity): CoordinatorAdapterEvent {
+    const base = { ...this.nextBase(), toolName: 'native_web_search', toolCallId: activity.id };
+    if (activity.phase === 'started') return { ...base, type: 'coordinator.tool.started', argumentKeys: [], inputText: '', inputTruncated: false };
+    return { ...base, type: 'coordinator.tool.ended', isError: activity.outcome !== 'completed',
+      ...(activity.outcome === 'completed' ? { result: activity.result } : {}) };
+  }
+
   map(rawEvent: AgentSessionEvent | { type: string }): CoordinatorAdapterEvent | null {
     const sourceType = rawEvent.type;
 
@@ -336,7 +344,7 @@ export class PiCoordinatorEventMapper {
         // 工具结果正文不公开；内部工具成功时只转发通过契约校验的结果摘要与对象。
         const details: unknown = isRecord(event.result) ? event.result.details : undefined;
         const publicResult = !event.isError && this.input.internalToolNames?.includes(event.toolName) &&
-          Check(AssistantToolResultSchema, details)
+          Check(AssistantToolResultSchema, details) && details.nativeSearch === undefined
           ? details
           : undefined;
         return {

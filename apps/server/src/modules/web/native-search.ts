@@ -13,3 +13,18 @@ export function routeSearch(eligibility: Eligibility, settings: PublicFlags): Se
   if (eligibility === 'responses-opt-in') return { kind: 'native', adapter: 'openai-responses' };
   return settings.configured ? { kind: 'standalone' } : { kind: 'none', reason: 'unconfigured' };
 }
+
+export type RequestId = `native-web:${string}`;
+export interface NativeSearchHost {
+  flags(): Promise<PublicFlags>;
+  acquire(sessionId: string, id: RequestId, parent: AbortSignal): SearchLease;
+}
+export interface SearchLease {
+  readonly signal: AbortSignal;
+  check(): number;
+  settle(publicBytes: number): void;
+}
+export type SearchActivity =
+  | { phase: 'started'; id: RequestId }
+  | { phase: 'ended'; id: RequestId; outcome: 'completed'; result: import('@multivac/contracts').AssistantToolResult }
+  | { phase: 'ended'; id: RequestId; outcome: 'failed' | 'aborted' | 'unknown' };

@@ -73,7 +73,8 @@ function safeProjection(event: CoordinatorAdapterEvent): Projection | null {
           toolName: event.toolName,
           isError: event.isError,
           // 公开字段白名单：只有通过契约校验的内部工具结果（摘要与对象）进入公共事件。
-          ...(!event.isError && event.result !== undefined && Check(AssistantToolResultSchema, event.result)
+          ...(!event.isError && event.result !== undefined && Check(AssistantToolResultSchema, event.result) &&
+            (event.toolName === 'native_web_search' ? event.result.nativeSearch !== undefined && !event.result.refs.length && !event.result.receipt : event.result.nativeSearch === undefined)
             ? { result: event.result }
             : {}),
         },
