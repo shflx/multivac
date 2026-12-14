@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DailyItem } from '@multivac/contracts';
+import { parseMemoContent, serializeMemoContent } from '../src/features/daily/daily-memo-content.js';
 import { memoConflictAction, sortDaily } from '../src/features/daily/daily-view.js';
 
 const item: DailyItem = { id: '1', revision: 1, kind: 'item', title: '事项', date: '2026-11-27', time: null, deadline: null, important: false, projectId: null, source: null, position: 1, createdAt: '', completedAt: null, taskId: null };
@@ -18,4 +19,31 @@ test('便签只在同一事项的其他字段更新后自动重试一次，清�
   assert.equal(memoConflictAction(item, { ...latest, memo: '新增' }, false), 'compare');
   assert.equal(memoConflictAction({ ...item, memo: '原文' }, latest, true), 'compare');
   assert.equal(memoConflictAction({ ...item, memo: '原文' }, { ...latest, memo: '原文 ' }, false), 'compare');
+});
+
+test('便签双向解析兼容纯文本与子项+笔记分区格式', () => {
+  const plain = parseMemoContent('旧版纯文本便签\n第二行');
+  assert.deepEqual(plain.checklist, []);
+  assert.equal(plain.note, '旧版纯文本便签\n第二行');
+  assert.equal(serializeMemoContent(plain.checklist, plain.note), '旧版纯文本便签\n第二行');
+
+  const mixed = parseMemoContent('- [ ] 确认发布清单\n- [x] 通知测试同学\n\n补充说明\n- 普通列表项');
+  assert.deepEqual(
+    mixed.checklist.map(({ text, done }) => ({ text, done })),
+    [
+      { text: '确认发布清单', done: false },
+      { text: '通知测试同学', done: true },
+    ],
+  );
+  assert.equal(mixed.note, '补充说明\n- 普通列表项');
+  assert.equal(
+    serializeMemoContent(mixed.checklist, mixed.note),
+    '- [ ] 确认发布清单\n- [x] 通知测试同学\n\n补充说明\n- 普通列表项',
+  );
+
+  assert.equal(
+    serializeMemoContent([{ id: '1', text: '  仅子项  ', done: false }, { id: '2', text: '   ', done: true }], '   '),
+    '- [ ] 仅子项',
+  );
+  assert.equal(serializeMemoContent([], '   '), null);
 });

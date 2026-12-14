@@ -91,14 +91,14 @@ function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask }: {
   </dialog>;
 }
 
-function DevelopmentCard({ item, day, timeText, openingSession, mutate, onChange, onOpenSession, onConvert }: {
-  item: DailyItem; day: string; timeText: string; openingSession: boolean;
+function DevelopmentCard({ item, day, timeText, projectName, openingSession, mutate, onChange, onOpenSession, onConvert }: {
+  item: DailyItem; day: string; timeText: string; projectName?: string; openingSession: boolean;
   mutate: DailyMutate; onChange: () => void; onOpenSession?: (item: DailyItem) => void; onConvert?: (item: DailyItem) => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<MemoPanel>(null);
-  const memo = useDailyMemo({ item, panel, setPanel, onChange, className: 'daily-development-icon', disabled: busy });
+  const memo = useDailyMemo({ item, panel, setPanel, onChange, className: 'daily-development-icon', disabled: busy, ...(projectName ? { projectName } : {}) });
   const deleteArea = useRef<HTMLDivElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
@@ -197,6 +197,7 @@ export function DailyDevelopment({ loaded, items, projects, today, zone, active,
             const at = new Date(item.createdAt);
             const day = dayLabel(dailyDate(at, zone), today, false).split(' · ')[0]!;
             return <DevelopmentCard key={item.id} item={item} day={day} timeText={formatTime.format(at)}
+              {...(projectId ? { projectName: name } : {})}
               openingSession={openingSession} mutate={mutate} onChange={onChange}
               {...(onOpenSession ? { onOpenSession } : {})}
               {...(onOpenTask ? { onConvert: setSelected } : {})} />;

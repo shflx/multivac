@@ -746,7 +746,12 @@ for (const mobile of [false, true]) {
     await expect(button).toHaveAttribute('title', memo);
     await expect(button).toHaveAccessibleDescription('已有便签');
     await capture('saved');
+    if (!mobile) {
+      // 即使已有便签，未悬停时桌面端事项行也不常驻显示便签图标。
+      await expect(button).toHaveCSS('opacity', '0');
+    }
     await button.click();
+    await expect(page.getByRole('dialog', { name: '项目例会' })).toBeVisible();
     await expect(editor).toHaveValue(memo);
     await editor.fill('不保留');
     await editor.press('Escape');
@@ -812,5 +817,23 @@ for (const mobile of [false, true]) {
     await save.click();
     await expect(devButton).toHaveAttribute('title', '添加便签');
     await expect(devButton).not.toHaveClass(/has-memo/);
+
+    // 独立弹出面板支持上下分区：添加/勾选子项并与笔记一起持久化。
+    await devButton.click();
+    const addSubItem = page.getByRole('textbox', { name: '添加子项' });
+    await addSubItem.fill('补齐窄屏手势');
+    await addSubItem.press('Enter');
+    await addSubItem.fill('检查缩放比例');
+    await addSubItem.press('Enter');
+    await page.getByRole('checkbox', { name: '完成子项 补齐窄屏手势' }).click();
+    await editor.fill('优先验证移动端体验');
+    await capture('checklist-and-notes');
+    await save.click();
+    await expect(devButton).toHaveAttribute('title', '- [x] 补齐窄屏手势\n- [ ] 检查缩放比例\n\n优先验证移动端体验');
+    await devButton.click();
+    await expect(page.getByRole('checkbox', { name: '取消完成子项 补齐窄屏手势' })).toBeChecked();
+    await expect(page.getByRole('textbox', { name: '子项 2' })).toHaveValue('检查缩放比例');
+    await expect(editor).toHaveValue('优先验证移动端体验');
+    await editor.press('Escape');
   });
 }

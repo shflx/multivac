@@ -18,7 +18,8 @@ export function DailyRow({ item, today, projects, mutate, onChange, onOpenTask, 
 }) {
   const [panel, setPanel] = useState<'tags' | MemoPanel>(null);
   const tags = panel === 'tags';
-  const memo = useDailyMemo({ item, panel: tags ? null : panel, setPanel, onChange });
+  const project = projects.find(p => p.projectId === item.projectId);
+  const memo = useDailyMemo({ item, panel: tags ? null : panel, setPanel, onChange, ...(project ? { projectName: project.name } : {}) });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deleteArea = useRef<HTMLDivElement>(null);
@@ -27,7 +28,6 @@ export function DailyRow({ item, today, projects, mutate, onChange, onOpenTask, 
   const draft = dailyDraft(item);
   const edited = { ...draft, ...patch };
   const version = () => ({ commandId: newCommandId(), id: item.id, revision: item.revision });
-  const project = projects.find(p => p.projectId === item.projectId);
   const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
   const openTags = () => {
     if (panel === 'saving') return;
