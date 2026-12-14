@@ -373,6 +373,18 @@ export class WorkspaceSessionService {
     return session;
   }
 
+  setToolReview(sessionId: string, setting: import('@multivac/contracts').SessionToolReview, origin: WorkbenchChangeOrigin): WorkspaceSession {
+    const record = this.requireWorkSession(sessionId);
+    if (!record.toolAutoReview || record.archivedAt || this.options.taskForSession?.(sessionId) || this.options.reset?.managed(sessionId)) {
+      throw new WorkspaceSessionServiceError('INVALID_REQUEST', '该会话不支持修改工具自动审核。');
+    }
+    const updated = this.options.repository.setToolReview(sessionId, setting);
+    if (!updated) throw new WorkspaceSessionServiceError('SESSION_ID_CONFLICT', '会话审核设置已更新，请重新读取。');
+    const session = this.publicSession(updated);
+    this.sessionChanged('tool-auto-review', session, origin);
+    return session;
+  }
+
   rename(sessionId: string, rawTitle: string, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): WorkspaceSession {
     const title = normalizeWorkspaceSessionTitle(rawTitle);
     if (!title) throw new WorkspaceSessionServiceError('INVALID_REQUEST', '会话名称不能为空。');
@@ -470,7 +482,7 @@ export class WorkspaceSessionService {
         return reset.storage.commitReset(sourceId, commandId, sessionId, () => {
           checkSource();
           const before = [this.presentedScene(workspaceId), this.presentedScene(RECENT_WORKSPACE_ID)];
-          const created = repository.insertIfAbsent({ sessionId, title, createdAt, workspaceId, kind: 'work', workingDirectory: directory, initialModel });
+          const created = repository.insertIfAbsent({ sessionId, title, createdAt, workspaceId, kind: 'work', toolAutoReviewEnabled: true, workingDirectory: directory, initialModel });
           if (!created.inserted || !created.record.runtimeSessionRef) throw new WorkspaceSessionServiceError('SESSION_ID_CONFLICT', '新会话身份或绑定无效。');
           const archived = repository.archive(sourceId, this.now());
           if (!archived?.archivedAt) throw new WorkspaceSessionServiceError('NOT_FOUND', '未能归档原会话。');
@@ -723,7 +735,7 @@ export class WorkspaceSessionService {
   }
 
   private sessionChanged(
-    change: 'created' | 'renamed' | 'archived' | 'restored' | 'moved' | 'activity',
+    change: 'created' | 'renamed' | 'archived' | 'restored' | 'moved' | 'activity' | 'tool-auto-review',
     session: WorkspaceSession,
     origin: WorkbenchChangeOrigin,
   ): void {
@@ -828,6 +840,7 @@ export class WorkspaceSessionService {
       sessionId,
       title,
       kind: 'work',
+      toolAutoReviewEnabled: true,
       workspaceId,
       createdAt,
       workingDirectory,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import type { AssistantMessageView, AssistantPublicEvent, CoordinatorModelConfig } from '@multivac/contracts';
-import { createSessionSummaryModelResolver, SessionProgress } from '../src/application/session-progress.js';
+import { resolveExplicitModel, SessionProgress } from '../src/application/session-progress.js';
 
 const sessionId = 'work';
 const model: CoordinatorModelConfig = { provider: 'fixture', modelId: 'fixture', thinkingLevel: 'high' };
@@ -156,8 +156,8 @@ test('配置了会话摘要模型时使用指定模型，未配置或不可用�
 test('会话摘要模型解析器强制非思考模式，并在配置缺失或失效时返回 null', async () => {
   let currentProfileId: string | null = null;
   let capturedOptions: { applyDefaultThinking?: boolean | 'if-supported' } | undefined;
-  const resolve = createSessionSummaryModelResolver(
-    () => currentProfileId,
+  const resolve = () => resolveExplicitModel(
+    currentProfileId,
     async (profileId, options) => {
       capturedOptions = options;
       if (profileId === 'removed') throw new Error('模型配置不存在或无效。');

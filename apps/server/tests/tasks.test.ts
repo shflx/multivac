@@ -188,11 +188,21 @@ test('已有 SQLite 基线追加任务迁移后仍可重开，迁移版本不重
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-migration-'));
   const path = join(root, 'store.sqlite');
   try {
-    new SqliteAssistantStore(path).close();
+    const store = new SqliteAssistantStore(path);
+    const service = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: () => {} });
+    const original = service.create({ commandId: 'original', title: '既有任务', goal: '保留' }).task;
+    assert.equal(original.toolAutoReviewEnabled, true);
+    const disabled = service.update(original.taskId, { commandId: 'disable', revision: 1, patch: { toolAutoReviewEnabled: false } }).task;
+    assert.equal(disabled.toolAutoReviewEnabled, false);
+    store.close();
     const db = new DatabaseSync(path);
     const count = (db.prepare('SELECT count(*) AS n FROM schema_migrations').get() as { n: number }).n;
+    db.exec(`UPDATE task SET record_json=json_remove(record_json, '$.toolAutoReviewEnabled');
+      DELETE FROM schema_migrations WHERE version=(SELECT MAX(version) FROM schema_migrations);`);
     db.close();
-    new SqliteAssistantStore(path).close();
+    const migrated = new SqliteAssistantStore(path);
+    assert.deepEqual(migrated.tasks.get(original.taskId), disabled);
+    migrated.close();
     const reopened = new DatabaseSync(path);
     assert.equal((reopened.prepare('SELECT count(*) AS n FROM schema_migrations').get() as { n: number }).n, count);
     reopened.close();

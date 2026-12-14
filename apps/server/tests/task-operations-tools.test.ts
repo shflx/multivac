@@ -46,6 +46,11 @@ test('删除工具核对版本、停止与反向关系，按关系顺序删除�
   const args = (task: Task) => ({ taskId: task.taskId, revision: task.revision });
   try {
     const parent = create('父目标');
+    for (const name of ['create_task', 'propose_create_task']) {
+      assert.equal((await tool.invoke(name, { title: '越权', goal: '越权', toolAutoReviewEnabled: false })).ok, false);
+    }
+    assert.equal((await tool.invoke('update_task', { ...args(parent), patch: { toolAutoReviewEnabled: false } })).ok, false);
+    assert.equal(tasks.get(parent.taskId).toolAutoReviewEnabled, true);
     const first = create('前置子任务', { parentTaskId: parent.taskId });
     const next = create('后续子任务', { parentTaskId: parent.taskId, dependencyIds: [first.taskId] });
     await tool.fails('delete_task', args(parent), /仍有子任务/);

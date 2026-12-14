@@ -20,7 +20,7 @@ import { blocksTask } from '../modules/tasks/external-operation.js';
 const FIELD_LABELS: Record<string, string> = {
   title: '标题', goal: '目标', scope: '范围', priority: '优先级', projectId: '项目', groupId: '分组',
   parentTaskId: '父任务', dependencyIds: '前置任务', acceptance: '验收', acceptanceMode: '验收方式',
-  acceptanceCriteria: '验收标准', humanOnly: '处理方', agentId: '执行智能体', budget: '执行额度', skill: '技能',
+  toolAutoReviewEnabled: '工具自动审核', acceptanceCriteria: '验收标准', humanOnly: '处理方', agentId: '执行智能体', budget: '执行额度', skill: '技能',
 };
 
 export type TaskChange = (task: Task, facts: TaskFacts, related: Task[]) => Task;
@@ -245,7 +245,7 @@ export class TaskService {
     // 不把解析后的智能体写入指纹；显式通用执行仍沿用旧版指纹。
     const { humanOnly, acceptanceMode, ...boundaryFields } = fields;
     const { agentId } = input;
-    const command = { kind: 'create', ...(input.attachmentDraftId ? { attachmentDraftId: input.attachmentDraftId } : {}), ...boundaryFields, ...(humanOnly ? { humanOnly: true } : {}), ...(agentId === undefined || agentId === DEFAULT_AGENT_ID ? {} : { agentId }) };
+    const command = { kind: 'create', ...(input.toolAutoReviewEnabled === undefined ? {} : { toolAutoReviewEnabled: input.toolAutoReviewEnabled }), ...(input.attachmentDraftId ? { attachmentDraftId: input.attachmentDraftId } : {}), ...boundaryFields, ...(humanOnly ? { humanOnly: true } : {}), ...(agentId === undefined || agentId === DEFAULT_AGENT_ID ? {} : { agentId }) };
     const mode = acceptanceMode ?? (input.parentTaskId && !humanOnly && input.acceptance === true ? 'separate' : undefined);
     const legacyKey = fingerprint(command);
     const key = mode ? fingerprint({ ...command, acceptanceMode: mode }) : legacyKey;
@@ -263,7 +263,7 @@ export class TaskService {
       const at = this.now();
       const effectiveAgentId = this.resolveCreateAgent(input);
       const task: Task = {
-        taskId: this.newId(), ...fields, agentId: effectiveAgentId, status: 'idle', revision: 1,
+        taskId: this.newId(), ...fields, toolAutoReviewEnabled: input.toolAutoReviewEnabled ?? true, agentId: effectiveAgentId, status: 'idle', revision: 1,
         sessionId: null, currentRunId: null, reason: fields.humanOnly ? '由你处理，等待完成确认。' : '尚未启动执行。', nextStep: fields.humanOnly ? '处理后标记完成。' : '启动任务。',
         createdAt: at, updatedAt: at, completedAt: null,
       };
@@ -286,7 +286,7 @@ export class TaskService {
   preview(input: Omit<CreateTask, 'commandId'>, attachmentSessionId?: string) {
     const at = this.now();
     const agentId = this.resolveCreateAgent(input);
-    const task: Task = { ...(input.skill ? { skill: input.skill } : {}), humanOnly: input.humanOnly ?? false, agentId, taskId: randomUUID(), title: input.title.trim(), goal: input.goal.trim(), scope: input.scope?.trim() ?? '', projectId: input.projectId ?? null, groupId: input.groupId ?? null, parentTaskId: input.parentTaskId ?? null, dependencyIds: input.dependencyIds ?? [], priority: input.priority ?? 'medium', ...taskAcceptanceDefaults(input), acceptanceCriteria: input.acceptanceCriteria ?? '', status: 'idle', revision: 1, sessionId: null, currentRunId: null, reason: '', nextStep: '', createdAt: at, updatedAt: at, completedAt: null };
+    const task: Task = { toolAutoReviewEnabled: input.toolAutoReviewEnabled ?? true, ...(input.skill ? { skill: input.skill } : {}), humanOnly: input.humanOnly ?? false, agentId, taskId: randomUUID(), title: input.title.trim(), goal: input.goal.trim(), scope: input.scope?.trim() ?? '', projectId: input.projectId ?? null, groupId: input.groupId ?? null, parentTaskId: input.parentTaskId ?? null, dependencyIds: input.dependencyIds ?? [], priority: input.priority ?? 'medium', ...taskAcceptanceDefaults(input), acceptanceCriteria: input.acceptanceCriteria ?? '', status: 'idle', revision: 1, sessionId: null, currentRunId: null, reason: '', nextStep: '', createdAt: at, updatedAt: at, completedAt: null };
     this.validate(task);
     this.options.requireAgent?.(agentId);
     const project = task.projectId ? this.options.describeProject?.(task.projectId) : undefined;
@@ -320,6 +320,10 @@ export class TaskService {
       const current = this.get(taskId);
       if (current.revision !== input.revision) throw new TaskServiceError('TASK_CONFLICT', '任务已变化，请读取最新版本后重试。');
       if (['done', 'cancelled'].includes(current.status)) invalid('完成或取消的任务保留为历史，不能修改。');
+      if (patch.toolAutoReviewEnabled !== undefined) {
+        if (this.executionOwner(taskId)) invalid('由父任务会话统一执行，不能修改审核设置。');
+        if (Object.keys(patch).length !== 1 && !['idle', 'failed', 'paused'].includes(current.status)) invalid('执行期间请单独修改审核设置。');
+      }
       const next = { ...current, ...patch };
       if (!next.parentTaskId || next.humanOnly || patch.acceptance !== undefined) delete next.acceptanceMode;
       if (patch.humanOnly !== undefined && !!current.humanOnly !== patch.humanOnly) {

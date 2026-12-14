@@ -156,6 +156,13 @@ for (const stopped of [false, true]) test(`资源停止=${stopped} 时人工请�
     const reason = f.current().reason;
     const run = f.run();
     const at = new Date().toISOString();
+    const auto = { requestId: 'auto', sessionId: run.sessionId, commandId: run.commandId, toolName: 'read', toolCallId: 'auto-tool',
+      requestedPath: '/test-only/file', targetPath: '/test-only/file', remember: null, workingDirectory: run.directory!, createdAt: at, expiresAt: at, status: 'approved', decidedAt: at,
+      approval: { scope: 'once', source: 'reviewer', grantId: null },
+      review: { state: 'allowed', model: { profileId: 'fast', provider: 'fixture', modelId: 'fixture' }, reason: '符合目标', elapsedMs: 3 } } as const;
+    f.stream.publish({ type: 'assistant.authorization.resolved', cursor: '99', assistantSessionId: run.sessionId, commandId: run.commandId,
+      occurredAt: at, data: { request: auto } });
+    assert.equal(requests.list(f.task.taskId).some(item => item.authorizationRequestId === 'auto'), false);
     f.stream.publish({ type: 'assistant.authorization.resolved', cursor: '100', assistantSessionId: run.sessionId, commandId: run.commandId, occurredAt: at,
       data: { request: { requestId: 'late', sessionId: run.sessionId, commandId: run.commandId, toolName: 'read', toolCallId: 'late-tool', targetPath: '/test-only/file', status: 'approved', approval: { scope: 'once' }, createdAt: at, decidedAt: at } },
     } as any);

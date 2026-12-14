@@ -6,7 +6,7 @@ import {
   MoveSessionToProjectSchema,
   SessionMovePreviewRequestSchema,
   PROJECT_BODY_LIMIT_BYTES,
-  RenameWorkspaceSessionSchema,
+  RenameWorkspaceSessionSchema, SessionToolReviewSchema,
   ResetWorkspaceSessionSchema,
   UpdateProjectSchema,
   WorkspaceSceneStateSchema,
@@ -76,14 +76,14 @@ async function readProjectBody(request: IncomingMessage, response: ServerRespons
   return readJsonBody(request, PROJECT_BODY_LIMIT_BYTES);
 }
 
-type SessionAction = 'reset' | 'archive' | 'archive/preview' | 'restore' | 'move-to-project' | 'move-to-project/preview';
+type SessionAction = 'tool-auto-review' | 'reset' | 'archive' | 'archive/preview' | 'restore' | 'move-to-project' | 'move-to-project/preview';
 
 /**
  * 解析 `/api/sessions/:id` 与其生命周期操作：`archive`、`archive/preview`（归档前的核对）、`restore`、
  * `move-to-project`（归入项目）与 `move-to-project/preview`（归入前的核对）；id 需 URL 解码。
  */
 function sessionPath(pathname: string): { sessionId: string; action: SessionAction | null } | null {
-  const match = /^\/api\/sessions\/([^/]+)(?:\/(archive(?:\/preview)?|restore|reset|move-to-project(?:\/preview)?))?$/u.exec(pathname);
+  const match = /^\/api\/sessions\/([^/]+)(?:\/(archive(?:\/preview)?|restore|reset|tool-auto-review|move-to-project(?:\/preview)?))?$/u.exec(pathname);
   if (!match?.[1]) return null;
   try {
     return { sessionId: decodeURIComponent(match[1]), action: (match[2] as SessionAction | undefined) ?? null };
@@ -238,6 +238,19 @@ export function createWorkspaceSessionRequestHandler(service: WorkspaceSessionSe
         }
         const result = await service.create(body, requestOrigin(request));
         writeJson(response, result.created ? 201 : 200, result.session);
+        return true;
+      }
+      if (item?.action === 'tool-auto-review' && request.method === 'PATCH') {
+        if (!isJson(request)) {
+          writeError(response, 415, 'INVALID_REQUEST', '修改工具审核设置必须使用 application/json。');
+          return true;
+        }
+        const body = await readJsonBody(request, WORKSPACE_SESSION_BODY_LIMIT_BYTES);
+        if (!Check(SessionToolReviewSchema, body)) {
+          writeError(response, 400, 'INVALID_REQUEST', '工具审核设置无效。');
+          return true;
+        }
+        writeJson(response, 200, service.setToolReview(item.sessionId, body, requestOrigin(request)));
         return true;
       }
       if (item && item.action === null && request.method === 'PATCH') {

@@ -31,6 +31,7 @@ const TEMP_RETENTION_KEY = 'tempRetentionDays';
 const TASK_BUDGET_MILLIS_KEY = 'taskBudgetMillis';
 const EXECUTION_DIAGNOSTICS_KEY = 'executionDiagnosticsEnabled';
 const DAILY_QUOTE_KEY = 'showDailyQuote';
+const TOOL_REVIEW_MODEL_KEY = 'toolReviewModelProfileId';
 const SESSION_SUMMARY_MODEL_KEY = 'sessionSummaryModelProfileId';
 const DEFAULT_TASK_AGENT_KEY = 'defaultTaskAgentId';
 const TERMINAL_PRESETS_KEY = 'terminalCommandPresets';
@@ -53,6 +54,7 @@ export class PreferencesService {
       executionDiagnosticsEnabled: this.executionDiagnosticsEnabled(),
       showDailyQuote: this.showDailyQuote(),
       sessionSummaryModelProfileId: this.sessionSummaryModelProfileId(),
+      toolReviewModelProfileId: this.toolReviewModelProfileId(),
       defaultTaskAgentId: this.defaultTaskAgentId(),
       terminalCommandPresets: this.terminalCommandPresets(),
     };
@@ -71,6 +73,11 @@ export class PreferencesService {
   showDailyQuote(): boolean {
     const stored = this.repository.get(DAILY_QUOTE_KEY);
     return typeof stored === 'boolean' ? stored : DEFAULT_PREFERENCES.showDailyQuote!;
+  }
+
+  toolReviewModelProfileId(): string | null {
+    const value = this.repository.get(TOOL_REVIEW_MODEL_KEY);
+    return Check(SessionSummaryModelProfileIdSchema, value) ? value : null;
   }
 
   /** 会话进展摘要所用的模型配置 ID；未配置或损坏时回退为 null（跟随当前会话模型）。 */
@@ -137,6 +144,7 @@ export class PreferencesService {
     if (patch.taskBudgetMillis !== undefined) this.repository.set(TASK_BUDGET_MILLIS_KEY, patch.taskBudgetMillis);
     if (patch.executionDiagnosticsEnabled !== undefined) this.repository.set(EXECUTION_DIAGNOSTICS_KEY, patch.executionDiagnosticsEnabled);
     if (patch.showDailyQuote !== undefined) this.repository.set(DAILY_QUOTE_KEY, patch.showDailyQuote);
+    if (patch.toolReviewModelProfileId !== undefined) this.repository.set(TOOL_REVIEW_MODEL_KEY, patch.toolReviewModelProfileId);
     if (patch.sessionSummaryModelProfileId !== undefined) this.repository.set(SESSION_SUMMARY_MODEL_KEY, patch.sessionSummaryModelProfileId);
     if (patch.terminalCommandPresets !== undefined) this.repository.set(TERMINAL_PRESETS_KEY, patch.terminalCommandPresets);
     return this.notifyChanged();

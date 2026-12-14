@@ -59,8 +59,9 @@ export const PreferencesSchema = Type.Object(
     executionDiagnosticsEnabled: Type.Optional(Type.Boolean()),
     /** 顶栏每日一句；旧记录缺失时默认关闭。 */
     showDailyQuote: Type.Optional(Type.Boolean()),
-    /** 会话进展摘要所用的模型配置 ID；null 或缺失时跟随当前会话模型。 */
+    /** 工具审核模型必须显式选择，null 或缺失时由用户审核。 */
     toolReviewModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
+    /** 会话进展摘要所用的模型配置 ID；null 或缺失时跟随当前会话模型。 */
     sessionSummaryModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
     defaultTaskAgentId: Type.Optional(DefaultTaskAgentIdSchema),
     /** 仅保存自定义命令预设，不保存终端输入或输出。 */

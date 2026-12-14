@@ -165,7 +165,11 @@ test('HTTP：批准后执行、拒绝后 Agent 收到原因继续回应、等待
     assert.equal(conflict.body.error.code, 'AUTHORIZATION_CONFLICT');
 
     // 拒绝：不写入，Agent 带着拒绝原因继续回应，本轮正常完成。
+    assert.equal(approve.request.review, undefined);
+    const preference = await httpJson(port, '/api/preferences', 'PATCH', { toolReviewModelProfileId: 'missing-profile' });
+    assert.equal(preference.body.preferences.toolReviewModelProfileId, 'missing-profile');
     const deny = await startOutsideWrite(port, stream, 'cmd-deny');
+    assert.equal(deny.request.review?.state, 'error');
     assert.equal((await decide(port, deny.request.requestId, 'deny')).body.request.status, 'denied');
     assert.equal((await deny.send).body.terminalOutcome, 'succeeded');
     assert.equal(existsSync(deny.request.targetPath), false);

@@ -167,7 +167,9 @@ import {
 } from '../application/proposals/project-proposals.js';
 import { PreferencesService } from '../application/preferences-service.js';
 import { setImmediate as nextTick } from 'node:timers/promises';
-import { createSessionSummaryModelResolver, SessionProgress, sessionProgressLine } from '../application/session-progress.js';
+import { prepareReview } from '../application/tool-authorization-reviewer.js';
+import { toolReviewContext } from '../application/tool-review-context.js';
+import { resolveExplicitModel, SessionProgress, sessionProgressLine } from '../application/session-progress.js';
 import { SessionTranscriptReader, SessionTranscriptUnavailableError } from '../application/session-transcripts.js';
 import { TerminalTranscriptReader } from '../application/terminal-transcripts.js';
 import { TempDirectoryRemovalPolicy } from '../application/temp-directory-removal.js';
@@ -351,6 +353,16 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     resolveToolAuthorizationTimeoutMs(environment.MULTIVAC_TOOL_AUTHORIZATION_TIMEOUT_MS);
   const toolAuthorization = new ToolAuthorizationService({
     repository: store.toolAuthorizations,
+    prepareReview: (request, args) => prepareReview(request, args, {
+      context: () => toolReviewContext(request, preferencesService.toolReviewModelProfileId(), store,
+        sessionRuntimes.get(request.sessionId)?.commands, taskExecution.ownerId, projectFiles),
+      versionGuard: () => {
+        const version = modelSettingsService.readVersion();
+        return () => modelSettingsService.assertReadVersion(version);
+      },
+      resolve: resolveConfiguredModel,
+      complete: options.coordinatorAdapter ? undefined : harness.reviewToolAuthorization,
+    }),
     eventStream,
     workbenchEvents,
     // 请求关联发起它的那一轮（发送命令）；运行时在首次访问会话时创建。
@@ -523,8 +535,14 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return managedProcesses.stopSession(sessionId).then(() => assertSessionProcessesStopped(sessionId));
     } },
     taskManagement: {
-      create: (input, origin, sessionId) => tasks.create(input, origin, sessionId),
-      update: (id, input, origin) => tasks.update(id, input, origin),
+      create: (input, origin, sessionId) => {
+        if ('toolAutoReviewEnabled' in input) throw new TaskServiceError('INVALID_REQUEST', '工具审核设置只能由用户修改。');
+        return tasks.create(input, origin, sessionId);
+      },
+      update: (id, input, origin) => {
+        if ('toolAutoReviewEnabled' in input.patch) throw new TaskServiceError('INVALID_REQUEST', '工具审核设置只能由用户修改。');
+        return tasks.update(id, input, origin);
+      },
       remove: (id, input, origin) => tasks.remove(id, input, origin),
       createGroup: (input, origin) => tasks.createGroup(input, origin),
     },
@@ -738,8 +756,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const record = sessionRegistry.get(id);
     if (record?.workingDirectory && !record.archivedAt && !record.host) workspaceSessionService.publishActivity(record);
   };
-  const resolveSummaryModel = createSessionSummaryModelResolver(
-    () => preferencesService.sessionSummaryModelProfileId(),
+  const resolveSummaryModel = () => resolveConfiguredModel(preferencesService.sessionSummaryModelProfileId());
+  const resolveConfiguredModel = (id: string | null) => resolveExplicitModel(id,
     (profileId, opts) => modelSettingsService.getModelProfileRuntimeConfig(profileId, opts),
   );
   const sessionProgress = new SessionProgress({

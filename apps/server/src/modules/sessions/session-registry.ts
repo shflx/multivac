@@ -42,6 +42,7 @@ export type SessionOrigin = {
 } & (SessionOriginSelection | { [Key in keyof SessionOriginSelection]?: undefined });
 
 export interface NewSessionRecord {
+  toolAutoReviewEnabled?: boolean;
   sessionId: string;
   title: string;
   kind: WorkspaceSessionKind;
@@ -62,6 +63,7 @@ export interface SessionRegistryRepository {
   list(workspaceId: string | null, kind: WorkspaceSessionKind, options?: { includeArchived?: boolean }): SessionRecord[];
   /** 同 id 已存在时不覆盖，返回既有记录与是否本次写入。 */
   insertIfAbsent(record: NewSessionRecord): { record: SessionRecord; inserted: boolean };
+  setToolReview(sessionId: string, setting: import('@multivac/contracts').SessionToolReview): SessionRecord | undefined;
   rename(sessionId: string, title: string): SessionRecord | undefined;
   /** 重复归档保留第一次的归档时间。 */
   archive(sessionId: string, archivedAt: string): SessionRecord | undefined;

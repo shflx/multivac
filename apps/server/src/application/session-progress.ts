@@ -44,29 +44,17 @@ export function sessionProgressLine(text: string): string {
   return normalizeSessionProgressHint(text);
 }
 
-/**
- * 构造会话摘要模型解析器：
- * - 偏好未配置时返回 null（调用方回退到当前会话模型）；
- * - 偏好已配置且模型可用时返回完整受控配置，并强制 thinkingLevel 为 off；
- * - 模型已被删除、配置无效或凭据缺失时安全返回 null，不阻断摘要与主对话。
- */
-export function createSessionSummaryModelResolver(
-  readProfileId: () => string | null,
-  resolveProfileConfig: (
-    profileId: string,
-    options: { applyDefaultThinking?: boolean | 'if-supported' },
-  ) => Promise<Omit<CoordinatorModelConfig, 'thinkingLevel'>>,
-): () => Promise<CoordinatorModelConfig | null> {
-  return async () => {
-    const profileId = readProfileId();
-    if (!profileId) return null;
-    try {
-      const configured = await resolveProfileConfig(profileId, { applyDefaultThinking: false });
-      return { ...configured, thinkingLevel: 'off' };
-    } catch {
-      return null;
-    }
-  };
+export async function resolveExplicitModel(
+  profileId: string | null,
+  resolveProfileConfig: (id: string, options: { applyDefaultThinking: false }) => Promise<Omit<CoordinatorModelConfig, 'thinkingLevel'>>,
+): Promise<CoordinatorModelConfig | null> {
+  if (!profileId) return null;
+  try {
+    const configured = await resolveProfileConfig(profileId, { applyDefaultThinking: false });
+    return { ...configured, thinkingLevel: 'off' };
+  } catch {
+    return null;
+  }
 }
 
 /** 传给摘要模型的输入片段：保留足够上下文，但不传超长原文。 */

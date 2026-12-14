@@ -8,6 +8,8 @@ import { checkSchema as Check } from '../modules/validation.js';
 import { Type } from 'typebox';
 
 interface SessionRow {
+  tool_auto_review_enabled: number;
+  tool_auto_review_revision: number;
   daily_bound: number;
   host_note_id?: string | null;
   host_note_title?: string | null;
@@ -52,6 +54,7 @@ export const SESSION_RESET_MIGRATION = `
 // SQLite 的表达式索引没有列亲和性，用一元 + 消除右侧 TEXT 亲和性，避免按每个会话扫描事项表。
 const SESSION_SELECT = `
   SELECT r.session_id, r.title, r.kind, r.workspace_id, r.created_at, r.archived_at,
+         r.tool_auto_review_enabled, r.tool_auto_review_revision,
          r.parent_session_id, r.origin_json, r.initial_model_json, r.working_directory_kind, r.working_directory_path,
          EXISTS(SELECT 1 FROM app_daily_item WHERE json_extract(data, '$.sessionId') = +r.session_id) AS daily_bound,
          b.runtime_session_ref AS runtime_session_ref,
@@ -129,6 +132,8 @@ function sessionFromRow(row: SessionRow): SessionRecord {
     title: row.title,
     ...(row.daily_bound ? { dailyBound: true } : {}),
     kind: row.kind,
+    ...(row.kind === 'work' && !row.host_note_id && !row.host_book_id && !['task-isolated', 'worktree'].includes(row.working_directory_kind ?? '')
+      ? { toolAutoReview: { enabled: row.tool_auto_review_enabled === 1, revision: row.tool_auto_review_revision } } : {}),
     ...(row.host_book_id ? { host: { kind: 'reading' as const, bookId: row.host_book_id, title: row.host_book_title ?? '书籍已失效' } } : {}),
     ...(row.host_note_id ? { host: { kind: 'note' as const, noteId: row.host_note_id, title: row.host_note_title ?? '笔记不可用' } } : {}),
     workspaceId: row.workspace_id,
@@ -280,17 +285,27 @@ export class SqliteSessionRegistryRepository implements SessionRegistryRepositor
     const result = this.database.prepare(`
       INSERT OR IGNORE INTO assistant_session_registry
         (session_id, title, kind, workspace_id, created_at, archived_at, parent_session_id, origin_json,
-         working_directory_kind, working_directory_path, initial_model_json)
-      VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+         working_directory_kind, working_directory_path, initial_model_json, tool_auto_review_enabled)
+      VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
     `).run(
       record.sessionId, record.title, record.kind, record.workspaceId, record.createdAt,
       record.parentSessionId ?? null, record.origin ? JSON.stringify(record.origin) : null,
       record.workingDirectory.kind, record.workingDirectory.path,
-      record.initialModel ? JSON.stringify(record.initialModel) : null,
+      record.initialModel ? JSON.stringify(record.initialModel) : null, record.toolAutoReviewEnabled ? 1 : 0,
     );
     const winner = this.get(record.sessionId);
     if (!winner) throw new Error('Multivac 会话注册表写入后未能读取。');
     return { record: winner, inserted: result.changes === 1 };
+  }
+
+  setToolReview(sessionId: string, setting: import('@multivac/contracts').SessionToolReview): SessionRecord | undefined {
+    return runInTransaction(this.database, () => {
+      const result = this.database.prepare(`UPDATE assistant_session_registry
+        SET tool_auto_review_enabled = ?, tool_auto_review_revision = tool_auto_review_revision + 1
+        WHERE session_id = ? AND kind = 'work' AND archived_at IS NULL AND tool_auto_review_revision = ?`)
+        .run(setting.enabled ? 1 : 0, sessionId, setting.revision);
+      return result.changes === 1 ? this.get(sessionId) : undefined;
+    });
   }
 
   private encodeTitle(sessionId: string, title: string): string {

@@ -374,6 +374,12 @@ test('HTTP 新建、列出、改名、归档会话，重启后列表与各自页
     const created = await httpJson(running.port, '/api/sessions', 'POST', { sessionId: 'http-1', title: '方案讨论' });
     assert.equal(created.status, 201);
     assert.equal((created.body as WorkspaceSession).kind, 'work');
+    assert.deepEqual(created.body.toolAutoReview, { enabled: true, revision: 0 });
+    const setting = '/api/sessions/http-1/tool-auto-review';
+    const disabled = await httpJson(running.port, setting, 'PATCH', { revision: 0, enabled: false });
+    assert.equal(disabled.status, 200);
+    assert.deepEqual(disabled.body.toolAutoReview, { enabled: false, revision: 1 });
+    assert.equal((await httpJson(running.port, setting, 'PATCH', { revision: 0, enabled: true })).status, 409);
     // 接口返回会话的工作目录：位于工作文件根目录的 sessions/ 下，不在内部数据目录之下。
     const { workingDirectory } = created.body as WorkspaceSession;
     assert.equal(workingDirectory.kind, 'session-temp');
@@ -414,6 +420,7 @@ test('HTTP 新建、列出、改名、归档会话，重启后列表与各自页
       ['http-1', '方案讨论（二）'],
     ]);
     // 改名不改变工作目录，重启后仍以记录为准。
+    assert.deepEqual(listed.body.sessions[0].toolAutoReview, disabled.body.toolAutoReview);
     assert.deepEqual(listed.body.sessions[0].workingDirectory, workingDirectory);
     const reopened = new SqliteAssistantStore(join(testDataDir(root), 'multivac.sqlite'));
     assert.equal(reopened.pageStates.get('http-1').draft, '重启前的会话草稿');

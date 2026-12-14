@@ -151,6 +151,7 @@ export class AssistantTurnCommandService {
   }>();
   private readonly dispatchLocks = new Map<string, Promise<void>>();
   private readonly abortDispatches = new Map<string, ReturnType<CoordinatorAdapter['abort']>>();
+  private reviewIntent = '';
   private activePromptCommandId: string | null = null;
   // 发起进行中这一轮的窗口（prompt 命令的发送请求携带）；steer / followUp 并入这一轮，不改变它。
   private activePromptWindowId: string | null = null;
@@ -210,6 +211,10 @@ export class AssistantTurnCommandService {
     return receipt
       ? { commandId, status: receipt.status, receipt: publicReceipt(receipt) }
       : { commandId, status: 'unknown', receipt: null };
+  }
+
+  currentReviewIntent(): string {
+    return this.activePromptCommandId ? this.reviewIntent : '';
   }
 
   currentPromptCommandId(): string | null {
@@ -460,6 +465,8 @@ export class AssistantTurnCommandService {
           if ('receipt' in prepared) return prepared;
           const { outgoing } = prepared;
           // 在任何交接事件和 adapter 调用前撤销，避免异步入队期间借用旧本机来源。
+          // 入队不代表已送达；有追加时不再依据初始文本自动放行。
+          this.reviewIntent = '';
           if (!localPrompt) this.activePromptLocal = false;
           if (!terminalAccessAllowed) this.activePromptTerminalAccessAllowed = false;
           const handed = this.options.commandRepository.markHandedToPi(command.commandId, behavior);
@@ -507,6 +514,7 @@ export class AssistantTurnCommandService {
         this.options.eventStream.publish(handed.event);
         // prompt() 在真正进入 streaming 前可能异步预处理；先占用会话，阻止第二个空闲 prompt。
         this.activePromptCommandId = command.commandId;
+        this.reviewIntent = Buffer.byteLength(command.text) <= 4096 ? command.text : '';
         this.activePromptWindowId = windowId;
         this.activePromptView = view;
         this.activePromptLocal = localPrompt;
@@ -548,7 +556,7 @@ export class AssistantTurnCommandService {
         stopAnchorTracking?.();
         const detail = assistantExecutionError('RUNTIME_OPERATION_FAILED', failure);
         if (this.activePromptCommandId === command.commandId) {
-          this.activePromptCommandId = null;
+          this.activePromptCommandId = null; this.reviewIntent = '';
           this.activePromptWindowId = null;
           this.activePromptView = null;
           this.activePromptLocal = false;
@@ -583,7 +591,7 @@ export class AssistantTurnCommandService {
       stopAnchorTracking?.();
       this.abortDispatches.delete(command.commandId);
       if (this.activePromptCommandId === command.commandId) {
-        this.activePromptCommandId = null;
+        this.activePromptCommandId = null; this.reviewIntent = '';
         this.activePromptWindowId = null;
         this.activePromptView = null;
         this.activePromptLocal = false;
