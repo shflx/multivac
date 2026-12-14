@@ -119,14 +119,15 @@ class PiModelSettingsCatalog implements ModelSettingsCatalog {
       capabilities.set(
         profile.profileId,
         model?.api === profile.protocol
-          ? mapPiModelCapabilities(
+          ? { nativeWebSearch: profile.nativeWebSearch === true && profile.protocol === 'openai-responses',
+            ...mapPiModelCapabilities(
               model,
               this.catalogCapabilityKeys.has(
                 modelKey(profile.provider, profile.modelId, profile.protocol),
               )
                 ? 'pi-catalog'
                 : 'pi-default',
-            )
+            ) }
           : null,
       );
     }

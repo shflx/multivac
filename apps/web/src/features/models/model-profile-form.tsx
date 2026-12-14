@@ -137,6 +137,10 @@ export function ModelProfileForm({
           </span>
           <small id={contextHintId}>{draftDefaultContextWindow(draft, saved)}</small>
         </FormRow>
+        <FormRow className="model-field" label="原生网页搜索" info="仅适用于支持托管搜索的 OpenAI Responses 端点。使用当前模型认证，可能额外计费。">
+          <label><input type="checkbox" checked={draft.nativeWebSearch === true} disabled={locked || draft.protocol !== 'openai-responses'}
+            onChange={event => onChange('nativeWebSearch', event.currentTarget.checked)} /> 确认模型与端点支持</label>
+        </FormRow>
         <FormRow className="model-field" label={<span id={imageId}>图片输入</span>} info="选择支持后，图片可发送至此模型端点。请先确认模型支持图片且端点可信。">
           <div className="model-form-inline">
             <SegmentedRadio labelledBy={imageId} options={CAPABILITY_MODES} value={draft.imageInput ?? 'auto'} disabled={locked}

@@ -37,6 +37,7 @@ import {
   protocolLabel,
   reasoningLabel,
   imageInputLabel,
+  nativeSearchLabel,
   contextWindowLabel,
   THINKING_LEVEL_LABELS,
   type AvailabilityView,
@@ -297,6 +298,7 @@ export function ModelSettingsPage({
       protocol: selected.protocol,
       endpoint: selected.endpoint,
       reasoning: selected.reasoning,
+      nativeWebSearch: selected.nativeWebSearch ?? false,
       imageInput: selected.imageInput ?? 'auto',
       ...(selected.contextWindow !== undefined ? { contextWindow: selected.contextWindow } : {}),
       ...(selected.defaultThinkingLevel !== undefined ? { defaultThinkingLevel: selected.defaultThinkingLevel } : {}),
@@ -318,7 +320,8 @@ export function ModelSettingsPage({
   }
 
   function updateDraft<K extends keyof ModelProfileInput>(key: K, value: ModelProfileInput[K]): void {
-    setDraft((current) => current ? { ...current, [key]: value } : current);
+    setDraft((current) => current ? { ...current, [key]: value,
+      ...(['provider', 'modelId', 'protocol', 'endpoint'].includes(key) && current[key] !== value ? { nativeWebSearch: false } : {}) } : current);
     editVersionRef.current += 1;
     setDirty(true);
     setOperationIssue(null);
@@ -460,6 +463,7 @@ export function ModelSettingsPage({
             profile.provider === pendingCommand.submittedDraft.provider.trim() &&
             profile.modelId === pendingCommand.submittedDraft.modelId.trim() &&
             profile.protocol === pendingCommand.submittedDraft.protocol &&
+            Boolean(profile.nativeWebSearch) === Boolean(pendingCommand.submittedDraft.nativeWebSearch) &&
             (profile.imageInput ?? 'auto') === (pendingCommand.submittedDraft.imageInput ?? 'auto') &&
             profile.reasoning === (pendingCommand.submittedDraft.reasoning ?? 'auto') &&
             profile.defaultThinkingLevel === pendingCommand.submittedDraft.defaultThinkingLevel &&
@@ -793,6 +797,7 @@ function ModelConfigReadonly({
         <div><dt>模型 ID</dt><dd><code>{profile.modelId}</code></dd></div>
         <div><dt>API 端点</dt><dd>{profile.endpoint ? <code>{profile.endpoint}</code> : '提供方默认地址'}</dd></div>
         <div><dt>上下文窗口</dt><dd><WithSource text={contextWindowLabel(profile)} /></dd></div>
+        <div><dt>原生网页搜索</dt><dd>{nativeSearchLabel(profile)}</dd></div>
         <div><dt>图片输入</dt><dd><WithSource text={imageInputLabel(profile)} />
           {(profile.imageInput ?? 'auto') === 'auto' && profile.capabilities?.source === 'pi-default' &&
             <small>内置目录未收录此模型，确认支持图片后可编辑配置手动开启。</small>}

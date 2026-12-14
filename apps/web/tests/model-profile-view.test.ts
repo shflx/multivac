@@ -8,6 +8,7 @@ import {
   draftReasoningLevels,
   draftCapabilitySource,
   imageInputLabel,
+  nativeSearchLabel,
   protocolLabel,
   reasoningLabel,
   contextWindowLabel,
@@ -176,4 +177,10 @@ test('图片输入展示实际能力，来源与推理设置独立，换模型�
   assert.equal(imageInputLabel(profile({ imageInput: 'disabled' })), '不支持（手动设置）');
   assert.equal(imageInputLabel(profile({ capabilities: { ...saved.capabilities!, source: 'pi-default' } })), '不支持（默认规则）');
   assert.equal(draftCapabilitySource({ ...saved, modelId: 'other' }, saved, 'imageInput'), null);
+});
+
+test('原生搜索仅展示手动声明，不按协议猜测', () => {
+  assert.equal(nativeSearchLabel(profile()), '未声明');
+  assert.equal(nativeSearchLabel(profile({ nativeWebSearch: true, capabilities: null })), '已声明，当前不可用');
+  assert.equal(nativeSearchLabel(profile({ nativeWebSearch: true, capabilities: { ...profile().capabilities!, nativeWebSearch: true } })), '手动声明支持');
 });

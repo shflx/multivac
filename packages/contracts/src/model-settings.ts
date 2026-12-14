@@ -62,6 +62,7 @@ export const ModelProfileInputSchema = Type.Object(
     ]),
     /** 缺省视为 auto；旧版配置文件没有该字段。 */
     reasoning: Type.Optional(ModelCapabilityModeSchema),
+    nativeWebSearch: Type.Optional(Type.Boolean()),
     imageInput: Type.Optional(ModelCapabilityModeSchema),
     /** 未设置时沿用原有会话初始化或切换行为。 */
     defaultThinkingLevel: Type.Optional(Type.Enum(COORDINATOR_THINKING_LEVELS)),
@@ -74,6 +75,7 @@ export type ModelProfileInput = Type.Static<typeof ModelProfileInputSchema>;
 
 export const ModelCapabilitiesSchema = Type.Object(
   {
+    nativeWebSearch: Type.Optional(Type.Boolean()),
     source: Type.Union([
       Type.Literal('pi-catalog'),
       Type.Literal('pi-default'),
@@ -106,6 +108,7 @@ export const ModelProfileSchema = Type.Object(
       Type.Null(),
     ]),
     reasoning: ModelCapabilityModeSchema,
+    nativeWebSearch: Type.Optional(Type.Boolean()),
     imageInput: Type.Optional(ModelCapabilityModeSchema),
     defaultThinkingLevel: Type.Optional(Type.Enum(COORDINATOR_THINKING_LEVELS)),
     /** 缺省沿用 Pi 目录或默认窗口；仅受控模型配置使用。 */

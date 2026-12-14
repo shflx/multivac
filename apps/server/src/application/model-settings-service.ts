@@ -43,6 +43,7 @@ function normalizeProfile(profile: ModelProfileInput): ModelProfileInput {
     endpoint: profile.endpoint?.trim() || null,
     // auto 不写入配置，旧版配置与未修改推理能力的配置保持同一指纹。
     ...(profile.reasoning && profile.reasoning !== 'auto' ? { reasoning: profile.reasoning } : {}),
+    ...(profile.nativeWebSearch === true ? { nativeWebSearch: true } : {}),
     ...(profile.imageInput && profile.imageInput !== 'auto' ? { imageInput: profile.imageInput } : {}),
     ...(profile.defaultThinkingLevel !== undefined ? { defaultThinkingLevel: profile.defaultThinkingLevel } : {}),
     ...(profile.contextWindow !== undefined ? { contextWindow: profile.contextWindow } : {}),
@@ -63,6 +64,7 @@ function modelOverrides(profile: ModelProfileInput) {
   const reasoning = modelCapabilityOverride(profile.reasoning);
   const imageInput = modelCapabilityOverride(profile.imageInput);
   return {
+    ...(profile.nativeWebSearch === true ? { nativeWebSearch: true } : {}),
     ...(imageInput === undefined ? {} : { imageInput }),
     ...(reasoning === undefined ? {} : { reasoning }),
     ...(profile.contextWindow === undefined ? {} : { contextWindow: profile.contextWindow }),
@@ -104,6 +106,9 @@ function validateChangedProfile(profile: ModelProfileInput): ModelProfileInput {
       'MODEL_SETTINGS_CANDIDATE_INVALID',
       '模型配置字段不得为空。',
     );
+  }
+  if (normalized.nativeWebSearch && normalized.protocol !== 'openai-responses') {
+    throw new ModelSettingsServiceError('MODEL_SETTINGS_CANDIDATE_INVALID', '原生网页搜索仅支持 OpenAI Responses 协议。');
   }
   if (normalized.contextWindow !== undefined &&
     (!Number.isInteger(normalized.contextWindow) || normalized.contextWindow < 1 || normalized.contextWindow > MODEL_CONTEXT_WINDOW_MAX)) {
@@ -291,6 +296,7 @@ export class ModelSettingsService {
     resolvedEndpoint: string;
     profileId: string;
     reasoning?: boolean;
+    nativeWebSearch?: boolean;
     imageInput?: boolean;
     contextWindow?: number;
     thinkingLevel?: CoordinatorThinkingLevel;

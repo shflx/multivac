@@ -272,6 +272,7 @@ test('已知模型的自定义 endpoint 只覆盖 baseUrl，并保留 Pi 真实�
       providers: { custom: { baseUrl: 'https://models.example/v1' } },
     });
     assert.deepEqual(inspection.capabilities.get(profile.profileId), {
+      nativeWebSearch: false,
       source: 'pi-catalog',
       input: ['text', 'image'],
       contextWindow: 200_000,
@@ -321,6 +322,7 @@ test('未知兼容模型使用 Pi 缺省能力并明确标记来源，配置不�
     });
     assert.equal(JSON.stringify(configs[1]).includes('apiKey'), false);
     assert.deepEqual(inspection.capabilities.get(profile.profileId), {
+      nativeWebSearch: false,
       source: 'pi-default',
       input: ['text'],
       contextWindow: 128_000,
