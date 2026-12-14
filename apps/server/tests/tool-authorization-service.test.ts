@@ -265,7 +265,7 @@ import { setImmediate as tick } from 'node:timers/promises';
 
 function reviewer(complete: () => Promise<string>, enabled = () => true) {
   return (request: ToolAuthorizationRequest, args: unknown) => prepareReview(request, args, {
-    context: () => enabled() ? { runtimeSessionId: 'pi-authorization', profileId: 'review', owner: COMMAND_ID,
+    context: () => enabled() ? { runtimeSessionId: 'pi-authorization', profileId: 'review', modelRevision: 0, owner: COMMAND_ID,
       intent: { kind: 'work', text: '读取目录' }, confirmedRoots: [], projectId: null } : undefined,
     versionGuard: () => () => {}, resolve: async () => ({ provider: 'test', modelId: 'review', thinkingLevel: 'off' }),
     complete: async (_session, _runtime, _config, _policy, message) => {
@@ -350,3 +350,21 @@ for (const mode of ['timeout', 'off', 'disabled', 'deny', 'cancel', 'restart']) 
     });
   });
 }
+
+for (const command of [
+  'git push origin main', 'git -C . push origin main', 'git -c color.ui=false --git-dir=.git --work-tree=. push',
+  'gh pr create', 'gh -R owner/repo pr create', 'gh release create v1', 'gh --repo owner/repo release create v1',
+  'npm publish', 'npm --workspace app publish',
+]) test(`外发命令不送审：${command}`, async () => {
+  await withStore(async ({ service }) => {
+    let sent = false;
+    const auth = service({ prepareReview: reviewer(async () => { sent = true; return allow; }) });
+    const result = auth.authorize({ ...read, toolName: 'bash', bash: { command, targets: [] }, reviewInput: { command } }, new AbortController().signal);
+    await tick();
+    assert.equal(sent, false);
+    const pending = auth.pending()[0]!;
+    assert.equal(pending.review?.state, 'asked');
+    auth.decide(SESSION_ID, pending.requestId, 'deny');
+    assert.equal((await result).allowed, false);
+  });
+});

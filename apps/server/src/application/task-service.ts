@@ -325,6 +325,9 @@ export class TaskService {
         if (Object.keys(patch).length !== 1 && !['idle', 'failed', 'paused'].includes(current.status)) invalid('执行期间请单独修改审核设置。');
       }
       const next = { ...current, ...patch };
+      if (next.toolAutoReviewEnabled !== current.toolAutoReviewEnabled) {
+        next.toolAutoReviewRevision = (current.toolAutoReviewRevision ?? 0) + 1;
+      }
       if (!next.parentTaskId || next.humanOnly || patch.acceptance !== undefined) delete next.acceptanceMode;
       if (patch.humanOnly !== undefined && !!current.humanOnly !== patch.humanOnly) {
         const reason = this.boundaryEditReason(current);

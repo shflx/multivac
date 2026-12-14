@@ -32,6 +32,13 @@ const TASK_BUDGET_MILLIS_KEY = 'taskBudgetMillis';
 const EXECUTION_DIAGNOSTICS_KEY = 'executionDiagnosticsEnabled';
 const DAILY_QUOTE_KEY = 'showDailyQuote';
 const TOOL_REVIEW_MODEL_KEY = 'toolReviewModelProfileId';
+
+// 在途审核不会跨重启恢复；同一仓储上的偏好写入共享版本，不依赖时间戳精度。
+const reviewModelRevisions = new WeakMap<PreferenceRepository, number>();
+export function toolReviewModelRevision(repository: PreferenceRepository): number {
+  return reviewModelRevisions.get(repository) ?? 0;
+}
+
 const SESSION_SUMMARY_MODEL_KEY = 'sessionSummaryModelProfileId';
 const DEFAULT_TASK_AGENT_KEY = 'defaultTaskAgentId';
 const TERMINAL_PRESETS_KEY = 'terminalCommandPresets';
@@ -144,7 +151,10 @@ export class PreferencesService {
     if (patch.taskBudgetMillis !== undefined) this.repository.set(TASK_BUDGET_MILLIS_KEY, patch.taskBudgetMillis);
     if (patch.executionDiagnosticsEnabled !== undefined) this.repository.set(EXECUTION_DIAGNOSTICS_KEY, patch.executionDiagnosticsEnabled);
     if (patch.showDailyQuote !== undefined) this.repository.set(DAILY_QUOTE_KEY, patch.showDailyQuote);
-    if (patch.toolReviewModelProfileId !== undefined) this.repository.set(TOOL_REVIEW_MODEL_KEY, patch.toolReviewModelProfileId);
+    if (patch.toolReviewModelProfileId !== undefined && patch.toolReviewModelProfileId !== this.toolReviewModelProfileId()) {
+      this.repository.set(TOOL_REVIEW_MODEL_KEY, patch.toolReviewModelProfileId);
+      reviewModelRevisions.set(this.repository, toolReviewModelRevision(this.repository) + 1);
+    }
     if (patch.sessionSummaryModelProfileId !== undefined) this.repository.set(SESSION_SUMMARY_MODEL_KEY, patch.sessionSummaryModelProfileId);
     if (patch.terminalCommandPresets !== undefined) this.repository.set(TERMINAL_PRESETS_KEY, patch.terminalCommandPresets);
     return this.notifyChanged();

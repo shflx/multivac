@@ -1,3 +1,8 @@
+import { setImmediate as tick } from 'node:timers/promises';
+import { PreferencesService } from '../src/application/preferences-service.js';
+import { prepareReview } from '../src/application/tool-authorization-reviewer.js';
+import { ToolAuthorizationService } from '../src/application/tool-authorization-service.js';
+import { toolReviewContext } from '../src/application/tool-review-context.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -225,4 +230,68 @@ test('本实例强制取消后即使任务被软删除仍能继续收尾并补�
     assert.equal(f.store.taskRuns.get(task.currentRunId!)?.stopConfirmed, true);
     assert.throws(() => f.current(), /已删除/);
   } finally { f.close(); }
+});
+
+for (const mode of ['off-on', 'model-off-on', 'unrelated']) test(`任务在途审核：${mode}`, async () => {
+  const end = Promise.withResolvers<never>();
+  const gate = Promise.withResolvers<string>();
+  const currentCommandId = (): string => f.run().commandId;
+  const f = fixture({
+    createSession: async input => f.store.sessions.insertIfAbsent({ ...input, kind: 'work', createdAt: new Date().toISOString() }),
+    runtime: () => ({ commands: {
+      currentPromptCommandId: currentCommandId, cancel: async () => { throw Error('不应取消'); },
+      send: async ({ commandId, assistantSessionId }) => {
+        const runtimeSessionId = 'pi';
+        f.store.bindings.insertIfAbsent({ assistantSessionId, harness: 'pi', runtimeSessionId, runtimeSessionRef: '/pi/session.jsonl', updatedAt: new Date().toISOString() });
+        f.store.commands.createAccepted({ commandId, assistantSessionId, kind: 'send', payloadFingerprint: 'fingerprint', runtimeSessionId });
+        f.stream.publish(f.store.commands.markHandedToPi(commandId, 'prompt').event);
+        return end.promise;
+      },
+    } }),
+  });
+  const prefs = new PreferencesService(f.store.preferences);
+  prefs.update({ toolReviewModelProfileId: 'review' });
+  const auth = new ToolAuthorizationService({
+    repository: f.store.toolAuthorizations, eventStream: f.stream, currentCommandId, projectOf: () => null,
+    rememberBoundary: { homeDir: '/home', workRoot: '/work', dataDir: '/data' },
+    prepareReview: (request, args) => prepareReview(request, args, {
+      context: () => toolReviewContext(request, prefs.toolReviewModelProfileId(), f.store,
+        { currentPromptCommandId: currentCommandId, currentReviewIntent: () => '' }, f.execution.ownerId, () => []),
+      versionGuard: () => () => {}, resolve: async () => ({ provider: 'test', modelId: 'review', thinkingLevel: 'off' }),
+      complete: () => gate.promise,
+    }),
+  });
+  try {
+    await f.start();
+    const run = f.run();
+    const request = (toolCallId: string) => auth.authorize({ assistantSessionId: run.sessionId, toolName: 'read', toolCallId,
+      workingDirectory: run.directory!, requestedPath: '/outside', targetPath: '/outside', reviewInput: { path: '/outside' } }, new AbortController().signal);
+    const result = request('first');
+    const pending = auth.pending()[0]!;
+    assert.equal(pending.review?.state, 'reviewing');
+    await tick();
+    if (mode === 'off-on') {
+      for (const enabled of [false, true]) f.tasks.update(run.taskId, { commandId: `toggle-${enabled}`,
+        revision: f.current().revision, patch: { toolAutoReviewEnabled: enabled } });
+    } else if (mode === 'model-off-on') {
+      prefs.update({ toolReviewModelProfileId: null });
+      prefs.update({ toolReviewModelProfileId: 'review' });
+    } else {
+      f.tasks.update(run.taskId, { commandId: 'rename', revision: f.current().revision, patch: { title: '新标题' } });
+      prefs.update({ showDailyQuote: true, toolReviewModelProfileId: 'review' });
+    }
+    gate.resolve('{"decision":"allow","reason":"只读"}');
+    await tick();
+    if (mode !== 'unrelated') {
+      assert.equal(auth.get(pending.requestId)?.status, 'pending');
+      auth.decide(run.sessionId, pending.requestId, 'deny');
+      assert.equal((await request('next')).allowed, true);
+    }
+    assert.equal((await result).allowed, mode === 'unrelated');
+  } finally {
+    auth.dispose();
+    end.reject(Error('结束测试运行'));
+    await f.execution.idle();
+    f.close();
+  }
 });

@@ -59,6 +59,7 @@ export function taskAcceptanceDefaults(input: { parentTaskId?: string | null; hu
 /** Task 是长期目标；运行引用为空时，不能从目标文字推断执行事实。 */
 export const TaskSchema = Type.Object({
   taskId: TaskIdSchema, ...TaskFields, toolAutoReviewEnabled: Type.Optional(Type.Boolean()),
+  toolAutoReviewRevision: Type.Optional(Type.Integer({ minimum: 1 })),
   acceptanceMode: Type.Optional(Type.Literal('top-level')),
   status: TaskStatusSchema,
   revision: Type.Integer({ minimum: 1 }),

@@ -22,17 +22,29 @@ const inputs = {
 export interface ReviewContext {
   runtimeSessionId: string;
   profileId: string;
+  modelRevision: number;
   owner: string;
   intent: { kind: 'work'; text: string } | { kind: 'task'; text: string; scope: string };
   projectId: string | null;
   confirmedRoots: readonly string[];
 }
 
+// 对整段输入保守匹配，避免把引号或参数中的分隔符误当作命令结束。
+function isOutbound(command: string): boolean {
+  const words: string[] = command.match(/\w+/gu) ?? [];
+  function contains(...sequence: string[]) {
+    let index = -1;
+    return sequence.every(word => (index = words.indexOf(word, index + 1)) !== -1);
+  }
+  return /\b(?:curl|wget|scp|rsync)\b/u.test(command) || contains('git', 'push') || contains('npm', 'publish') ||
+    contains('gh', 'release') || contains('gh', 'pr', 'create');
+}
+
 export function reviewMessage(context: ReviewContext, request: ToolAuthorizationRequest, args: unknown): string | null {
   const { intent, confirmedRoots, projectId } = context;
   if (!intent.text.trim() || Buffer.byteLength(intent.text) + (intent.kind === 'task' ? Buffer.byteLength(intent.scope) : 0) > 4096 ||
     !checkSchema(inputs[request.toolName], args)) return null;
-  if ('command' in args && /\b(?:git\s+push|gh\s+release|npm\s+publish|curl|wget|scp|rsync)\b/u.test(args.command)) return null;
+  if ('command' in args && isOutbound(args.command)) return null;
   const message = JSON.stringify({ intent, environment: { sessionCwd: request.workingDirectory.path, projectId, confirmedRoots,
     actualTarget: request.targetPath, outsideTargets: request.bash?.targets ?? [] }, call: { name: request.toolName, args } });
   return Buffer.byteLength(message) <= 24 * 1024 ? message : null;

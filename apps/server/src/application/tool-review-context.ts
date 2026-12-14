@@ -1,10 +1,11 @@
 import { GLOBAL_ASSISTANT_SESSION_ID, type ToolAuthorizationRequest, type WorkingDirectory } from '@multivac/contracts';
 import type { ReviewContext } from '../modules/tool-authorization/review-policy.js';
 import type { SqliteAssistantStore } from '../storage/sqlite-assistant-store.js';
+import { toolReviewModelRevision } from './preferences-service.js';
 import type { AssistantTurnCommandService } from './assistant-turn-command-service.js';
 
 export function toolReviewContext(request: ToolAuthorizationRequest, profileId: string | null,
-  store: Pick<SqliteAssistantStore, 'sessions' | 'commands' | 'bindings' | 'workspaces' | 'taskRuns' | 'tasks' | 'schedules' | 'subagents'>,
+  store: Pick<SqliteAssistantStore, 'preferences' | 'sessions' | 'commands' | 'bindings' | 'workspaces' | 'taskRuns' | 'tasks' | 'schedules' | 'subagents'>,
   commands: Pick<AssistantTurnCommandService, 'currentPromptCommandId' | 'currentReviewIntent'> | undefined,
   ownerId: string,
   roots: (id: string, directory: WorkingDirectory) => readonly string[],
@@ -19,7 +20,7 @@ export function toolReviewContext(request: ToolAuthorizationRequest, profileId: 
       store.bindings.get(sessionId)?.runtimeSessionId !== command.runtimeSessionId) return;
   const workspace = store.workspaces.get(session.workspaceId);
   if (!workspace) return;
-  const base = { profileId, runtimeSessionId: command.runtimeSessionId, confirmedRoots: roots(sessionId, workingDirectory),
+  const base = { profileId, modelRevision: toolReviewModelRevision(store.preferences), runtimeSessionId: command.runtimeSessionId, confirmedRoots: roots(sessionId, workingDirectory),
     projectId: workspace.project?.projectId ?? null };
   const run = store.taskRuns.bySession(sessionId);
   if (run) {
@@ -29,7 +30,7 @@ export function toolReviewContext(request: ToolAuthorizationRequest, profileId: 
     if (!task?.toolAutoReviewEnabled || task.currentRunId !== run.runId || task.sessionId !== sessionId || task.deletedAt ||
         task.goal !== run.goal || task.scope !== run.scope || task.projectId !== run.projectId ||
         task.pauseSource === 'user' || !['running', 'waiting'].includes(task.status)) return;
-    return { ...base, owner: `task:${task.taskId}:${run.runId}`, intent: { kind: 'task', text: task.goal, scope: task.scope } };
+    return { ...base, owner: `task:${task.taskId}:${run.runId}:${task.toolAutoReviewRevision ?? 0}`, intent: { kind: 'task', text: task.goal, scope: task.scope } };
   }
   if (!session.toolAutoReview?.enabled || ['task-isolated', 'worktree'].includes(workingDirectory.kind)) return;
   return { ...base, owner: `work:${sessionId}:${session.toolAutoReview.revision}`, intent: { kind: 'work', text: commands.currentReviewIntent() } };
