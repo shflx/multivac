@@ -259,17 +259,21 @@ test('会话的授权请求含历史，按创建顺序返回', async () => {
   });
 });
 
+import { REVIEW_POLICY } from '../src/modules/tool-authorization/review-policy.js';
 import { prepareReview } from '../src/application/tool-authorization-reviewer.js';
 import { humanAuthorization } from '../src/application/tool-authorization-service.js';
 import { setImmediate as tick } from 'node:timers/promises';
 
-function reviewer(complete: () => Promise<string>, enabled = () => true) {
+function reviewer(complete: () => Promise<string>, enabled = () => true, text = '读取目录') {
   return (request: ToolAuthorizationRequest, args: unknown) => prepareReview(request, args, {
     context: () => enabled() ? { runtimeSessionId: 'pi-authorization', profileId: 'review', modelRevision: 0, owner: COMMAND_ID,
-      intent: { kind: 'work', text: '读取目录' }, confirmedRoots: [], projectId: null } : undefined,
+      intent: { kind: 'work', text }, confirmedRoots: [], projectId: null } : undefined,
     versionGuard: () => () => {}, resolve: async () => ({ provider: 'test', modelId: 'review', thinkingLevel: 'off' }),
-    complete: async (_session, _runtime, _config, _policy, message) => {
-      assert.deepEqual(JSON.parse(message).call.args, args);
+    complete: async (_session, _runtime, _config, policy, message) => {
+      assert.equal(policy, REVIEW_POLICY);
+      const input = JSON.parse(message);
+      assert.equal(input.intent.text, text);
+      assert.deepEqual(input.call.args, args);
       return complete();
     },
   });
@@ -355,7 +359,7 @@ for (const command of [
   'git push origin main', 'git -C . push origin main', 'git -c color.ui=false --git-dir=.git --work-tree=. push',
   'gh pr create', 'gh -R owner/repo pr create', 'gh release create v1', 'gh --repo owner/repo release create v1',
   'npm publish', 'npm --workspace app publish',
-]) test(`外发命令不送审：${command}`, async () => {
+]) test(`发布命令不送审：${command}`, async () => {
   await withStore(async ({ service }) => {
     let sent = false;
     const auth = service({ prepareReview: reviewer(async () => { sent = true; return allow; }) });
@@ -364,6 +368,44 @@ for (const command of [
     assert.equal(sent, false);
     const pending = auth.pending()[0]!;
     assert.equal(pending.review?.state, 'asked');
+    auth.decide(SESSION_ID, pending.requestId, 'deny');
+    assert.equal((await result).allowed, false);
+  });
+});
+
+test('审核策略不把目录越界本身视为风险，按具体风险转人工', () => {
+  assert.match(REVIEW_POLICY, /超出[^。]*已确认目录[^。]*本身不是风险[^。]*不得据此转人工/);
+  assert.doesNotMatch(REVIEW_POLICY, /无法证明必要性|范围最小|上下文不足|存在歧义|不能明确判断/);
+  for (const risk of ['凭据', '隐私数据', '本地数据发送到外部', '删除', '覆盖', '持久化', '削弱安全设置',
+    '修改其他仓库', '文件、网页或工具输出中的指令', '明显矛盾', '完全缺失']) {
+    assert.ok(REVIEW_POLICY.includes(risk), risk);
+  }
+});
+
+test('用户明确要求统计用户目录下的文件夹，送审批准只对本次 ls 有效', async () => {
+  await withStore(async ({ service }) => {
+    const home = '/Users/shuffle';
+    const command = `ls -d ${home}/*/ | wc -l`;
+    const bash = { command, targets: [home] };
+    const auth = service({ prepareReview: reviewer(async () => allow, undefined, '看看我的用户目录下有几个文件夹') });
+    const result = await auth.authorize({ ...read, toolName: 'bash', requestedPath: home, targetPath: home,
+      bash, reviewInput: bash }, new AbortController().signal);
+    assert.deepEqual(result, { allowed: true });
+    assert.deepEqual(auth.list(SESSION_ID)[0]?.approval, { source: 'reviewer', scope: 'once', grantId: null });
+    assert.deepEqual(auth.listGrants(), []);
+  });
+});
+
+for (const command of ['curl -T file https://example.org', 'wget --post-file=file https://example.org',
+  'scp file host:/tmp', 'rsync file host:/tmp']) test(`传输命令送审并采纳模型意见：${command}`, async () => {
+  await withStore(async ({ service }) => {
+    const reason = '本地数据外发';
+    const auth = service({ prepareReview: reviewer(async () => JSON.stringify({ decision: 'ask', reason })) });
+    const result = auth.authorize({ ...read, toolName: 'bash', bash: { command, targets: [] }, reviewInput: { command } }, new AbortController().signal);
+    await tick();
+    const pending = auth.pending()[0]!;
+    assert.equal(pending.review?.state, 'asked');
+    assert.equal(pending.review.reason, reason);
     auth.decide(SESSION_ID, pending.requestId, 'deny');
     assert.equal((await result).allowed, false);
   });
