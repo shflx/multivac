@@ -14,7 +14,12 @@ export function routeSearch(eligibility: Eligibility, settings: PublicFlags): Se
   return settings.configured ? { kind: 'standalone' } : { kind: 'none', reason: 'unconfigured' };
 }
 
-export type RequestId = `native-web:${string}`;
+const requestPrefix = 'native-web:';
+export type RequestId = `${typeof requestPrefix}${string}`;
+export function isNativeSearchRequest(marker: string): marker is RequestId {
+  return marker.startsWith(requestPrefix);
+}
+
 export interface NativeSearchHost {
   flags(): Promise<PublicFlags>;
   acquire(sessionId: string, id: RequestId, parent: AbortSignal): SearchLease;

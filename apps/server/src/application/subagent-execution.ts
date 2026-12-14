@@ -1,3 +1,4 @@
+import { isNativeSearchRequest } from '../modules/web/native-search.js';
 import { randomUUID } from 'node:crypto';
 import { checkSchema as Check } from '../modules/validation.js';
 import {
@@ -130,7 +131,7 @@ export class SubagentExecution {
       const meter = { outputBytes: record.run.outputBytes, toolCalls: record.run.toolCalls, markers: record.markers };
       meterExecution(meter, phase, marker, bytes);
       record.run.outputBytes = meter.outputBytes;
-      if (marker.startsWith('native-web:')) record.run.toolCalls = meter.toolCalls;
+      if (isNativeSearchRequest(marker)) record.run.toolCalls = meter.toolCalls;
       record.markers = meter.markers;
       record.run.elapsedMs = Math.max(0, this.now() - Date.parse(record.run.createdAt));
       let parentRemaining = 0;
