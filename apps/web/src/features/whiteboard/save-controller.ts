@@ -19,6 +19,7 @@ export class SaveController {
   changed = () => {};
   private stored = 0;
   private timer?: ReturnType<typeof setTimeout>;
+  private viewTimer: ReturnType<typeof setTimeout> | undefined;
   private deadline = 0;
   private flight: Promise<void> | null = null;
   private writes = Promise.resolve(true);
@@ -65,11 +66,21 @@ export class SaveController {
   }
 
   viewport(view: View) {
+    if (![view.scrollX, view.scrollY, view.zoom].every(Number.isFinite)) return;
     this.view = view;
-    void this.store.viewport(view).catch(() => {});
+    clearTimeout(this.viewTimer);
+    this.viewTimer = setTimeout(() => this.flushView(), 300);
+  }
+
+  private flushView() {
+    if (!this.viewTimer || !this.view) return;
+    clearTimeout(this.viewTimer);
+    this.viewTimer = undefined;
+    void this.store.viewport(this.view).catch(() => {});
   }
 
   flush() {
+    this.flushView();
     if (this.flight) return this.flight;
     if (this.sync.tag !== 'dirty') return Promise.resolve();
     this.flight = this.send().finally(() => { this.flight = null; });

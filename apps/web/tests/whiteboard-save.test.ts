@@ -84,3 +84,17 @@ test('本机写入失败不发送命令，不清空画面', async () => {
   assert.equal(board.draft.scene.background, '#555');
   assert.equal(calls.length, 0);
 });
+
+test('平移合并本机写入，切走刷最新视野，不提交内容', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { board, calls, store } = setup();
+  const views: number[] = [];
+  Object.assign(store, { viewport: async ({ scrollX }: { scrollX: number }) => { views.push(scrollX); } });
+  for (const scrollX of [10, 20]) board.viewport({ scrollX, scrollY: 0, zoom: 1 });
+  t.mock.timers.tick(300);
+  board.viewport({ scrollX: 30, scrollY: 0, zoom: 1 });
+  await board.flush();
+  t.mock.timers.tick(300);
+  assert.deepEqual(views, [20, 30]);
+  assert.equal(calls.length, 0);
+});
