@@ -6,6 +6,8 @@ import type { CoordinatorInternalTools } from '../../modules/sessions/coordinato
 
 /** 注入一个 Pi 会话的内部工具：说明（写进提示词、边界规则）与 Pi 工具定义（customTools）。 */
 export interface PiInternalToolSet {
+  nativeSearch?: CoordinatorInternalTools['nativeSearch'];
+  bindLocalSearch?: (allowed: () => boolean) => void;
   specs: readonly InternalToolSpec[];
   definitions: ToolDefinition[];
 }
@@ -21,6 +23,7 @@ export function createPiInternalToolSet(
   assistantSessionId: string,
   tools: CoordinatorInternalTools,
 ): PiInternalToolSet {
+  let localSearchAllowed = () => !tools.nativeSearch;
   const definitions = tools.specs.map((spec): ToolDefinition => ({
     name: spec.name,
     label: assistantToolDisplayName(spec.name),
@@ -34,6 +37,7 @@ export function createPiInternalToolSet(
       return checked.value as never;
     },
     execute: async (toolCallId, params, signal) => {
+      if (spec.name === 'web_search' && !localSearchAllowed()) throw new Error('当前模型请求不允许调用独立搜索。');
       const outcome = await tools.invoke(
         { assistantSessionId, toolName: spec.name, toolCallId, args: params },
         signal ?? new AbortController().signal,
@@ -42,7 +46,7 @@ export function createPiInternalToolSet(
       return { content: [{ type: 'text' as const, text: outcome.content }, ...(outcome.images ?? []).map(image => ({ type: 'image' as const, mimeType: image.mimeType, data: image.data }))], details: outcome.result };
     },
   }));
-  return { specs: tools.specs, definitions };
+  return { specs: tools.specs, definitions, nativeSearch: tools.nativeSearch, bindLocalSearch: allowed => { localSearchAllowed = allowed; } };
 }
 
 /** 目录边界使用的内部工具规则表：工具名 → 效果类别。 */

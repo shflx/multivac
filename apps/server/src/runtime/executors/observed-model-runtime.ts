@@ -1,3 +1,4 @@
+import { piWebRequest, type WebBinding } from './pi-web-request.js';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { Guard } from 'typebox/guard';
 import { diagnosticError, type ExecutionDiagnostics, type ModelRequestObservation, type DiagnosticModel } from '../../application/execution-diagnostics.js';
@@ -118,17 +119,20 @@ function responsesToolStrictness(payload: unknown): unknown {
  * 代理仍从 getter 取得当前运行时；选模 activate/rollback 不改变观测身份或 SDK 调用语义。
  * 支持 fetch 注入的协议始终加流式空闲超时；执行诊断开启时再叠加传输观测。
  */
-export function observedModelRuntime(current: () => ModelRuntime, sessionId: string, diagnostics?: ExecutionDiagnostics): ModelRuntime {
+export function observedModelRuntime(current: () => ModelRuntime, sessionId: string, diagnostics?: ExecutionDiagnostics, web?: () => WebBinding | undefined): ModelRuntime {
   return new Proxy(current(), { get(_target, property) {
     const runtime = current();
     const value = Reflect.get(runtime, property, runtime) as unknown;
     if (['stream', 'streamSimple', 'complete', 'completeSimple'].includes(String(property)) && typeof value === 'function') {
-      return (model: DiagnosticModel, context: ModelContext, rawOptions: Record<string, unknown> = {}) => {
+      return (model: DiagnosticModel, original: ModelContext, rawOptions: Record<string, unknown> = {}) => {
+        const runtime = current();
+        const request = piWebRequest(web?.(), sessionId, property, model, original, rawOptions);
+        const context = request?.context ?? original;
         const hasResponsesTools = model.api === 'openai-responses' &&
           (context.tools?.length || context.messages.some(message => message.role === 'system' && message.toolsAdded?.length));
         const requestContext = hasResponsesTools ? responsesContext(context) : context;
         const httpObserved = FETCH_INJECTABLE_APIS.includes(model.api ?? '');
-        const options = httpObserved
+        let options: Record<string, unknown> = httpObserved
           ? { ...rawOptions, fetch: idleGuardedFetch((rawOptions.fetch as typeof fetch | undefined) ?? globalThis.fetch) }
           : rawOptions;
         if (hasResponsesTools) {
@@ -138,20 +142,28 @@ export function observedModelRuntime(current: () => ModelRuntime, sessionId: str
             return responsesToolStrictness(replacement === undefined ? payload : replacement);
           };
         }
-        if (!diagnostics?.enabled) return value.call(runtime, model, requestContext, options);
-        // 未注入 fetch 的协议仍记录 SDK 阶段。
-        const observation = diagnostics.beginRequest(sessionId, model, httpObserved);
-        if (!observation) return value.call(runtime, model, requestContext, options);
+        if (request) options = { ...request.options(options) };
+        const invoke = (args: Record<string, unknown>) => {
+          try {
+            const method: unknown = Reflect.get(runtime, property);
+            if (typeof method !== 'function') throw new Error('模型运行方法不可用。');
+            const result = method.call(runtime, model, requestContext, args);
+            return request ? request.wrap(result) : result;
+          } catch (error) { request?.finish('exception'); throw error; }
+        };
+        const observation = diagnostics?.enabled && diagnostics.beginRequest(sessionId, model, httpObserved);
+        if (!observation) return invoke(options);
+        const protocol = options.onProtocolEvent;
         const payload = options.onPayload as ((...args: unknown[]) => unknown) | undefined;
         const guardedFetch = options.fetch as typeof fetch | undefined;
         const observedOptions = { ...options,
-          ...(model.api === 'openai-responses' ? { onProtocolEvent: (event: { type: string }) => observation.protocolTerminal(event.type) } : {}),
+          ...(model.api === 'openai-responses' ? { onProtocolEvent: (event: { type: string }) => { observation.protocolTerminal(event.type); if (typeof protocol === 'function') return protocol(event); } } : {}),
           onPayload: async (...args: unknown[]) => { const result = await payload?.(...args); observation.payloadReady(); return result; },
           // 观测包在空闲超时之外，超时中断会作为 body_failed 记录。
           ...(httpObserved && guardedFetch ? { fetch: observedFetch(guardedFetch, observation) } : {}),
         };
         try {
-          const result = value.call(runtime, model, requestContext, observedOptions);
+          const result = invoke(observedOptions);
           if (property === 'complete' || property === 'completeSimple') {
             return Promise.resolve(result).then(message => { observation.finish(message); return message; }, error => { observation.finish(undefined, error); throw error; });
           }

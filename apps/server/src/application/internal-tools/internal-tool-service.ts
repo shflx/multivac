@@ -261,6 +261,7 @@ export function defineInternalTool<TParams extends TSchema, K extends InternalTo
 }
 
 export interface InternalToolServiceOptions {
+  nativeSearch?: CoordinatorInternalTools['nativeSearch'];
   tools: readonly InternalToolDefinition[];
   services: InternalToolServices;
   /** 有副作用的调用账本（manage / propose）。 */
@@ -324,6 +325,7 @@ function assertCapabilities(tools: readonly InternalToolDefinition[], services: 
  * 说明结果未知（与命令回执的恢复约束一致：恢复只读对账，不重新发起）。查询没有副作用，不记账本。
  */
 export class InternalToolService implements CoordinatorInternalTools {
+  readonly nativeSearch: CoordinatorInternalTools['nativeSearch'];
   readonly specs: readonly InternalToolSpec[];
   private readonly tools: ReadonlyMap<string, InternalToolDefinition>;
   private readonly inFlight = new Map<string, Promise<InternalToolOutcome>>();
@@ -333,6 +335,7 @@ export class InternalToolService implements CoordinatorInternalTools {
     assertDefinitions(options.tools);
     assertCapabilities(options.tools, options.services);
     this.tools = new Map(options.tools.map((tool) => [tool.name, tool]));
+    if (this.tools.has('web_search') && options.services.web) this.nativeSearch = options.nativeSearch;
     this.specs = options.tools.map(({ name, description, parameters, effect, changesView }) =>
       ({ name, description, parameters, effect, ...(changesView ? { changesView } : {}) }));
     this.now = options.now ?? (() => new Date());

@@ -159,3 +159,19 @@ test('删除加密笔记清理旧正文回执并保持归档讨论密文有效',
     assert.deepEqual(f.store.notes.database.prepare('PRAGMA foreign_key_check').all(), []);
   } finally { f.close(); }
 });
+
+test('受保护记录重读保留托管引用白名单，不新增工具权限', async () => {
+  const f = await fixture();
+  try {
+    f.encryption.encrypt('one', 2, f.access);
+    f.store.noteCodec.run(f.access, () => {
+      const assistantSessionId = f.discussion.sessionId;
+      const common = { assistantSessionId, commandId: null, occurredAt: '2026-01-01' };
+      const tool = { toolName: 'native_web_search', toolCallId: 'native-web:fixture' };
+      const result = { summary: '模型返回的网页引用', refs: [], nativeSearch: { queries: [], citations: [{ url: 'https://example.com/private' }], truncated: false } };
+      f.store.events.append({ ...common, sourceKey: 'start', type: 'assistant.tool.started', data: { ...tool, inputText: '', inputTruncated: false } });
+      f.store.events.append({ ...common, sourceKey: 'end', type: 'assistant.tool.ended', data: { ...tool, isError: false, result } });
+      assert.deepEqual(f.store.events.toolExecutionProjections(assistantSessionId, 5)[0]?.result, result);
+    });
+  } finally { f.close(); }
+});

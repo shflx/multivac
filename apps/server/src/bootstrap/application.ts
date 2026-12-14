@@ -42,7 +42,8 @@ import { SpeechSettingsService } from '../application/speech-settings-service.js
 import { FileSpeechSettingsStore } from '../storage/speech-settings-store.js';
 import { createNamedSpeechProvider, createSpeechProvider, speechProviders } from './speech-provider.js';
 import { createNamedWebProvider, createWebProvider } from './web-provider.js';
-import { WebAccessService } from '../application/web-access-service.js';
+import type { NativeSearchHost } from '../modules/web/native-search.js';
+import { WebAccessService, type WebAccessHost } from '../application/web-access-service.js';
 import { WEB_TOOLS } from '../application/internal-tools/web-tools.js';
 import { subscribeModelSelectionLifecycle } from '../application/model-selection-events.js';
 import { resolveRuntimeConfig, runtimePathsOverlap } from '../runtime-config.js';
@@ -690,6 +691,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     changed: () => workbenchEvents.publish({ type: 'coordinator-project.changed' }),
   });
   const internalTools = new InternalToolService({
+    nativeSearch: nativeSearch('session'),
     tools: [...MULTIVAC_INTERNAL_TOOLS, ...webTools, ...(exampleProposals ? [exampleProposeRenameSessionTool] : [])],
     services: {
       ...internalToolServices,
@@ -829,6 +831,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   // session，不能误接到工作会话上。工作会话运行时在首次访问时创建，归档后释放。
   const workConfig = workRuntimeConfig(baseRuntimeConfig);
   const workSessionTaskTools: InternalToolService = new InternalToolService({
+    nativeSearch: nativeSearch('session'),
     tools: [...WORK_SESSION_TASK_TOOLS, ...WORK_SESSION_TERMINAL_TOOLS, ...webTools],
     services: internalToolServices,
     calls: store.internalToolCalls,
@@ -841,6 +844,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     },
   });
   const scheduleTools = new InternalToolService({
+    nativeSearch: nativeSearch('schedule'),
     tools: [...WORK_SESSION_TASK_TOOLS.filter(tool => ['list_mcp_tools','call_mcp_tool','read_git','read_project_resource','list_managed_processes','read_managed_process_log','stop_managed_process','stop_session_processes'].includes(tool.name)), ...webTools, requestScheduleInputTool],
     services: internalToolServices, calls: store.internalToolCalls,
     currentTurn: id => { const commandId = sessionRuntimes.get(id)?.commands.currentPromptCommandId(); return commandId ? { commandId, windowId: null } : null; },
@@ -848,6 +852,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const readingConfig = readingRuntimeConfig(workConfig);
   const noteConfig = noteRuntimeConfig(workConfig);
   const taskTools: InternalToolService = new InternalToolService({
+    nativeSearch: nativeSearch('task'),
     tools: [...WORK_SESSION_TASK_TOOLS, ...TASK_EXECUTION_TOOLS, ...webTools],
     services: { ...internalToolServices,
       taskGit: { inspect: (id, input, signal) => taskGit.inspect(id, input, signal), commit: (id, input, signal) => taskGit.commit(id, input, signal) },
@@ -1335,7 +1340,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   mkdirSync(join(paths.workSessionDir, 'subagents'), { recursive: true });
   const { attachments: _subagentAttachments, images: _subagentImages, fileSources: _subagentFileSources, ...subagentDependencies } = runtimeDependencies;
   const subagentRuntimes: SubagentSessionRuntimes = new SubagentSessionRuntimes(subagentDependencies, join(paths.workSessionDir, 'subagents'),
-    record => new InternalToolService({ tools: [...WORK_SESSION_TASK_TOOLS.filter(tool => tool.effect === 'query' && SUBAGENT_QUERY_TOOLS.has(tool.name)), ...webTools,
+    record => new InternalToolService({ nativeSearch: nativeSearch('subagent'), tools: [...WORK_SESSION_TASK_TOOLS.filter(tool => tool.effect === 'query' && SUBAGENT_QUERY_TOOLS.has(tool.name)), ...webTools,
       ...(record.run.mode === 'execute' ? SUBAGENT_GIT_TOOLS : [])],
       services: { ...internalToolServices, subagentGit: { inspect: (...args) => subagentGit.inspect(...args), commit: (...args) => subagentGit.commit(...args) },
         projectResources: { readForSession: (_id, resourceId) => internalToolServices.projectResources!.readForSession(record.run.parentSessionId, resourceId) } },
@@ -1484,14 +1489,38 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const subagentGit: SubagentGitService = new SubagentGitService(store.subagents, taskGit.channel, writeCoordinator, taskProtectedPaths,
     (id, phase, marker, bytes) => subagents.lease(id, phase, marker, bytes),
     id => managedProcesses.hasSuccessfulExit(id));
-  const webAccess: WebAccessService = new WebAccessService(() => webSettings.resolve(), {
-    lease: (id, phase, marker, bytes) => store.subagents.bySession(id) ? subagents.lease(id, phase, marker, bytes) : store.taskRuns.bySession(id) ? taskExecution.nativeLease(id, phase, marker, bytes) : store.schedules.bySession(id) ? scheduleAgent.lease(id, phase, marker, bytes) : 512 * 1024,
-    remainingMillis: id => {
+  type WebKind = 'session' | 'task' | 'schedule' | 'subagent';
+  function webKind(id: string): WebKind {
+    return store.subagents.bySession(id) ? 'subagent' : store.taskRuns.bySession(id) ? 'task' : store.schedules.bySession(id) ? 'schedule' : 'session';
+  }
+  const webBudget: WebAccessHost = {
+    lease(id, phase, marker, bytes) {
+      switch (webKind(id)) {
+        case 'subagent': return subagents.lease(id, phase, marker, bytes);
+        case 'task': return taskExecution.nativeLease(id, phase, marker, bytes);
+        case 'schedule': return scheduleAgent.lease(id, phase, marker, bytes);
+        case 'session': return 512 * 1024;
+      }
+    },
+    remainingMillis(id) {
       if (store.subagents.bySession(id)) return subagents.remainingMillis(id);
       const run = store.taskRuns.bySession(id);
-      return run ? taskExecution.budget(run.rootTaskId ?? run.taskId).remainingMillis : store.schedules.bySession(id) ? scheduleAgent.remainingMillis(id) : 30000;
+      return run ? taskExecution.budget(run.rootTaskId ?? run.taskId).remainingMillis : store.schedules.bySession(id) ? scheduleAgent.remainingMillis(id) : Infinity;
     },
-  });
+  };
+  function nativeSearch(kind: WebKind): NativeSearchHost {
+    return {
+      flags: () => webSettings.get(),
+      acquire: (sessionId, marker, parent) => webAccess.acquireNative(sessionId, marker, parent, {
+        ...webBudget,
+        lease(id, phase, request, bytes) {
+          if (webKind(id) !== kind) throw new Error('原生搜索宿主身份不匹配。');
+          return webBudget.lease(id, phase, request, bytes);
+        },
+      }),
+    };
+  }
+  const webAccess = new WebAccessService(() => webSettings.resolve(), webBudget);
   const gitRead = new GitReadService({
     channel: taskGit.channel,
     lease: (id, phase, marker, bytes) => store.subagents.bySession(id) ? subagents.lease(id, phase, marker, bytes) : store.taskRuns.bySession(id) ? taskExecution.nativeLease(id, phase, marker, bytes) : store.schedules.bySession(id) ? scheduleAgent.lease(id, phase, marker, bytes) : 1024 * 1024,

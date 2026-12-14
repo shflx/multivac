@@ -891,8 +891,8 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
 
     let unsubscribePi: () => void;
     try {
-      unsubscribePi = resources.session.subscribe((event) => {
-        const mapped = mapper.map(event);
+      let inTurn = false;
+      const dispatch = (mapped: ReturnType<typeof mapper.map>) => {
         if (mapped) {
           for (const listener of [...listeners]) {
             try {
@@ -905,6 +905,11 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
           }
         }
 
+      };
+      const unsubscribe = resources.session.subscribe((event) => {
+        if (event.type === 'turn_start') inTurn = true;
+        if (event.type === 'turn_end' || event.type === 'agent_end') inTurn = false;
+        dispatch(mapper.map(event));
         // 工具结果已经带着拒绝原因定稿，此时中止：本轮不再发起新的模型请求，Pi 按取消结束本轮。
         // abort 会等待本轮空闲，不能在事件回调里等待它。
         if (event.type === 'tool_execution_end' && turnEndingToolCalls.delete(event.toolCallId)) {
@@ -912,6 +917,8 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
           void resources.session.abort().catch(() => {});
         }
       });
+      const detach = resources.subscribeSearch?.(() => inTurn, event => dispatch(mapper.mapSearchActivity(event)));
+      unsubscribePi = () => { detach?.(); unsubscribe(); };
     } catch {
       resources.session.dispose();
       return failure({

@@ -24,6 +24,7 @@ export class SubagentDelegationTools implements CoordinatorInternalTools {
   private delegable(): Agent[] {
     return this.enabled() ? this.candidates().filter(agent => agent.delegable && !agent.fixed && agent.description.trim()) : [];
   }
+  get nativeSearch() { return this.base.nativeSearch; }
   get specs(): readonly InternalToolSpec[] {
     const candidates = this.delegable();
     return [...this.base.specs, ...(candidates.length ? [{ name: 'delegate_to_subagent', effect: 'manage' as const, parameters: DelegateToSubagentSchema,

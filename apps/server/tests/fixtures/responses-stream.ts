@@ -48,3 +48,17 @@ export function controlledFetch(events: unknown[], options: { eof?: boolean; can
   };
   return { fetch, body, cancels: () => cancels, pulls: () => pulls, close: () => controller.close() };
 }
+
+export const searchItem = { id: 'search', type: 'web_search_call', status: 'completed', action: { type: 'search', query: '受控检索' } };
+export const citation = { type: 'url_citation', url: 'https://example.com/doc', title: '公开来源' };
+export const citedItem = { ...textItem, content: [{ ...textItem.content[0], annotations: [citation] }] };
+export const hostedUsage = { ...usage, server_tool_use: { tool_search: 1, tool_fetch: 0 } };
+export function captureResponses(events: unknown[], options?: Parameters<typeof controlledFetch>[1]) {
+  const requests: { url: string; body: Record<string, any> }[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    requests.push({ url: request.url, body: await request.json() });
+    return controlledFetch(events, options).fetch(input, init);
+  };
+  return { fetch, requests };
+}
