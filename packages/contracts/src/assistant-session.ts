@@ -10,7 +10,7 @@ import { MessageImageReferenceSchema } from './images.js';
 import { SessionFileReferenceSchema } from './session-files.js';
 import { AssistantMessageSkillSchema } from './skill.js';
 import { AssistantToolResultSchema, internalToolDisplay } from './internal-tools.js';
-import { ToolAuthorizationApprovalSchema, ToolAuthorizationStatusSchema } from './tool-authorization-status.js';
+import { ToolAuthorizationApprovalSchema, ToolAuthorizationReviewSchema, ToolAuthorizationStatusSchema } from './tool-authorization-status.js';
 
 export const GLOBAL_ASSISTANT_SESSION_ID = 'global-coordinator';
 export const ASSISTANT_SESSION_DEFAULT_LIMIT = 30;
@@ -272,6 +272,7 @@ export const AssistantToolExecutionAuthorizationSchema = Type.Object(
     requestId: EntryId,
     status: ToolAuthorizationStatusSchema,
     /** 批准的范围与来源；运行轨迹据此区分“仅这一次 / 本会话内 / 本项目内”与按已记住的授权放行。 */
+    review: Type.Optional(ToolAuthorizationReviewSchema),
     approval: Type.Union([ToolAuthorizationApprovalSchema, Type.Null()]),
   },
   { additionalProperties: false },

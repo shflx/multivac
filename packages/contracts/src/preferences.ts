@@ -60,6 +60,7 @@ export const PreferencesSchema = Type.Object(
     /** 顶栏每日一句；旧记录缺失时默认关闭。 */
     showDailyQuote: Type.Optional(Type.Boolean()),
     /** 会话进展摘要所用的模型配置 ID；null 或缺失时跟随当前会话模型。 */
+    toolReviewModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
     sessionSummaryModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
     defaultTaskAgentId: Type.Optional(DefaultTaskAgentIdSchema),
     /** 仅保存自定义命令预设，不保存终端输入或输出。 */
@@ -74,6 +75,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   taskBudgetMillis: DEFAULT_TASK_BUDGET_MILLIS,
   executionDiagnosticsEnabled: true,
   showDailyQuote: false,
+  toolReviewModelProfileId: null,
   sessionSummaryModelProfileId: null,
   defaultTaskAgentId: null,
 };
@@ -86,6 +88,7 @@ export const UpdatePreferencesSchema = Type.Object(
     taskBudgetMillis: Type.Optional(TaskBudgetMillisSchema),
     executionDiagnosticsEnabled: Type.Optional(Type.Boolean()),
     showDailyQuote: Type.Optional(Type.Boolean()),
+    toolReviewModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
     sessionSummaryModelProfileId: Type.Optional(SessionSummaryModelProfileIdSchema),
     defaultTaskAgentId: Type.Optional(DefaultTaskAgentIdSchema),
     terminalCommandPresets: Type.Optional(TerminalCommandPresetsSchema),

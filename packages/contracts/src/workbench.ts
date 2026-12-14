@@ -69,6 +69,7 @@ export const WorkbenchSessionChangedEventSchema = Type.Object(
     origin: WorkbenchChangeOriginSchema,
     change: Type.Union([
       Type.Literal('created'),
+      Type.Literal('tool-auto-review'),
       Type.Literal('renamed'),
       Type.Literal('archived'),
       Type.Literal('restored'),

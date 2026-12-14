@@ -58,7 +58,7 @@ export function taskAcceptanceDefaults(input: { parentTaskId?: string | null; hu
 
 /** Task 是长期目标；运行引用为空时，不能从目标文字推断执行事实。 */
 export const TaskSchema = Type.Object({
-  taskId: TaskIdSchema, ...TaskFields,
+  taskId: TaskIdSchema, ...TaskFields, toolAutoReviewEnabled: Type.Optional(Type.Boolean()),
   acceptanceMode: Type.Optional(Type.Literal('top-level')),
   status: TaskStatusSchema,
   revision: Type.Integer({ minimum: 1 }),
@@ -88,6 +88,7 @@ export const TaskSchema = Type.Object({
 export type Task = Type.Static<typeof TaskSchema>;
 
 export const CreateTaskSchema = Type.Object({
+  toolAutoReviewEnabled: Type.Optional(Type.Boolean()),
   skill: Type.Optional(SkillRefSchema),
   commandId: TaskIdSchema,
   attachmentDraftId: Type.Optional(TaskIdSchema),
@@ -100,14 +101,15 @@ export const CreateTaskSchema = Type.Object({
   agentId: Type.Optional(AgentIdSchema),
 }, { additionalProperties: false });
 export type CreateTask = Type.Static<typeof CreateTaskSchema>;
-export const TaskProposalPayloadSchema = Type.Omit(CreateTaskSchema, ['commandId'], { additionalProperties: false });
+export const TaskProposalPayloadSchema = Type.Omit(CreateTaskSchema, ['commandId', 'toolAutoReviewEnabled'], { additionalProperties: false });
 export type TaskProposalPayload = Type.Static<typeof TaskProposalPayloadSchema>;
 /** 任务确认卡上用户的选择：执行智能体。提议参数里的 agentId 只是卡上的默认值，以这里为准。 */
 export const TaskProposalOptionsSchema = Type.Object({ agentId: AgentIdSchema }, { additionalProperties: false });
 export type TaskProposalOptions = Type.Static<typeof TaskProposalOptionsSchema>;
+export const AgentTaskPatchSchema = Type.Partial(Type.Object(TaskFields), { additionalProperties: false, minProperties: 1 });
 export const UpdateTaskSchema = Type.Object({
   commandId: TaskIdSchema, revision: Type.Integer({ minimum: 1 }),
-  patch: Type.Partial(Type.Object(TaskFields), { additionalProperties: false, minProperties: 1 }),
+  patch: Type.Partial(Type.Object({ ...TaskFields, toolAutoReviewEnabled: Type.Boolean() }), { additionalProperties: false, minProperties: 1 }),
 }, { additionalProperties: false });
 export type UpdateTask = Type.Static<typeof UpdateTaskSchema>;
 export const ConfirmHumanTaskSchema = Type.Object({

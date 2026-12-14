@@ -137,7 +137,7 @@ test('越界调用等待授权时记为待授权；批准后执行中，未获�
       return store.toolAuthorizations.create({
         requestId: `request-${toolCallId}`, sessionId: 'global-coordinator', commandId: 'command-1',
         toolName: 'write', toolCallId, requestedPath: `../${toolCallId}.txt`, targetPath: `/outside/${toolCallId}.txt`,
-        workingDirectory: { kind: 'multivac', path: '/work/multivac' }, createdAt: AT, expiresAt: AT,
+        workingDirectory: { kind: 'multivac', path: '/work/multivac' }, createdAt: AT, expiresAt: '2026-09-18T09:00:00.000Z',
       }).request.requestId;
     };
     const statuses = () => new Map(repository.toolExecutionProjections('global-coordinator', 10)
@@ -153,10 +153,10 @@ test('越界调用等待授权时记为待授权；批准后执行中，未获�
       authorization: { requestId: waiting, status: 'pending', approval: null },
     });
 
-    store.toolAuthorizations.resolve(approved, 'approved', '2026-09-18T08:00:05.000Z', { scope: 'once' });
-    store.toolAuthorizations.resolve(denied, 'denied', '2026-09-18T08:00:06.000Z');
+    store.toolAuthorizations.resolve(approved, { kind: 'user', approval: { scope: 'once' } }, '2026-09-18T08:00:05.000Z');
+    store.toolAuthorizations.resolve(denied, { kind: 'end', status: 'denied' }, '2026-09-18T08:00:06.000Z');
     repository.append(toolEvent('assistant.tool.ended', { toolCallId: 'tool-denied', toolName: 'write', isError: true }));
-    store.toolAuthorizations.resolve(invalidated, 'invalidated', '2026-09-18T08:00:07.000Z');
+    store.toolAuthorizations.resolve(invalidated, { kind: 'end', status: 'invalidated' }, '2026-09-18T08:00:07.000Z');
 
     const views = statuses();
     assert.equal(views.get('tool-approved')?.status, 'running');

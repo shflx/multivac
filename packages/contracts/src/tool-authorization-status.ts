@@ -39,12 +39,26 @@ export type ToolAuthorizationScope = Type.Static<typeof ToolAuthorizationScopeSc
  * 为 grant 时是按已记住的授权自动放行（没有出现授权卡）。grantId 是创建或命中的那条记住的授权，
  * 仅这一次时为 null。
  */
-export const ToolAuthorizationApprovalSchema = Type.Object(
+export const ToolAuthorizationApprovalSchema = Type.Union([Type.Object(
   {
     scope: ToolAuthorizationScopeSchema,
     source: Type.Union([Type.Literal('user'), Type.Literal('grant')]),
     grantId: Type.Union([Type.String({ minLength: 1, maxLength: 512 }), Type.Null()]),
   },
   { additionalProperties: false },
-);
+), Type.Object({ source: Type.Literal('reviewer'), scope: Type.Literal('once'), grantId: Type.Null() }, { additionalProperties: false })]);
 export type ToolAuthorizationApproval = Type.Static<typeof ToolAuthorizationApprovalSchema>;
+
+const strict = { additionalProperties: false };
+const profileId = Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$' });
+const model = Type.Object({ profileId, provider: Type.String({ minLength: 1 }), modelId: Type.String({ minLength: 1 }) }, strict);
+const elapsedMs = Type.Integer({ minimum: 0 });
+export const ToolReviewReasonSchema = Type.String({ minLength: 1, maxLength: 160, pattern: '^(?=.*\\S)[^\\x00-\\x1f\\u2028\\u2029]+$' });
+const facts = { reason: ToolReviewReasonSchema, elapsedMs, model: Type.Union([model, Type.Object({ profileId }, strict)]) };
+export const ToolAuthorizationReviewSchema = Type.Union([
+  Type.Object({ state: Type.Literal('reviewing'), profileId }, strict),
+  Type.Object({ state: Type.Literal('allowed'), ...facts, model }, strict),
+  Type.Object({ state: Type.Union([Type.Literal('asked'), Type.Literal('error')]), ...facts }, strict),
+  Type.Object({ state: Type.Literal('interrupted'), ...facts, elapsedMs: Type.Union([elapsedMs, Type.Null()]) }, strict),
+]);
+export type ToolAuthorizationReview = Type.Static<typeof ToolAuthorizationReviewSchema>;

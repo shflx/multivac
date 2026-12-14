@@ -5,15 +5,19 @@ import type {
   ToolAuthorizationAccess,
   ToolAuthorizationGrant,
   ToolAuthorizationRequest,
-  ToolAuthorizationStatus,
+  ToolAuthorizationStatus, ToolAuthorizationReview,
 } from '@multivac/contracts';
 import { isPathWithin } from '../sessions/working-directory.js';
 
 /** 请求离开待授权后的状态。 */
-export type ResolvedToolAuthorizationStatus = Exclude<ToolAuthorizationStatus, 'pending'>;
+export type AuthorizationResolution =
+  | { kind: 'user'; approval: ToolAuthorizationUserApproval }
+  | { kind: 'reviewer'; review: Extract<ToolAuthorizationReview, { state: 'allowed' }> }
+  | { kind: 'end'; status: Exclude<ToolAuthorizationStatus, 'pending' | 'approved'> };
+export type ReviewHandoff = Extract<ToolAuthorizationReview, { state: 'asked' | 'error' }>;
 
 /** 新建授权请求所需的字段；状态总是从待授权开始。 */
-export type NewToolAuthorizationRequest = Omit<ToolAuthorizationRequest, 'status' | 'decidedAt' | 'approval'>;
+export type NewToolAuthorizationRequest = Omit<ToolAuthorizationRequest, 'status' | 'decidedAt' | 'approval' | 'review'> & { review?: Extract<ToolAuthorizationReview, { state: 'reviewing' }> };
 
 /** 用户选择“本会话内 / 本项目内”时新记住的授权；范围取自请求中保存的 remember。 */
 export type NewToolAuthorizationGrant = Pick<
@@ -31,7 +35,7 @@ export type ToolAuthorizationUserApproval =
 
 /**
  * 请求的写入与对应公共事件在同一个 SQLite 事务中提交；
- * event 为 null 表示这次调用没有改变请求（例如请求早已离开待授权）。
+ * 审核期间暂不发布 requested；重复终结也不再发布事件。
  */
 export interface ToolAuthorizationMutation {
   request: ToolAuthorizationRequest;
@@ -72,10 +76,10 @@ export interface ToolAuthorizationRepository {
    */
   resolve(
     requestId: string,
-    status: ResolvedToolAuthorizationStatus,
+    result: AuthorizationResolution,
     decidedAt: string,
-    approval?: ToolAuthorizationUserApproval,
   ): ToolAuthorizationMutation;
+  handoff(requestId: string, review: ReviewHandoff, at: string): ToolAuthorizationMutation;
   /** 把全部待授权请求置为已失效，返回每条请求的变更；用于启动对账。 */
   invalidatePending(decidedAt: string): ToolAuthorizationMutation[];
 

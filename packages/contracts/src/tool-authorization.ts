@@ -1,6 +1,7 @@
 import { Type } from 'typebox';
 import {
   ToolAuthorizationApprovalSchema,
+  ToolAuthorizationReviewSchema, ToolReviewReasonSchema, type ToolAuthorizationReview,
   ToolAuthorizationScopeSchema,
   ToolAuthorizationStatusSchema,
   type ToolAuthorizationApproval,
@@ -11,6 +12,7 @@ import { WorkingDirectorySchema } from './workspace-session.js';
 
 export {
   ToolAuthorizationApprovalSchema,
+  ToolAuthorizationReviewSchema, ToolReviewReasonSchema, type ToolAuthorizationReview,
   ToolAuthorizationScopeSchema,
   ToolAuthorizationStatusSchema,
   type ToolAuthorizationApproval,
@@ -107,6 +109,7 @@ export const ToolAuthorizationRequestSchema = Type.Object(
     /** 离开待授权的时间；待授权时为 null。 */
     decidedAt: Type.Union([Timestamp, Type.Null()]),
     /** 批准的范围与来源；未批准时为 null。 */
+    review: Type.Optional(ToolAuthorizationReviewSchema),
     approval: Type.Union([ToolAuthorizationApprovalSchema, Type.Null()]),
     /**
      * 可以记住的范围；为 null 时只能“仅这一次”或拒绝（目标所在目录范围过大，

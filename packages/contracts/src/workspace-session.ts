@@ -63,8 +63,14 @@ export const WorkingDirectorySchema = Type.Object(
 );
 export type WorkingDirectory = Type.Static<typeof WorkingDirectorySchema>;
 
+export const SessionToolReviewSchema = Type.Object({
+  revision: Type.Integer({ minimum: 0 }), enabled: Type.Boolean(),
+}, { additionalProperties: false });
+export type SessionToolReview = Type.Static<typeof SessionToolReviewSchema>;
+
 export const WorkspaceSessionSchema = Type.Object(
   {
+    toolAutoReview: Type.Optional(SessionToolReviewSchema),
     sessionId: WorkspaceSessionIdSchema,
     title: Title,
     kind: WorkspaceSessionKindSchema,

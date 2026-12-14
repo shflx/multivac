@@ -1,6 +1,6 @@
 import { noteCodecFor } from './note-record-codec.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { type ToolAuthorizationRow, approvalFromColumns } from './sqlite-tool-authorization-repository.js';
+import { type ToolAuthorizationRow, authorizationFacts } from './sqlite-tool-authorization-repository.js';
 import { type EventRow, eventFromRow, appendEventRow, readCommand, requireCommand } from './sqlite-assistant-event-rows.js';
 import { toolResultFromJson } from './sqlite-tool-result-column.js';
 import { runInTransaction } from './sqlite-transaction.js';
@@ -453,20 +453,20 @@ export class SqliteAssistantEventRepository implements AssistantEventRepository 
   ): ToolExecutionProjection[] {
     if (rows.length === 0) return [];
     const authorizations = this.database.prepare(`
-      SELECT request_id, tool_call_id, status, decided_at, approval_scope, approval_source, grant_id
+      SELECT request_id, tool_call_id, status, decided_at, approval_scope, approval_source, grant_id, review_json
       FROM tool_authorization_request
       WHERE assistant_id = ? AND tool_call_id IN (${rows.map(() => '?').join(', ')})
       ORDER BY created_at, rowid
     `).all(assistantSessionId, ...rows.map((row) => row.tool_call_id)) as unknown as Array<
       Pick<ToolAuthorizationRow, 'request_id' | 'tool_call_id' | 'status' | 'decided_at' |
-        'approval_scope' | 'approval_source' | 'grant_id'>
+        'approval_scope' | 'approval_source' | 'grant_id' | 'review_json'>
     >;
     // 按创建顺序覆盖，留下每个调用最近的一条。
     const latest = new Map(authorizations.map((row) => [row.tool_call_id, {
       requestId: row.request_id,
       status: row.status,
       decidedAt: row.decided_at,
-      approval: approvalFromColumns(row),
+      ...authorizationFacts(row),
     }]));
     return rows.map((row) => toolExecutionFromRow(row, latest.get(row.tool_call_id) ?? null));
   }

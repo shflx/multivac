@@ -19,7 +19,7 @@ import {
   rememberGuard,
   type RememberBoundary,
   type RememberGuard,
-  type ResolvedToolAuthorizationStatus,
+  type AuthorizationResolution,
   type ToolAuthorizationRepository,
   type ToolAuthorizationUserApproval,
 } from '../modules/tool-authorization/tool-authorization.js';
@@ -185,8 +185,8 @@ export class ToolAuthorizationService {
 
     // 写入请求与登记等待之间没有 await：决定、取消与超时只会作用于已登记的等待。
     return new Promise((resolve) => {
-      const onAbort = () => this.resolvePending(requestId, 'cancelled');
-      const timer = setTimeout(() => this.resolvePending(requestId, 'expired'), this.timeoutMs);
+      const onAbort = () => this.resolvePending(requestId, { kind: 'end', status: 'cancelled' });
+      const timer = setTimeout(() => this.resolvePending(requestId, { kind: 'end', status: 'expired' }), this.timeoutMs);
       signal.addEventListener('abort', onAbort, { once: true });
       this.waits.set(requestId, {
         settle: (resolved) => resolve(this.decisionFor(resolved)),
@@ -253,18 +253,18 @@ export class ToolAuthorizationService {
     }
 
     if (current.status === 'pending' && Date.parse(current.expiresAt) <= this.now().getTime()) {
-      this.resolvePending(requestId, 'expired');
+      this.resolvePending(requestId, { kind: 'end', status: 'expired' });
       throw new ToolAuthorizationServiceError('AUTHORIZATION_NOT_PENDING', NOT_PENDING_MESSAGES.expired);
     }
     if (current.status === 'pending') {
       // 待授权却没有等待方（理论上只有上一进程遗留、尚未对账的请求）：不能放行，按失效处理。
       if (!this.waits.has(requestId)) {
-        this.resolvePending(requestId, 'invalidated');
+        this.resolvePending(requestId, { kind: 'end', status: 'invalidated' });
         throw new ToolAuthorizationServiceError('AUTHORIZATION_NOT_PENDING', NOT_PENDING_MESSAGES.invalidated);
       }
-      if (decision === 'deny') return this.resolvePending(requestId, 'denied');
+      if (decision === 'deny') return this.resolvePending(requestId, { kind: 'end', status: 'denied' });
       const approval = this.userApproval(current, decision);
-      const resolved = this.resolvePending(requestId, 'approved', approval);
+      const resolved = this.resolvePending(requestId, { kind: 'user', approval });
       // 选择记住时授权与批准在同一事务中写入：批准落地（授权已存在）后才发布新的授权。
       const grant = approval.scope === 'once' ? undefined : this.options.repository.getGrant(approval.grant.grantId);
       if (grant) this.options.workbenchEvents?.publish({ type: 'grant.changed', origin, change: 'created', grant });
@@ -364,10 +364,9 @@ export class ToolAuthorizationService {
   /** 把仍待授权的请求转为终态、发布事件，并把结果交还等待方；请求已离开待授权时沿用其状态。 */
   private resolvePending(
     requestId: string,
-    status: ResolvedToolAuthorizationStatus,
-    approval?: ToolAuthorizationUserApproval,
+    result: AuthorizationResolution,
   ): ToolAuthorizationRequest {
-    const mutation = this.options.repository.resolve(requestId, status, this.now().toISOString(), approval);
+    const mutation = this.options.repository.resolve(requestId, result, this.now().toISOString());
     this.options.eventStream.publish(mutation.event);
     const wait = this.waits.get(requestId);
     if (wait && mutation.request.status !== 'pending') {

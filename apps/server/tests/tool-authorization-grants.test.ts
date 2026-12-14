@@ -372,13 +372,13 @@ test('全局 Multivac 不记住授权：没有可记住的范围、不接受记�
       workingDirectory: { kind: 'multivac', path: '/work/multivac' }, createdAt: '2026-09-28T07:30:00.000Z',
       expiresAt: '2026-09-28T08:00:00.000Z', remember: { directory: reports, projectId: null },
     }).request;
-    repository.resolve(legacy.requestId, 'approved', '2026-09-28T07:31:00.000Z', {
+    repository.resolve(legacy.requestId, { kind: 'user', approval: {
       scope: 'session',
       grant: {
         grantId: 'legacy-grant', scope: 'session', sessionId: GLOBAL_ASSISTANT_SESSION_ID, projectId: null,
         access: 'write', directory: reports, sourceRequestId: legacy.requestId, createdAt: '2026-09-28T07:31:00.000Z',
       },
-    });
+    } }, '2026-09-28T07:31:00.000Z');
     assert.equal(repository.listGrants().length, 1);
     assert.deepEqual(service.listGrants(), []);
     const again = await attempt(service, access(GLOBAL_ASSISTANT_SESSION_ID, 'write', join(reports, 'b.md')));

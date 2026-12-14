@@ -1,5 +1,5 @@
 import { Type } from 'typebox';
-import { TaskProposalPayloadSchema, CompleteTaskSchema, TaskIdSchema, UpdateTaskSchema, TaskControlSchema, DeleteTaskSchema, CreateTaskGroupSchema } from '@multivac/contracts';
+import { TaskProposalPayloadSchema, CompleteTaskSchema, TaskIdSchema, AgentTaskPatchSchema, TaskControlSchema, DeleteTaskSchema, CreateTaskGroupSchema } from '@multivac/contracts';
 import { defineInternalTool, proposedToolResult } from './internal-tool-service.js';
 import { InternalToolError } from '../../modules/internal-tools/internal-tool.js';
 import { taskRef, taskLink, summaryOf } from './tool-text.js';
@@ -36,7 +36,7 @@ export const proposeCreateTaskTool = defineInternalTool({
 });
 export const updateTaskTool = defineInternalTool({
   name: 'update_task', effect: 'manage', requires: ['taskManagement'],
-  parameters: Type.Object({ taskId: TaskIdSchema, revision: Type.Integer({ minimum: 1 }), patch: UpdateTaskSchema.properties.patch, userConfirmation: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })) }, { additionalProperties: false }),
+  parameters: Type.Object({ taskId: TaskIdSchema, revision: Type.Integer({ minimum: 1 }), patch: AgentTaskPatchSchema, userConfirmation: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })) }, { additionalProperties: false }),
   description: '按已读取的任务 ID 和 revision 修改标题、目标、优先级、范围、父子与依赖等合法属性。执行中不能改变边界，终态只读；预算仅在用户明确要求调整时修改，不为绕过资源限制自行提高。不能扩大目录或工具权限，也不能代替用户作出验收决定。先查询当前事实再修改。设置或移除 humanOnly 必须有用户明确表达或确认，并在 userConfirmation 引用该表达，不能为了执行自行移除标记。',
   async execute(params, { services, commandId, origin }) {
     try {

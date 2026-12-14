@@ -1,3 +1,5 @@
+import { ToolAuthorizationReviewSchema, ToolAuthorizationApprovalSchema, type ToolAuthorizationReview } from '@multivac/contracts';
+import { checkSchema } from '../modules/validation.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { appendEventRow } from './sqlite-assistant-event-rows.js';
 import { runInTransaction } from './sqlite-transaction.js';
@@ -14,11 +16,10 @@ import {
   grantCovers,
   type NewToolAuthorizationGrant,
   type NewToolAuthorizationRequest,
-  type ResolvedToolAuthorizationStatus,
+  type AuthorizationResolution, type ReviewHandoff,
   type ToolAuthorizationGrantQuery,
   type ToolAuthorizationMutation,
   type ToolAuthorizationRepository,
-  type ToolAuthorizationUserApproval,
 } from '../modules/tool-authorization/tool-authorization.js';
 
 export interface ToolAuthorizationRow {
@@ -40,6 +41,7 @@ export interface ToolAuthorizationRow {
   grant_id: string | null;
   remember_directory: string | null;
   remember_project_id: string | null;
+  review_json: string | null;
   bash_json: string | null;
 }
 
@@ -72,21 +74,31 @@ function toolAuthorizationFromRow(row: ToolAuthorizationRow): ToolAuthorizationR
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     decidedAt: row.decided_at,
-    approval: approvalFromColumns(row),
+    ...authorizationFacts(row),
     remember: row.remember_directory
       ? { directory: row.remember_directory, projectId: row.remember_project_id }
       : null,
   };
 }
 
-/** 批准范围只随已批准的请求保存；缺列（迁移前的记录）按仅这一次的用户决定处理。 */
-export function approvalFromColumns(row: Pick<ToolAuthorizationRow, 'status' | 'approval_scope' | 'approval_source' | 'grant_id'>): ToolAuthorizationApproval | null {
-  if (row.status !== 'approved') return null;
-  return {
-    scope: row.approval_scope ?? 'once',
-    source: row.approval_source ?? 'user',
-    grantId: row.grant_id,
-  };
+function decodeReview(raw: string | null): ToolAuthorizationReview | undefined {
+  if (!raw) return;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (checkSchema(ToolAuthorizationReviewSchema, value)) return value;
+  } catch { /* 损坏的审核意见不能隐藏待人工请求。 */ }
+}
+
+export function authorizationFacts(row: Pick<ToolAuthorizationRow, 'status' | 'approval_scope' | 'approval_source' | 'grant_id' | 'review_json'>): Pick<ToolAuthorizationRequest, 'approval' | 'review'> {
+  const review = decodeReview(row.review_json);
+  const legacy = row.approval_source === null && row.approval_scope === null && row.grant_id === null && row.review_json === null;
+  const candidate = { scope: legacy ? 'once' : row.approval_scope, source: legacy ? 'user' : row.approval_source, grantId: row.grant_id };
+  const approval = row.status === 'approved' && checkSchema(ToolAuthorizationApprovalSchema, candidate) &&
+    (candidate.source === 'reviewer') === (review?.state === 'allowed') ? candidate : null;
+  if (!review || (review.state === 'allowed' && !approval) ||
+    (review.state === 'reviewing' && row.status !== 'pending') ||
+    (review.state === 'interrupted' && row.status === 'pending')) return { approval };
+  return { approval, review };
 }
 
 function toolAuthorizationGrantFromRow(row: ToolAuthorizationGrantRow): ToolAuthorizationGrant {
@@ -158,15 +170,31 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
     return runInTransaction(this.database, () => {
       this.insertRow(request);
       const created = this.requireRequest(request.requestId);
-      const event = appendEventRow(this.database, {
-        sourceKey: `authorization:${request.requestId}:requested`,
-        assistantSessionId: created.sessionId,
-        commandId: created.commandId,
-        type: 'assistant.authorization.requested',
-        data: { request: created },
-        occurredAt: created.createdAt,
-      });
-      return { request: created, event };
+      if (created.review?.state === 'reviewing') return { request: created, event: null };
+      return this.requested(created, created.createdAt);
+    });
+  }
+
+  private requested(request: ToolAuthorizationRequest, occurredAt: string): ToolAuthorizationMutation {
+    const event = appendEventRow(this.database, {
+      sourceKey: `authorization:${request.requestId}:requested`, assistantSessionId: request.sessionId,
+      commandId: request.commandId, type: 'assistant.authorization.requested', data: { request }, occurredAt,
+    });
+    return { request, event };
+  }
+
+  handoff(requestId: string, review: ReviewHandoff, at: string): ToolAuthorizationMutation {
+    return runInTransaction(this.database, () => {
+      const current = this.requireRequest(requestId);
+      if (current.status !== 'pending' || current.review?.state !== 'reviewing' || current.review.profileId !== review.model.profileId) {
+        return { request: current, event: null };
+      }
+      if (current.expiresAt <= at) return this.resolveRow(requestId, { kind: 'end', status: 'expired' }, at);
+      const update = this.database.prepare(`UPDATE tool_authorization_request SET review_json = ?
+        WHERE request_id = ? AND status = 'pending' AND review_json = ? AND expires_at > ?`)
+        .run(JSON.stringify(review), requestId, JSON.stringify(current.review), at);
+      const request = this.requireRequest(requestId);
+      return update.changes ? this.requested(request, at) : { request, event: null };
     });
   }
 
@@ -200,11 +228,10 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
 
   resolve(
     requestId: string,
-    status: ResolvedToolAuthorizationStatus,
+    result: AuthorizationResolution,
     decidedAt: string,
-    approval?: ToolAuthorizationUserApproval,
   ): ToolAuthorizationMutation {
-    return runInTransaction(this.database, () => this.resolveRow(requestId, status, decidedAt, approval));
+    return runInTransaction(this.database, () => this.resolveRow(requestId, result, decidedAt));
   }
 
   /** 匹配的第一条仍有效的授权：会话范围优先，同范围内先记住的优先。路径包含关系按路径段判断。 */
@@ -247,7 +274,7 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
       const rows = this.database.prepare(`
         SELECT request_id FROM tool_authorization_request WHERE status = 'pending' ORDER BY created_at, rowid
       `).all() as unknown as Array<{ request_id: string }>;
-      return rows.map((row) => this.resolveRow(row.request_id, 'invalidated', decidedAt));
+      return rows.map((row) => this.resolveRow(row.request_id, { kind: 'end', status: 'invalidated' }, decidedAt));
     });
   }
 
@@ -259,8 +286,8 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
       INSERT INTO tool_authorization_request (
         request_id, assistant_id, command_id, tool_name, tool_call_id, requested_path, target_path,
         working_directory_kind, working_directory_path, status, created_at, expires_at, decided_at,
-        approval_scope, approval_source, grant_id, remember_directory, remember_project_id, bash_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        approval_scope, approval_source, grant_id, remember_directory, remember_project_id, bash_json, review_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       request.requestId, request.sessionId, request.commandId, request.toolName, request.toolCallId,
       request.requestedPath, request.targetPath, request.workingDirectory.kind, request.workingDirectory.path,
@@ -268,6 +295,7 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
       approved?.approval.scope ?? null, approved?.approval.source ?? null, approved?.approval.grantId ?? null,
       request.remember?.directory ?? null, request.remember?.projectId ?? null,
       request.bash ? JSON.stringify(request.bash) : null,
+      request.review ? JSON.stringify(request.review) : null,
     );
   }
 
@@ -277,22 +305,33 @@ export class SqliteToolAuthorizationRepository implements ToolAuthorizationRepos
    */
   private resolveRow(
     requestId: string,
-    status: ResolvedToolAuthorizationStatus,
+    result: AuthorizationResolution,
     decidedAt: string,
-    approval?: ToolAuthorizationUserApproval,
   ): ToolAuthorizationMutation {
     const current = this.requireRequest(requestId);
     if (current.status !== 'pending') return { request: current, event: null };
-    if ((status === 'approved') !== (approval !== undefined)) {
-      throw new Error('只有批准需要、也必须给出批准范围。');
+    if (result.kind === 'reviewer' && (current.review?.state !== 'reviewing' ||
+      current.review.profileId !== result.review.model.profileId || !checkSchema(ToolAuthorizationReviewSchema, result.review))) {
+      return { request: current, event: null };
     }
+    if (result.kind !== 'end' && current.expiresAt <= decidedAt) result = { kind: 'end', status: 'expired' };
+    const review: ToolAuthorizationReview | undefined = result.kind === 'reviewer' ? result.review
+      : current.review?.state === 'reviewing' ? { state: 'interrupted', model: { profileId: current.review.profileId },
+          elapsedMs: null, reason: '审核完成前请求已终结。' } : current.review;
+    const approval = result.kind === 'user' ? result.approval : undefined;
     const grantId = approval && approval.scope !== 'once' ? this.rememberGrant(approval.grant) : null;
-    this.database.prepare(`
+    const update = this.database.prepare(`
       UPDATE tool_authorization_request
-      SET status = ?, decided_at = ?, approval_scope = ?, approval_source = ?, grant_id = ?
-      WHERE request_id = ? AND status = 'pending'
-    `).run(status, decidedAt, approval?.scope ?? null, approval ? 'user' : null, grantId, requestId);
+      SET status = ?, decided_at = ?, approval_scope = ?, approval_source = ?, grant_id = ?, review_json = ?
+      WHERE request_id = ? AND status = 'pending' AND (? != 'reviewer' OR (review_json = ? AND expires_at > ?))
+    `).run(result.kind === 'end' ? result.status : 'approved', decidedAt,
+      result.kind === 'end' ? null : approval?.scope ?? 'once', result.kind === 'end' ? null : result.kind,
+      grantId, review ? JSON.stringify(review) : null, requestId, result.kind, JSON.stringify(current.review ?? null), decidedAt);
     const resolved = this.requireRequest(requestId);
+    if (!update.changes) {
+      if (grantId) throw new Error('记住授权时请求已改变。');
+      return { request: resolved, event: null };
+    }
     const event = appendEventRow(this.database, {
       sourceKey: `authorization:${requestId}:resolved`,
       assistantSessionId: resolved.sessionId,

@@ -602,10 +602,10 @@ test('重置按项目当前主目录分配，旧会话授权不外溢；绑定�
     const directory = await mkdtemp(join(root, 'independent-'));
     const targetPath = join(directory, 'private.txt');
     state.toolAuthorizations.create({ requestId: 'request', sessionId: 'work', commandId: null, toolName: 'read', toolCallId: 'call',
-      requestedPath: targetPath, targetPath, workingDirectory, createdAt, expiresAt: createdAt });
-    state.toolAuthorizations.resolve('request', 'approved', createdAt, { scope: 'session', grant: {
+      requestedPath: targetPath, targetPath, workingDirectory, createdAt, expiresAt: new Date(Date.parse(createdAt) + 60000).toISOString() });
+    state.toolAuthorizations.resolve('request', { kind: 'user', approval: { scope: 'session', grant: {
       grantId: 'grant', sessionId: 'work', projectId: null, scope: 'session', access: 'read', directory, sourceRequestId: 'request', createdAt,
-    } });
+    } } }, createdAt);
     const grant = (sessionId: string) => state.toolAuthorizations.findGrant({ sessionId, projectId: workspaceId, access: 'read', targetPath });
     assert.ok(grant('work'));
     await api('sessions/work/turns', 'POST', { commandId: 'send-work', assistantSessionId: 'work', text: '项目历史', contextRefs: [] });

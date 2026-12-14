@@ -106,6 +106,10 @@ const PERFORMANCE_INDEX_MIGRATION = `
 
 const DAILY_REFERENCE_DRAFT_MIGRATION = 'SELECT 1; -- daily reference draft';
 
+const TOOL_REVIEW_MIGRATION = `
+  UPDATE task SET record_json = json_set(record_json, '$.toolAutoReviewEnabled', json('false'))
+  WHERE json_type(record_json, '$.toolAutoReviewEnabled') IS NULL;
+`;
 const MIGRATIONS = [
   ASSISTANT_SESSION_BINDING_MIGRATION,
   ASSISTANT_COMMAND_RECEIPT_MIGRATION,
@@ -398,6 +402,7 @@ const MIGRATIONS = [
   DAILY_REFERENCE_DRAFT_MIGRATION,
   COORDINATOR_PROJECT_MIGRATION,
   SESSION_RESET_MIGRATION,
+  TOOL_REVIEW_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -450,6 +455,11 @@ const COLUMN_MIGRATIONS: Readonly<Record<number, readonly { table: string; colum
     { table: 'assistant_session_binding', columns: ['harness'], definition: "TEXT NOT NULL DEFAULT 'pi'" },
   ],
   // bash 授权请求保存批准的命令与声明路径；文件请求为空。
+  [MIGRATIONS.indexOf(TOOL_REVIEW_MIGRATION)]: [
+    { table: 'tool_authorization_request', columns: ['review_json'] },
+    { table: 'assistant_session_registry', columns: ['tool_auto_review_enabled'], definition: 'INTEGER NOT NULL DEFAULT 0 CHECK(tool_auto_review_enabled IN (0,1))' },
+    { table: 'assistant_session_registry', columns: ['tool_auto_review_revision'], definition: 'INTEGER NOT NULL DEFAULT 0 CHECK(tool_auto_review_revision >= 0)' },
+  ],
   [MIGRATIONS.indexOf(BASH_AUTHORIZATION_MIGRATION)]: [{ table: 'tool_authorization_request', columns: ['bash_json'] }],
 };
 
