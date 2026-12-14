@@ -68,3 +68,4 @@ export * from './daily-reference.js';
 export * from './analysis.js';
 
 export * from './speech.js';
+export * from './whiteboard.js';
