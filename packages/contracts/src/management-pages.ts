@@ -7,10 +7,10 @@ import { Type } from 'typebox';
  */
 
 /** 管理中已实现的页面（与界面的管理页注册表一致）。 */
-export const MANAGEMENT_PAGE_IDS = ['tasks', 'schedules', 'runs', 'inbox', 'reading', 'notes', 'analysis', 'daily', 'archive', 'projects', 'agents', 'models', 'preferences', 'usage', 'skills', 'notifications'] as const;
+export const MANAGEMENT_PAGE_IDS = ['tasks', 'schedules', 'runs', 'inbox', 'reading', 'notes', 'whiteboard', 'analysis', 'daily', 'archive', 'projects', 'agents', 'models', 'preferences', 'usage', 'skills', 'notifications'] as const;
 export const ManagementPageIdSchema = Type.Union([
   Type.Literal('archive'), Type.Literal('projects'), Type.Literal('agents'), Type.Literal('models'), Type.Literal('preferences'),
-  Type.Literal('schedules'), Type.Literal('tasks'), Type.Literal('inbox'), Type.Literal('runs'), Type.Literal('reading'), Type.Literal('notes'), Type.Literal('analysis'), Type.Literal('daily'), Type.Literal('usage'),
+  Type.Literal('schedules'), Type.Literal('tasks'), Type.Literal('inbox'), Type.Literal('runs'), Type.Literal('reading'), Type.Literal('notes'), Type.Literal('whiteboard'), Type.Literal('analysis'), Type.Literal('daily'), Type.Literal('usage'),
   Type.Literal('skills'), Type.Literal('notifications'),
 ]);
 export type ManagementPageIdValue = (typeof MANAGEMENT_PAGE_IDS)[number];
@@ -21,6 +21,7 @@ export const MANAGEMENT_PAGE_LABELS: Readonly<Record<ManagementPageIdValue, stri
   notifications: '设置 · 通知渠道',
   reading: '应用 · 读书',
   notes: '应用 · 笔记',
+  whiteboard: '应用 · 白板',
   daily: '工作 · 日常',
   analysis: '应用 · 分析本',
   schedules: '工作 · 定时安排',

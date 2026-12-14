@@ -1,4 +1,4 @@
-import { Bell, Layers, Inbox, Cpu, Folder, Archive, SlidersHorizontal, ListTodo, BookOpen, NotebookPen, CalendarDays, ChartColumn, UserCog, type LucideIcon } from 'lucide-react';
+import { Bell, Layers, Inbox, Cpu, Folder, Archive, SlidersHorizontal, ListTodo, BookOpen, NotebookPen, Presentation, CalendarDays, ChartColumn, UserCog, type LucideIcon } from 'lucide-react';
 
 /**
  * 管理导航的分组：工作（定期过一遍的事务）、应用（可长时间停留的应用页）、设置（改完就不用再管的配置）。
@@ -40,6 +40,7 @@ export const MANAGEMENT_PAGES = [
   { id: 'skills', group: 'settings', label: '能力', icon: Layers, width: 'full' },
   { id: 'reading', group: 'apps', label: '读书', icon: BookOpen, width: 'full' },
   { id: 'notes', group: 'apps', label: '笔记', icon: NotebookPen, width: 'full' },
+  { id: 'whiteboard', group: 'apps', label: '白板', icon: Presentation, width: 'full' },
   { id: 'analysis', group: 'apps', label: '分析本', icon: Layers, width: 'full' },
   {
     id: 'archive',
@@ -138,6 +139,7 @@ export const MANAGEMENT_PAGE_KEYWORDS: Record<ManagementPageId, readonly string[
   tasks: ['任务', '待办', '运行', '执行', '进程', '定时', '安排', '提醒', 'task', 'todo', 'runs', 'schedule'],
   inbox: ['请求', '授权', '澄清', '验收', '恢复', 'inbox'],
   reading: ['书架', '书伴', '读书', 'reading'],
+  whiteboard: ['白板', '画框', '画布', 'Excalidraw', 'whiteboard'],
   notes: ['笔记', 'Markdown', '梳理助手', 'notes'],
   analysis: ['分析本', '资料', 'analysis'],
   skills: ['Skill', '技能', '能力', 'skills'],

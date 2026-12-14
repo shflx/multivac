@@ -39,6 +39,7 @@ docs/*
 !docs/design/
 docs/design/*
 !docs/design/notes.md
+!docs/design/whiteboard.md
 !docs/reminders.md
 !docs/runtime-configuration.md
 !docs/session-context-management.md
