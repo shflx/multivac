@@ -1,3 +1,4 @@
+import { WhiteboardService } from '../application/whiteboard-service.js';
 import { AnalysisConversation } from '../modules/analysis/analysis-conversation.js';
 import { analysisConversationRoutes } from '../adapters/http/analysis-conversation-routes.js';
 import { AnalysisNotes } from '../modules/analysis/analysis-notes.js';
@@ -1771,7 +1772,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     webEnabled: async () => { const settings = await webSettings.get(); return settings.enabled && settings.configured; },
     models: async () => (await modelSettingsService.getSnapshot()).profiles.map(profile => ({ id: profile.profileId, name: profile.displayName })),
   });
+  const whiteboard = new WhiteboardService(store.whiteboard);
   const server = createMultivacHttpServer({
+    whiteboard,
     terminals,
     schedules,
     notificationChannels,
@@ -1839,6 +1842,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     ...(testRequestHandler ? { testRequestHandler } : {}),
   });
 
+  const stopWhiteboardMaintenance = whiteboard.startMaintenance();
   return {
     subagents, subagentRuntimes,
     taskAttachments, terminals, managedProcesses, tasks, agents, taskExecution, taskScheduler, humanRequests, artifacts, inbox, gitPublish, reminders, schedules, mcp, mcpAccounts, mcpManagement, mcpResources,
@@ -1849,6 +1853,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     workPaths,
     ready: ready.then(async () => { await initialAttachmentCleanup; await managedProcesses.recover(); await mcpManagement.discoverReadyAccounts(); subagents.reconcileStops(); reconcileNativeLeases(); taskScheduler.reconcileProcessExits(); }),
     close() {
+      stopWhiteboardMaintenance();
       const subagentsStopped = Promise.all(store.subagents.unsettled().map(record => subagents.stop(record.run.id, '应用正在退出。')));
       const schedulesStopped = scheduleScheduler.close();
       const hadNotifications = notificationDelivery.hasActivity || wechatNotifications.hasActivity || notificationChannels.hasActivity;

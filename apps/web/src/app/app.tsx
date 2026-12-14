@@ -79,6 +79,7 @@ import { rememberedTaskSessionId } from '../features/tasks/task-session-view.js'
 import { DailyApp } from '../features/daily/daily-app.js';
 
 const AnalysisApp = lazy(() => import('../features/analysis/analysis-app.js').then(module => ({ default: module.AnalysisApp })));
+const WhiteboardApp = lazy(() => import('../features/whiteboard/whiteboard-app.js'));
 const NotesApp = lazy(() => import('../features/notes/notes-app.js').then(module => ({ default: module.NotesApp })));
 const ReadingApp = lazy(() => import('../features/reading/reading-app.js').then(module => ({ default: module.ReadingApp })));
 const APP_PAGE_FALLBACK = <p className="loading-reveal" role="status">正在加载…</p>;
@@ -676,6 +677,11 @@ export function App() {
     analysis: (
       <Suspense fallback={APP_PAGE_FALLBACK}>
         <AnalysisApp active={showManagement && currentPage === 'analysis'} />
+      </Suspense>
+    ),
+    whiteboard: (
+      <Suspense fallback={APP_PAGE_FALLBACK}>
+        <WhiteboardApp active={showManagement && currentPage === 'whiteboard'} />
       </Suspense>
     ),
     notes: (

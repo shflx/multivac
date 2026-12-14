@@ -4,14 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "node ../../scripts/patch-terminals.mjs --check",
-    "prebuild": "node ../../scripts/patch-terminals.mjs --check",
+    "predev": "node ../../scripts/patch-terminals.mjs --check && node ../../scripts/patch-excalidraw.mjs --check",
+    "prebuild": "node ../../scripts/patch-terminals.mjs --check && node ../../scripts/patch-excalidraw.mjs --check",
     "dev": "vite",
     "build": "vite build",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "@multivac/contracts": "0.1.0",
     "@tiptap/core": "3.32.0",
     "@tiptap/extension-code-block": "3.32.0",

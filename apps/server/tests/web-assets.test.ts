@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { createWebAssetsHandler } from '../src/adapters/http/web-assets.js';
 
 const assets = {
+  'whiteboard/fonts/Excalifont/Excalifont-Regular-123.woff2': 'font/woff2',
   'pdf.worker.min-test.mjs': 'text/javascript; charset=utf-8',
   'index-test.js': 'text/javascript; charset=utf-8',
   'index-test.css': 'text/css; charset=utf-8',
@@ -21,8 +22,9 @@ async function serveFixtures(t: TestContext) {
   const directory = join(root, 'assets');
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(directory, 'a'), { recursive: true });
+  await mkdir(join(directory, 'whiteboard/fonts/Excalifont'), { recursive: true });
   await writeFile(join(root, 'index.html'), '<!doctype html>');
-  const files = [...Object.keys(assets), 'a/b.js', '.hidden.js', 'a..b.js', 'x.js.map', 'x.json'];
+  const files = [...Object.keys(assets), 'whiteboard/fonts/Excalifont/x.js', 'a/b.js', '.hidden.js', 'a..b.js', 'x.js.map', 'x.json'];
   await Promise.all(files.map(file => writeFile(join(directory, file), file)));
   await symlink('index-test.js', join(directory, 'link.js'));
 
@@ -65,6 +67,7 @@ test('构建资源支持多段文件名的模块 worker 和既有静态文件类
 test('静态处理器不处理非白名单的原始路径和方法', async t => {
   const send = await serveFixtures(t);
   const invalid = [
+    '/assets/whiteboard/fonts/Excalifont/x.js', '/assets/whiteboard/fonts/../Excalifont/Excalifont-Regular-123.woff2',
     '/assets/../index.html', '/assets/%2e%2e/index.html', '/assets/..%2fx.js',
     '/assets/a/b.js', '/assets/.hidden.js', '/assets/a..b.js', '/assets\\index-test.js',
     '/assets/%69ndex-test.js', '/assets/index-test.js?v=1', '/assets/index-test.js?',
