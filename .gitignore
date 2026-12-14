@@ -51,6 +51,7 @@ docs/design/*
 !docs/terminal-contracts.md
 !docs/terminals.md
 !docs/notification-channels.md
+!docs/tool-auto-review.md
 !docs/third-party/
 docs/third-party/*
 !docs/third-party/openclaw-weixin-LICENSE.txt
