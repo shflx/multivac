@@ -18,7 +18,7 @@ export async function createWebSettingsStore(path: string): Promise<WebSettingsS
     try {
       if (credential.type !== 'api_key' || !credential.key) throw new Error();
       const data: unknown = JSON.parse(credential.key);
-      if (!Check(Schema, data) || (data.enabled && !data.apiKey)) throw new Error();
+      if (!Check(Schema, data)) throw new Error();
       return data;
     } catch { throw new WebSettingsError('网页私有配置无法读取，请检查本实例凭据文件。', 503); }
   };
