@@ -137,13 +137,17 @@ test('手势：触发后约 120ms 明确反向滑动立即生效，微小回摆�
   assert.equal(gesture.feed(120, 110, 0, open), 'go');
 });
 
-test('手势：惯性衰减后幅度回升视为新一次滑动', () => {
+test('手势：同向连续滚动中的多次回升和尖峰不再触发，静默后可再次同向导航', () => {
   const gesture = new HorizontalGesture();
   assert.equal(gesture.feed(0, -50, 0, open), 'hint');
   assert.equal(gesture.feed(16, -50, 0, open), 'go');
-  for (const [time, x] of [[32, -40], [48, -26], [64, -18], [80, -22]] as const) assert.equal(gesture.feed(time, x, 0, open), 'settle');
-  assert.equal(gesture.feed(96, -40, 0, open), 'hint');
-  assert.equal(gesture.feed(112, -60, 0, open), 'go');
+  let time = 16;
+  for (const x of [-40, -26, -18, -22, -40, -60, -10, -130, -5, -100]) {
+    time += 16;
+    assert.equal(gesture.feed(time, x, 0, open), 'settle');
+  }
+  assert.equal(gesture.feed(time + 560, -100, 0, open), 'settle');
+  assert.equal(gesture.feed(time + 560 + 561, -100, 0, open), 'go');
 });
 
 test('手势：消退期纵向事件交还浏览器，横向静默超过上限后重新识别', () => {

@@ -210,7 +210,7 @@ test('Mac 水平手势保护编辑区，显示边缘提示并吞掉同一次手�
   await header.dispatchEvent('wheel', { deltaX: -60 });
   await expect(tasks(page)).toBeVisible();
   await header.evaluate(node => {
-    for (const deltaX of [-130, -100]) node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX }));
+    for (const deltaX of [-130, -100, -20, -40, -60]) node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX }));
   });
   await expect(tasks(page)).toBeVisible();
   await page.keyboard.press('ControlOrMeta+G');
