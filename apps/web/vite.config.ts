@@ -1,6 +1,32 @@
-import { defineConfig, type ServerOptions } from 'vite';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin, type ServerOptions } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolveRuntimeConfig, resolvePort } from '../server/src/runtime-config.ts';
+
+function whiteboardFonts(): Plugin {
+  const root = join(dirname(fileURLToPath(import.meta.resolve('@excalidraw/excalidraw'))), '../prod/fonts');
+  const fonts = new Map<string, string>();
+  for (const family of readdirSync(root)) {
+    for (const file of readdirSync(join(root, family))) {
+      if (file.endsWith('.woff2')) fonts.set(`/assets/whiteboard/fonts/${family}/${file}`, join(root, family, file));
+    }
+  }
+  return {
+    name: 'whiteboard-fonts',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const file = fonts.get(request.url ?? '');
+        if (!file) return next();
+        response.writeHead(200, { 'Content-Type': 'font/woff2' }).end(readFileSync(file));
+      });
+    },
+    generateBundle() {
+      for (const [url, file] of fonts) this.emitFile({ type: 'asset', fileName: url.slice(1), source: readFileSync(file) });
+    },
+  };
+}
 
 function developmentServer(): ServerOptions {
   const e2ePort = process.env.MULTIVAC_E2E_API_PORT?.trim();
@@ -35,7 +61,7 @@ function developmentServer(): ServerOptions {
 
 // 构建静态页面不解析运行实例配置；生产构建环境无需改成开发模式。
 export default defineConfig(({ command }) => ({
-  plugins: [react()],
+  plugins: [react(), whiteboardFonts()],
   build: { rollupOptions: { output: {
     // 静态资源路由要求文件主名不含点号。
     assetFileNames: ({ names }) => names.includes('mermaid.min.js') ? 'assets/mermaid-bundle-[hash][extname]' : 'assets/[name]-[hash][extname]',
