@@ -12,15 +12,10 @@ const HINT_DISTANCE = 28;
 const TRIGGER_DISTANCE = 96;
 /** 未触发的跟手序列静默超过该时长（ms）即视为结束。 */
 const TRACK_IDLE = 240;
-/** 触发后横向事件静默超过该时长（ms），惯性必然已结束。 */
+/** 触发后横向事件静默超过该时长（ms），重新识别同向手势。 */
 const SETTLE_IDLE = 560;
 /** 反向幅度超过该值（px）才算明确反向，过滤惯性末端的微小回摆。 */
 const REVERSE_MIN = 4;
-/** 幅度回落到峰值的该比例以下，才认为惯性已在衰减。 */
-const DECAYED_RATIO = 0.6;
-/** 衰减后幅度回升到最低点的 1.5 倍且至少高出 8px，判定为新一次滑动。 */
-const RISE_RATIO = 1.5;
-const RISE_MIN = 8;
 /** 触发后提示保持确认态的时长（ms），之后收起。 */
 const GO_HOLD = 200;
 
@@ -28,19 +23,16 @@ const GO_HOLD = 200;
 export type GestureStage = 'ignore' | 'hint' | 'go' | 'settle';
 
 /**
- * Web WheelEvent 不提供触控板的惯性阶段，只能按事件幅度推断：
- * tracking 跟手累计（距离为 0 即空闲），达到触发距离后 go，随后进入 settling 吞掉惯性，
- * 直到明确反向、幅度回升或长时间静默，当前事件再计入新的 tracking。
+ * WheelEvent 不提供触控板的惯性阶段，连续同向事件即使幅度回升也只导航一次。
+ * 触发后进入 settling，直到明确反向或横向静默超时才重新累计距离。
  */
 export class HorizontalGesture {
   private last = -Infinity;
   /** tracking：累计横向距离；blocked 表示本串已让行，静默前不再识别。 */
   private distance = 0;
   private blocked = false;
-  /** settling：触发方向（0 表示不在消退中），以及惯性峰值和峰值之后的最低幅度。 */
+  /** 触发方向，0 表示不在消退中。 */
   private settling = 0;
-  private peak = 0;
-  private floor = 0;
 
   /** 跟手进度 0..1，供提示连续变化；让行或消退期间为 0。 */
   get progress() {
@@ -55,7 +47,8 @@ export class HorizontalGesture {
       if (!horizontal) return 'ignore';
       const gap = time - this.last;
       this.last = time;
-      if (!this.released(gap, x)) return 'settle';
+      const reversed = x * this.settling < 0 && Math.abs(x) > REVERSE_MIN;
+      if (gap <= SETTLE_IDLE && !reversed) return 'settle';
       this.settling = 0;
       this.distance = 0;
       this.blocked = false;
@@ -74,21 +67,9 @@ export class HorizontalGesture {
     this.distance += x;
     if (Math.abs(this.distance) >= TRIGGER_DISTANCE) {
       this.settling = Math.sign(x);
-      this.peak = this.floor = Math.abs(x);
       return 'go';
     }
     return Math.abs(this.distance) >= HINT_DISTANCE ? 'hint' : 'ignore';
-  }
-
-  /** 判断 settling 中的横向事件是否开启新手势；否则更新惯性包络。 */
-  private released(gap: number, x: number) {
-    const size = Math.abs(x);
-    if (gap > SETTLE_IDLE || x * this.settling < 0 && size > REVERSE_MIN) return true;
-    if (this.floor <= this.peak * DECAYED_RATIO && size >= this.floor * RISE_RATIO && size >= this.floor + RISE_MIN) return true;
-    // 尚未衰减时幅度继续增大，仍是同一次滑动的手指加速，抬高峰值。
-    if (size >= this.peak) this.peak = this.floor = size;
-    else this.floor = Math.min(this.floor, size);
-    return false;
   }
 }
 
