@@ -7727,13 +7727,15 @@ button.tool-review-status:hover {
 .palette-meta .terminal-badge svg { width: 11px !important; height: 11px !important; }
 
 /* 快速跳转面板：统一紧凑单行，会话简短说明占据标题与右侧状态图标之间的空闲区域。 */
-.palette.quick-switcher .palette-list { scroll-padding-bottom: 44px; }
-.palette-create { position: sticky; bottom: 0; padding-top: 6px; background: var(--surface); border-top: 1px solid var(--line); }
+.palette-create-trigger { display: inline-flex; align-items: center; flex-shrink: 0; height: 26px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font-size: var(--t-xs); font-weight: 500; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
+.palette-create-trigger:hover:not(:disabled) { background: var(--accent-soft); color: var(--ink); }
+.palette-create-trigger:disabled { opacity: 0.6; cursor: default; }
 .palette.quick-switcher .palette-group { padding: 6px 10px 4px; font-weight: 500; }
 .palette.quick-switcher .palette-list > li:not(:first-child) > .palette-group { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--n-100); }
-.palette.quick-switcher .palette-item { min-height: 36px; gap: 10px; padding: 6px 10px; }
-.palette.quick-switcher .palette-icon { width: 24px; height: 24px; flex-basis: 24px; border-radius: var(--r-sm); }
-.palette.quick-switcher .palette-icon svg { width: 14px; height: 14px; }
+.palette.quick-switcher .palette-item { min-height: 36px; gap: 8px; padding: 6px 10px; }
+.palette.quick-switcher .palette-icon { width: 16px; height: 16px; flex-basis: 16px; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.palette.quick-switcher .palette-icon svg { width: 15px; height: 15px; }
+.palette.quick-switcher .palette-item.selected .palette-icon { color: var(--ink); }
 .palette.quick-switcher .palette-text { flex-direction: row; align-items: baseline; gap: 8px; }
 /* 右侧状态与终端徽标列固定预留宽度：最右侧固定 12px 状态槽位，会话与终端状态垂直对齐且不挤压文字。 */
 .palette.quick-switcher .palette-meta { flex: none; min-width: 36px; justify-content: flex-end; gap: 6px; }

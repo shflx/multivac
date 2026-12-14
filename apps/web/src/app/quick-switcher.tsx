@@ -132,10 +132,14 @@ function QuickPalette({ items, commands, recent, title, scope, error, onClose, t
   const name = normalizeWorkspaceSessionTitle(query);
   const unavailable = error || (query.trim() && !name ? `会话名称最多 ${WORKSPACE_SESSION_TITLE_MAX_LENGTH} 个字符。` : '');
   const createId = 'create/session';
-  const ids = shown.map(item => item.id);
-  if (!unavailable) ids.push(createId);
-  const index = Math.max(0, selected ? ids.indexOf(selected) : 0);
-  const creating = ids[index] === createId;
+  const canCreate = !unavailable && Boolean(target);
+  // 有匹配项时列表专注展示跳转结果，新建入口位于搜索栏右侧（⌘↵）；无匹配项时在列表首位提供回车直建。
+  const showCreateOption = canCreate && shown.length === 0;
+  const ids = showCreateOption ? [createId] : shown.map(item => item.id);
+  const selectedIndex = selected ? ids.indexOf(selected) : -1;
+  const index = selectedIndex >= 0 ? selectedIndex : 0;
+  const activeId = ids[index] ?? null;
+  const creating = activeId === createId;
   function changeQuery(value: string) {
     setQuery(value);
     setSelected(null);
@@ -177,14 +181,18 @@ function QuickPalette({ items, commands, recent, title, scope, error, onClose, t
     event.stopPropagation();
     if (!dialogRef.current?.contains(document.activeElement)) inputRef.current?.focus();
     if (submitting) { event.preventDefault(); return; }
+    if (document.activeElement?.closest('.palette-search button') && (event.key === 'Enter' || event.key === ' ')) return;
     if (event.key === 'Escape') { event.preventDefault(); close(); }
     else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (ids.length) setSelected(ids[(index + (event.key === 'ArrowDown' ? 1 : -1) + ids.length) % ids.length]!);
     } else if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
-      if (creating && !event.metaKey && !event.ctrlKey) void create();
-      else if (shown[index]) pick(shown[index]!);
+      if (canCreate && (creating || event.metaKey || event.ctrlKey)) void create();
+      else {
+        const activeItem = activeId ? shown.find(item => item.id === activeId) : undefined;
+        if (activeItem) pick(activeItem);
+      }
     } else if (event.key === 'Tab' && dialogRef.current) {
       const focusable = focusableWithin(dialogRef.current);
       const next = wrapFocusIndex(focusable.length, focusable.indexOf(document.activeElement as HTMLElement), event.shiftKey);
@@ -198,18 +206,41 @@ function QuickPalette({ items, commands, recent, title, scope, error, onClose, t
   }, []);
   return <CommandPalette title={title} onClose={close} dialogRef={dialogRef}>
     <div className="palette-search"><Search aria-hidden="true" /><input ref={inputRef} role="combobox" aria-label="搜索会话、终端或任务" aria-expanded="true" aria-controls={listId} aria-activedescendant={ids[index] ? `${listId}-${ids[index]}` : undefined} placeholder="搜索会话、终端或任务…" value={query} readOnly={submitting} onChange={(event) => changeQuery(event.target.value)} />
-      {query && <button type="button" className="icon-button" aria-label="清空搜索" disabled={submitting} onClick={() => { changeQuery(''); inputRef.current?.focus(); }}><X /></button>}<span className="palette-scope">{scope}</span>
+      {query && <button type="button" className="icon-button" aria-label="清空搜索" disabled={submitting} onClick={() => { changeQuery(''); inputRef.current?.focus(); }}><X /></button>}
+      {canCreate && target ? (
+        <button
+          type="button"
+          className="palette-create-trigger"
+          disabled={submitting}
+          aria-label={target.project ? `新建会话（项目「${target.name}」）` : '新建会话（日常）'}
+          title={target.project ? `在项目「${target.name}」新建会话（⌘↵）` : '在日常（默认工作区）新建会话（⌘↵）'}
+          onClick={() => void create()}
+        >
+          {submitting ? '正在创建…' : '新会话'}
+        </button>
+      ) : (
+        <span className="palette-scope">{scope}</span>
+      )}
     </div>
     <ul className="palette-list" ref={listRef} id={listId} role="listbox" aria-label={title}>
       {!shown.length && !unavailable && <li role="presentation" className="palette-group">{query.trim() ? '没有匹配的结果' : '暂无可跳转会话'}</li>}
+      {showCreateOption && target && <li role="presentation">
+        <button type="button" role="option" id={`${listId}-${createId}`} className={`palette-item${creating ? ' selected' : ''}`} aria-selected={creating} disabled={submitting} onMouseEnter={() => setSelected(createId)} onClick={() => void create()}>
+          <span className="palette-icon"><Plus /></span>
+          <span className="palette-text"><strong>{submitting ? '正在创建…' : name ? `新建会话「${name}」` : '新建会话'}</strong>
+            <small>{target.project ? `项目「${target.name}」` : '日常（默认工作区）'}</small>
+          </span>
+        </button>
+      </li>}
       {shown.map((item, position) => {
         const Icon = item.icon;
+        const isSelected = item.id === activeId;
         // 命令始终写明作用对象（当前会话名称），不可用时原因占据右侧说明位置。
         const context = item.groupId === 'commands' || !query.trim() ? item.detail : item.hint;
         const note = item.disabledReason ?? item.progressHint;
         return <li key={item.id} role="presentation">
           {!query.trim() && item.groupId !== shown[position - 1]?.groupId && <div className="palette-group"><span>{item.group}</span></div>}
-          <button type="button" role="option" id={`${listId}-${item.id}`} className={`palette-item${position === index ? ' selected' : ''}${item.disabledReason ? ' disabled' : ''}`} aria-selected={position === index} aria-disabled={item.disabledReason ? true : undefined} onMouseEnter={() => setSelected(item.id)} onClick={() => pick(item)}>
+          <button type="button" role="option" id={`${listId}-${item.id}`} className={`palette-item${isSelected ? ' selected' : ''}${item.disabledReason ? ' disabled' : ''}`} aria-selected={isSelected} aria-disabled={item.disabledReason ? true : undefined} onMouseEnter={() => setSelected(item.id)} onClick={() => pick(item)}>
             {Icon && <span className="palette-icon"><Icon /></span>}
             <span className="palette-text">
               <span className="palette-title"><strong className={item.terminal ? 'palette-terminal-title' : undefined}><Highlight text={item.label} query={query} /></strong>{item.current && <em className="palette-current">当前</em>}</span>
@@ -230,16 +261,8 @@ function QuickPalette({ items, commands, recent, title, scope, error, onClose, t
           </button>
         </li>;
       })}
-      {!unavailable && target && <li role="presentation" className="palette-create">
-        <button type="button" role="option" id={`${listId}-${createId}`} className={`palette-item${creating ? ' selected' : ''}`} aria-selected={creating} disabled={submitting} onMouseEnter={() => setSelected(createId)} onClick={() => void create()}>
-          <span className="palette-icon"><Plus /></span>
-          <span className="palette-text"><strong>{submitting ? '正在创建…' : '新建会话'}</strong>
-            <small>{target.project ? `项目「${target.name}」` : '日常（默认工作区）'}</small>
-          </span>
-        </button>
-      </li>}
     </ul>
     {(failure || unavailable) && <div className="palette-foot" role="alert">{failure || unavailable}</div>}
-    <PaletteFooter create={creating} />
+    <PaletteFooter create={creating} canCreate={canCreate} />
   </CommandPalette>;
 }

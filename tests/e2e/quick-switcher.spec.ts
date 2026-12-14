@@ -95,7 +95,7 @@ test('侧栏收起时顶部展示最近五个真实会话，按活动排序并�
   await expect(palette.locator('.palette-group').first()).toHaveText('最近会话');
   const titles = palette.locator('.palette-title').locator('strong');
   await expect(titles).toHaveText(['最近跳转 0', '最近跳转 5', '最近跳转 4', '最近跳转 3', '最近跳转 2', '最近跳转 1']);
-  await expect(palette.getByRole('option').nth(1)).toContainText('跳转项目');
+  await expect(palette.getByRole('option').filter({ hasText: '最近跳转 5' })).toContainText('跳转项目');
   await expect(palette).not.toContainText('最近跳转 6');
   await page.screenshot({ path: testInfo.outputPath('recent-five.png') });
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
@@ -176,7 +176,7 @@ test('较窄窗口从简短单行进展区分会话，不撑高行高也不直�
   await expect(row(entries[0]!.title).getByRole('img', { name: '会话状态：未查看' })).toBeVisible();
 });
 
-test('项目内保留匹配项默认选择，向上可用搜索词新建，空输入沿用命名对话框', async ({ page, request }) => {
+test('项目内保留匹配项默认选择，搜索栏与 ⌘↵ 可新建，空输入沿用命名对话框', async ({ page, request }) => {
   const project = await (await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '接口项目' } })).json();
   const workspaceId = project.workspace.workspaceId;
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'jump-existing', title: '接口原会话', workspaceId } })).ok()).toBe(true);
@@ -189,9 +189,10 @@ test('项目内保留匹配项默认选择，向上可用搜索词新建，空�
   await input.press('Enter');
   await expect(page.locator('.conversation-panel.active h2')).toHaveText('接口原会话');
   await page.keyboard.press('ControlOrMeta+K');
-  const create = palette.getByRole('option', { name: /新建会话.*接口项目/ });
-  await expect(create).toHaveAttribute('aria-selected', 'false');
-  await create.click();
+  const createTrigger = palette.getByRole('button', { name: /新建会话.*接口项目/ });
+  await expect(createTrigger).toBeVisible();
+  await expect(palette.getByRole('option', { name: /新建会话/ })).toHaveCount(0);
+  await createTrigger.click();
   const dialog = page.getByRole('dialog', { name: '新建会话' });
   await expect(dialog).toHaveAccessibleDescription(/接口项目/);
   await expect(dialog.getByRole('button', { name: '创建', exact: true })).toBeDisabled();
@@ -200,10 +201,8 @@ test('项目内保留匹配项默认选择，向上可用搜索词新建，空�
   await expect(page.locator('.conversation-panel.active h2')).toHaveText('新的项目会话');
   await page.keyboard.press('ControlOrMeta+K');
   await input.fill('  接口  ');
-  await expect(create).toHaveAttribute('aria-selected', 'false');
-  await input.press('ArrowUp');
-  await expect(create).toHaveAttribute('aria-selected', 'true');
-  await input.press('Enter');
+  await expect(palette.getByRole('option', { selected: true })).toContainText('接口原会话');
+  await input.press('ControlOrMeta+Enter');
   await expect(page.locator('.conversation-panel.active h2')).toHaveText('接口');
   const { sessions } = await (await request.get(`${fakeApiRoot}/api/sessions?workspace=all`)).json();
   expect(sessions).toMatchObject(['接口原会话', '新的项目会话', '接口'].map(title => ({ title, workspaceId })));
