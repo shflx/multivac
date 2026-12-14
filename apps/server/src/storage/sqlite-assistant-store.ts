@@ -1,3 +1,4 @@
+import { SqliteWhiteboardRepository, WHITEBOARD_MIGRATION } from './sqlite-whiteboard-repository.js';
 import { DAILY_IMAGE_MIGRATION, DAILY_MIGRATION, DAILY_SESSION_MIGRATION, DailyRepository } from '../modules/daily/repository.js';
 import { SUBAGENT_BUDGET_MIGRATION, SqliteSubagentBudget } from './sqlite-subagent-budget.js';
 import { SUBAGENT_MIGRATION, SqliteSubagentRepository } from './sqlite-subagent-repository.js';
@@ -403,6 +404,7 @@ const MIGRATIONS = [
   COORDINATOR_PROJECT_MIGRATION,
   SESSION_RESET_MIGRATION,
   TOOL_REVIEW_MIGRATION,
+  WHITEBOARD_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -504,6 +506,7 @@ export class SqliteAssistantStore {
   readonly noteCodec: NoteRecordCodec;
   readonly noteSecurity: SqliteNoteSecurityRepository;
   readonly daily: DailyRepository;
+  readonly whiteboard: SqliteWhiteboardRepository;
   readonly notes: SqliteNotesRepository;
   readonly noteAssistant: SqliteNoteAssistantRepository;
   readonly noteSuggestions: SqliteNoteSuggestionsRepository;
@@ -583,6 +586,7 @@ export class SqliteAssistantStore {
       this.projectResources = new SqliteProjectResourceRepository(this.database);
       this.noteSecurity = new SqliteNoteSecurityRepository(this.database);
       this.daily = new DailyRepository(this.database);
+      this.whiteboard = new SqliteWhiteboardRepository(this.database);
       this.notes = new SqliteNotesRepository(this.database, this.noteCodec);
       this.noteAssistant = new SqliteNoteAssistantRepository(this.database, this.noteCodec);
       this.noteSuggestions = new SqliteNoteSuggestionsRepository(this.database, this.noteCodec);
