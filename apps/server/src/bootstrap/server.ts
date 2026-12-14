@@ -1,3 +1,5 @@
+import { createWhiteboardRequestHandler } from '../adapters/http/whiteboard-routes.js';
+import type { WhiteboardService } from '../application/whiteboard-service.js';
 import { createDailyRequestHandler } from '../adapters/http/daily-routes.js';
 import type { DailyPreview } from '../modules/daily/preview.js';
 import type { DailyRepository } from '../modules/daily/repository.js';
@@ -178,6 +180,7 @@ export interface MultivacHttpServerOptions {
   dailySessions?: DailySessionLifecycle;
   dailyImages?: DailyImageService;
   dailyPreview?: DailyPreview;
+  whiteboard?: WhiteboardService;
   notes?: NotesService;
   analysis?: (request: IncomingMessage, response: ServerResponse) => Promise<boolean>;
   noteAssistant?: NoteAssistantService;
@@ -311,6 +314,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const wrapWithAccess = (handler: ((request: IncomingMessage, response: ServerResponse, access?: NonNullable<ReturnType<RemoteAccess['identify']>>) => Promise<boolean>) | undefined): RouteHandler | undefined =>
     handler ? (req, res, access) => handler(req, res, access ?? undefined) : undefined;
 
+  if (options.whiteboard) register('whiteboard', wrap(createWhiteboardRequestHandler(options.whiteboard)));
   register('terminals', wrap(terminalRoutes));
   register('processes', wrap(processRoutes));
   register('skills', wrap(skillRoutes));
@@ -395,7 +399,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
       if (remote) { accessError(response, 403, 'ACCESS_DENIED', '远程入口只接受同源请求。'); return; }
       response.writeHead(204, {
         'access-control-allow-methods': 'GET, POST, PUT, PATCH, OPTIONS',
-        'access-control-allow-headers': `content-type, last-event-id, if-match, ${WINDOW_ID_HEADER}, x-note-access, x-note-window, x-note-grants`,
+        'access-control-allow-headers': `content-type, last-event-id, if-match, ${WINDOW_ID_HEADER}, x-note-access, x-note-window, x-note-grants, x-whiteboard-scope`,
         'access-control-max-age': '600',
       });
       response.end();
