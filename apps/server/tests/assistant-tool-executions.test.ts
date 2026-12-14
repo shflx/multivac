@@ -409,3 +409,28 @@ test('Trace 记录用户消息进入运行的位置：开始与结束只记一�
     assert.equal(trace?.status, 'succeeded');
   });
 });
+
+test('审核中的授权呈现为执行中，审核事实随工具行公开', () => {
+  const projection = {
+    toolCallId: 'tool-review', toolName: 'read', commandId: 'command-1', cursor: '1', startedAt: AT, endedAt: null,
+    isError: false, inputText: 'path: ../outside.txt', inputTruncated: false, result: null,
+  };
+  const reviewing = toolExecutionView({ ...projection, authorization: {
+    requestId: 'request-1', status: 'pending', decidedAt: null, approval: null, review: { state: 'reviewing', profileId: 'reviewer' },
+  } });
+  assert.equal(reviewing.status, 'running');
+  assert.deepEqual(reviewing.authorization?.review, { state: 'reviewing', profileId: 'reviewer' });
+
+  const asked = toolExecutionView({ ...projection, authorization: {
+    requestId: 'request-1', status: 'pending', decidedAt: null, approval: null,
+    review: { state: 'asked', model: { profileId: 'reviewer' }, reason: '上下文不足', elapsedMs: 20 },
+  } });
+  assert.equal(asked.status, 'awaiting_authorization');
+
+  const allowed = { state: 'allowed' as const, model: { profileId: 'reviewer', provider: 'fake', modelId: 'fast' }, reason: '读取请求所需文件', elapsedMs: 900 };
+  const approved = toolExecutionView({ ...projection, authorization: {
+    requestId: 'request-1', status: 'approved', decidedAt: AT, approval: { source: 'reviewer', scope: 'once', grantId: null }, review: allowed,
+  } });
+  assert.equal(approved.status, 'running');
+  assert.deepEqual(approved.authorization?.review, allowed);
+});

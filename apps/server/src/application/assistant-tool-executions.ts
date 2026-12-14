@@ -27,7 +27,10 @@ function stateOf(projection: ToolExecutionProjection): Pick<
   }
   const authorization = projection.authorization;
   if (authorization?.status === 'pending') {
-    return { status: 'awaiting_authorization', isError: false, endedAt: null };
+    // 审核模型判断期间尚未交给人工，仍呈现为执行中，不呈现为等待授权。
+    return authorization.review?.state === 'reviewing'
+      ? { status: 'running', isError: false, endedAt: null }
+      : { status: 'awaiting_authorization', isError: false, endedAt: null };
   }
   if (authorization && authorization.status !== 'approved') {
     return { status: 'failed', isError: true, endedAt: authorization.decidedAt };
@@ -55,6 +58,7 @@ export function toolExecutionView(projection: ToolExecutionProjection): Assistan
           requestId: projection.authorization.requestId,
           status: projection.authorization.status,
           approval: projection.authorization.approval,
+          ...(projection.authorization.review ? { review: projection.authorization.review } : {}),
         }
       : null,
     ...(projection.result ? { result: projection.result } : {}),

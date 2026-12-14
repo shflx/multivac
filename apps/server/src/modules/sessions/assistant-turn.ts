@@ -8,6 +8,7 @@ import type {
   AssistantPublicEvent,
   AssistantToolResult,
   ToolAuthorizationApproval,
+  ToolAuthorizationReview,
   ToolAuthorizationStatus,
 } from '@multivac/contracts';
 import type { TaskAttachmentRepository } from '../tasks/task-attachment.js';
@@ -116,6 +117,8 @@ export interface ToolExecutionProjection {
     decidedAt: string | null;
     /** 批准的范围与来源；未批准时为 null。 */
     approval: ToolAuthorizationApproval | null;
+    /** 独立审核的事实；未经审核时缺失。 */
+    review?: ToolAuthorizationReview;
   } | null;
   /** 内部工具成功时公开的结果（摘要与对象）；其余调用为 null。 */
   result: AssistantToolResult | null;
