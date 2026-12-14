@@ -6,6 +6,7 @@ import { join, resolve, sep } from 'node:path';
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
+const BOARD_FONT = /^\/assets\/whiteboard\/fonts\/(?:Assistant|Cascadia|ComicShanns|Excalifont|Liberation|Lilita|Nunito|Virgil|Xiaolai)\/[A-Za-z0-9_-]+\.woff2$/u;
 const ASSET_PATH = /^\/assets\/(?!.*\.\.)[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|css|svg|png|woff2)$/u;
 
 /** 固定构建目录的公开入口；不把任意 URL 当成文件路径或 SPA 路由。 */
@@ -16,7 +17,7 @@ export function createWebAssetsHandler(root: string) {
     const target = request.url;
     if (!target || !['GET', 'HEAD'].includes(request.method ?? '')) return false;
     const path = target === '/' ? '/index.html' : target;
-    if (!['/index.html', '/multivac.svg', '/favicon.ico'].includes(path) && !ASSET_PATH.test(path)) return false;
+    if (!['/index.html', '/multivac.svg', '/favicon.ico'].includes(path) && !ASSET_PATH.test(path) && !BOARD_FONT.test(path)) return false;
     const filename = join(directory, path.slice(1));
     if (!filename.startsWith(`${directory}${sep}`)) return false;
     let handle: Awaited<ReturnType<typeof open>> | undefined;
