@@ -29,7 +29,7 @@ function subagentTone(items: readonly SubagentListItem[]): string {
  * 任务详情分两层：peek 为列表旁的侧栏速览，只回答“现在怎样、要我做什么”；
  * page 为原地展开的完整详情，左栏为目标、成果与进展，右栏为属性、关系、附件与执行环境。
  */
-export function TaskInspectorContent({ task, detail, requests, project, agent, layout, parent, back, navigation, actions, hint, management, relations, relationOverview, error, retry, earlier, loadingEarlier, onExpand, onClose, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onAttachmentsBlocked }: {
+export function TaskInspectorContent({ task, detail, requests, project, agent, layout, parent, back, navigation, actions, hint, management, relations, relationOverview, error, retry, earlier, loadingEarlier, onExpand, onClose, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onToolAutoReview, onAttachmentsBlocked }: {
   task: Task; detail: TaskDetail | null; requests: readonly HumanRequest[]; project: string;
   /** 执行智能体的显示名。 */
   agent: string;
@@ -48,6 +48,8 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   humanOnlyBusy: boolean;
   onAttachmentsBlocked: (taskId: string, blocked: boolean) => void;
   onHumanOnly: (value: boolean) => void;
+  /** 修改任务的工具自动审核开关；保存中复用 humanOnlyBusy 防止重复提交。 */
+  onToolAutoReview: (enabled: boolean) => void;
   onPriority: (priority: Task['priority']) => void; onOpenSession: (id: string) => void;
 }) {
   const page = layout === 'page';
@@ -155,6 +157,14 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
 
   const handler = <TaskFilter label="处理方" name="任务处理方" icon={task.humanOnly ? UserRound : Bot} appearance="field" floating disabled={humanOnlyBusy || !['idle', 'paused', 'failed'].includes(task.status) || !detail || !!detail.runs?.length || pending.length > 0} value={task.humanOnly ? 'human' : 'agent'} onChange={(id) => onHumanOnly(id === 'human')} options={[{ id: 'agent', label: agent, icon: Bot }, { id: 'human', label: '我来处理', icon: UserRound }]} />;
   const priority = <TaskFilter label="优先级" name="任务优先级" icon={CircleAlert} appearance="field" floating disabled={['done', 'cancelled'].includes(task.status)} value={task.priority} onChange={(id) => onPriority(id as Task['priority'])} options={[{ id: 'high', label: '高' }, { id: 'medium', label: '中' }, { id: 'low', label: '低' }]} />;
+  // 工具自动审核：人工任务不执行工具，不显示；由父任务统一执行时以父任务设置为准，这里只读。
+  const reviewEnabled = task.toolAutoReviewEnabled === true;
+  const reviewLocked = !!task.executionTaskId || ['done', 'cancelled'].includes(task.status);
+  const toolReview = !task.humanOnly && <span className="task-prop-switch">
+    <button type="button" role="switch" className="preference-switch" aria-label="工具自动审核" aria-checked={reviewEnabled}
+      disabled={humanOnlyBusy || reviewLocked} onClick={() => onToolAutoReview(!reviewEnabled)}><span /></button>
+    <small>{task.executionTaskId ? '由父任务会话控制' : reviewEnabled ? '审核模型可批准单次' : '授权申请由你审核'}</small>
+  </span>;
   const acceptance = task.humanOnly ? '由你确认完成' : task.acceptanceMode === 'top-level' ? '随顶层任务验收' : task.acceptance ? '需要人工验收' : task.acceptanceCriteria || '待明确自检要求';
 
   // 工作会话提交的完成说明是交付记录，验收本身在 Inbox 中进行。
@@ -251,6 +261,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
               <TaskProperty label="优先级"><span className="task-prop-priority" data-priority={task.priority}>{priority}</span></TaskProperty>
               <TaskProperty label="范围">{task.scope || (task.humanOnly ? '未指定' : '本任务独立目录')}</TaskProperty>
               <TaskProperty label="验收">{acceptance}</TaskProperty>
+              {toolReview && <TaskProperty label="自动审核">{toolReview}</TaskProperty>}
             </dl>
           </section>
           <TaskAttachments taskId={task.taskId} layout="inline" onBlocked={attachmentStatus} editable={editableAttachments} />

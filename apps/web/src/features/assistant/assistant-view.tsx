@@ -77,7 +77,7 @@ import { ToolReceipts } from './tool-receipt.js';
 import { AuthorizationCard } from './authorization-card.js';
 import type { MultivacFocus } from './multivac-focus.js';
 import { useCurrentView } from './current-view.js';
-import { rememberedApproval } from './tool-authorizations.js';
+import { humanVisibleAuthorization, underReview } from './tool-authorizations.js';
 import { ProposalCard } from '../proposals/proposal-card.js';
 import { SessionTaskRequests } from '../tasks/task-request-card.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
@@ -937,10 +937,10 @@ function AssistantSessionView({
 
   // 授权卡就地出现在所属那一轮的运行轨迹之后；所属轨迹不在当前窗口时，
   // 待授权的卡仍排在会话末尾，保证需要你处理的请求总能看到。
-  // 按已记住的授权自动放行的记录没有卡片，放行依据只在工具行上注明。
+  // 按已记住的授权放行、审核模型批准或仍在审核中的记录没有卡片，依据只在工具行上注明。
   const authorizationsByCommand = new Map<string, typeof session.authorizations[number][]>();
   for (const request of session.authorizations) {
-    if (!request.commandId || rememberedApproval(request)) continue;
+    if (!request.commandId || !humanVisibleAuthorization(request)) continue;
     authorizationsByCommand.set(request.commandId, [...(authorizationsByCommand.get(request.commandId) ?? []), request]);
   }
   const placedAuthorizationCommands = new Set<string>();
@@ -1196,7 +1196,7 @@ function AssistantSessionView({
                   {openedSubagentItem && <SubagentSessionView item={openedSubagentItem} onClose={() => setOpenedSubagent(null)} />}
                   {taskReplies?.tail.map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} time={taskReplyTimes.get(request.requestId) ?? ''} />)}
                   {session.authorizations
-                    .filter((request) => request.status === 'pending' &&
+                    .filter((request) => request.status === 'pending' && !underReview(request) &&
                       !(request.commandId && placedAuthorizationCommands.has(request.commandId)))
                     .map(authorizationCard)}
                   {proposals

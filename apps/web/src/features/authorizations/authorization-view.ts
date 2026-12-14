@@ -5,6 +5,8 @@ import {
   AUTHORIZATION_TOOL_ACTIONS,
   approvalLabel,
   grantDirectoryLabel,
+  reviewSummary,
+  underReview,
 } from '../assistant/tool-authorizations.js';
 import { truncateMiddle } from '../workspace/working-directory.js';
 
@@ -67,11 +69,17 @@ export function requestSubject(request: ToolAuthorizationRequest): RowSubject {
   return { text: `${action} ${truncateMiddle(request.targetPath, AUTHORIZATION_PATH_MAX_LENGTH)}`, full, title: full };
 }
 
-/** 授权请求的结果：待授权、批准依据（范围与来源）或未获批准的原因。 */
+/** 授权请求的结果：审核中、待授权、批准依据（范围与来源）或未获批准的原因。 */
 export function requestOutcomeText(request: ToolAuthorizationRequest): string {
+  if (underReview(request)) return '审核中';
   if (request.status === 'pending') return '待授权';
   if (request.status === 'approved') {
     return approvalLabel(request.approval ?? { scope: 'once', source: 'user', grantId: null });
   }
   return AUTHORIZATION_OUTCOMES[request.status].short;
+}
+
+/** 经独立审核的请求附一行审核依据（模型、结论、用时与理由）；未经审核时为 null。 */
+export function requestReviewText(request: ToolAuthorizationRequest): string | null {
+  return request.review ? reviewSummary(request.review) : null;
 }

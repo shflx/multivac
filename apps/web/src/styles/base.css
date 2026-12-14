@@ -1872,6 +1872,44 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   line-height: 1.6;
 }
 
+/* 转人工时附带的只读审核意见：授权卡与 Inbox 详情共用，降权呈现，不抢决定按钮的视线。 */
+.review-opinion {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-left: 2px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+.review-opinion-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 600;
+}
+
+.review-opinion-head svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.review-opinion p {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+
+.review-opinion small {
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
 .authorization-actions {
   display: flex;
   flex-wrap: wrap;
@@ -5536,6 +5574,77 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   margin-top: 2px;
 }
 
+/* 菜单里的开关项：右侧复用偏好开关的外观，状态由 aria-checked 驱动。 */
+.session-menu-list button.session-menu-toggle {
+  align-items: flex-start;
+}
+
+.session-menu-list button.session-menu-toggle > svg {
+  margin-top: 2px;
+}
+
+.session-menu-list button.session-menu-toggle .session-menu-label {
+  flex: 1;
+}
+
+.session-menu-list button.session-menu-toggle[aria-disabled='true'] {
+  cursor: default;
+}
+
+.session-menu-toggle .preference-switch {
+  width: 28px;
+  height: 16px;
+  margin-top: 1px;
+  margin-left: 8px;
+}
+
+.session-menu-toggle .preference-switch > span {
+  width: 10px;
+  height: 10px;
+}
+
+.session-menu-toggle[aria-checked='true'] .preference-switch {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.session-menu-toggle[aria-checked='true'] .preference-switch > span {
+  transform: translateX(12px);
+}
+
+/* 会话标题下的工具自动审核标识：与工作目录同样降权；需要配置时用提醒色并写明原因。 */
+.tool-review-status {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.tool-review-status svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tool-review-status.attention {
+  color: var(--warn);
+}
+
+button.tool-review-status {
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+button.tool-review-status:hover {
+  text-decoration: underline;
+}
+
 /* 放大入口常驻但降权，标题才是面板的主视觉。 */
 .conversation-tools .icon-button {
   opacity: 0.45;
@@ -8235,6 +8344,9 @@ html { overscroll-behavior-x: none; }
 /* 名称与值的首行基线对齐：多行文字时名称对齐第一行，下拉时对齐按钮内文字。 */
 .task-page-side .task-prop { align-items: baseline; }
 .task-page-side .task-prop > dd { line-height: 1.6; }
+/* 属性栏里的开关：开关与一句状态说明同行，说明降权。 */
+.task-prop-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; }
+.task-prop-switch small { color: var(--muted); font-size: var(--t-xs); }
 /* 右栏属性的下拉与侧栏属性网格一致：无边框轻量下拉，悬停显底色，仅高优先级带提醒色。 */
 .task-page-side .task-prop .task-panel-filter { display: inline-flex; max-width: calc(100% + 6px); margin-left: -6px; }
 .task-page-side .task-prop .task-filter-trigger { width: auto; max-width: 100%; height: 24px; padding: 0 6px; gap: 5px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font-size: var(--t-sm); font-weight: 500; }

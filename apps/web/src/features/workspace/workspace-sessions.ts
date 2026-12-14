@@ -1,4 +1,4 @@
-import type { MoveSessionToProject, SessionMoveResult, SessionRestoreResult, WorkspaceSession } from '@multivac/contracts';
+import type { MoveSessionToProject, SessionMoveResult, SessionRestoreResult, SessionToolReview, WorkspaceSession } from '@multivac/contracts';
 
 /**
  * 工作会话列表（含已归档）在应用内的唯一一份，与界面无关，便于单独测试。
@@ -16,13 +16,24 @@ export interface WorkspaceSessionsApi {
   archive(sessionId: string): Promise<WorkspaceSession>;
   restore(sessionId: string): Promise<SessionRestoreResult>;
   moveToProject(sessionId: string, input: MoveSessionToProject): Promise<SessionMoveResult>;
+  setToolReview(sessionId: string, setting: SessionToolReview): Promise<WorkspaceSession>;
 }
 
-/** 以服务端返回的会话替换列表中的同一会话（位置不变），新会话追加在末尾。 */
+/**
+ * 以服务端返回的会话替换列表中的同一会话（位置不变），新会话追加在末尾。
+ * 工具自动审核设置自带版本：较慢到达的旧快照不覆盖已读到的较新设置。
+ */
 export function upsertSession(sessions: readonly WorkspaceSession[], session: WorkspaceSession): WorkspaceSession[] {
   return sessions.some((item) => item.sessionId === session.sessionId)
-    ? sessions.map((item) => item.sessionId === session.sessionId ? session : item)
+    ? sessions.map((item) => item.sessionId === session.sessionId ? withNewerToolReview(session, item) : item)
     : [...sessions, session];
+}
+
+function withNewerToolReview(incoming: WorkspaceSession, current: WorkspaceSession): WorkspaceSession {
+  const kept = current.toolAutoReview;
+  return kept && incoming.toolAutoReview && incoming.toolAutoReview.revision < kept.revision
+    ? { ...incoming, toolAutoReview: kept }
+    : incoming;
 }
 
 export class WorkspaceSessions {
@@ -82,6 +93,16 @@ export class WorkspaceSessions {
 
   archive = async (sessionId: string): Promise<WorkspaceSession> =>
     this.written(await this.api.archive(sessionId));
+
+  /** 修改工具自动审核开关；冲突等失败时整体重读一次，按服务端最新设置呈现后再抛出。 */
+  setToolReview = async (sessionId: string, setting: SessionToolReview): Promise<WorkspaceSession> => {
+    try {
+      return this.written(await this.api.setToolReview(sessionId, setting));
+    } catch (error) {
+      await this.refresh().catch(() => undefined);
+      throw error;
+    }
+  };
 
   /** 恢复已归档的会话：回到原工作区；重复恢复返回同一结果。临时目录已移到废纸篓时结果中写明。 */
   restore = async (sessionId: string): Promise<SessionRestoreResult> => {

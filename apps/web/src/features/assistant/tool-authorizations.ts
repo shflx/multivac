@@ -4,6 +4,7 @@ import {
   type ToolAuthorizationAccess,
   type ToolAuthorizationApproval,
   type ToolAuthorizationRequest,
+  type ToolAuthorizationReview,
   type ToolAuthorizationScope,
   type ToolAuthorizationStatus,
   type ToolAuthorizationToolName,
@@ -16,6 +17,7 @@ import { AssistantApiError } from '../../data/assistant-api.js';
  * 状态以服务端请求记录为准：进入会话时经查询接口读取全部请求（含历史），之后由
  * assistant.authorization.requested / resolved 事件增量更新。请求只有“待授权”一个非终态，
  * 离开后不会再变化，所以合并时终态总是优先于待授权，查询结果与事件先后到达都不会回退。
+ * 同为待授权时，已转人工（有审核意见或未经审核）优先于审核中，慢查询不会把已出现的卡片收回。
  */
 export type ToolAuthorizationRecords = readonly ToolAuthorizationRequest[];
 
@@ -32,6 +34,7 @@ export function upsertAuthorization(
   if (index < 0) return [...records, request].sort(byCreation);
   const current = records[index]!;
   if (current.status !== 'pending' && request.status === 'pending') return [...records];
+  if (current.status === 'pending' && !underReview(current) && underReview(request)) return [...records];
   return records.map((record, position) => position === index ? request : record);
 }
 
@@ -56,16 +59,24 @@ export function applyAuthorizationEvent(
   return upsertAuthorization(records, event.data.request);
 }
 
+/** 审核模型正在判断的请求：仍是持久的待授权，但尚未交给人工，不出卡片、不计入待处理。 */
+export function underReview(request: Pick<ToolAuthorizationRequest, 'status' | 'review'>): boolean {
+  return request.status === 'pending' && request.review?.state === 'reviewing';
+}
+
+/** 需要你处理的待授权请求：审核中的不算，转人工后才出现。 */
 export function pendingAuthorizations(records: ToolAuthorizationRecords): ToolAuthorizationRequest[] {
-  return records.filter((record) => record.status === 'pending');
+  return records.filter((record) => record.status === 'pending' && !underReview(record));
 }
 
 /**
- * 按已记住的授权自动放行的记录：用户没有在卡上作决定，不显示授权卡，
- * 只在运行轨迹的工具行上注明放行依据。
+ * 是否有人工阶段（与服务端 Inbox 的判定一致）：按已记住的授权放行、审核模型批准与审核中的请求
+ * 没有出现在你面前，不显示授权卡，只在运行轨迹的工具行与授权记录里注明依据；
+ * 审核中被生命周期终结的请求只有确有用户决定时才保留卡片。
  */
-export function rememberedApproval(request: Pick<ToolAuthorizationRequest, 'approval'>): boolean {
-  return request.approval?.source === 'grant';
+export function humanVisibleAuthorization(request: Pick<ToolAuthorizationRequest, 'status' | 'approval' | 'review'>): boolean {
+  if (request.review?.state === 'interrupted') return request.status === 'denied' || request.approval?.source === 'user';
+  return !underReview(request) && request.approval?.source !== 'grant' && request.approval?.source !== 'reviewer';
 }
 
 /** 工具动作与工具行的写法一致：读取 / 修改 / 写入 / 执行。 */
@@ -104,10 +115,46 @@ export function rememberedScopeText(toolName: ToolAuthorizationToolName, directo
   return toolName === 'bash' ? grantDirectoryLabel(directory) : grantScopeText(toolAuthorizationAccess(toolName), directory);
 }
 
-/** 工具行上的批准依据：区分用户在卡上批准的范围与按已记住的授权放行。 */
+/** 工具行上的批准依据：区分用户在卡上批准的范围、按已记住的授权放行与审核模型的单次批准。 */
 export function approvalLabel(approval: ToolAuthorizationApproval): string {
+  if (approval.source === 'reviewer') return REVIEWER_APPROVAL_LABEL;
   const scope = AUTHORIZATION_SCOPE_LABELS[approval.scope];
   return approval.source === 'grant' ? `按已记住的授权放行（${scope}）` : `已批准（${scope}）`;
+}
+
+/** 审核模型批准的最终来源：只放行这一次，不记住。 */
+export const REVIEWER_APPROVAL_LABEL = '审核模型批准 · 仅本次';
+
+/** 审核结论的写法：授权记录、工具行与审核意见块共用。 */
+export const REVIEW_STATE_LABELS: Record<ToolAuthorizationReview['state'], string> = {
+  reviewing: '审核中',
+  allowed: '自动批准',
+  asked: '转交人工',
+  error: '审核异常，转交人工',
+  interrupted: '审核未完成',
+};
+
+/** 审核耗时：不足 1 秒写毫秒，其余保留一位小数的秒；无法测量时为空。 */
+export function reviewElapsedText(elapsedMs: number | null): string {
+  if (elapsedMs === null) return '';
+  return elapsedMs < 1000 ? `${elapsedMs} 毫秒` : `${(elapsedMs / 1000).toFixed(1)} 秒`;
+}
+
+/** 审核模型的写法：解析成功时为“提供方 / 模型”，否则只有配置 ID（不伪造实际模型）。 */
+export function reviewModelText(review: ToolAuthorizationReview): string {
+  if (review.state === 'reviewing') return review.profileId;
+  return 'provider' in review.model ? `${review.model.provider} / ${review.model.modelId}` : review.model.profileId;
+}
+
+/** 一行审核摘要：“模型 · 结论 · 耗时 · 理由”，缺失的部分省略。 */
+export function reviewSummary(review: ToolAuthorizationReview): string {
+  const parts = [`审核模型 ${reviewModelText(review)}`, REVIEW_STATE_LABELS[review.state]];
+  if (review.state !== 'reviewing') {
+    const elapsed = reviewElapsedText(review.elapsedMs);
+    if (elapsed) parts.push(`用时 ${elapsed}`);
+    parts.push(review.reason);
+  }
+  return parts.join(' · ');
 }
 
 /**
@@ -122,6 +169,7 @@ export const GRANT_REVOKE_PLACES: Record<Exclude<ToolAuthorizationScope, 'once'>
 /** 已批准卡片的结果说明：写明批准范围；记住的决定说明之后哪些操作不再确认、在哪里撤销。 */
 export function approvedDetail(request: ToolAuthorizationRequest): string {
   const approval = request.approval ?? { scope: 'once' as const, source: 'user' as const, grantId: null };
+  if (approval.source === 'reviewer') return '审核模型已批准（仅这一次）：不记住，也不授予后续访问';
   if (approval.scope === 'once' || !request.remember) return '已批准（仅这一次）';
   const scope = rememberedScopeText(request.toolName, request.remember.directory);
   return approval.scope === 'session'

@@ -12,7 +12,7 @@ export interface SessionSummaryModelView {
   warning: string | null;
 }
 
-function isProfileUsable(profile: ModelProfile, snapshot: ModelSettingsSnapshot): boolean {
+export function isProfileUsable(profile: ModelProfile, snapshot: ModelSettingsSnapshot): boolean {
   const availability = snapshot.availability.find((item) => item.profileId === profile.profileId);
   return availability?.authenticated === true && availability.available === true && profile.capabilities !== null;
 }

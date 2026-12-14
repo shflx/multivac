@@ -11,6 +11,7 @@ import { McpRequestEvidence } from './mcp-request-evidence.js';
 import { ExpandableContent } from '../../components/expandable-content.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { useTaskRequests } from './task-requests-provider.js';
+import { ReviewOpinion } from '../authorizations/review-opinion.js';
 
 export const INBOX_LABELS: Record<InboxItem['kind'], string> = { clarification: '澄清', authorization: '工具授权', external: '外发授权', review: '成果验收', recovery: '恢复确认', notification: '提醒通知', mcp: 'MCP 调用授权' };
 
@@ -179,6 +180,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
               ['工作目录', <code>{authorization.workingDirectory.path}</code>],
               ['有效期', authorizationDeadline(authorization)],
             ]} />
+            <ReviewOpinion review={authorization.review} />
             {authorization.bash && <div className="inbox-block">
               <div className="inbox-section-label">命令全文（不在沙箱中运行）</div>
               <pre className="inbox-output-preview">{authorization.bash.command}</pre>

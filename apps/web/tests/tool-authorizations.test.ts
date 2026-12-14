@@ -8,10 +8,12 @@ import {
   approvedDetail,
   authorizationDecisionError,
   grantDirectoryLabel,
+  humanVisibleAuthorization,
   mergeAuthorizations,
   pendingAuthorizations,
-  rememberedApproval,
   rememberedScopeText,
+  reviewSummary,
+  underReview,
   upsertAuthorization,
 } from '../src/features/assistant/tool-authorizations.js';
 
@@ -100,7 +102,38 @@ test('批准范围的文案：卡片写明记住的范围，工具行区分用�
   assert.equal(approvalLabel({ scope: 'session', source: 'grant', grantId: 'grant-1' }), '按已记住的授权放行（本会话内）');
 
   // 按已记住的授权放行的记录不出卡片；用户批准与待授权的照常出卡片。
-  assert.equal(rememberedApproval(approved('session', 'grant')), true);
-  assert.equal(rememberedApproval(approved('session')), false);
-  assert.equal(rememberedApproval(request('pending')), false);
+  assert.equal(humanVisibleAuthorization(approved('session', 'grant')), false);
+  assert.equal(humanVisibleAuthorization(approved('session')), true);
+  assert.equal(humanVisibleAuthorization(request('pending')), true);
+});
+
+const MODEL = { profileId: 'reviewer', provider: 'openai', modelId: 'gpt-5-mini' };
+
+test('工具自动审核：审核中不出卡片也不计入待处理；自动批准只在工具行注明来源；转人工后照常出卡片', () => {
+  const reviewing = request('pending', { review: { state: 'reviewing', profileId: 'reviewer' } });
+  assert.equal(underReview(reviewing), true);
+  assert.equal(humanVisibleAuthorization(reviewing), false);
+  assert.deepEqual(pendingAuthorizations([reviewing]), []);
+
+  const allowed = request('approved', {
+    approval: { scope: 'once', source: 'reviewer', grantId: null },
+    review: { state: 'allowed', model: MODEL, reason: '只读取工作目录内的报告', elapsedMs: 1240 },
+  });
+  assert.equal(humanVisibleAuthorization(allowed), false);
+  assert.equal(approvalLabel(allowed.approval!), '审核模型批准 · 仅本次');
+  assert.equal(approvedDetail(allowed), '审核模型已批准（仅这一次）：不记住，也不授予后续访问');
+  assert.equal(reviewSummary(allowed.review!), '审核模型 openai / gpt-5-mini · 自动批准 · 用时 1.2 秒 · 只读取工作目录内的报告');
+
+  const asked = request('pending', { review: { state: 'asked', model: MODEL, reason: '会删除仓库外的文件', elapsedMs: 300 } });
+  assert.equal(humanVisibleAuthorization(asked), true);
+  assert.deepEqual(pendingAuthorizations([asked]).map((item) => item.requestId), ['request-1']);
+  // 已转人工的卡片不会被迟到的审核中快照退回审核中。
+  assert.deepEqual(upsertAuthorization([asked], reviewing), [asked]);
+  assert.equal(reviewSummary(asked.review!), '审核模型 openai / gpt-5-mini · 转交人工 · 用时 300 毫秒 · 会删除仓库外的文件');
+
+  // 审核中被生命周期终结：只有确有用户决定时才保留卡片；无法测量的耗时省略。
+  const interrupted = { state: 'interrupted' as const, model: { profileId: 'reviewer' }, reason: '服务重启，审核未完成', elapsedMs: null };
+  assert.equal(humanVisibleAuthorization(request('expired', { review: interrupted })), false);
+  assert.equal(humanVisibleAuthorization(request('denied', { review: interrupted })), true);
+  assert.equal(reviewSummary(interrupted), '审核模型 reviewer · 审核未完成 · 服务重启，审核未完成');
 });

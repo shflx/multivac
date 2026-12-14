@@ -36,6 +36,7 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
   const [scope, setScope] = useState('');
   const [projectId, setProjectId] = useState(() => parentTask ? parentTask.projectId ?? '' : projects.some((project) => project.id === initialProjectId) ? initialProjectId : '');
   const [humanOnly, setHumanOnly] = useState(false);
+  const [toolAutoReview, setToolAutoReview] = useState(true);
   const [topLevelAcceptance, setTopLevelAcceptance] = useState(true);
   const [separateAcceptance, setSeparateAcceptance] = useState(false);
   const acceptance = parentTaskId ? (separateAcceptance ? true : undefined) : topLevelAcceptance;
@@ -90,6 +91,8 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
         projectId: projectId || null, parentTaskId, dependencyIds: [...dependencyIds].sort(),
         ...(!humanOnly && !parentTaskId && selectedAgentId !== null ? { agentId: selectedAgentId } : {}),
         ...(!humanOnly && acceptance !== undefined ? { acceptance, acceptanceCriteria: acceptance ? '' : '非空文本' } : {}),
+        // 显式写入开关，不依赖服务端默认值；人工任务不执行工具，固定关闭。
+        toolAutoReviewEnabled: !humanOnly && toolAutoReview,
       };
       const key = JSON.stringify(input);
       if (creation.current?.key !== key) creation.current = { key, commandId: newCommandId() };
@@ -145,6 +148,7 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
           : <label className="task-create-acceptance"><input type="checkbox" disabled={busy} checked={topLevelAcceptance} onChange={(event) => setTopLevelAcceptance(event.target.checked)} /><span>完成后需要我验收</span></label>)}
         {acceptanceMode === 'top-level' && <p className="task-create-hint">随顶层任务验收</p>}
         {!humanOnly && acceptance === false && <p className="task-create-hint">无需人工验收时，会检查成果内容非空。</p>}
+        {!humanOnly && <><label className="task-create-acceptance"><input type="checkbox" disabled={busy} checked={toolAutoReview} onChange={(event) => setToolAutoReview(event.target.checked)} /><span>工具自动审核</span></label><p className="task-create-hint">{parentTaskId ? '由父任务会话统一执行时，以父任务的设置为准。' : '读写与命令的授权申请先由工具审核模型判断，只自动批准单次，其余转交你。'}</p></>}
         {error && <p className="task-create-error" role="alert">{error}</p>}
       </div>
       <footer><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={busy || !canSubmit}>{busy ? <LoaderCircle className="spin" /> : <Plus />}创建任务</button></footer>

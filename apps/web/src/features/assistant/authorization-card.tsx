@@ -25,6 +25,7 @@ import {
   rememberedScopeText,
 } from './tool-authorizations.js';
 import { WORKING_DIRECTORY_KINDS } from '../workspace/working-directory.js';
+import { ReviewOpinion } from '../authorizations/review-opinion.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 
 interface AuthorizationCardProps {
@@ -163,6 +164,7 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
             : '目标所在的目录范围过大（或涉及 Multivac 自身的目录），不能记住，只能单次批准。'}
         </p>
       ))}
+      <ReviewOpinion review={request.review} />
       {(request.status === 'expired' || request.status === 'invalidated') && <p>原调用未执行。请返回来源会话核对当前上下文，再明确要求重新发起；旧请求不能再次批准。</p>}
       {decision?.error && (
         <p className="authorization-error" role="alert">

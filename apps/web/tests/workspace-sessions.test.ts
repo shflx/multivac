@@ -45,6 +45,7 @@ function fakeApi(lists: Array<Promise<readonly WorkspaceSession[]>>) {
       sourceRemoved: true,
       tempRetentionDays: 30,
     }),
+    setToolReview: async (sessionId, setting) => session(sessionId, { toolAutoReview: { enabled: setting.enabled, revision: setting.revision + 1 } }),
   };
   return { api, listCalls: () => listCalls };
 }
@@ -153,4 +154,27 @@ test('整体重读（事件流重连后）：从未读取时不读；首次读�
   third.resolve([session('a')]);
   await older;
   assert.deepEqual(store.snapshot()?.map((item) => item.sessionId), ['a', 'b', 'c']);
+});
+
+test('工具自动审核：保存后写回新设置，较慢到达的旧快照不覆盖较新的设置版本，冲突时重读', async () => {
+  const { api, listCalls } = fakeApi([
+    Promise.resolve([session('a', { toolAutoReview: { enabled: false, revision: 0 } })]),
+    Promise.resolve([session('a', { title: '别处改名', toolAutoReview: { enabled: false, revision: 4 } })]),
+  ]);
+  const store = new WorkspaceSessions(api);
+  await store.ensureLoaded();
+
+  const saved = await store.setToolReview('a', { revision: 0, enabled: true });
+  assert.deepEqual(saved.toolAutoReview, { enabled: true, revision: 1 });
+  assert.deepEqual(store.snapshot()?.[0]?.toolAutoReview, { enabled: true, revision: 1 });
+
+  // 保存前发出的改名事件晚到：采用新标题，审核设置保留较新的版本。
+  store.upsert(session('a', { title: '新名称', toolAutoReview: { enabled: false, revision: 0 } }));
+  assert.equal(store.snapshot()?.[0]?.title, '新名称');
+  assert.deepEqual(store.snapshot()?.[0]?.toolAutoReview, { enabled: true, revision: 1 });
+
+  api.setToolReview = async () => { throw new Error('会话审核设置已更新，请重新读取。'); };
+  await assert.rejects(store.setToolReview('a', { revision: 1, enabled: false }), /重新读取/);
+  assert.equal(listCalls(), 2);
+  assert.deepEqual(store.snapshot()?.[0]?.toolAutoReview, { enabled: false, revision: 4 });
 });

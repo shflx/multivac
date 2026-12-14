@@ -7,6 +7,7 @@ import {
   moveSessionToProject,
   renameWorkspaceSession,
   restoreWorkspaceSession,
+  setSessionToolReview,
 } from '../../data/workspace-api.js';
 import { WorkspaceSessions } from './workspace-sessions.js';
 import { Workspaces } from './workspaces.js';
@@ -23,6 +24,7 @@ export function WorkspaceSessionsProvider({ children }: { children: ReactNode })
       archive: archiveWorkspaceSession,
       restore: restoreWorkspaceSession,
       moveToProject: moveSessionToProject,
+      setToolReview: setSessionToolReview,
     }),
     workspaces: new Workspaces(listWorkspaces),
   }));
@@ -38,7 +40,7 @@ export function useWorkspaceStores(): { sessions: WorkspaceSessions; workspaces:
 
 
 export interface WorkspaceSessionsHandle
-  extends Pick<WorkspaceSessions, 'ensureLoaded' | 'upsert' | 'rename' | 'archive' | 'restore' | 'moveToProject'> {
+  extends Pick<WorkspaceSessions, 'ensureLoaded' | 'upsert' | 'rename' | 'archive' | 'restore' | 'moveToProject' | 'setToolReview'> {
   /** 全部工作区的工作会话（含已归档），按创建时间升序；尚未读取成功时为 null。 */
   sessions: readonly WorkspaceSession[] | null;
 }
@@ -47,8 +49,8 @@ export interface WorkspaceSessionsHandle
 export function useWorkspaceSessions(): WorkspaceSessionsHandle {
   const store = useWorkspaceStores().sessions;
   const sessions = useSyncExternalStore(store.subscribe, store.snapshot);
-  const { ensureLoaded, upsert, rename, archive, restore, moveToProject } = store;
-  return { sessions, ensureLoaded, upsert, rename, archive, restore, moveToProject };
+  const { ensureLoaded, upsert, rename, archive, restore, moveToProject, setToolReview } = store;
+  return { sessions, ensureLoaded, upsert, rename, archive, restore, moveToProject, setToolReview };
 }
 
 export interface WorkspacesHandle extends Pick<Workspaces, 'ensureLoaded' | 'upsert'> {

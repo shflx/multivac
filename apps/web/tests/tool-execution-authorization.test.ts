@@ -151,3 +151,20 @@ test('授权事件之后返回的旧快照不把待授权记录改回执行中�
   assert.equal(current[0]!.status, 'failed');
   assert.equal(current[0]!.eventCursor, undefined);
 });
+
+test('工具自动审核：审核中显示为“审核中”且不算等待授权；转人工后转为待授权并带上审核结论', () => {
+  const model = { profileId: 'reviewer', provider: 'openai', modelId: 'gpt-5-mini' };
+  const reviewing = applyToolExecutionEvent(started(), event('assistant.authorization.resolved', {
+    request: request('pending', { review: { state: 'reviewing', profileId: 'reviewer' } }),
+  }));
+  assert.equal(reviewing[0]!.status, 'running');
+  assert.equal(toolExecutionStateLabel(reviewing[0]!), '审核中');
+  assert.equal(awaitingAuthorization(reviewing), false);
+
+  const asked = applyToolExecutionEvent(reviewing, event('assistant.authorization.requested', {
+    request: request('pending', { review: { state: 'asked', model, reason: '会写入仓库外的文件', elapsedMs: 420 } }),
+  }));
+  assert.equal(asked[0]!.status, 'awaiting_authorization');
+  assert.equal(asked[0]!.authorization?.review?.state, 'asked');
+  assert.equal(toolExecutionStateLabel(asked[0]!), '待授权');
+});

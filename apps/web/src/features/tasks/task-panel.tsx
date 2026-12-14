@@ -328,6 +328,13 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     catch (failure) { setNotice(failure instanceof Error ? failure.message : '标记保存失败，请重试。'); }
     finally { setBusy(null); }
   }
+  async function updateToolAutoReview(task: Task, toolAutoReviewEnabled: boolean) {
+    if (busy) return;
+    setBusy(task.taskId); setNotice('');
+    try { await store!.update(task, { toolAutoReviewEnabled }); }
+    catch (failure) { setNotice(failure instanceof Error ? failure.message : '工具自动审核设置保存失败，请重试。'); }
+    finally { setBusy(null); }
+  }
   async function confirmHumanCompletion(task: Task) {
     if (busy) return;
     setBusy(task.taskId); setNotice('');
@@ -490,7 +497,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
             relationOverview={<TaskRelationOverview task={chosen} onOpen={(id) => void navigateTask(id)} onExpand={() => setExpanded(true)} />}
             relations={<TaskRelations key={chosen.taskId} task={chosen} onOpen={(id) => void navigateTask(id)} onCreateChild={() => { setCreatingParent(chosen); setCreating(true); }} />}
             error={detailError} retry={() => setDetailAttempt((attempt) => attempt + 1)} earlier={() => void earlierProgress()} loadingEarlier={progressLoading === chosen.taskId}
-            onAttachmentsBlocked={attachmentStatus} humanOnlyBusy={busy === chosen.taskId} onHumanOnly={(humanOnly) => void updateHumanOnly(chosen, humanOnly)} onOpenSession={onOpenSession} onPriority={(priority) => void store.update(chosen, { priority }).catch((failure) => setNotice(failure.message))} />
+            onAttachmentsBlocked={attachmentStatus} humanOnlyBusy={busy === chosen.taskId} onHumanOnly={(humanOnly) => void updateHumanOnly(chosen, humanOnly)} onToolAutoReview={(enabled) => void updateToolAutoReview(chosen, enabled)} onOpenSession={onOpenSession} onPriority={(priority) => void store.update(chosen, { priority }).catch((failure) => setNotice(failure.message))} />
         </aside>}
       </section>
     </div>

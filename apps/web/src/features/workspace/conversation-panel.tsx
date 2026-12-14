@@ -16,6 +16,7 @@ import { fileLineRangeError } from './file-preview.js';
 import { readSessionFile } from '../../data/session-files-api.js';
 import { assistantQuoteWithinLimit } from '@multivac/contracts';
 import type { FileSelection } from './file-selection.js';
+import { ToolReviewMenuItem, ToolReviewStatus, editableToolReview, type ToolReviewModelState } from './tool-auto-review.js';
 
 interface ConversationPanelProps {
   sessionId: string;
@@ -68,7 +69,10 @@ interface ConversationPanelProps {
   onArchive?: () => void;
   /** 标题栏菜单的“重置会话…”：经确认卡重置；resetSession 是会话记录，据此判断入口是否可用。 */
   onReset?: () => void;
+  /** 会话记录：重置入口的可用性与工具自动审核开关都据此呈现。 */
   resetSession?: WorkspaceSession | null;
+  /** 工具审核模型是否已在偏好中配置；用于开启自动审核时提示去配置。 */
+  toolReviewModel?: ToolReviewModelState;
 }
 
 /**
@@ -87,9 +91,11 @@ function activates(event: SyntheticEvent): boolean {
 export function ConversationPanel({
   sessionId, workspaceId, projectId = null, onReadingFocus, title, workingDirectory, visible, current, claimFocus = true, focusRequest, draftCursorAtEnd, focused, slotLabel = '', collapseComposer,
   onActivate, onFocusMode, onReturnToParallel, onManageModels, onHandToMultivac, onDrillDown,
-  stackPath = [], originText = null, onBackToParent, onMoveToProject, onArchive, onReset, resetSession = null, taskId = null,
+  stackPath = [], originText = null, onBackToParent, onMoveToProject, onArchive, onReset, resetSession = null, taskId = null, toolReviewModel = null,
 }: ConversationPanelProps) {
   const taskView = Boolean(taskId);
+  // 任务会话的审核由所属任务控制，这里不呈现会话开关与标识。
+  const reviewSession = taskView ? null : resetSession;
   const [reading, updateReading] = useReadingScene(workspaceId, sessionId, workingDirectory?.path ?? '');
   const filesOpen = !reading.hidden;
   const readingView = reading.view;
@@ -197,6 +203,10 @@ export function ConversationPanel({
                 {workingDirectory && <SessionDirectory sessionId={sessionId} directory={workingDirectory} />}
                 {workingDirectory && originText && <span className="session-meta-sep" aria-hidden="true">·</span>}
                 {originText && <StackOriginPopover originText={originText} visible={visible} />}
+                {reviewSession?.toolAutoReview?.enabled && editableToolReview(reviewSession) && <>
+                  <span className="session-meta-sep" aria-hidden="true">·</span>
+                  <ToolReviewStatus session={reviewSession} modelConfigured={toolReviewModel} />
+                </>}
               </div>
             )}
           </div>
@@ -211,6 +221,8 @@ export function ConversationPanel({
               {...(onMoveToProject ? { onMoveToProject } : {})}
               {...(onArchive ? { onArchive } : {})}
               {...(onReset ? { onReset, resetSession } : {})}
+              toolReviewSession={reviewSession}
+              toolReviewModel={toolReviewModel}
             />
           )}
           {focused ? (
@@ -378,11 +390,11 @@ function StackOriginPopover({ originText, visible }: { originText: string; visib
 }
 
 /**
- * 会话标题栏菜单（按原型）：只放已实现的会话操作——归入项目、授权、归档。
+ * 会话标题栏菜单（按原型）：只放已实现的会话操作——归入项目、授权、工具自动审核开关、重置与归档。
  * 点击菜单项先收起菜单再执行（确认卡随之打开）；Esc 收起并把焦点还给按钮，点别处收起；
  * 上下方向键在菜单项之间移动。
  */
-function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchive, onReset, resetSession = null }: {
+function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchive, onReset, resetSession = null, toolReviewSession, toolReviewModel }: {
   sessionId: string;
   visible: boolean;
   title: string;
@@ -390,6 +402,8 @@ function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchiv
   onArchive?: () => void;
   onReset?: () => void;
   resetSession?: WorkspaceSession | null;
+  toolReviewSession: WorkspaceSession | null;
+  toolReviewModel: ToolReviewModelState;
 }) {
   const resetAvailability = useSessionResetAvailability(resetSession, '会话记录尚未读取。');
   const resetBlocked = resetAvailability.kind === 'unavailable' ? resetAvailability.reason : '';
@@ -403,7 +417,7 @@ function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchiv
 
   useEffect(() => {
     if (!open) return;
-    listRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    listRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
     const dismiss = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -425,7 +439,7 @@ function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchiv
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
-    const items = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const items = [...(listRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
     const index = items.indexOf(document.activeElement as HTMLElement);
     const step = event.key === 'ArrowDown' ? 1 : -1;
     items[(index + step + items.length) % items.length]?.focus();
@@ -459,6 +473,7 @@ function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchiv
             </button>
           )}
           <button type="button" role="menuitem" onClick={act(() => { triggerRef.current?.focus(); setAuthorizationsOpen(true); })}><ShieldCheck />授权</button>
+          {toolReviewSession && <ToolReviewMenuItem session={toolReviewSession} modelConfigured={toolReviewModel} />}
           {onReset && (
             // 不可用时仍可用方向键到达，原因直接写在菜单项下；不自动停止运行。
             <button

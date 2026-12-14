@@ -928,6 +928,7 @@ export function WorkspaceView({
               onArchive={() => void archiveFromPanel(id)}
               resetSession={sessionOf(id) ?? null}
               onReset={() => void resetSession(id)}
+              toolReviewModel={preferences ? Boolean(preferences.toolReviewModelProfileId) : null}
             />
           )}
           titleOf={titleOf}

@@ -10,7 +10,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { GLOBAL_ASSISTANT_SESSION_ID, TOOL_AUTHORIZATION_HISTORY_LIMIT, type ToolAuthorizationRequest } from '@multivac/contracts';
 import { listRecentAuthorizations } from '../../data/assistant-api.js';
-import { recordTime, requestOutcomeText, requestSubject } from './authorization-view.js';
+import { recordTime, requestOutcomeText, requestReviewText, requestSubject } from './authorization-view.js';
 import { GrantList } from './grant-list.js';
 
 const REQUEST_ICONS = {
@@ -102,12 +102,14 @@ function SessionHistory({ sessionId, visible }: { sessionId: string; visible: bo
       {requests.map((request) => {
         const Icon = REQUEST_ICONS[request.status];
         const subject = requestSubject(request);
+        const review = requestReviewText(request);
         return (
           <li key={request.requestId} className={request.status} data-request-id={request.requestId}>
             <Icon aria-hidden="true" />
             <span>
               <strong title={subject.title}>{subject.text}</strong>
               <small>{requestOutcomeText(request)} · {recordTime(request.createdAt)}</small>
+              {review && <small>{review}</small>}
             </span>
           </li>
         );

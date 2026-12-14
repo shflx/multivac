@@ -21,6 +21,7 @@ import {
   type SessionMoveResult,
   type SessionResetResult,
   type SessionRestoreResult,
+  type SessionToolReview,
   type UpdateProject,
   type UpdateProjectResponse,
   type Workspace,
@@ -106,6 +107,15 @@ export function renameWorkspaceSession(sessionId: string, title: string): Promis
     method: 'PATCH',
     headers: JSON_HEADERS,
     body: JSON.stringify({ title }),
+  }, WorkspaceSessionSchema);
+}
+
+/** 修改工作会话的工具自动审核开关；revision 为读到的设置版本，已被别处修改时返回冲突。 */
+export function setSessionToolReview(sessionId: string, setting: SessionToolReview): Promise<WorkspaceSession> {
+  return fetchJson(`${sessionPath(sessionId)}/tool-auto-review`, {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(setting),
   }, WorkspaceSessionSchema);
 }
 

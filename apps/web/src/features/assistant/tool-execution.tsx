@@ -18,7 +18,7 @@ import {
   type ToolExecution,
 } from './tool-executions.js';
 import type { VisibleAssistantMessage } from './streaming-messages.js';
-import { approvalLabel } from './tool-authorizations.js';
+import { approvalLabel, reviewSummary } from './tool-authorizations.js';
 import { ObjectRefLinks } from './object-links.js';
 import { ImageGallery, type ImageSource } from './image-gallery.js';
 
@@ -114,6 +114,8 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
     const { className, Icon } = toolRowState(record);
     // 批准依据：用户在卡上批准的范围，或按已记住的授权放行（没有出现授权卡）。
     const approval = record.authorization?.status === 'approved' ? record.authorization.approval : null;
+    // 审核模型的结论（模型、结果、用时与理由）放在悬停说明里，工具行只写最终来源。
+    const review = record.authorization?.review;
     const link = toolLinks?.get(record.toolCallId);
     if (link) {
       const LinkIcon = link.state === 'running' ? LoaderCircle : link.state === 'failed' ? CircleAlert : CheckCircle2;
@@ -143,6 +145,7 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
         <em title={[
           stateLabel,
           ...(approval ? [approvalLabel(approval)] : []),
+          ...(review ? [reviewSummary(review)] : []),
           ...(resultSummary ? [resultSummary] : []),
         ].join(' · ')}>
           {stateLabel}

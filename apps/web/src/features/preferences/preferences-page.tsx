@@ -1,4 +1,4 @@
-import { AlertCircle, Bot, History, LoaderCircle, RefreshCw, Sparkles, Timer, Trash2 } from 'lucide-react';
+import { AlertCircle, Bot, History, LoaderCircle, RefreshCw, ScanEye, Sparkles, Timer, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   RECENT_DAY_OPTIONS,
@@ -30,6 +30,7 @@ import { TaskFilter } from '../tasks/task-filter.js';
 import { TASK_BUDGET_MILLIS_CHOICES, taskBudgetDetails, taskBudgetHint, taskBudgetMillisFromOption } from '../tasks/task-budget.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { buildSessionSummaryModelView, sessionSummaryModelFromOption } from './session-summary-model.js';
+import { buildToolReviewModelView, toolReviewModelFromOption } from './tool-review-model.js';
 
 interface PreferencesPageProps {
   /** 页面可见；每次变为可见时重新读取偏好与临时目录占用。 */
@@ -54,11 +55,12 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
   const [saveError, setSaveError] = useState('');
   const [recentSaveError, setRecentSaveError] = useState('');
   const [summaryModelSaveError, setSummaryModelSaveError] = useState('');
+  const [reviewModelSaveError, setReviewModelSaveError] = useState('');
   const [defaultTaskAgentSaveError, setDefaultTaskAgentSaveError] = useState('');
   const [budgetSaveError, setBudgetSaveError] = useState('');
   const [diagnosticsSaveError, setDiagnosticsSaveError] = useState('');
   const [quoteSaveError, setQuoteSaveError] = useState('');
-  const saved = useSavedFlash<'retention' | 'recent' | 'summaryModel' | 'defaultTaskAgent' | 'budget' | 'diagnostics' | 'quote'>();
+  const saved = useSavedFlash<'retention' | 'recent' | 'summaryModel' | 'reviewModel' | 'defaultTaskAgent' | 'budget' | 'diagnostics' | 'quote'>();
   const [modelSnapshot, setModelSnapshot] = useState<ModelSettingsSnapshot | null>(null);
   const [modelLoadError, setModelLoadError] = useState('');
   const modelRequest = useRef(0);
@@ -71,6 +73,9 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
   const summaryModelLabelId = useId();
   const summaryModelHintId = useId();
   const summaryModelErrorId = useId();
+  const reviewModelLabelId = useId();
+  const reviewModelHintId = useId();
+  const reviewModelErrorId = useId();
   const defaultTaskAgentHintId = useId();
   const defaultTaskAgentErrorId = useId();
   const budgetLabelId = useId();
@@ -116,6 +121,7 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     setSaveError('');
     setRecentSaveError('');
     setSummaryModelSaveError('');
+    setReviewModelSaveError('');
     setBudgetSaveError('');
     setDefaultTaskAgentSaveError('');
     setDiagnosticsSaveError('');
@@ -203,6 +209,19 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     }
   }
 
+  async function changeReviewModel(profileId: SessionSummaryModelProfileId): Promise<void> {
+    setSaving(true);
+    setReviewModelSaveError('');
+    try {
+      setPreferences(await updatePreferences({ toolReviewModelProfileId: profileId }));
+      saved.flash('reviewModel');
+    } catch (error) {
+      setReviewModelSaveError(errorText(error, '偏好保存失败，请重试。'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function changeDailyQuote(enabled: boolean): Promise<void> {
     setSaving(true); setQuoteSaveError('');
     try {
@@ -241,6 +260,10 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     modelSnapshot,
   );
   const summaryModelMessage = summaryModelSaveError || summaryModelView.warning || modelLoadError;
+  const reviewModelView = buildToolReviewModelView(preferences.toolReviewModelProfileId ?? null, modelSnapshot);
+  // 模型列表读取失败时无法确认所选模型可用，不显示为已生效。
+  const reviewModelMessage = reviewModelSaveError || reviewModelView.warning
+    || (modelLoadError && preferences.toolReviewModelProfileId ? `${modelLoadError} 暂无法确认审核模型可用。` : modelLoadError);
   const defaultTaskAgentView = buildDefaultTaskAgentView(preferences.defaultTaskAgentId ?? null, agentList.data);
   const defaultTaskAgentMessage = defaultTaskAgentSaveError || defaultTaskAgentView.warning || agentList.error;
 
@@ -302,6 +325,32 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
             value={summaryModelView.value}
             options={summaryModelView.options}
             onChange={(id) => void changeSummaryModel(sessionSummaryModelFromOption(id))}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="工具审核模型"
+          labelId={reviewModelLabelId}
+          hint="开启“工具自动审核”的会话与任务，用它判断读写与命令的授权申请，只自动批准单次。"
+          details={'只审核原本就需要你授权的 read、edit、write、bash 申请；不确定、敏感或有外部影响的申请转交你处理，不会自动拒绝。'
+            + '审核时会把本轮请求或任务目标、工作目录与完整工具参数发送给所选模型。未配置或模型不可用时不回退到其他模型，全部由你审核。'}
+          hintId={reviewModelHintId}
+          error={reviewModelMessage}
+          errorId={reviewModelErrorId}
+        >
+          <SavedMark saved={saved} target="reviewModel" />
+          <TaskFilter
+            label="工具审核模型"
+            name="工具审核模型"
+            icon={ScanEye}
+            appearance="field"
+            className="compact-select summary-model-select"
+            portal
+            disabled={saving || (!modelSnapshot && !modelLoadError)}
+            describedBy={reviewModelMessage ? `${reviewModelHintId} ${reviewModelErrorId}` : reviewModelHintId}
+            invalid={Boolean(reviewModelSaveError || reviewModelView.warning)}
+            value={reviewModelView.value}
+            options={reviewModelView.options}
+            onChange={(id) => void changeReviewModel(toolReviewModelFromOption(id))}
           />
         </SettingsRow>
         <SettingsRow

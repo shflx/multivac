@@ -174,13 +174,16 @@ export function applyToolExecutionEvent(
       const request = event.data.request;
       return current.map((record) => {
         if (record.toolCallId !== request.toolCallId) return record;
-        const authorization = { requestId: request.requestId, status: request.status, approval: request.approval };
+        const authorization = { requestId: request.requestId, status: request.status, approval: request.approval,
+          ...(request.review ? { review: request.review } : {}) };
+        // 审核中的请求尚未交给人工，工具行保持执行中，不显示待授权。
+        const reviewing = request.status === 'pending' && request.review?.state === 'reviewing';
         // 已结束的记录只更新授权信息（例如结束事件先到）。
         if (record.status === 'succeeded' || (record.status === 'failed' && request.status === 'pending')) {
           return { ...record, authorization, eventCursor: cursorValue(event.cursor) };
         }
         const status = request.status === 'pending'
-          ? 'awaiting_authorization' as const
+          ? reviewing ? 'running' as const : 'awaiting_authorization' as const
           : request.status === 'approved' ? 'running' as const : 'failed' as const;
         return {
           ...record,
@@ -205,6 +208,7 @@ export function applyToolExecutionEvent(
 export function toolExecutionStateLabel(record: Pick<ToolExecution, 'status' | 'authorization'>): string {
   if (record.status === 'awaiting_authorization') return '待授权';
   const authorization = record.authorization;
+  if (authorization?.status === 'pending' && authorization.review?.state === 'reviewing') return '审核中';
   if (authorization && authorization.status !== 'pending' && authorization.status !== 'approved') {
     return AUTHORIZATION_OUTCOMES[authorization.status].short;
   }
