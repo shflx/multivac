@@ -286,7 +286,7 @@ test('目录外访问交给授权决定：请求带工具调用信息与本轮 s
 
     assert.equal(await handler!(toolCall('read', { path: '../outside/secret.txt' }, 'call-approve'), context(turn.signal)), undefined);
     assert.deepEqual(requests[0]?.access, {
-      toolName: 'read', toolCallId: 'call-approve', requestedPath: '../outside/secret.txt',
+      reviewInput: { path: '../outside/secret.txt' }, toolName: 'read', toolCallId: 'call-approve', requestedPath: '../outside/secret.txt',
       targetPath: join(outside, 'secret.txt'),
     });
     assert.equal(requests[0]?.signal, turn.signal);

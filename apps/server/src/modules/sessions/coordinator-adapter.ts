@@ -119,6 +119,7 @@ export type CoordinatorPathToolName = 'read' | 'edit' | 'write';
  * 不做命令分级，未声明的路径不在核对之列。
  */
 export interface CoordinatorToolAuthorizationRequest {
+  reviewInput?: Readonly<Record<string, unknown>>;
   assistantSessionId: string;
   toolName: CoordinatorPathToolName | 'bash';
   /** Pi 工具调用 id，与运行轨迹中的工具记录对应。 */

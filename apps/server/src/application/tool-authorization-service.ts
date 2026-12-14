@@ -1,3 +1,4 @@
+import type { ReviewPlan, ReviewOutcome } from './tool-authorization-reviewer.js';
 import { randomUUID } from 'node:crypto';
 import {
   GLOBAL_ASSISTANT_SESSION_ID,
@@ -20,7 +21,7 @@ import {
   type RememberBoundary,
   type RememberGuard,
   type AuthorizationResolution,
-  type ToolAuthorizationRepository,
+  type ToolAuthorizationRepository, type ToolAuthorizationMutation,
   type ToolAuthorizationUserApproval,
 } from '../modules/tool-authorization/tool-authorization.js';
 import type { AssistantEventStream } from './assistant-event-stream.js';
@@ -36,7 +37,13 @@ export class ToolAuthorizationServiceError extends Error {
   }
 }
 
+export function humanAuthorization(request: ToolAuthorizationRequest): boolean {
+  if (request.review?.state === 'interrupted') return request.status === 'denied' || request.approval?.source === 'user';
+  return request.review?.state !== 'reviewing' && request.approval?.source !== 'grant' && request.approval?.source !== 'reviewer';
+}
+
 export interface ToolAuthorizationServiceOptions {
+  prepareReview?: (request: ToolAuthorizationRequest, args: unknown) => ReviewPlan | undefined;
   repository: ToolAuthorizationRepository;
   eventStream: AssistantEventStream;
   /** 工作台变更事件：记住的授权产生或撤销后发布，推给各窗口；未提供时不发布。 */
@@ -54,6 +61,8 @@ export interface ToolAuthorizationServiceOptions {
 
 /** 进程内一次授权等待：settle 把请求的终态交还给等待中的工具调用。 */
 interface PendingWait {
+  stopReview?: () => void;
+  fail: (error: unknown) => void;
   settle: (request: ToolAuthorizationRequest) => void;
   /** 清除超时计时器与取消监听。 */
   release: () => void;
@@ -175,37 +184,93 @@ export class ToolAuthorizationService {
     }
 
     const directory = rememberable ? rememberableDirectory(request.targetPath, this.rememberGuard) : null;
-    const mutation = this.options.repository.create({
+    const pending: Omit<ToolAuthorizationRequest, 'review'> = {
+      status: 'pending', approval: null, decidedAt: null,
       ...base,
       expiresAt: new Date(createdAt.getTime() + this.timeoutMs).toISOString(),
       remember: directory ? { directory, projectId } : null,
-    });
-    this.options.eventStream.publish(mutation.event);
+    };
+    const started = performance.now();
+    let plan: ReviewPlan | undefined;
+    try {
+      if (sessionId !== GLOBAL_ASSISTANT_SESSION_ID && pending.commandId) plan = this.options.prepareReview?.(pending, request.reviewInput);
+    } catch { /* 身份或范围无法核实，保留原人工流程。 */ }
+    const mutation = this.options.repository.create(plan ? { ...pending, review: { state: 'reviewing', profileId: plan.profileId } } : pending);
     const { requestId } = mutation.request;
 
     // 写入请求与登记等待之间没有 await：决定、取消与超时只会作用于已登记的等待。
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const onAbort = () => this.resolvePending(requestId, { kind: 'end', status: 'cancelled' });
       const timer = setTimeout(() => this.resolvePending(requestId, { kind: 'end', status: 'expired' }), this.timeoutMs);
       signal.addEventListener('abort', onAbort, { once: true });
-      this.waits.set(requestId, {
+      const wait: PendingWait = {
+        fail: reject,
         settle: (resolved) => resolve(this.decisionFor(resolved)),
         release: () => {
           clearTimeout(timer);
           signal.removeEventListener('abort', onAbort);
         },
-      });
+      };
+      this.waits.set(requestId, wait);
+      this.options.eventStream.publish(mutation.event);
+      if (signal.aborted) onAbort();
+      else if (plan) this.startReview(mutation.request, wait, plan, started);
     });
   };
 
+  private startReview(request: ToolAuthorizationRequest, wait: PendingWait, plan: ReviewPlan, started: number): void {
+    const { requestId } = request;
+    const controller = new AbortController();
+    const deadline = started + 10_000;
+    const finish = (result?: ReviewOutcome) => {
+      if (this.waits.get(requestId) !== wait || controller.signal.aborted) return;
+      const elapsedMs = Math.floor(performance.now() - started);
+      let outcome: ReviewOutcome;
+      try {
+        if (performance.now() >= deadline || !result) {
+          outcome = { state: 'error', model: plan.model(), reason: result ? '审核超时。' : '审核超时、模型不可用或结果无效。' };
+        } else if (!plan.current()) {
+          outcome = { state: 'asked', model: plan.model(), reason: '审核配置或执行上下文已变化。' };
+        } else outcome = result;
+      } catch {
+        outcome = { state: 'error', model: plan.model(), reason: '无法确认当前审核配置。' };
+      }
+      try {
+        if (outcome.state === 'allowed' && performance.now() < deadline) {
+          this.resolvePending(requestId, { kind: 'reviewer', review: { ...outcome, elapsedMs } });
+        } else {
+          const review = outcome.state === 'allowed' ? { state: 'error' as const, model: outcome.model, reason: '审核超时。' } : outcome;
+          const mutation = this.options.repository.handoff(requestId, { ...review, elapsedMs }, this.now().toISOString());
+          this.publishResult(mutation);
+        }
+      } catch (error) {
+        // 写入结果未知时只读对账，不能直接按内存中的建议放行。
+        try {
+          const saved = this.get(requestId);
+          if (saved && saved.status !== 'pending') return this.publishResult({ request: saved, event: null });
+        } catch { /* 存储不可读时报告原写入错误。 */ }
+        this.waits.delete(requestId);
+        wait.release();
+        wait.fail(error);
+      } finally {
+        wait.stopReview?.();
+      }
+    };
+    const timer = setTimeout(finish, Math.max(0, deadline - performance.now()));
+    wait.stopReview = () => { clearTimeout(timer); controller.abort(); };
+    void plan.run(controller.signal).then(finish, () => finish());
+  }
+
   /**
-   * 用户已批准的 bash 范围外启动目录：只认这次工具调用、命令全文一致且由用户在授权卡上作出的批准。
+   * 单次批准绑定工具调用与命令全文；审核者批准额外绑定当前轮。
    * 供 bash 启动入口与异步准备后的复核使用；请求不存在或不匹配时返回 undefined。
    */
   approvedBashDirectory(sessionId: string, toolCallId: string, command: string): string | undefined {
     const request = this.options.repository.findByToolCall(sessionId, toolCallId);
-    return request?.toolName === 'bash' && request.status === 'approved' && request.approval?.source === 'user' &&
-      request.bash?.command === command ? request.targetPath : undefined;
+    return request?.toolName === 'bash' && request.status === 'approved' && request.approval?.scope === 'once' &&
+      request.approval.grantId === null && (request.approval.source === 'user' ||
+        (request.approval.source === 'reviewer' && request.review?.state === 'allowed' && request.commandId &&
+          request.commandId === this.options.currentCommandId(sessionId))) && request.bash?.command === command ? request.targetPath : undefined;
   }
 
   /** 会话的全部授权请求（含历史），按创建顺序。 */
@@ -274,7 +339,7 @@ export class ToolAuthorizationService {
       : current.status === 'approved' && current.approval?.source === 'user' ? current.approval.scope : null;
     if (decided === decision) return current;
     if (current.status === 'approved' || current.status === 'denied') {
-      const label = decided ? SCOPE_LABELS[decided] : '按已记住的授权放行';
+      const label = decided ? SCOPE_LABELS[decided] : current.approval?.source === 'reviewer' ? '由审核模型单次批准' : '按已记住的授权放行';
       throw new ToolAuthorizationServiceError('AUTHORIZATION_CONFLICT', `授权请求已${label}，不能改为另一个决定。`);
     }
     throw new ToolAuthorizationServiceError('AUTHORIZATION_NOT_PENDING', NOT_PENDING_MESSAGES[current.status]);
@@ -316,7 +381,7 @@ export class ToolAuthorizationService {
    * 仍待授权的请求在下次启动时失效。
    */
   dispose(): void {
-    for (const wait of this.waits.values()) wait.release();
+    for (const wait of this.waits.values()) { wait.release(); wait.stopReview?.(); }
     this.waits.clear();
   }
 
@@ -367,13 +432,19 @@ export class ToolAuthorizationService {
     result: AuthorizationResolution,
   ): ToolAuthorizationRequest {
     const mutation = this.options.repository.resolve(requestId, result, this.now().toISOString());
-    this.options.eventStream.publish(mutation.event);
+    return this.publishResult(mutation);
+  }
+
+  private publishResult(mutation: ToolAuthorizationMutation): ToolAuthorizationRequest {
+    const { requestId } = mutation.request;
     const wait = this.waits.get(requestId);
     if (wait && mutation.request.status !== 'pending') {
       this.waits.delete(requestId);
       wait.release();
+      wait.stopReview?.();
       wait.settle(mutation.request);
     }
+    this.options.eventStream.publish(mutation.event);
     return mutation.request;
   }
 

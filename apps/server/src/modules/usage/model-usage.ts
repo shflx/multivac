@@ -14,7 +14,7 @@ export interface UsageIdentity {
   projectName: string | null;
   source: UsageSource;
 }
-export type UsagePurpose = 'conversation' | 'compaction' | 'progress_summary';
+export type UsagePurpose = 'conversation' | 'compaction' | 'progress_summary' | 'tool_review';
 
 export interface UsageRecord extends UsageIdentity {
   requestId: string;

@@ -961,7 +961,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
       decision = verdict.type === 'allow' ? { allowed: true } : this.authorizeToolCall
         ? await this.authorizeToolCall({
             assistantSessionId: session.binding.assistantSessionId, toolName, toolCallId,
-            requestedPath, targetPath, workingDirectory: { ...session.workingDirectory },
+            requestedPath, targetPath, reviewInput: structuredClone(input), workingDirectory: { ...session.workingDirectory },
           }, controller.signal)
         : { allowed: false, reason: `目标路径 ${targetPath} 位于会话工作目录之外，访问需要用户授权。` };
     } catch (error) {

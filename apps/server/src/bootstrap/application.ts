@@ -141,7 +141,7 @@ import {
 import { WorkspaceSessionService, WorkspaceSessionServiceError } from '../application/workspace-session-service.js';
 import { ProjectService } from '../application/project-service.js';
 import { SessionWorkingDirectories } from '../application/session-working-directories.js';
-import { ToolAuthorizationService } from '../application/tool-authorization-service.js';
+import { humanAuthorization, ToolAuthorizationService } from '../application/tool-authorization-service.js';
 import {
   InternalToolService,
   MULTIVAC_INTERNAL_TOOLS,
@@ -433,7 +433,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         reason: '子智能体不发起人工授权，当前范围不足，请由父级处理。' });
     },
     projectFileScope: (id, directory) => projectFiles(store.subagents.bySession(id)?.run.parentSessionId ?? id, directory),
-    usageRecorder: { begin: (sessionId, runtimeSessionId, model) => usage.begin(sessionId, runtimeSessionId, model) },
+    usageRecorder: { begin: (sessionId, runtimeSessionId, model, purpose) => usage.begin(sessionId, runtimeSessionId, model, purpose) },
   };
   const harnessName = selectedHarness(environment);
   // Fake 执行器另外向 E2E 控制面提供夹具对象。
@@ -1491,7 +1491,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     reviewArtifact: (request, input) => artifacts.prepareReview(request, input) });
   const artifacts: ArtifactService = new ArtifactService(tasks, store.taskRuns, store.artifacts, humanRequests, join(paths.dataDir, 'artifacts'), taskAttachments);
   const unsubscribeInbox = eventStream.subscribe((event) => {
-    if (event.type === 'assistant.authorization.requested' || event.type === 'assistant.authorization.resolved') workbenchEvents.publish({ type: 'inbox.changed', id: `authorization:${event.data.request.requestId}`, origin: { windowId: null, commandId: null } });
+    if ((event.type === 'assistant.authorization.requested' || event.type === 'assistant.authorization.resolved') && humanAuthorization(event.data.request)) workbenchEvents.publish({ type: 'inbox.changed', id: `authorization:${event.data.request.requestId}`, origin: { windowId: null, commandId: null } });
   });
   const gitPublish = new GitPublishService(store.inbox, workbenchEvents, (sessionId) => {
     const record = sessionRegistry.get(sessionId);

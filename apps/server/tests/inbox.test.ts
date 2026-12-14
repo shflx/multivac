@@ -17,6 +17,10 @@ test('完整集合先去重排序再分页，查看不减少待处理，草稿�
   humans.push({ ...human('mirror'), kind: 'authorization', authorizationRequestId: 'a' });
   const service = new InboxService({ list: () => humans } as unknown as HumanRequestService, { all: () => [auth] } as unknown as ToolAuthorizationService, states, new WorkbenchEvents());
   try {
+    auth.review = { state: 'reviewing', profileId: 'fast' };
+    assert.equal(service.page().pendingCount, 105);
+    assert.throws(() => service.get('authorization:a'), /不存在/);
+    auth.review = { state: 'asked', model: { profileId: 'fast' }, reason: '需确认', elapsedMs: 40 };
     const page = service.page({ limit: 100 });
     assert.equal(page.pendingCount, 106); assert.equal(page.total, 106); assert.equal(page.nextOffset, 100);
     assert.equal(page.items.filter((item) => item.kind === 'authorization').length, 1);

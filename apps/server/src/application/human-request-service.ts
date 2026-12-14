@@ -11,7 +11,7 @@ import { TaskServiceError } from '../modules/tasks/task-error.js';
 import type { TaskExecutionService } from './task-execution-service.js';
 import type { WorkbenchEvents } from './workbench-events.js';
 import type { AssistantEventStream } from './assistant-event-stream.js';
-import type { ToolAuthorizationService } from './tool-authorization-service.js';
+import { humanAuthorization, type ToolAuthorizationService } from './tool-authorization-service.js';
 
 export interface HumanRequestOptions {
   tasks: TaskService; runs: TaskRunRepository; requests: HumanRequestRepository;
@@ -32,6 +32,7 @@ export class HumanRequestService {
     this.unsubscribe = options.assistantEvents.subscribe((event) => {
       if (event.type !== 'assistant.authorization.requested' && event.type !== 'assistant.authorization.resolved') return;
       const source = event.data.request;
+      if (!humanAuthorization(source) || source.review?.state === 'interrupted') return;
       const run = options.runs.bySession(source.sessionId);
       if (!run || source.commandId !== run.commandId) return;
       const requestId = `authorization:${source.requestId}`;
@@ -47,6 +48,7 @@ export class HumanRequestService {
         facts.requests.save(request);
         // 授权结果仍须落账，但迟到事件不能复活已结束或正在停止的执行。
         if (task.status === 'cancelled' || run.stopIntent || run.stopConfirmed || run.executionEndedAt || run.status === 'recovery') return task;
+        if (source.status !== 'pending' && facts.requests.list(task.taskId).some(item => item.status === 'pending')) return task;
         return { ...task, status: source.status === 'pending' ? 'waiting' : task.pauseSource === 'user' ? 'paused' : 'running', reason: source.status === 'pending' ? request.question : '工具授权结果已交回原执行上下文。' };
       });
       options.events.publish({ type: 'request.changed', origin: UNKNOWN_CHANGE_ORIGIN, request });

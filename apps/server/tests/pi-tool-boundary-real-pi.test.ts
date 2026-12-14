@@ -178,12 +178,12 @@ test('真实 Pi：越界的 read / edit / write（含 .. 与符号链接绕出�
     })).sort((a, b) => a.toolName.localeCompare(b.toolName)), [
       {
         assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, toolName: 'read', toolCallId: true,
-        requestedPath: join(outside, 'secret.txt'), targetPath: join(outside, 'secret.txt'),
+        reviewInput: { path: join(outside, 'secret.txt') },         requestedPath: join(outside, 'secret.txt'), targetPath: join(outside, 'secret.txt'),
         workingDirectory: globalDirectory, aborted: false,
       },
       {
         assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, toolName: 'write', toolCallId: true,
-        requestedPath: join(outside, 'target.txt'), targetPath: join(outside, 'target.txt'),
+        reviewInput: { path: join(outside, 'target.txt'), content: 'escaped' },         requestedPath: join(outside, 'target.txt'), targetPath: join(outside, 'target.txt'),
         workingDirectory: globalDirectory, aborted: false,
       },
     ]);

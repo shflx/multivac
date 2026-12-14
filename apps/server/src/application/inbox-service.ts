@@ -5,7 +5,7 @@ import { compareInboxItems, InboxQuerySchema, InboxDecisionSchema, UpdateInboxSt
 import type { InboxStateRepository } from '../modules/tasks/inbox-state.js';
 import type { ReminderRepository } from '../modules/tasks/reminder.js';
 import type { HumanRequestService } from './human-request-service.js';
-import type { ToolAuthorizationService } from './tool-authorization-service.js';
+import { humanAuthorization, type ToolAuthorizationService } from './tool-authorization-service.js';
 import type { WorkbenchEvents } from './workbench-events.js';
 import { fingerprint } from './task-service.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
@@ -130,7 +130,7 @@ export class InboxService {
       : this.authorization.all();
     for (const authorization of authorizations) {
       // 记住的授权直接执行，没有用户待决定过程，不混进 Inbox。
-      if (authorization.approval?.source === 'grant') continue;
+      if (!humanAuthorization(authorization)) continue;
       const human = humansByAuthId.get(authorization.requestId) ?? null;
       items.push(this.buildAuthorizationItem(authorization, human, { ...DEFAULT_INBOX_STATE }));
     }
@@ -198,7 +198,7 @@ export class InboxService {
       const authorization = typeof this.authorization.get === 'function'
         ? this.authorization.get(rawId)
         : this.authorization.all().find(request => request.requestId === rawId);
-      if (authorization && authorization.approval?.source !== 'grant') {
+      if (authorization && humanAuthorization(authorization)) {
         const human = typeof this.humans.findByAuthorizationId === 'function'
           ? this.humans.findByAuthorizationId(authorization.requestId)
           : this.humans.list().find(request => request.authorizationRequestId === authorization.requestId) ?? null;

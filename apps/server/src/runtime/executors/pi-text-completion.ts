@@ -10,7 +10,7 @@ import { securePiAuthFile } from './pi-credential-security.js';
 
 export async function completePiText(selected: CoordinatorModelConfig, systemPrompt: string, text: string,
   signal: AbortSignal, paths: { agentDir: string; authPath: string; temporaryRoot: string }, images: readonly CoordinatorImage[] = [],
-  options?: { maxTokens: number; usage: { sessionId: string; runtimeSessionId: string; recorder: ModelUsageRecorder } }) {
+  options?: { purpose: 'progress_summary' | 'tool_review'; maxTokens: number; usage: { sessionId: string; runtimeSessionId: string; recorder: ModelUsageRecorder } }) {
   await securePiAuthFile(paths.authPath);
   const runtime = await createPiRequestRuntime(selected, { ...paths, signal });
   const model = runtime.getModel(selected.provider, selected.modelId);
@@ -26,12 +26,13 @@ export async function completePiText(selected: CoordinatorModelConfig, systemPro
     ...images.map(({ data, mimeType }) => ({ type: 'image' as const, data, mimeType })),
   ] : text;
   const completion = options
-    ? usageModelRuntime(runtime, options.usage.sessionId, options.usage.runtimeSessionId, options.usage.recorder, () => 'progress_summary')
+    ? usageModelRuntime(runtime, options.usage.sessionId, options.usage.runtimeSessionId, options.usage.recorder, () => options.purpose)
     : runtime;
   const result = await completion.completeSimple(model, { systemPrompt, messages: [{ role: 'user', content, timestamp: Date.now() }] }, {
     signal, timeoutMs: 30_000, maxRetries: 0, maxTokens: options?.maxTokens ?? 5000,
     ...(selected.thinkingLevel && selected.thinkingLevel !== 'off' ? { reasoning: selected.thinkingLevel } : {}),
   });
+  if (options?.purpose === 'tool_review' && (result.content.length !== 1 || result.content[0]?.type !== 'text')) throw new Error('审核结果不是单段文本。');
   if (result.stopReason !== 'stop') throw new Error(options ? '模型未完成进展摘要。' : '模型未完成拆分。');
   return result.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('');
 }

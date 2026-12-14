@@ -33,7 +33,7 @@ async function withStore(run: (context: {
   store: SqliteAssistantStore;
   events: AssistantPublicEvent[];
   eventStream: AssistantEventStream;
-  service: (options?: { timeoutMs?: number; now?: () => Date }) => ToolAuthorizationService;
+  service: (options?: Partial<import("../src/application/tool-authorization-service.js").ToolAuthorizationServiceOptions>) => ToolAuthorizationService;
 }) => Promise<void>): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'multivac-tool-authorization-'));
   const store = new SqliteAssistantStore(join(root, 'multivac.sqlite'));
@@ -258,3 +258,95 @@ test('会话的授权请求含历史，按创建顺序返回', async () => {
     assert.deepEqual(service.list('other-session'), []);
   });
 });
+
+import { prepareReview } from '../src/application/tool-authorization-reviewer.js';
+import { humanAuthorization } from '../src/application/tool-authorization-service.js';
+import { setImmediate as tick } from 'node:timers/promises';
+
+function reviewer(complete: () => Promise<string>, enabled = () => true) {
+  return (request: ToolAuthorizationRequest, args: unknown) => prepareReview(request, args, {
+    context: () => enabled() ? { runtimeSessionId: 'pi-authorization', profileId: 'review', owner: COMMAND_ID,
+      intent: { kind: 'work', text: '读取目录' }, confirmedRoots: [], projectId: null } : undefined,
+    versionGuard: () => () => {}, resolve: async () => ({ provider: 'test', modelId: 'review', thinkingLevel: 'off' }),
+    complete: async (_session, _runtime, _config, _policy, message) => {
+      assert.deepEqual(JSON.parse(message).call.args, args);
+      return complete();
+    },
+  });
+}
+const allow = '{"decision":"allow","reason":"仅本次读取"}';
+const read = { ...accessRequest('read', 'read'), reviewInput: { path: '../outside/target.txt', offset: 1 } };
+
+test('审核先持久化且不发人工事件；批准只对本次 bash 和当前轮有效', async () => {
+  await withStore(async ({ service, events }) => {
+    let command = COMMAND_ID;
+    const auth = service({ prepareReview: reviewer(async () => allow), currentCommandId: () => command });
+    const promise = auth.authorize({ ...read, toolName: 'bash', requestedPath: '../outside', targetPath: '/outside',
+      bash: { command: 'pwd', targets: [] }, reviewInput: { command: 'pwd', cwd: '../outside' } }, new AbortController().signal);
+    const pending = auth.pending()[0]!;
+    assert.equal(pending.review?.state, 'reviewing');
+    assert.equal(humanAuthorization(pending), false);
+    assert.deepEqual(events, []);
+    assert.deepEqual(await promise, { allowed: true });
+    const result = auth.get(pending.requestId)!;
+    assert.deepEqual(result.approval, { source: 'reviewer', scope: 'once', grantId: null });
+    assert.equal(result.review?.state, 'allowed');
+    assert.equal(humanAuthorization(result), false);
+    assert.deepEqual(events.map(e => e.type), ['assistant.authorization.resolved']);
+    assert.deepEqual(auth.listGrants(), []);
+    assert.throws(() => auth.decide(SESSION_ID, pending.requestId, 'once'), /审核模型/);
+    assert.equal(auth.approvedBashDirectory(SESSION_ID, 'read', 'pwd'), '/outside');
+    assert.equal(auth.approvedBashDirectory(SESSION_ID, 'read', 'ls'), undefined);
+    command = 'another';
+    assert.equal(auth.approvedBashDirectory(SESSION_ID, 'read', 'pwd'), undefined);
+  });
+});
+
+for (const [name, output] of Object.entries({ ask: '{"decision":"ask","reason":"需要确认"}', failed: '',
+  malformed: '```json', repeated: '{"decision":"ask","decision":"allow","reason":"ok"}',
+  extra: '{"decision":"allow","reason":"ok","grant":true}', long: JSON.stringify({ decision: 'allow', reason: 'a'.repeat(161) }) })) {
+  test(`审核 ${name} 仅一次转人工，终结保留意见`, async () => {
+    await withStore(async ({ service, events }) => {
+      const auth = service({ prepareReview: reviewer(async () => { if (!output) throw Error('private'); return output; }) });
+      const promise = auth.authorize(read, new AbortController().signal);
+      await tick();
+      const pending = auth.pending()[0]!;
+      assert.equal(pending.review?.state, name === 'ask' ? 'asked' : 'error');
+      assert.equal(humanAuthorization(pending), true);
+      assert.deepEqual(events.map(e => e.type), ['assistant.authorization.requested']);
+      assert.deepEqual(auth.decide(SESSION_ID, pending.requestId, 'deny').review, pending.review);
+      assert.equal((await promise).allowed, false);
+    });
+  });
+}
+
+for (const mode of ['timeout', 'off', 'disabled', 'deny', 'cancel', 'restart']) {
+  test(`审核竞争 ${mode} 不接纳迟到批准`, async t => {
+    await withStore(async ({ service, events }) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const deferred = Promise.withResolvers<string>();
+      let enabled = mode !== 'disabled', called = false;
+      const auth = service({ prepareReview: reviewer(() => { called = true; return deferred.promise; }, () => enabled) });
+      const controller = new AbortController();
+      const promise = auth.authorize(read, controller.signal);
+      const id = auth.pending()[0]!.requestId;
+      await tick();
+      assert.equal(called, mode !== 'disabled');
+      if (mode === 'timeout') t.mock.timers.tick(10001);
+      if (mode === 'off') enabled = false;
+      if (mode === 'deny') auth.decide(SESSION_ID, id, 'deny');
+      if (mode === 'cancel') controller.abort();
+      if (mode === 'restart') { auth.dispose(); service().invalidateOnStartup(); }
+      deferred.resolve(allow);
+      await tick();
+      const result = auth.get(id)!;
+      if (['timeout', 'disabled', 'off'].includes(mode)) {
+        assert.equal(result.status, 'pending');
+        assert.equal(result.review?.state, mode === 'disabled' ? undefined : 'error');
+        auth.decide(SESSION_ID, id, 'deny');
+      } else assert.equal(result.review?.state, 'interrupted');
+      if (mode !== 'restart') assert.equal((await promise).allowed, false);
+      assert.equal(events.filter(e => e.type === 'assistant.authorization.resolved').length, 1);
+    });
+  });
+}

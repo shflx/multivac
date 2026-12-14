@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { isTargetInProjectDirectories, resolveRealTargetPath, resolveToolInputPath } from '../../modules/sessions/tool-path.js';
 export { resolveRealTargetPath, resolveToolInputPath } from '../../modules/sessions/tool-path.js';
 import { ANALYSIS_TOOL_NAMES, READING_PAGE_TOOL_NAMES, type CoordinatorRuntimeConfig } from '@multivac/contracts';
@@ -58,6 +59,7 @@ export type InternalToolBoundary = Readonly<Record<string, InternalToolEffect>>;
 
 /** 目录外访问请求中由边界判定得出的部分；会话 id 与工作目录记录由适配器补齐。 */
 export interface OutsideWorkingDirectoryAccess {
+  reviewInput?: Readonly<Record<string, unknown>>;
   toolName: CoordinatorPathToolName | 'bash';
   toolCallId: string;
   /** Agent 在工具参数中给出的原始路径；bash 为给出的 cwd（省略时为 `.`）。 */
@@ -298,13 +300,16 @@ export function createToolBoundaryExtension(options: ToolBoundaryExtensionOption
     if (signal.aborted) return { block: true, reason: CANCELLED_REASON };
     let decision: CoordinatorToolAuthorizationDecision;
     try {
+      const reviewInput = structuredClone(event.input);
       decision = await authorize({
+        reviewInput,
         toolName: verdict.toolName,
         toolCallId: event.toolCallId,
         requestedPath: verdict.requestedPath,
         targetPath: verdict.targetPath,
         ...(verdict.bash ? { bash: verdict.bash } : {}),
       }, signal);
+      if (!isDeepStrictEqual(reviewInput, event.input)) return { block: true, reason: '等待授权期间参数已变化。' };
     } catch {
       decision = { allowed: false, reason: `授权请求没有完成，${verdict.toolName} 未执行。` };
     }
@@ -363,7 +368,7 @@ export function createBoundaryFileTools(options: ToolBoundaryExtensionOptions): 
     ...definition,
     async execute(toolCallId, params, signal, onUpdate, context) {
       options.assertExecution?.();
-      const event = { type: 'tool_call', toolName: definition.name, toolCallId, input: { ...params as Record<string, unknown> } } as ToolCallEvent;
+      const event = { type: 'tool_call', toolName: definition.name, toolCallId, input: structuredClone(params) } as ToolCallEvent;
       const planned = await judgeToolCall(definition.name, event.input, options.cwd, options.internalTools, options.projectDirectories, options.subagent);
       if (planned.type === 'block') throw new Error(planned.reason);
       const target = planned.targetPath;
