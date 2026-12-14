@@ -10,10 +10,10 @@ if (JSON.parse(readFileSync(join(dist, '../../package.json'))).version !== '0.18
 
 const fingerprints = new Set([
   'ee5e41838660b1a7d1db4a7222baa43e4927cd11d3abdfb12220e603b167e264', // dev/index.js
-  '331df1c7898a644d2891e0ac13ec237d6a0a3ff0d8a042dab8c00438ac99d351', // dev/locales/zh-CN-4MXUOFTH.js
+  '6a567c767dad4db410ce4eafd43c3fc2e902268742099c6c4633319fda152814', // dev/locales/zh-CN-4MXUOFTH.js
   '565cbc314cf4437d90224aeabf7e4e4ecdaeb9ce7da09740d38b65eb36491281', // dev/chunk-4FTI6OG3.js
   'ace12df7005b9eeface5a6d25667b10f4044c6de6427901ab7e6c1d9a89ba28d', // prod/index.js
-  'e9ad213e149a45973b7c6446cee9d8d97df8b8d689f6483e5cc55b1ad40a0b19', // prod/locales/zh-CN-LNUGB5OW.js
+  '6ec7c20ed449fb6fd9bcbbc1a1da3d4efd5051881316b005e236b10cb7ea59c8', // prod/locales/zh-CN-LNUGB5OW.js
   'b6d52bc3ae90cf0afdb7ff8d162c1678b3059390a50d8d252729f3e350fd9d00', // prod/chunk-K2UTITRG.js
 ]);
 
@@ -44,7 +44,12 @@ for (const mode of ['dev', 'prod']) {
   ]);
   if (/esm\.sh|ASSETS_FALLBACK_URL|https?:[^"'`\s]+\.woff2/.test(fonts)) throw Error('字体存在外部来源');
   const locale = readdirSync(join(path, 'locales')).find(name => /^zh-CN-.*\.js$/.test(name));
-  const zh = patch(join(path, 'locales', locale), [[dev ? /zh_CN_default = \{\n  labels,/g : /F=\{labels:t,library:a,/g, dev ? `zh_CN_default = {${search}labels,` : `F={${search}labels:t,library:a,`]]);
+  const zh = patch(join(path, 'locales', locale), [
+    [dev ? /zh_CN_default = \{\n  labels,/g : /F=\{labels:t,library:a,/g, dev ? `zh_CN_default = {${search}labels,` : `F={${search}labels:t,library:a,`],
+    [dev ? /export \{\n  alerts,/g : /export\{i as alerts,/g, dev
+      ? 'export const search = zh_CN_default.search;\nexport { alerts,'
+      : 'export const search=F.search;export{ i as alerts,'],
+  ]);
   if (!zh.includes(search)) throw Error('中文搜索翻译未生效');
 
   // 这些内建入口没有 UIOptions 开关，必须同时关闭工具、上下文菜单和快捷键。
