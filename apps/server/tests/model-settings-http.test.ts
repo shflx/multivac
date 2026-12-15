@@ -130,6 +130,30 @@ test('模型设置 HTTP 校验非法体、危险 URL、revision，并确保响�
       body: JSON.stringify({ padding: 'x'.repeat(MODEL_SETTINGS_BODY_LIMIT_BYTES) }),
     });
     assert.equal(oversized.status, 413);
+
+    const invalidDelete = await httpJson(address.port, '/api/model-settings/profiles/delete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ commandId: 'delete:bad', revision: 1 }),
+    });
+    assert.equal(invalidDelete.status, 400);
+
+    const missingDelete = await httpJson(address.port, '/api/model-settings/profiles/delete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ commandId: 'delete:missing', revision: 1, profileId: 'does-not-exist' }),
+    });
+    assert.equal(missingDelete.status, 404);
+    assert.equal((missingDelete.body as { error: { code: string } }).error.code, 'NOT_FOUND');
+
+    const deleted = await httpJson(address.port, '/api/model-settings/profiles/delete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ commandId: 'delete:http-model', revision: 1, profileId: validProfile.profileId }),
+    });
+    assert.equal(deleted.status, 200);
+    assert.equal((deleted.body as { revision: number; profiles: unknown[] }).revision, 2);
+    assert.equal((deleted.body as { profiles: unknown[] }).profiles.length, 0);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => error ? reject(error) : resolve()));

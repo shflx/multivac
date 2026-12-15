@@ -1,6 +1,7 @@
 import {
   ModelSettingsApiErrorResponseSchema,
   ModelSettingsSnapshotSchema,
+  type DeleteModelProfile,
   type ModelSettingsApiErrorCode,
   type ModelSettingsSnapshot,
   type SaveModelSettings,
@@ -75,6 +76,14 @@ export function saveModelSettings(command: SaveModelSettings): Promise<ModelSett
 
 export function setDefaultModel(command: SetDefaultModel): Promise<ModelSettingsSnapshot> {
   return fetchSnapshot('/api/model-settings/default', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(command),
+  });
+}
+
+export function deleteModelProfile(command: DeleteModelProfile): Promise<ModelSettingsSnapshot> {
+  return fetchSnapshot('/api/model-settings/profiles/delete', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(command),

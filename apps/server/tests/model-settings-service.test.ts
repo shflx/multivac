@@ -582,3 +582,50 @@ test('上下文窗口保存、重启和清除保持一致，非法值不持久�
     assert.equal((await restarted.save({ commandId: 'clear', revision: 1, profile: profile({ contextWindow: undefined }) })).revision, 2);
   } finally { await rm(h.root, { recursive: true, force: true }); }
 });
+
+test('删除模型配置：支持幂等重放、版本校验、不存在报错，删除默认模型时清空默认而不自动切换', async () => {
+  const h = await fixture();
+  try {
+    await h.service.save({ commandId: 'save-1', revision: 0, profile: profile({ profileId: 'profile-main' }) });
+    await h.service.save({
+      commandId: 'save-2',
+      revision: 1,
+      profile: profile({ profileId: 'profile-backup', displayName: '备用模型', modelId: 'model-backup' }),
+    });
+    await h.service.setDefault({ commandId: 'set-default', revision: 2, profileId: 'profile-main' });
+
+    await assert.rejects(
+      h.service.deleteProfile({ commandId: 'del-stale', revision: 2, profileId: 'profile-main' }),
+      (error: unknown) => error instanceof ModelSettingsServiceError && error.code === 'MODEL_SETTINGS_CONFLICT',
+    );
+    await assert.rejects(
+      h.service.deleteProfile({ commandId: 'del-missing', revision: 3, profileId: 'profile-none' }),
+      (error: unknown) => error instanceof ModelSettingsServiceError && error.code === 'NOT_FOUND',
+    );
+
+    const deleteCmd = { commandId: 'del-default', revision: 3, profileId: 'profile-main' };
+    const afterDelete = await h.service.deleteProfile(deleteCmd);
+    assert.equal(afterDelete.revision, 4);
+    assert.deepEqual(afterDelete.profiles.map((item) => item.profileId), ['profile-backup']);
+    assert.equal(afterDelete.defaultProfileId, null);
+    assert.equal(await h.service.getDefaultModelForNewSession(), null);
+
+    // 同命令重放幂等，不同参数报命令冲突
+    const replayed = await h.service.deleteProfile(deleteCmd);
+    assert.equal(replayed.revision, 4);
+    await assert.rejects(
+      h.service.deleteProfile({ ...deleteCmd, profileId: 'profile-backup' }),
+      (error: unknown) => error instanceof ModelSettingsServiceError && error.code === 'MODEL_SETTINGS_COMMAND_ID_CONFLICT',
+    );
+
+    // 重启后持久化事实一致
+    const restarted = new ModelSettingsService(new FileModelSettingsStore(h.path), h.factory);
+    await restarted.initialize();
+    const restored = await restarted.getSnapshot();
+    assert.equal(restored.revision, 4);
+    assert.deepEqual(restored.profiles.map((item) => item.profileId), ['profile-backup']);
+    assert.equal(restored.defaultProfileId, null);
+  } finally {
+    await rm(h.root, { recursive: true, force: true });
+  }
+});

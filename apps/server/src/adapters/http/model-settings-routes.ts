@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  DeleteModelProfileSchema,
   MODEL_SETTINGS_BODY_LIMIT_BYTES,
   MODEL_CONTEXT_WINDOW_MAX,
   ModelContextWindowSchema,
@@ -47,6 +48,8 @@ function serviceErrorStatus(code: ModelSettingsApiErrorCode): number {
     case 'INVALID_REQUEST':
     case 'MODEL_SETTINGS_CANDIDATE_INVALID':
       return 400;
+    case 'NOT_FOUND':
+      return 404;
     case 'MODEL_SETTINGS_CONFLICT':
     case 'MODEL_SETTINGS_COMMAND_ID_CONFLICT':
       return 409;
@@ -71,7 +74,11 @@ export function createModelSettingsRequestHandler(service: ModelSettingsService)
       }
       if (
         request.method === 'POST' &&
-        (url.pathname === '/api/model-settings/profiles' || url.pathname === '/api/model-settings/default')
+        (
+          url.pathname === '/api/model-settings/profiles' ||
+          url.pathname === '/api/model-settings/profiles/delete' ||
+          url.pathname === '/api/model-settings/default'
+        )
       ) {
         if (!request.headers['content-type']?.toLowerCase().startsWith('application/json')) {
           writeError(response, 415, 'INVALID_REQUEST', '模型设置命令必须使用 application/json。');
@@ -88,6 +95,14 @@ export function createModelSettingsRequestHandler(service: ModelSettingsService)
             return true;
           }
           writeJson(response, 200, await service.save(body));
+          return true;
+        }
+        if (url.pathname.endsWith('/profiles/delete')) {
+          if (!Check(DeleteModelProfileSchema, body)) {
+            writeError(response, 400, 'INVALID_REQUEST', '删除模型命令请求体无效。');
+            return true;
+          }
+          writeJson(response, 200, await service.deleteProfile(body));
           return true;
         }
         if (!Check(SetDefaultModelSchema, body)) {

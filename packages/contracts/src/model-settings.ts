@@ -177,6 +177,16 @@ export const SetDefaultModelSchema = Type.Object(
 );
 export type SetDefaultModel = Type.Static<typeof SetDefaultModelSchema>;
 
+export const DeleteModelProfileSchema = Type.Object(
+  {
+    commandId: CommandId,
+    revision: Type.Integer({ minimum: 0 }),
+    profileId: ProfileId,
+  },
+  { additionalProperties: false },
+);
+export type DeleteModelProfile = Type.Static<typeof DeleteModelProfileSchema>;
+
 export const MODEL_SETTINGS_API_ERROR_CODES = [
   'INVALID_REQUEST',
   'BODY_TOO_LARGE',

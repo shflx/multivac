@@ -1,5 +1,6 @@
 import { MODEL_CONTEXT_WINDOW_MAX, modelCapabilityOverride } from '@multivac/contracts';
 import type {
+  DeleteModelProfile,
   ModelAvailability,
   ModelCapabilities,
   CoordinatorThinkingLevel,
@@ -416,6 +417,45 @@ export class ModelSettingsService {
       );
       await this.persist(nextState);
       this.state = nextState;
+      this.notifyConfigurationChanged();
+      return this.snapshotFrom(this.capture());
+    });
+  }
+
+  deleteProfile(command: DeleteModelProfile): Promise<ModelSettingsSnapshot> {
+    return this.serializeMutation(async () => {
+      await this.ensureInitialized();
+      const state = this.requireState();
+      const commandFingerprint = fingerprint({ kind: 'delete', profileId: command.profileId });
+      if (this.replay(command.commandId, commandFingerprint)) {
+        return this.snapshotFrom(this.capture());
+      }
+      this.assertRevision(command.revision);
+      if (!state.profiles.some((profile) => profile.profileId === command.profileId)) {
+        throw new ModelSettingsServiceError('NOT_FOUND', '指定的模型配置不存在。');
+      }
+
+      const nextProfiles = state.profiles.filter(
+        (profile) => profile.profileId !== command.profileId,
+      );
+      const analysis = analyzeProfiles(nextProfiles);
+      const safeProfiles = analysis.profiles.filter(
+        (candidate) => !analysis.invalidProfileIds.has(candidate.profileId),
+      );
+      const candidateCatalog = await this.createCandidate(safeProfiles, []);
+      const nextState = this.nextState(
+        {
+          profiles: analysis.profiles,
+          // 删除默认模型时清空默认引用，不自动切换到其他模型。
+          ...(state.defaultProfileId === command.profileId ? { defaultProfileId: null } : {}),
+        },
+        command.commandId,
+        commandFingerprint,
+      );
+      await this.persist(nextState);
+      this.state = nextState;
+      this.catalog = candidateCatalog;
+      this.invalidProfileIds = analysis.invalidProfileIds;
       this.notifyConfigurationChanged();
       return this.snapshotFrom(this.capture());
     });

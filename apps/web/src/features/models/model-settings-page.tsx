@@ -7,9 +7,11 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type {
+  DeleteModelProfile,
   ModelAvailability,
   ModelProfile,
   ModelProfileInput,
@@ -20,6 +22,7 @@ import type {
 import { newCommandId } from '../../data/command-id.js';
 import {
   ModelSettingsApiError,
+  deleteModelProfile,
   getModelSettings,
   saveModelSettings,
   setDefaultModel,
@@ -82,6 +85,10 @@ type PendingModelCommand =
   | {
       kind: 'default';
       command: SetDefaultModel;
+    }
+  | {
+      kind: 'delete';
+      command: DeleteModelProfile;
     };
 
 interface OperationIssue {
@@ -444,9 +451,80 @@ export function ModelSettingsPage({
     }
   }
 
+  async function submitDelete(
+    retry?: Extract<PendingModelCommand, { kind: 'delete' }>,
+  ): Promise<void> {
+    if (!snapshot || (!selected && !retry) || saving) return;
+    let pending = retry;
+    if (!pending) {
+      const target = selected!;
+      const isDefault = snapshot.defaultProfileId === target.profileId;
+      const confirmed = await confirm({
+        title: `删除模型「${target.displayName}」`,
+        description: '删除后该配置将从模型列表中移除，新建会话和智能体不能再选择它。',
+        details: [
+          ...(isDefault ? ['该配置当前为全局默认模型，删除后将取消默认模型设置，不会自动切换到其他模型。'] : []),
+          '不会删除提供方的 API Key；已有会话与智能体记录会保留（引用失效时提示核对）。',
+        ],
+        icon: Trash2,
+        tone: 'danger',
+        confirmLabel: '删除',
+        cancelLabel: '取消',
+      });
+      if (!confirmed) return;
+      pending = {
+        kind: 'delete' as const,
+        command: {
+          commandId: newCommandId(),
+          revision: modelsRef.current?.revision ?? snapshot.revision,
+          profileId: target.profileId,
+        },
+      };
+    }
+    const previousProfiles = modelsRef.current?.profiles ?? snapshot.profiles;
+    const removedIndex = previousProfiles.findIndex(
+      (profile) => profile.profileId === pending.command.profileId,
+    );
+    setPendingCommand(pending);
+    setSaving(true);
+    setOperationIssue(null);
+    try {
+      const next = await deleteModelProfile(pending.command);
+      acceptModelSnapshot(next);
+      setSelectedProfileId((current) => {
+        if (current && next.profiles.some((profile) => profile.profileId === current)) return current;
+        const fallback = removedIndex >= 0
+          ? next.profiles[Math.min(removedIndex, next.profiles.length - 1)]?.profileId
+          : undefined;
+        return fallback ?? next.defaultProfileId ?? next.profiles[0]?.profileId ?? null;
+      });
+      setPendingCommand(null);
+      void refreshAccess();
+    } catch (error) {
+      if (resultUnknown(error)) {
+        setOperationIssue({ message: errorMessage(error), action: 'retry' });
+      } else if (
+        error instanceof ModelSettingsApiError &&
+        error.code === 'MODEL_SETTINGS_CONFLICT'
+      ) {
+        setPendingCommand(null);
+        setOperationIssue({
+          message: '服务端配置已更新，请重新加载后再试。',
+          action: 'reload-preserve',
+        });
+      } else {
+        setPendingCommand(null);
+        setOperationIssue({ message: errorMessage(error), action: null });
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function retryPendingCommand(): Promise<void> {
     if (!pendingCommand || saving) return;
     if (pendingCommand.kind === 'save') await submitSave(pendingCommand);
+    else if (pendingCommand.kind === 'delete') await submitDelete(pendingCommand);
     else await submitDefault(pendingCommand);
   }
 
@@ -469,8 +547,11 @@ export function ModelSettingsPage({
             profile.defaultThinkingLevel === pendingCommand.submittedDraft.defaultThinkingLevel &&
             profile.contextWindow === pendingCommand.submittedDraft.contextWindow &&
             (profile.endpoint ?? '') === (pendingCommand.submittedDraft.endpoint?.trim().replace(/\/$/u, '') ?? ''))
-        : next.revision > pendingCommand.command.revision &&
-          next.defaultProfileId === pendingCommand.command.profileId;
+        : pendingCommand.kind === 'delete'
+          ? next.revision > pendingCommand.command.revision &&
+            !next.profiles.some((profile) => profile.profileId === pendingCommand.command.profileId)
+          : next.revision > pendingCommand.command.revision &&
+            next.defaultProfileId === pendingCommand.command.profileId;
       if (committed) {
         if (pendingCommand.kind === 'save') {
           setSelectedProfileId(pendingCommand.submittedDraft.profileId.trim());
@@ -479,6 +560,12 @@ export function ModelSettingsPage({
           setDirty(false);
           saved.flash('config');
           returnFocusToEdit();
+        } else if (pendingCommand.kind === 'delete') {
+          setSelectedProfileId((current) =>
+            current && next.profiles.some((profile) => profile.profileId === current)
+              ? current
+              : next.defaultProfileId ?? next.profiles[0]?.profileId ?? null,
+          );
         }
         setPendingCommand(null);
         setOperationIssue(null);
@@ -681,9 +768,11 @@ export function ModelSettingsPage({
                 editActions={formActions}
                 locked={commandLocked}
                 defaultBusy={saving && pendingCommand?.kind === 'default'}
+                deleteBusy={saving && pendingCommand?.kind === 'delete'}
                 editButtonRef={editButtonRef}
                 onEdit={startEdit}
                 onSetDefault={() => void submitDefault()}
+                onDelete={() => void submitDelete()}
               />
               <ModelSection title="配置" saved={saved} target="config">
                 {/* 编辑时技术字段照常只读显示，与查看时结构一致。 */}
@@ -717,19 +806,21 @@ interface ModelDetailHeadingProps {
   profile: ModelProfile;
   view: AvailabilityView;
   isDefault: boolean;
-  /** 编辑中的“取消 / 保存”；不在编辑时为 null，显示“编辑 / 设为默认”。 */
+  /** 编辑中的“取消 / 保存”；不在编辑时为 null，显示“编辑 / 设为默认 / 删除”。 */
   editActions: ReactNode;
   locked: boolean;
   defaultBusy: boolean;
+  deleteBusy: boolean;
   editButtonRef: RefObject<HTMLButtonElement | null>;
   onEdit: () => void;
   onSetDefault: () => void;
+  onDelete: () => void;
 }
 
 /**
  * 详情头：名称后紧跟可用状态与“默认”胶囊；可用时不再重复说明，不可用时在名称下写原因。
  * 右侧“编辑”为次要按钮，非默认模型才显示“设为默认”（只有可用的模型才能设为默认），
- * 已是默认时由胶囊表达，不放禁用按钮。编辑时右侧原位换成“取消 / 保存”，详情头吸顶。
+ * 已是默认时由胶囊表达，不放禁用按钮；右侧附“删除”按钮。编辑时右侧原位换成“取消 / 保存”，详情头吸顶。
  */
 function ModelDetailHeading({
   profile,
@@ -738,9 +829,11 @@ function ModelDetailHeading({
   editActions,
   locked,
   defaultBusy,
+  deleteBusy,
   editButtonRef,
   onEdit,
   onSetDefault,
+  onDelete,
 }: ModelDetailHeadingProps) {
   return (
     <div className={`model-detail-heading${editActions ? ' editing' : ''}`}>
@@ -767,6 +860,15 @@ function ModelDetailHeading({
           {defaultBusy && <LoaderCircle className="spin" aria-hidden="true" />}
           设为默认
         </button>}
+        <button
+          type="button"
+          className="secondary-button danger"
+          onClick={onDelete}
+          disabled={locked}
+        >
+          {deleteBusy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+          删除
+        </button>
       </div>}
     </div>
   );
