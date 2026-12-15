@@ -82,7 +82,6 @@ import { ProposalCard } from '../proposals/proposal-card.js';
 import { SessionTaskRequests } from '../tasks/task-request-card.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
 import { SESSION_REQUEST_KINDS, TaskRequestReply, TaskSessionNotice, TaskSystemCommand, formatTimelineTime, placeRequestReplies } from '../tasks/task-session-timeline.js';
-import { ConversationConfirmations } from './conversation-confirmations.js';
 import { useProposals } from '../proposals/proposals-provider.js';
 import { BookReferenceLink, useQuoteLocation, type MessageQuote } from './object-links.js';
 import { useShowMobileTaskPrompts } from '../../app/mobile-preferences.js';
@@ -1203,7 +1202,7 @@ function AssistantSessionView({
                     .filter((proposal) => (proposal.status === 'pending' || proposalState.seenPending.has(proposal.proposalId)) &&
                       !(proposal.commandId && placedProposalCommands.has(proposal.commandId)))
                     .map(proposalCard)}
-                  {remote ? <ConversationConfirmations /> : <SessionTaskRequests sessionId={session.sessionId} />}
+                  {!remote && <SessionTaskRequests sessionId={session.sessionId} />}
                 </>
               )}
               {contentSendError && (

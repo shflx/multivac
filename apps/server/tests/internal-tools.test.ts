@@ -144,7 +144,6 @@ test('注册的内部工具都有展示口径；提示词由注册的工具生�
     ['update_schedule', 'manage'], ['control_schedule', 'manage'], ['reconcile_schedule_command', 'query'], ['preview_schedule', 'query'],
     ['list_task_requests', 'query'], ['get_task_request', 'query'], ['respond_task_request', 'manage'],
     ['list_task_artifacts', 'query'], ['read_task_artifact', 'query'], ['submit_task_artifact', 'manage'],
-    ['propose_git_publish', 'propose'],
     ['list_projects', 'query'], ['list_workspaces', 'query'], ['list_sessions', 'query'], ['get_session', 'query'],
     ['get_current_view', 'query'], ['read_session_recent', 'query'], ['read_session_history', 'query'], ['read_session_message', 'query'],
     ['create_session', 'manage'], ['rename_session', 'manage'], ['archive_session', 'manage'], ['restore_session', 'manage'],

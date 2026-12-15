@@ -53,7 +53,7 @@ test('磁盘SQLite重启后同一提醒分别分发；响应未知与第二渠�
     assert.equal(sent.length,2);assert.equal(store.reminders.notifications().length,1);assert.equal(store.reminders.get(reminder.reminderId).status,'delivered');
     const records=id=>store.notificationChannels.deliveries(id).items.filter(d=>d.kind==='notification');
     assert.equal(records('wechat-fixture')[0].state,'unknown');assert.equal(records('second-fixture')[0].state,'accepted');
-    const inbox=new InboxService({list:()=>[]},{all:()=>[]},store.inbox,events,undefined,store.reminders);
+    const inbox=new InboxService({list:()=>[]},{all:()=>[]},store.inbox,events,store.reminders);
     const n=store.reminders.notifications()[0];assert.equal(inbox.get(n.id).state.seen,false);assert.equal(inbox.page().pendingCount,1);
     inbox.updateState(n.id,{revision:0,seen:true,draft:'只编辑草稿'});await worker.tick();
     assert.equal(inbox.page().pendingCount,1);assert.equal(sent.length,2);assert.equal(store.reminders.notification(n.id).acknowledgedAt,null);
@@ -83,7 +83,7 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
   const requests = [];
   const inbox = new InboxService({ list: () => requests }, { all: () => [] }, {
     get: () => ({ seen: false, revision: 0, draft: '' }),
-  }, events, undefined, f.reminders);
+  }, events, f.reminders);
   const ready = '2026-10-28T00:00:00.000Z';
   let clock = Date.parse(ready);
   const now = () => new Date(clock).toISOString();

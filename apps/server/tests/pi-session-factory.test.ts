@@ -66,6 +66,14 @@ test('受控 ResourceLoader 只提供内置的目录边界扩展，访问范围�
     assert.equal(extensions[0]!.commands.size, 0);
 
     const defaultPrompt = empty.getAppendSystemPrompt().join('\n');
+    assert.equal(defaultPrompt.match(/前台 bash 执行原生 Git/g)?.length, 1);
+    assert.match(defaultPrompt, /用户明确要求推送.*单一 refspec.*不自行强推.*精确 lease.*不盲重试/);
+    const scheduled = await createControlledResourceLoader({ ...input, authorizedContext: [],
+      internalTools: [{ name: 'request_schedule_input', description: '定时澄清', parameters: Type.Object({}), effect: 'manage' }] });
+    const child = await createControlledResourceLoader({ ...input, authorizedContext: [],
+      toolBoundary: { cwd: root, subagent: { mode: 'execute', writeScope: [root] } } });
+    const reading = await createControlledResourceLoader({ ...input, authorizedContext: [], readingOnly: true });
+    for (const loader of [scheduled, child, reading]) assert.doesNotMatch(loader.getAppendSystemPrompt().join('\n'), /原生 Git/);
     assert.match(defaultPrompt, /目录内的文件可以直接读取、创建和修改，不需要确认/);
     assert.match(defaultPrompt, /read、edit、write 在实际执行前核对真实路径/);
     assert.match(defaultPrompt, /超出这些范围的目标.*仍需用户授权，未获授权不会执行/);
@@ -132,6 +140,7 @@ test('受控 ResourceLoader 只提供内置的目录边界扩展，访问范围�
     const isolated = await createControlledResourceLoader({ ...input, authorizedContext: [], taskIsolation: true,
       toolBoundary: { cwd: root, projectDirectories: () => ['/must-not-grant'] } });
     const taskPrompt = isolated.getAppendSystemPrompt().join('\n');
+    assert.doesNotMatch(taskPrompt, /原生 Git/);
     assert.match(taskPrompt, /后台隔离任务.*不支持 bash cwd 参数/);
     assert.doesNotMatch(taskPrompt, /工作会话与共用后端的新任务可用 bash 的可选 cwd/);
     const taskContext = await isolated.getExtensions().extensions[0]!.handlers.get('context')![0]!({ messages: [] }, {}) as typeof first;

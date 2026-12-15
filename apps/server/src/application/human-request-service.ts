@@ -89,7 +89,7 @@ export class HumanRequestService {
       stopConfirmed: request.runId ? run?.stopConfirmed ?? false : true,
       ...(request.kind === 'recovery' ? {
         recovery: {
-          canResume: Boolean(run?.stopConfirmed && pendingTools === 0 && !this.options.tasks.pendingExternalOperation(request.taskId)),
+          canResume: Boolean(run?.stopConfirmed && pendingTools === 0),
           reason: run?.reason ?? '没有可核对的原执行记录。',
           checkpoint: run?.runtimeEntryId ?? null,
           pendingTools,

@@ -20,7 +20,7 @@ const human: HumanRequest = { requestId: 'blocking', taskId: 'task', runId: null
   artifactVersionId: null, authorizationRequestId: null, decision: null, answer: '', reason: '' };
 function inbox(db: DatabaseSync, reminders: SqliteReminderRepository, events: WorkbenchEvents, humans: HumanRequest[] = []) {
   return new InboxService({ list: () => humans } as unknown as HumanRequestService,
-    { all: () => [] } as unknown as ToolAuthorizationService, new SqliteInboxRepository(db), events, undefined, reminders);
+    { all: () => [] } as unknown as ToolAuthorizationService, new SqliteInboxRepository(db), events, reminders);
 }
 
 test('工具安排 → 真实 SQLite 持久化 → 重启补发 → 查看 → 知道了，共享窗口和重新连接一致', async () => {

@@ -3,26 +3,24 @@ import { Type } from 'typebox';
 import { InboxNotificationSchema } from './reminder.js';
 import { HumanRequestSchema, DecideHumanRequestSchema } from './human-request.js';
 import { ToolAuthorizationRequestSchema } from './tool-authorization.js';
-import { ExternalOperationSchema } from './external-operation.js';
 import { McpFactSchemas } from './mcp-schemas.js';
 
 const Id = Type.String({ minLength: 1, maxLength: 512 });
 const NullableId = Type.Union([Id, Type.Null()]);
-export const InboxKindSchema = Type.Union([Type.Literal('clarification'), Type.Literal('authorization'), Type.Literal('external'), Type.Literal('review'), Type.Literal('recovery'), Type.Literal('notification'), Type.Literal('mcp')]);
+export const InboxKindSchema = Type.Union([Type.Literal('clarification'), Type.Literal('authorization'), Type.Literal('review'), Type.Literal('recovery'), Type.Literal('notification'), Type.Literal('mcp')]);
 export const InboxStateSchema = Type.Object({
   revision: Type.Integer({ minimum: 0 }), seen: Type.Boolean(), draft: Type.String({ maxLength: 4000 }),
 }, { additionalProperties: false });
 export type InboxState = Type.Static<typeof InboxStateSchema>;
 export const InboxItemSchema = Type.Object({
   id: Id, kind: InboxKindSchema, revision: Type.Integer({ minimum: 1 }),
-  status: Type.Union([Type.Literal('pending'), Type.Literal('answered'), Type.Literal('invalidated'), Type.Literal('expired'), Type.Literal('unknown')]),
+  status: Type.Union([Type.Literal('pending'), Type.Literal('answered'), Type.Literal('invalidated'), Type.Literal('expired')]),
   title: Type.String(), createdAt: Type.String(), updatedAt: Type.String(), blocksWork: Type.Boolean(),
   taskId: NullableId, sessionId: NullableId, artifactVersionId: NullableId,
   /** 服务端解析的来源名称，仅供展示；不作为身份或跳转依据。 */
   sourceLabel: Type.Optional(Type.String({ maxLength: 1000 })),
   human: Type.Union([HumanRequestSchema, Type.Null()]),
   authorization: Type.Union([ToolAuthorizationRequestSchema, Type.Null()]),
-  external: Type.Optional(ExternalOperationSchema),
   mcp: Type.Optional(McpFactSchemas.authorization),
   scheduleInput: Type.Optional(ScheduleInputRequestSchema),
   notification: Type.Optional(InboxNotificationSchema),

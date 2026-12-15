@@ -17,7 +17,7 @@ function fixture() {
   f.repository.commit('ask-default', mcpFingerprint('ask-default'), mcpAt, tx => setCallPolicy(tx, 'service', null, { policy: 'ask' }));
   f.db.exec(INBOX_MIGRATION);
   const inbox = new InboxService({ list: () => [] } as unknown as HumanRequestService, { all: () => [] } as unknown as ToolAuthorizationService,
-    new SqliteInboxRepository(f.db), new WorkbenchEvents(), undefined, undefined, permits);
+    new SqliteInboxRepository(f.db), new WorkbenchEvents(), undefined, permits);
   return { ...f, permits, inbox, deny: () => { allowed = false; }, advance: () => { clock += 11 * 60_000; }, changeCatalog: () => { catalog = { ...catalog, version: mcpFingerprint('changed') }; } };
 }
 

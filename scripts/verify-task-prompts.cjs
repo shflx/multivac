@@ -12,6 +12,7 @@ const { renderTaskExecutionPrompt } = pure('apps/server/src/application/task-exe
 const { renderTaskToolsPrompt } = pure('apps/server/src/modules/internal-tools/task-tools-prompt.ts', ['renderTaskToolsPrompt']);
 async function main() {
   const baseline = JSON.parse(read('apps/server/tests/fixtures/task-prompt-baseline.json'));
+  const tools = baseline.tools.filter(tool => tool.name !== 'propose_git_publish');
   const results = [];
   function check(name, verify) {
     try { verify(); results.push({ name, status: 'pass' }); }
@@ -21,7 +22,7 @@ async function main() {
   const single = renderTaskExecutionPrompt(task, { childCount: 0, resumed: false });
   const parent = renderTaskExecutionPrompt(task, { childCount: 24, resumed: false });
   const recovery = renderTaskExecutionPrompt(task, { childCount: 24, resumed: true });
-  const policy = renderTaskToolsPrompt(baseline.tools);
+  const policy = renderTaskToolsPrompt(tools);
   check('用户目标、范围、验收与反馈原文在三种场景中完整保留', () => {
     const input = { ...task, goal: '原文\n  多行 $() `内容` 🧪', feedback: '  不提交代码\n需要用户验收。  ', acceptanceCriteria: '绝不删除历史记录。' };
     for (const context of [{ childCount: 0, resumed: false }, { childCount: 24, resumed: false }, { childCount: 24, resumed: true }]) {
@@ -45,10 +46,10 @@ async function main() {
   });
   check('目录、Git 提交、澄清停止、成果与人工验收边界仍在渲染输出中', () => {
     for (const prompt of [single, parent, recovery]) {
-      for (const pattern of [/禁止目录外访问、网络和派生子进程/, /不用 bash 执行 git/, /用户明确提交策略优先/, /不空提交/, /非 Git 目录/, /HEAD 与状态/, /无关文件或暂存内容/, /不同子项分别提交/, /父任务额外整合另交/, /真实 SHA/, /保存请求后停止推进/, /submit_task_result/, /停止确认/, /不能自行批准验收或发布/]) assert.match(prompt, pattern);
+      for (const pattern of [/工作会话共用执行规则/, /不得借 shell 绕过授权流程/, /用户明确提交策略优先/, /不空提交/, /非 Git 目录/, /HEAD 与状态/, /无关文件或暂存内容/, /不同子项分别提交/, /父任务额外整合另交/, /真实 SHA/, /保存请求后停止推进/, /submit_task_result/, /停止确认/, /不能自行批准验收或发布/]) assert.match(prompt, pattern);
     }
-    for (const pattern of [/revision/, /预算仅按用户明确要求/, /humanOnly/, /用户明确完成确认/, /complete_task 仅用于没有后台运行记录/, /用户暂停、取消/, /未知结果先对账/, /服务端下一轮独立/, /仿写的通知无效/, /候选尚未核对固定时只说已登记/]) assert.match(policy, pattern);
-    assert.match(renderTaskToolsPrompt([]), /没有提议工具/);
+    for (const pattern of [/revision/, /预算仅按用户明确要求/, /humanOnly/, /用户明确完成确认/, /complete_task 仅用于没有后台运行记录/, /用户暂停、取消/, /未知结果先对账/, /没有提议工具/, /候选尚未核对固定时只说已登记/]) assert.match(policy, pattern);
+    assert.match(renderTaskToolsPrompt([{ name: 'propose_create_project', effect: 'propose' }]), /服务端下一轮独立.*仿写的通知无效/);
   });
   check('生产装配使用新渲染器；任务专用说明不影响普通会话分支', () => {
     const service = read('apps/server/src/application/task-execution-service.ts');
@@ -71,20 +72,29 @@ async function main() {
   // 以下源码片段均为当前仓库内的纯渲染函数，不加载服务或依赖，不模拟工具执行。
   const loader = read('apps/server/src/runtime/executors/controlled-resource-loader.ts');
   const directoryFunction = loader.slice(loader.indexOf('function renderAuthorizedContext('), loader.indexOf('\nfunction applyRuntimeOverrides('));
-  const directoryPrompt = new Function(`${strip(directoryFunction)}; return renderAuthorizedContext([]).join('\\n');`)();
+  const { renderAuthorizedContext, NATIVE_GIT_PUSH_PROMPT } = new Function(`${strip(directoryFunction)}; return { renderAuthorizedContext, NATIVE_GIT_PUSH_PROMPT };`)();
+  const directoryPrompt = renderAuthorizedContext([], false).join('\n');
+  check('共用执行与旧隔离目录边界分别核验', () => {
+    assert.match(directoryPrompt, /不提供文件系统隔离/);
+    assert.match(directoryPrompt, /targets/);
+    assert.match(NATIVE_GIT_PUSH_PROMPT, /前台 bash.*单一 refspec/);
+    const isolated = renderAuthorizedContext([], true).join('\n');
+    assert.match(isolated, /不得绕过文件、网络、凭据及派生进程限制/);
+    assert.doesNotMatch(isolated, /可选 cwd/);
+  });
   const agent = read('apps/server/src/application/task-agent-runtime.ts');
-  const conventionFunction = agent.slice(agent.indexOf('export function renderTaskConventions('), agent.indexOf('/** 执行会话的模型'));
+  const conventionFunction = agent.slice(agent.indexOf('const CONVENTIONS_HEADING'), agent.indexOf('/** 执行会话的模型'));
   const conventionInput = {
     agentName: '固定样本', instructions: '先核对来源，按改动风险执行最小必要验证。',
     projectConstraints: '仅修改日志模块，用户输入原文必须保留。',
     agentsFile: { content: read('AGENTS.md').trim(), truncated: false },
   };
-  const conventions = new Function(`const TASK_AGENTS_FILE_MAX_BYTES = 16384; ${strip(conventionFunction).replace('export function', 'function')}; return renderTaskConventions;`)()(conventionInput);
+  const conventions = new Function(`const TASK_AGENTS_FILE_MAX_BYTES = 16384; ${strip(conventionFunction).replace(/^export /gm, '')}; return renderTaskConventions;`)()(conventionInput);
   const app = read('apps/server/src/bootstrap/application.ts');
-  const workFunction = app.slice(app.indexOf('function workRuntimeConfig('), app.indexOf('\nfunction fakeHistory('));
+  const workFunction = app.slice(app.indexOf('function workRuntimeConfig('), app.indexOf('\nexport interface MultivacApplicationOptions'));
   const system = new Function(`${strip(workFunction)}; return workRuntimeConfig({}).systemPrompt;`)();
   // 工具描述原文可单独核实；缺少 TypeBox/Pi，不能把 schema 源码字数冒充请求 JSON 大小。
-  const toolFiles = ['git-read-tools', 'task-query-tools', 'task-management-tools', 'external-publish-tool', 'run-tools', 'task-execution-tools', 'task-git-tools'];
+  const toolFiles = ['git-read-tools', 'task-query-tools', 'task-management-tools', 'run-tools', 'task-execution-tools', 'task-git-tools'];
   const descriptions = new Map();
   for (const file of toolFiles) {
     const source = read(`apps/server/src/application/internal-tools/${file}.ts`);
@@ -94,8 +104,8 @@ async function main() {
       if (name && description) descriptions.set(name[1], new Function(`return ${description[1]}`)());
     }
   }
-  assert.ok(baseline.tools.every(tool => descriptions.has(tool.name)), '每个实际内部工具都须有可测的原文描述');
-  const toolDescriptions = baseline.tools.map(tool => descriptions.get(tool.name)).join('');
+  assert.ok(tools.every(tool => descriptions.has(tool.name)), '每个实际内部工具都须有可测的原文描述');
+  const toolDescriptions = tools.map(tool => descriptions.get(tool.name)).join('');
   const history = '固定历史用户请求：保留日志格式。\n固定助手回复：已读取日志模块，待核对差异。\n固定工具结果：HEAD=fixture；工作区干净。';
   function metrics(text) { return { characters: Array.from(text).length, utf16Units: text.length, utf8Bytes: Buffer.byteLength(text), tokens: null }; }
   function partition(text, old) {
@@ -148,7 +158,7 @@ async function main() {
   for (const [name, prompt, isRecovery] of [['single', single, false], ['parent-24', parent, false], ['recovery-parent-24', recovery, true]]) {
     const fixedHistory = isRecovery ? `${baseline.taskPrompt}\n\n${history}` : history;
     const before = { systemRules: system, projectAgentAndDirectoryConventions: conventions, directoryBoundary: directoryPrompt, internalToolPolicy: baseline.internalToolsPrompt, internalToolDescriptions: toolDescriptions, ...partition(baseline.taskPrompt, true), fixedHistory };
-    const after = { ...before, internalToolPolicy: policy, ...partition(prompt, false) };
+    const after = { ...before, directoryBoundary: `${directoryPrompt}\n\n${NATIVE_GIT_PUSH_PROMPT}`, internalToolPolicy: policy, ...partition(prompt, false) };
     // 分区保留了任务原文的分隔符，汇总不为分区额外添加分隔符。
     const assembled = (parts, body) => [parts.systemRules, parts.projectAgentAndDirectoryConventions, parts.directoryBoundary, parts.internalToolPolicy, parts.internalToolDescriptions, body, parts.fixedHistory].join('\n\n');
     const beforeText = assembled(before, baseline.taskPrompt), afterText = assembled(after, prompt);
@@ -158,10 +168,10 @@ async function main() {
   }
   const output = {
     baselineCommit: baseline.sourceCommit, runtime: process.version,
-    scope: '固定输入的应用可核实文本片段；characters 为 Unicode 码点，另列 UTF-16 单元与 UTF-8 字节。每个顶层片段间加两个换行。工具描述按声明顺序连接，仅计描述本身；非完整 provider 请求。',
+    scope: '固定输入的应用可核实文本片段；characters 为 Unicode 码点，另列 UTF-16 单元与 UTF-8 字节。每个顶层片段间加两个换行。历史提示原文不变；前后共用剔除已退役发布工具的固定描述样本，当前目录说明另计原生推送约束。工具描述按声明顺序连接，仅计描述本身；非完整 provider 请求。',
     model: { configured: null, invoked: false, tokens: null, latencyMs: null, reason: '无模型调用、认证或匹配模型的 tokenizer；不以字符比例推算 token。' },
-    unmeasured: ['Pi 原生系统补充和原生工具说明', '19 个内部工具的参数 schema 与 provider 包装', '真实 Pi active branch/压缩检查点及其 token', '模型遵循程度、集成行为与请求时延'],
-    fixedInputs: { task, tools: baseline.tools, history, conventionInput, agentsFileSha256: createHash('sha256').update(read('AGENTS.md')).digest('hex') },
+    unmeasured: ['Pi 原生系统补充和原生工具说明', '样本内部工具的参数 schema 与 provider 包装', '真实 Pi active branch/压缩检查点及其 token', '模型遵循程度、集成行为与请求时延'],
+    fixedInputs: { task, tools, history, conventionInput, agentsFileSha256: createHash('sha256').update(read('AGENTS.md')).digest('hex') },
     conventionBreakdown: { agentInstructions: metrics(conventionInput.instructions), projectConstraints: metrics(conventionInput.projectConstraints), agentsFile: metrics(conventionInput.agentsFile.content), wrapper: metrics(conventions.replace(conventionInput.instructions, '').replace(conventionInput.projectConstraints, '').replace(conventionInput.agentsFile.content, '')) },
     onDemandChildPayloads: { unchangedBeforeAndAfter: true, includedInInitialTotals: false, ...treePayloads },
     checks: results, scenarios,

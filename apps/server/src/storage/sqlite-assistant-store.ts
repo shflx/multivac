@@ -580,7 +580,7 @@ export class SqliteAssistantStore {
       this.taskRuntime = new SqliteTaskRuntimeRepository(this.database);
       this.humanRequests = new SqliteHumanRequestRepository(this.database);
       this.artifacts = new SqliteArtifactRepository(this.database);
-      this.taskFacts = new SqliteTaskFacts(this.database, { tasks: this.tasks, runs: this.taskRuns, requests: this.humanRequests, artifacts: this.artifacts, runtime: this.taskRuntime, externalOperations: this.inbox });
+      this.taskFacts = new SqliteTaskFacts(this.database, { tasks: this.tasks, runs: this.taskRuns, requests: this.humanRequests, artifacts: this.artifacts, runtime: this.taskRuntime });
       this.reading = new SqliteReadingRepository(this.database);
       this.noteImages = new SqliteNoteImagesRepository(this.database, this.noteCodec);
       this.projectResources = new SqliteProjectResourceRepository(this.database);

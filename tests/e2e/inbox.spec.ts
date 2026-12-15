@@ -2,7 +2,6 @@ import { expect, test, type Page } from '@playwright/test';
 import type { InboxItem, WorkspaceSession } from '@multivac/contracts';
 import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState } from './test-state.js';
 import { existsSync, writeFileSync, readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
 const conversation = (page: Page, title: string) =>
@@ -115,24 +114,6 @@ test('Inbox 恢复重做使用新会话并保留真实目录变更', async ({ pa
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs.length).toBe(2);
   const after = await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json();
   expect(after.runs[0].sessionId).not.toBe(original.sessionId); expect(readFileSync(path, 'utf8')).toBe('已有用户变更');
-});
-
-test('Inbox 外发展示固定提交，拒绝后保留本地成果且不发布', async ({ page, request }) => {
-  await resetE2eState(request);
-  const title = '发布来源';
-  const { workingDirectory: { path: cwd } } = await createSession(page, title);
-  const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  git('init', '-q'); writeFileSync(join(cwd, 'publish.txt'), '固定发布成果'); git('add', '.'); git('-c', 'user.name=测试', '-c', 'user.email=test@example.invalid', 'commit', '-qm', '待发布成果');
-  git('remote', 'add', 'origin', 'https://example.invalid/inbox.git');
-  const commit = git('rev-parse', 'HEAD');
-  await sendFromSession(page, title, '内部工具：propose_git_publish {"remote":"origin","branch":"inbox-test"}');
-  await page.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
-  const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
-  await drawer.getByRole('button', { name: /外发授权/u }).click();
-  await expect(drawer).toContainText(commit); await expect(drawer).toContainText('https://example.invalid/inbox.git');
-  await drawer.getByRole('button', { name: '拒绝发布', exact: true }).click();
-  await expect(drawer).toContainText('用户拒绝，未执行发布');
-  expect(readFileSync(join(cwd, 'publish.txt'), 'utf8')).toBe('固定发布成果');
 });
 
 test('普通会话授权在多窗口 Inbox 同步，来源跳转不另建请求', async ({ page, context, request }) => {

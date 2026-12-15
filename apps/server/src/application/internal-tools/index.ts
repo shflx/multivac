@@ -13,7 +13,6 @@ import { readProjectResourceTool } from './project-resource-tools.js';
 import { getAgentTool, listAgentsTool, proposeCreateAgentTool } from './agent-tools.js';
 import { INBOX_TOOLS } from './inbox-tools.js';
 import { REMINDER_TOOLS } from './reminder-tools.js';
-import { proposeGitPublishTool } from './external-publish-tool.js';
 import { RUN_TOOLS, WORK_PROCESS_TOOLS, stopSessionProcessTool, stopSessionProcessesTool } from './run-tools.js';
 import { skillTools } from './skill-tools.js';
 import type { InternalToolDefinition } from './internal-tool-service.js';
@@ -64,7 +63,7 @@ export const MULTIVAC_INTERNAL_TOOLS: readonly InternalToolDefinition[] = [
   ...RUN_TOOLS, stopSessionProcessTool, stopSessionProcessesTool,
   listTasksTool, getTaskTool, listTaskGroupsTool,
   confirmHumanTaskTool, createTaskTool, proposeCreateTaskTool, updateTaskTool, controlTaskTool, deleteTaskTool, createTaskGroupTool,
-  ...INBOX_TOOLS, ...REMINDER_TOOLS, ...SCHEDULE_TOOLS, ...TASK_REVIEW_TOOLS, proposeGitPublishTool,
+  ...INBOX_TOOLS, ...REMINDER_TOOLS, ...SCHEDULE_TOOLS, ...TASK_REVIEW_TOOLS,
   listProjectsTool,
   listWorkspacesTool,
   listSessionsTool,
@@ -101,5 +100,5 @@ export const WORK_SESSION_TASK_TOOLS: readonly InternalToolDefinition[] = [
   ...TASK_ATTACHMENT_TOOLS,
   ...MCP_EXECUTION_TOOLS,
   readGitTool, readProjectResourceTool,
-  listTasksTool, getTaskTool, listTaskGroupsTool, updateTaskTool, completeTaskTool, confirmHumanTaskTool, proposeGitPublishTool, ...WORK_PROCESS_TOOLS,
+  listTasksTool, getTaskTool, listTaskGroupsTool, updateTaskTool, completeTaskTool, confirmHumanTaskTool, ...WORK_PROCESS_TOOLS,
 ];

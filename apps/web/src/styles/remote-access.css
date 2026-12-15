@@ -44,7 +44,6 @@
 .remote-entry:not(.mobile-shell) .assistant-composer { margin-bottom: max(12px, env(safe-area-inset-bottom)); }
 .remote-entry:not(.mobile-shell) .composer-send-button { width: 44px; height: 44px; }
 .remote-entry .run-status button, .remote-entry .authorization-actions button { min-height: 44px; }
-.remote-entry .conversation-confirmations pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .remote-error { margin: 8px 16px; }
 @media (max-width: 600px) {
   .remote-entry .proposal-card { min-width: 0; overflow-wrap: anywhere; }

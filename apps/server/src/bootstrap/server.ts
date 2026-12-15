@@ -39,7 +39,6 @@ import type { InboxService } from '../application/inbox-service.js';
 import type { UsageStatisticsService } from '../application/usage-statistics-service.js';
 import { createUsageRequestHandler } from '../adapters/http/usage-routes.js';
 import { createInboxHandler } from '../adapters/http/inbox-routes.js';
-import { createConversationConfirmationHandler } from '../adapters/http/conversation-confirmation-routes.js';
 import type { ManagedProcessService } from '../application/managed-process-service.js';
 import { createProcessRequestHandler } from '../adapters/http/process-routes.js';
 import type { RunsService } from '../application/runs-service.js';
@@ -265,7 +264,6 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const taskAttachmentRoutes = options.taskAttachments ? createTaskAttachmentHandler(options.taskAttachments) : undefined;
   const taskRoutes = options.tasks ? createTaskRequestHandler(options.tasks, options.taskExecution, options.humanRequests, options.runs) : undefined;
   const inboxRoutes = options.inbox ? createInboxHandler(options.inbox, options.artifacts) : undefined;
-  const conversationConfirmations = options.inbox ? createConversationConfirmationHandler(options.inbox) : undefined;
   const humanRequestRoutes = options.humanRequests ? createHumanRequestHandler(options.humanRequests) : undefined;
   const artifactRoutes = options.artifacts ? createArtifactHandler(options.artifacts) : undefined;
   const terminalAccess = options.remoteAccess ?? new RemoteAccess({ enabled: false, token: '', origin: '', host: '127.0.0.1' });
@@ -367,7 +365,6 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   );
   register(
     'assistant',
-    wrap(conversationConfirmations),
     wrap(toolAuthorizationRoutes),
     wrap(proposalRoutes),
   );

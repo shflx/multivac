@@ -84,7 +84,7 @@ test('只读子级没有嵌套、MCP、Skill、人工或成果工具', async () 
     const creation = adapter.calls.find(c => c.method === 'createSession' && c.input.assistantSessionId === record.run.sessionId);
     assert.ok(creation && creation.method === 'createSession');
     const specs = creation.input.internalTools!.specs.map(s => s.name);
-    for (const forbidden of ['delegate_to_subagent', 'request_task_input', 'submit_task_result', 'call_mcp_tool', 'skill_load', 'propose_git_publish']) assert.ok(!specs.includes(forbidden));
+    for (const forbidden of ['delegate_to_subagent', 'request_task_input', 'submit_task_result', 'call_mcp_tool', 'skill_load']) assert.ok(!specs.includes(forbidden));
   } finally { await f.close(); }
 });
 

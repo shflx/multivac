@@ -1,4 +1,3 @@
-import type { GitPublishService } from './git-publish-service.js';
 import type { McpAuthorizationService } from './mcp-authorization-service.js';
 import { checkSchema as Check } from '../modules/validation.js';
 import { compareInboxItems, InboxQuerySchema, InboxDecisionSchema, UpdateInboxStateSchema, UNKNOWN_CHANGE_ORIGIN, type InboxDecision, type McpCallDecision, type InboxItem, type InboxQuery, type InboxList, type UpdateInboxState, type WorkbenchChangeOrigin } from '@multivac/contracts';
@@ -20,7 +19,7 @@ const DEFAULT_INBOX_STATE = { revision: 0, seen: false, draft: '' } as const;
 /** 统一投影原服务事实，授权镜像不生成第二个决定对象。 */
 export class InboxService {
   constructor(private readonly humans: HumanRequestService, private readonly authorization: ToolAuthorizationService,
-    private readonly states: InboxStateRepository, private readonly events: WorkbenchEvents, private readonly external?: GitPublishService, private readonly reminders?: ReminderRepository, private readonly mcp?: McpAuthorizationService,
+    private readonly states: InboxStateRepository, private readonly events: WorkbenchEvents, private readonly reminders?: ReminderRepository, private readonly mcp?: McpAuthorizationService,
     private readonly describeSource?: InboxSourceDescriber, private readonly scheduleInputs?: import('./schedule-input-service.js').ScheduleInputService,
     private readonly describeSources?: InboxBatchSourceDescriber) {}
 
@@ -39,15 +38,6 @@ export class InboxService {
       createdAt: authorization.createdAt, updatedAt: authorization.decidedAt ?? authorization.createdAt,
       blocksWork: status === 'pending', taskId: human?.taskId ?? null, sessionId: authorization.sessionId,
       artifactVersionId: null, human, authorization, state };
-  }
-
-  private buildExternalItem(external: ReturnType<GitPublishService['list']>[number], state: InboxItem['state']): InboxItem {
-    return {
-      id: external.id, kind: 'external', revision: external.revision,
-      status: external.status === 'pending' ? 'pending' : external.status === 'invalidated' ? 'invalidated' : ['unknown', 'executing'].includes(external.status) ? 'unknown' : 'answered',
-      title: `发布到 ${external.ref}`, createdAt: external.createdAt, updatedAt: external.updatedAt, blocksWork: false,
-      taskId: external.taskId, sessionId: external.sessionId, artifactVersionId: null, human: null, authorization: null, external, state,
-    };
   }
 
   private buildMcpItem(request: ReturnType<McpAuthorizationService['all']>[number], state: InboxItem['state']): InboxItem {
@@ -134,10 +124,6 @@ export class InboxService {
       const human = humansByAuthId.get(authorization.requestId) ?? null;
       items.push(this.buildAuthorizationItem(authorization, human, { ...DEFAULT_INBOX_STATE }));
     }
-    for (const external of this.external?.list() ?? []) {
-      if (pendingOnly && external.status !== 'pending') continue;
-      items.push(this.buildExternalItem(external, { ...DEFAULT_INBOX_STATE }));
-    }
     for (const request of this.mcp?.all() ?? []) {
       const item = this.buildMcpItem(request, { ...DEFAULT_INBOX_STATE });
       if (pendingOnly && item.status !== 'pending') continue;
@@ -172,24 +158,6 @@ export class InboxService {
     const items = this.attachSourceLabels(sliced);
     return { items, total: filtered.length, pendingCount: pending.length, unseenCount: pending.filter((item) => !item.state.seen).length,
       nextOffset: offset + items.length < filtered.length ? offset + items.length : null };
-  }
-  /** 精简对话只读取该会话的外发确认；不暴露 Inbox 总数、任务请求或其他会话。 */
-  conversationConfirmations(sessionId: string, offset = 0, limit = 100): InboxList {
-    const raw = (this.external?.list() ?? [])
-      .filter(external => external.sessionId === sessionId)
-      .map(external => this.buildExternalItem(external, { ...DEFAULT_INBOX_STATE }));
-    this.attachStates(raw);
-    raw.sort(compareInboxItems);
-    const pending = raw.filter(item => item.status === 'pending');
-    const items = this.attachSourceLabels(raw.slice(offset, offset + limit));
-    return { items, total: raw.length, pendingCount: pending.length,
-      unseenCount: pending.filter(item => !item.state.seen).length,
-      nextOffset: offset + items.length < raw.length ? offset + items.length : null };
-  }
-  getConversationConfirmation(sessionId: string, id: string): InboxItem {
-    const item = this.get(id);
-    if (item.sessionId !== sessionId || item.kind !== 'external') throw new TaskServiceError('NOT_FOUND', '当前对话确认请求不存在。');
-    return item;
   }
   get(id: string): InboxItem {
     let item: InboxItem | undefined;
@@ -226,14 +194,6 @@ export class InboxService {
           human, authorization: null, state: this.states.get(id),
         };
       }
-      if (!item && this.external) {
-        try {
-          const external = typeof this.external.get === 'function'
-            ? this.external.get(id)
-            : this.external.list().find(entry => entry.id === id);
-          if (external) item = this.buildExternalItem(external, this.states.get(id));
-        } catch { /* 不存在时尝试其它来源。 */ }
-      }
       if (!item && this.reminders) {
         const notification = typeof this.reminders.notification === 'function'
           ? this.reminders.notification(id)
@@ -261,13 +221,9 @@ export class InboxService {
     const item = this.get(id);
     if (item.notification || item.scheduleInput) return this.decide(id, input, origin);
     if (input.decision === 'acknowledge') throw new TaskServiceError('INVALID_REQUEST', '知道了仅用于普通通知。');
-    if (!item.human || item.authorization || item.external || item.mcp) throw new TaskServiceError('INVALID_REQUEST', '权限与外发请求只能由用户在界面中处理。');
+    if (!item.human || item.authorization || item.mcp) throw new TaskServiceError('INVALID_REQUEST', '授权请求只能由用户在界面中处理。');
     if (input.decision === 'always-tool' || input.decision === 'always-service') throw new TaskServiceError('INVALID_REQUEST', 'MCP 策略只能由用户在界面中处理。');
     await this.humans.respond(item.human.requestId, input, origin); return this.get(id);
-  }
-  async reconcile(id: string): Promise<InboxItem> {
-    if (!this.get(id).external || !this.external) throw new TaskServiceError('INVALID_REQUEST', '此请求没有外部核对操作。');
-    await this.external.reconcile(id); return this.get(id);
   }
   async decide(id: string, input: InboxDecision, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): Promise<InboxItem> {
     const item = this.get(id);
@@ -288,8 +244,7 @@ export class InboxService {
         this.events.publish({ type: 'mcp.changed', serviceId: request.identity.serviceId });
     } else if (input.decision === 'always-tool' || input.decision === 'always-service') {
       throw new TaskServiceError('INVALID_REQUEST', '记住调用策略只用于 MCP 请求。');
-    } else if (item.external) await this.external!.decide(id, input);
-    else if (item.authorization) {
+    } else if (item.authorization) {
       if (!['once', 'session', 'project', 'deny'].includes(input.decision)) throw new TaskServiceError('INVALID_REQUEST', '工具授权决定无效。');
       if (item.status === 'pending' && item.revision !== input.revision) throw new TaskServiceError('TASK_CONFLICT', '请求版本已变化。');
       this.authorization.decide(item.authorization.sessionId, item.authorization.requestId, input.decision as 'once' | 'session' | 'project' | 'deny', origin);

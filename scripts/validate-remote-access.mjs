@@ -11,11 +11,11 @@ import { EventEmitter } from 'node:events';
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const output = join(root, 'artifacts');
 const results = [];
-// 仅 SSE 的数值/名称契约需要运行时包。从本目录真实源码提取这些 literal；
+// 远程路由与 SSE 需要运行时契约常量。从本目录真实源码提取这些 literal；
 // WindowId 校验使用明确的测试替身，本脚本不宣称完成共享 schema 或 HTTP 集成测试。
 const contracts = readdirSync(join(root, 'packages/contracts/src')).filter(name => name.endsWith('.ts'))
   .map(name => readFileSync(join(root, 'packages/contracts/src', name), 'utf8')).join('\n');
-const names = ['ASSISTANT_EVENT_REPLAY_MAX_LIMIT', 'ASSISTANT_SSE_EVENT_NAME', 'GLOBAL_EVENTS_PATH', 'WORKBENCH_SSE_EVENT_NAME'];
+const names = ['COORDINATOR_PROJECT_PATH', 'ASSISTANT_EVENT_REPLAY_MAX_LIMIT', 'ASSISTANT_SSE_EVENT_NAME', 'GLOBAL_EVENTS_PATH', 'WORKBENCH_SSE_EVENT_NAME'];
 const declarations = names.map(name => {
   const match = new RegExp(`export const ${name} = ([^;]+);`, 'u').exec(contracts);
   assert.ok(match, `缺少契约 literal: ${name}`);
@@ -55,7 +55,7 @@ function request({ method = 'GET', path = '/api/access', host = 'multivac.exampl
   if (origin !== undefined) req.headers.origin = origin;
   if (cookie !== undefined) req.headers.cookie = cookie;
   if (body !== undefined) req.headers['content-type'] = 'application/json';
-  req.socket = { remoteAddress: address };
+  req.socket = { remoteAddress: address, localPort: 4317 };
   return req;
 }
 class Response extends EventEmitter {
@@ -188,12 +188,14 @@ await test('对话允许清单覆盖读历史/发送/停止/确认/图片/回放
   for (const [method, path] of [['GET', '/api/assistant/session'], ['PUT', '/api/assistant/page-state'], ['POST', '/api/assistant/turns'],
     ['POST', '/api/assistant/turns/current/cancel'], ['GET', '/api/events'], ['GET', '/api/assistant/events'],
     ['POST', '/api/assistant/authorizations/request-1/decision'], ['POST', '/api/assistant/proposals/proposal-1/decision'],
-    ['GET', '/api/assistant/model-selection'], ['GET', '/api/assistant/confirmations'],
-    ['POST', '/api/assistant/confirmations/external%3Aabc/decision'], ['POST', '/api/sessions/global-coordinator/images'],
+    ['GET', '/api/assistant/model-selection'], ['GET', '/api/inbox'],
+    ['POST', '/api/inbox/request-1/decision'], ['POST', '/api/sessions/global-coordinator/images'],
     ['GET', `/api/sessions/global-coordinator/images/${'a'.repeat(64)}/content`]]) assert.equal(remoteRouteAllowed(method, path), true, path);
 });
 await test('管理/其他会话/方法/资源路径/编码绕过默认拒绝', () => {
-  for (const path of ['/api/inbox', '/api/tasks', '/api/reading/books', '/api/projects', '/api/preferences', '/api/runs', '/api/model-settings',
+  for (const path of ['/api/assistant/confirmations', '/api/assistant/confirmations/external%3Aabc',
+    '/api/assistant/confirmations/external%3Aabc/decision', '/api/assistant/confirmations/external%3Aabc/reconcile',
+    '/api/inbox/external%3Aabc/reconcile', '/api/tasks', '/api/reading/books', '/api/projects', '/api/preferences', '/api/runs', '/api/model-settings',
     '/api/authorization-grants', '/api/authorization-requests', '/api/sessions/other/session', '/api/sessions/global-coordinator/session',
     `/api/sessions/other/images/${'a'.repeat(64)}/content`, '/api/assistant/session/extra', '/api/assistant/proposals/abc%2Fdef/decision',
     '/api/assistant/confirmations/abc%2Fdef/decision', '/api/test/reset']) {
@@ -228,13 +230,23 @@ await test('本机SSE仍含全部会话事件', () => {
   const release = streamPublicEvents({ send: chunk => chunks.push(chunk), isClosed: () => false }, { initialCursor: '0', eventRepository: source.repository, eventStream: source.stream });
   assert.equal(chunks.length, 1100); release();
 });
-await test('远程流不注册工作台/不发connected，撤销清理订阅', async () => {
-  const source = sourceEvents(); let workbenchSubscriptions = 0; let revoke;
-  const routes = createEventStreamRequestHandler({ eventRepository: source.repository, eventStream: source.stream, workbenchEvents: { subscribe() { workbenchSubscriptions++; return () => {}; }, nextSeq: () => 1 } });
+await test('远程流只转发非定向项目关联，不登记窗口，撤销清理订阅', async () => {
+  const source = sourceEvents(); const listeners = new Set(); let revoke;
+  const routes = createEventStreamRequestHandler({ eventRepository: source.repository, eventStream: source.stream, workbenchEvents: { subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } } });
   const req = request({ path: '/api/events?after=0&windowId=remote-window' }); const res = new Response();
   await routes.handle(req, res, { sessionId: 'global-coordinator', bind: close => { revoke = close; return () => {}; } });
-  assert.equal(res.status, 200); assert.equal(workbenchSubscriptions, 0); assert.ok(!res.chunks.join('').includes('workbench.connected'));
-  assert.equal(routes.activeConnectionCount(), 1); revoke(); assert.equal(routes.activeConnectionCount(), 0); assert.equal(source.listeners.size, 0);
+  assert.equal(res.status, 200); assert.equal(listeners.size, 1);
+  assert.match(res.chunks.join(''), /"type":"workbench\.connected","seq":1,"windowId":null/u);
+  const count = res.chunks.length;
+  for (const send of listeners) {
+    send({ type: 'inbox.changed' }, {});
+    send({ type: 'coordinator-project.changed' }, { targetWindowId: 'remote-window' });
+    assert.equal(res.chunks.length, count);
+    send({ type: 'coordinator-project.changed' }, {});
+    assert.match(res.chunks.at(-1), /"type":"coordinator-project\.changed","seq":2/u);
+  }
+  assert.doesNotMatch(res.chunks.join(''), /remote-window/u);
+  assert.equal(routes.activeConnectionCount(), 1); revoke(); assert.equal(listeners.size, 0); assert.equal(routes.activeConnectionCount(), 0); assert.equal(source.listeners.size, 0);
 });
 await test('本机工作台订阅保持，断连释放', async () => {
   const source = sourceEvents(); let subscriptions = 0;

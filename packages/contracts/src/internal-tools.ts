@@ -50,7 +50,6 @@ export const INTERNAL_TOOL_DISPLAY: Readonly<Record<string, InternalToolDisplay>
   list_inbox: { displayName: '查询 Inbox' },
   get_inbox_request: { displayName: '读取 Inbox 请求' },
   respond_inbox_request: { displayName: '转交用户决定' },
-  propose_git_publish: { displayName: '申请 Git 分支发布' },
   get_schedule_context: { displayName: '读取定时上下文' },
   create_schedule: { displayName: '创建定时安排' },
   list_schedules: { displayName: '查询定时安排' },
@@ -201,8 +200,8 @@ export const COORDINATOR_TOOL_GROUPS: readonly CoordinatorToolGroup[] = [
   { label: '提醒', purpose: '按你明确安排保存、查询、修改和取消单次 Inbox 提醒。', tools: ['get_reminder_context', 'create_reminder', 'list_reminders', 'get_reminder', 'update_reminder', 'cancel_reminder', 'reconcile_reminder_command'] },
   {
     label: '成果',
-    purpose: '读取任务产出的成果，发布 Git 分支前先请你确认。',
-    tools: ['list_task_artifacts', 'read_task_artifact', 'submit_task_artifact', 'propose_git_publish'],
+    purpose: '读取和登记任务成果。',
+    tools: ['list_task_artifacts', 'read_task_artifact', 'submit_task_artifact'],
   },
   {
     label: '工作区与会话',

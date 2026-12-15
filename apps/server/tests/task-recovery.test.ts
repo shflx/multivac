@@ -334,7 +334,7 @@ test('子运行跨实例补证仅清除对应父运行的标记', async () => {
   } finally { await f.close(); }
 });
 
-test('停止未核实：强制取消幂等、保留审计与租约，外发对账后才允许软删除', async () => {
+test('停止未核实：强制取消幂等、保留审计与租约，允许软删除但不释放目录', async () => {
   const f = fixture();
   try {
     const { task, run } = f.seed('force', 'running', false, ['subagent:child']);
@@ -343,9 +343,6 @@ test('停止未核实：强制取消幂等、保留审计与租约，外发对�
     const requests = f.startRequests();
     const detail = f.tasks.detail(task.taskId);
     const input = { commandId: 'force', revision: detail.task.revision, scope: detail.forceCancelScope! };
-    const publish = { id: 'publish', sessionId: run.sessionId, taskId: task.taskId, revision: 1, status: 'unknown' as const,
-      repository: '/repo', remote: 'origin', target: 'origin/main', ref: 'main', commit: 'abc', summary: '发布', account: '', createdAt: run.createdAt, updatedAt: run.createdAt, result: '' };
-    f.tasks.facts(facts => facts.externalOperations.saveOperation(publish));
     await assert.rejects(f.execution.forceCancel(task.taskId, { ...input, revision: 1 }), { code: 'TASK_CONFLICT' });
     const [first, replay] = await Promise.all([f.execution.forceCancel(task.taskId, input), f.execution.forceCancel(task.taskId, input)]);
     assert.deepEqual(replay, first);
@@ -357,9 +354,6 @@ test('停止未核实：强制取消幂等、保留审计与租约，外发对�
     assert.equal(f.store.taskRuns.get(run.runId)?.stopConfirmed, false);
     await assert.rejects(f.execution.control(task.taskId, { commandId: 'resume', action: 'resume', revision: cancelled.revision }));
     const remove = { commandId: 'delete', revision: cancelled.revision };
-    assert.throws(() => f.tasks.remove(task.taskId, remove), /外发操作对账/);
-    assert.deepEqual(f.tasks.facts(facts => facts.externalOperations.operation(publish.id)), publish);
-    f.tasks.facts(facts => facts.externalOperations.saveOperation({ ...publish, status: 'succeeded', revision: 2 }));
     f.tasks.remove(task.taskId, remove);
     const conflict = { ...run, runId: 'other', sessionId: 'other' };
     assert.throws(() => f.store.taskRuns.save(conflict), /task_run_directory_lease/);

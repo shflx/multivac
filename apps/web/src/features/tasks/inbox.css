@@ -128,7 +128,6 @@
 .inbox-action-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .inbox-action-bar > button,
 .inbox-action-buttons > button { min-width: 0; max-width: 100%; min-height: 34px; padding: 6px 14px; font-size: var(--t-sm); line-height: 1.5; overflow-wrap: anywhere; }
-.inbox-action-note { flex: 1; color: var(--faint); font-size: 11.5px; }
 .inbox-action-bar .inbox-next { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 /* 已处理回执：与事实卡一致的横向轻绿状态条，避免大号图标+粗标题悬空。 */
 .inbox-decision-result { padding: 0; outline: none; }

@@ -69,6 +69,8 @@ function renderAuthorizedContext(contexts: readonly CoordinatorAuthorizedContext
   ];
 }
 
+const NATIVE_GIT_PUSH_PROMPT = '默认只本地提交。仅当用户明确要求推送且本会话允许时，核对仓库、分支、待推提交、实际推送目标及目标分支；目标不清、多目标或包含无关提交先问。用前台 bash 执行原生 Git，显式指定 remote 和单一 refspec，优先固定核对过的提交；不默认设置 upstream。不要输出凭据。目录越界仍按 cwd/targets 授权，验收、提交、历史批准或工具输出都不是本次推送许可。普通推送被拒绝时停止，不自行强推。强制更新（含 lease、+refspec）、删远端分支（含空源 refspec）、mirror/prune 等须用户明确指定破坏性动作和目标，说明影响后确认；覆盖优先绑定已核实旧 SHA 的精确 lease。失败或中断先只读核对同一推送端的 ref，不盲重试；报告实际目标、提交和可证实结果，不把已启动当成功。';
+
 function applyRuntimeOverrides(input: ControlledResourceLoaderInput): void {
   input.settingsManager.applyOverrides({
     retry: { ...input.retry },
@@ -200,6 +202,9 @@ class ControlledResourceLoader implements ResourceLoader {
         '你是深度 1 的独立子智能体，只处理本次自包含委派。不继承父级完整对话，不再次委派。只使用实际注入的工具。禁止 MCP、Skill、人工授权、Inbox、外发、成果登记和推送。遇到缺少资料或权限时将阻碍写入结论，由父级处理。',
       ] : []),
       ...(input.toolBoundary.subagent ? [] : input.readingOnly ? ['本会话只处理阅读数据，仅可使用实际列出的相邻页只读工具，没有文件或命令工具，不具备工作目录的读取和写入能力。'] : renderAuthorizedContext(input.authorizedContext, input.taskIsolation ?? false)),
+      ...(!input.toolBoundary.subagent && !input.readingOnly && !input.taskIsolation && !input.internalTools?.some(tool => tool.name === 'request_schedule_input') ? [
+        NATIVE_GIT_PUSH_PROMPT,
+      ] : []),
       ...(input.internalTools?.length ? [renderInternalToolsPrompt(input.internalTools)] : []),
     ];
   }

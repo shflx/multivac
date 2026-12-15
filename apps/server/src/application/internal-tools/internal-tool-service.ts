@@ -54,7 +54,6 @@ export interface InternalToolServices {
   skills?: Pick<import('../skill-service.js').SkillService, 'catalog' | 'context'>;
   reading?: Pick<import('../reading-service.js').ReadingService, 'list' | 'index' | 'position'>;
   inbox?: Pick<import('../inbox-service.js').InboxService, 'page' | 'get' | 'respond'>;
-  externalPublish?: Pick<import('../git-publish-service.js').GitPublishService, 'propose'>;
   runs?: Pick<import('../runs-service.js').RunsService, 'list'>;
   processQueries?: Pick<import('../managed-process-service.js').ManagedProcessService, 'page' | 'logs'>;
   processControl?: { stop(sessionId: string, processId: string, commandId: string): Promise<import('@multivac/contracts').ManagedProcess>; stopSession(sessionId: string): Promise<void> };

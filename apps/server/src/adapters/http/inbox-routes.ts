@@ -16,7 +16,7 @@ const LOCAL_ONLY_DECISIONS = new Set(['session', 'project', 'always-tool', 'alwa
 export function createInboxHandler(service: InboxService, artifacts?: ArtifactService) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
-    const match = /^\/api\/inbox(?:\/([^/]+)(?:\/(state|decision|reconcile|artifact))?)?$/.exec(url.pathname);
+    const match = /^\/api\/inbox(?:\/([^/]+)(?:\/(state|decision|artifact))?)?$/.exec(url.pathname);
     if (!match) return false;
     const json = (status: number, value: unknown) => { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); response.end(JSON.stringify(value)); };
     try {
@@ -47,7 +47,6 @@ export function createInboxHandler(service: InboxService, artifacts?: ArtifactSe
           if (!Check(UpdateInboxStateSchema, input)) throw new TaskServiceError('INVALID_REQUEST', '草稿参数无效。');
           json(200, { state: service.updateState(id, input, requestOrigin(request)) });
         }
-        else if (match[2] === 'reconcile') json(200, { item: await service.reconcile(id) });
         else {
           if (!Check(InboxDecisionSchema, input)) throw new TaskServiceError('INVALID_REQUEST', '决定参数无效。');
           if (isRemoteRequest(request) && LOCAL_ONLY_DECISIONS.has(input.decision)) throw new TaskServiceError('INVALID_REQUEST', '远程入口只能授权本次操作；记住授权请在本机处理。');

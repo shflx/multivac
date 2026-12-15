@@ -9,18 +9,17 @@ import { SqliteTaskRunRepository, TASK_RUN_MIGRATION } from '../src/storage/sqli
 import { SqliteHumanRequestRepository, HUMAN_REQUEST_MIGRATION } from '../src/storage/sqlite-human-request-repository.js';
 import { SqliteArtifactRepository, ARTIFACT_MIGRATION } from '../src/storage/sqlite-artifact-repository.js';
 import { SqliteTaskRuntimeRepository } from '../src/storage/sqlite-task-runtime-repository.js';
-import { SqliteInboxRepository, INBOX_MIGRATION } from '../src/storage/sqlite-inbox-repository.js';
 import { SqliteTaskFacts } from '../src/storage/sqlite-task-facts.js';
 
 function fixture() {
   const database = new DatabaseSync(':memory:');
   database.exec('PRAGMA foreign_keys=ON; CREATE TABLE project(project_id TEXT PRIMARY KEY);');
-  database.exec(TASK_MIGRATION + TASK_RUN_MIGRATION + HUMAN_REQUEST_MIGRATION + ARTIFACT_MIGRATION + INBOX_MIGRATION);
+  database.exec(TASK_MIGRATION + TASK_RUN_MIGRATION + HUMAN_REQUEST_MIGRATION + ARTIFACT_MIGRATION);
   const repository = new SqliteTaskRepository(database);
   const events = new WorkbenchEvents(); let count = 0; let commands = 0;
   const facts = new SqliteTaskFacts(database, {
     tasks: repository, runs: new SqliteTaskRunRepository(database), requests: new SqliteHumanRequestRepository(database),
-    artifacts: new SqliteArtifactRepository(database), runtime: new SqliteTaskRuntimeRepository(database), externalOperations: new SqliteInboxRepository(database),
+    artifacts: new SqliteArtifactRepository(database), runtime: new SqliteTaskRuntimeRepository(database),
   });
   const tasks = new TaskService({ afterCommit: () => {}, facts, events, requireProject: () => {}, newId: () => `task-${++count}` });
   const create = (title: string, parentTaskId: string | null = null) => tasks.create({ commandId: `create-${++commands}`, title, goal: title, parentTaskId }).task;

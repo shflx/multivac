@@ -191,7 +191,7 @@ test('MCP Inbox 只公布已登记的调用，批准后复核失败仍未发送'
     ledger.sessions.insertIfAbsent({ sessionId: 'session', title: 'MCP 发送前中断', kind: 'work', workspaceId: ledger.sessions.listAll()[0]!.workspaceId,
       createdAt: new Date().toISOString(), workingDirectory: { kind: 'session-temp', path: '/workspace' } });
     const inbox = new InboxService({ list: () => [] } as unknown as HumanRequestService, { all: () => [] } as unknown as ToolAuthorizationService,
-      ledger.inbox, new WorkbenchEvents(), undefined, undefined, f.mcp.authorizations);
+      ledger.inbox, new WorkbenchEvents(), undefined, f.mcp.authorizations);
     f.policy('ask'); f.mcp.prepare('session', 'command');
     const capabilityId = f.mcp.list('session', 'command')[0]!.capabilityId;
     const tools = new InternalToolService({ tools: MCP_EXECUTION_TOOLS, services: testToolServices({ mcp: f.mcp }), calls: ledger.internalToolCalls,

@@ -78,7 +78,7 @@ const REMOTE_SOURCE: InboxSource = { name: item => ({ title: item.sourceLabel ??
 /** 抽屉与管理页共用请求事实与决定，只有证据正文滚动，操作栏保持可见。 */
 function InboxPanel({ active, compact = false, mobile = false, selected, onSelect, detailOpen, onDetail, scroll, choices, onClose, onExpand, source }: Omit<InboxViewProps, 'onSource'> & { source: InboxSource }) {
   const state = useTaskRequests();
-  const list = state.items.filter(item => item.status === 'pending' || item.status === 'unknown').sort(compareInboxItems);
+  const list = state.items.filter(item => item.status === 'pending').sort(compareInboxItems);
   const [receipt, setReceipt] = useState('');
   const detail = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -88,7 +88,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   const visible = active && (!compact || detailOpen);
 
   const selectedItem = state.items.find(value => value.id === selected);
-  const resolvedSelected = Boolean(selectedItem && selectedItem.status !== 'pending' && selectedItem.status !== 'unknown');
+  const resolvedSelected = Boolean(selectedItem && selectedItem.status !== 'pending');
   // 桌面端在 render 阶段直接顺延计算下一条待处理项，避免先画一帧已处理态再切换造成按钮乱闪。
   const autoNextId = (() => {
     if (mobile || !resolvedSelected || !selectedItem) return '';
@@ -150,7 +150,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
       <section className="inbox-list" aria-label="待处理事项" hidden={compact && detailOpen}>
         <div ref={listRef} className="inbox-list-scroll" onScroll={event => { if (active && (!compact || !detailOpen)) scroll.current.list = event.currentTarget.scrollTop; }}>
           {list.map(value => {
-            const uncertain = value.status === 'unknown' || (mobile && state.uncertainDecisions.has(value.id));
+            const uncertain = mobile && state.uncertainDecisions.has(value.id);
             const impactText = uncertain ? '结果待核对' : value.blocksWork ? '等待决定' : '';
             if (mobile) {
               return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} aria-expanded={detailOpen && value.id === item?.id} onClick={() => { setReceipt(''); select(value.id); }}>

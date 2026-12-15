@@ -61,7 +61,6 @@ import { NotesError } from '../modules/notes/note.js';
 import { NotesService } from '../application/notes-service.js';
 import type { BashExecutionPort } from '../runtime/executors/managed-bash-tool.js';
 import { READING_PAGE_TOOLS } from '../application/internal-tools/reading-page-tools.js';
-import { GitPublishService } from '../application/git-publish-service.js';
 import { GitReadService, workingGitBoundary } from '../application/git-read-service.js';
 import { TaskGitService } from '../application/task-git-service.js';
 import { InboxService } from '../application/inbox-service.js';
@@ -557,7 +556,6 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       create: (sessionId, input) => reminders.create(sessionId, input), update: (sessionId, input) => reminders.update(sessionId, input),
       cancel: (sessionId, input) => reminders.cancel(sessionId, input), reconcile: (sessionId, commandId) => reminders.reconcile(sessionId, commandId),
     },
-    externalPublish: { propose: (sessionId, commandId, input) => gitPublish.propose(sessionId, commandId, input) },
     projectResources: { readForSession: (sessionId, resourceId) => {
       const projectId = sessionProjectId(sessionId);
       if (!projectId) throw new ProjectResourceError(400, '当前会话不属于项目，没有项目资料。');
@@ -1229,7 +1227,6 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   afterCommit: (task) => {
     humanRequests.afterTaskCommit(task);
     artifacts.afterTaskCommit(task);
-    if (task.status === 'cancelled') gitPublish.invalidateTask(task.taskId);
     taskScheduler.wake();
   }, requireProject: (id) => projectService.getProject(id), describeProject: (id) => projectService.getProject(id), events: workbenchEvents, defaultBudget: () => preferencesService.defaultTaskBudget(), defaultAgentId: () => preferencesService.defaultTaskAgentId(), requireAgent: (id): unknown => { try { return agents.requireExecutable(id); } catch (error) { return toTaskError(error); } } });
   const taskAttachments = new TaskAttachmentService(store.taskAttachments, join(paths.dataDir, 'task-inputs'), tasks, store.taskRuns, taskId => workbenchEvents.publish({ type: 'task-attachments.changed', taskId, origin: UNKNOWN_CHANGE_ORIGIN }), (sessionId, commandId) => {
@@ -1541,15 +1538,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const unsubscribeInbox = eventStream.subscribe((event) => {
     if ((event.type === 'assistant.authorization.requested' || event.type === 'assistant.authorization.resolved') && humanAuthorization(event.data.request)) workbenchEvents.publish({ type: 'inbox.changed', id: `authorization:${event.data.request.requestId}`, origin: { windowId: null, commandId: null } });
   });
-  const gitPublish = new GitPublishService(store.inbox, workbenchEvents, (sessionId) => {
-    const record = sessionRegistry.get(sessionId);
-    if (!record?.workingDirectory || record.archivedAt) throw new Error('发布来源会话不可用。');
-    const run = store.taskRuns.bySession(sessionId);
-    const task = run ? tasks.get(run.taskId) : null;
-    return { directory: record.workingDirectory.path, taskId: task?.taskId ?? null,
-      canPublish: !run || (run.stopConfirmed && task?.status !== 'cancelled' && task?.pauseSource !== 'user' && run.stopIntent !== 'cancel') };
-  });
-  // 任务执行、人工请求、成果与外发核对都已接好：先补齐恢复请求与成果核对，再取得调度权并核对上次留下的运行。
+  // 任务执行、人工请求、成果核对都已接好：先补齐恢复请求与成果核对，再取得调度权并核对上次留下的运行。
   humanRequests.recover();
   artifacts.recover();
   // MCP 复用公共内部工具与任务执行租约；宿主事实不从页面、模型或工具注解取得。
@@ -1659,7 +1648,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     if (input) scheduleChanged(input.scheduleId);
   });
   scheduleInputs.recover();
-  const inbox = new InboxService(humanRequests, toolAuthorization, store.inbox, workbenchEvents, gitPublish, store.reminders, mcp.authorizations, describeInboxSource, scheduleInputs, describeInboxSources);
+  const inbox = new InboxService(humanRequests, toolAuthorization, store.inbox, workbenchEvents, store.reminders, mcp.authorizations, describeInboxSource, scheduleInputs, describeInboxSources);
   const scheduleNotifications = new SqliteScheduleNotifications(store.schedules.db, store.schedules);
   scheduleNotifications.migrate();
   const schedules = new ScheduleService(store.schedules, () => new Date(), scheduleChanged, draft => {
@@ -1874,7 +1863,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const stopWhiteboardMaintenance = whiteboard.startMaintenance();
   return {
     subagents, subagentRuntimes,
-    taskAttachments, terminals, managedProcesses, tasks, agents, taskExecution, taskScheduler, humanRequests, artifacts, inbox, gitPublish, reminders, schedules, mcp, mcpAccounts, mcpManagement, mcpResources,
+    taskAttachments, terminals, managedProcesses, tasks, agents, taskExecution, taskScheduler, humanRequests, artifacts, inbox, reminders, schedules, mcp, mcpAccounts, mcpManagement, mcpResources,
     server,
     subagentQueries,
     remoteAccess,

@@ -98,9 +98,9 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
   const scroll = useRef<Record<string, number>>({});
   const choices = useRef<Record<string, string>>({});
   function show(): void {
-    // 新一次进入时收起已处理回执；待处理和结果待核对的现场继续保留。
+    // 新一次进入时收起已处理回执；保留待处理项。
     const item = items.find(value => value.id === selected);
-    if (!item || item.status !== 'pending' && item.status !== 'unknown') { setSelected(null); setDetailOpen(false); }
+    if (item?.status !== 'pending') { setSelected(null); setDetailOpen(false); }
     setDailyOpen(false);
     setSettingsOpen(false);
     setOpen(true);

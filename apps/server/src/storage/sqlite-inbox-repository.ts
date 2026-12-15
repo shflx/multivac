@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { InboxState, UpdateInboxState, ExternalOperation } from '@multivac/contracts';
+import type { InboxState, UpdateInboxState } from '@multivac/contracts';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
-import type { ExternalOperationRepository } from '../modules/tasks/external-operation.js';
 import type { InboxStateRepository } from '../modules/tasks/inbox-state.js';
 
 export const INBOX_MIGRATION = `
@@ -11,7 +10,7 @@ export const INBOX_MIGRATION = `
 `;
 
 /** 查看与草稿是共享用户状态，不写入原业务请求的版本。 */
-export class SqliteInboxRepository implements ExternalOperationRepository, InboxStateRepository {
+export class SqliteInboxRepository implements InboxStateRepository {
   constructor(private readonly db: DatabaseSync) {}
   /** 命令身份永久绑定输入；实际决定与副作用仍由原服务按请求身份互斥。 */
   claimCommand(commandId: string, fingerprint: string): void {
@@ -19,12 +18,6 @@ export class SqliteInboxRepository implements ExternalOperationRepository, Inbox
     const row = this.db.prepare('SELECT fingerprint FROM inbox_command WHERE command_id=?').get(commandId);
     if (row?.fingerprint !== fingerprint) throw new TaskServiceError('COMMAND_ID_CONFLICT', '同一命令 ID 不能用于不同请求或决定。');
   }
-  operations(): ExternalOperation[] { return this.db.prepare('SELECT record_json FROM inbox_external ORDER BY id').all().map((row) => JSON.parse(String(row.record_json)) as ExternalOperation); }
-  operation(id: string): ExternalOperation | null {
-    const row = this.db.prepare('SELECT record_json FROM inbox_external WHERE id=?').get(id);
-    return row ? JSON.parse(String(row.record_json)) as ExternalOperation : null;
-  }
-  saveOperation(operation: ExternalOperation): void { this.db.prepare('INSERT INTO inbox_external VALUES (?,?) ON CONFLICT(id) DO UPDATE SET record_json=excluded.record_json').run(operation.id, JSON.stringify(operation)); }
   get(id: string): InboxState {
     const row = this.db.prepare('SELECT revision,seen,draft FROM inbox_state WHERE request_id=?').get(id) as { revision: number; seen: number; draft: string } | undefined;
     return row ? { ...row, seen: Boolean(row.seen) } : { revision: 0, seen: false, draft: '' };

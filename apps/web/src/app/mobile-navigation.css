@@ -173,7 +173,7 @@
 }
 
 /* 非工具栏按钮保持 44px 触控热区；输入区底栏单独收敛为单行紧凑布局。 */
-:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.inbox-view button, .conversation-confirmations button, .authorization-actions button, .load-earlier button) {
+:is(.app-shell.narrow, .remote-entry.mobile-shell) :is(.inbox-view button, .authorization-actions button, .load-earlier button) {
   min-height: 44px;
   min-width: 44px;
 }

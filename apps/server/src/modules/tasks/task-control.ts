@@ -23,7 +23,7 @@ export function assertControllable(task: Task, run: TaskRun | null, action: Task
 
 export interface StartAdmission {
   action: 'start' | 'resume';
-  /** 待处理人工请求或未终结外发操作。 */
+  /** 待处理人工请求。 */
   pendingRequest: boolean;
   /** 由调度器统一核对依赖时为 true；直接启动时须在此核对。 */
   schedulerManaged: boolean;

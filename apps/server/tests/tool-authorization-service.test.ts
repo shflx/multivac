@@ -13,6 +13,7 @@ import type {
   CoordinatorToolAuthorizationDecision,
   CoordinatorToolAuthorizationRequest,
 } from '../src/modules/sessions/coordinator-adapter.js';
+import { judgeBashCall } from '../src/runtime/executors/pi-tool-boundary.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 
 const SESSION_ID = 'work-authorization';
@@ -354,6 +355,25 @@ for (const mode of ['timeout', 'off', 'disabled', 'deny', 'cancel', 'restart']) 
     });
   });
 }
+
+test('git push 在当前目录直接放行，声明范围外 targets 时必须人工决定', async () => {
+  await withStore(async ({ service }) => {
+    const command = 'git push origin HEAD:refs/heads/main';
+    const cwd = process.cwd();
+    assert.deepEqual(await judgeBashCall({ command }, cwd), { type: 'allow' });
+    const reviewInput = { command, targets: ['..'] };
+    const verdict = await judgeBashCall(reviewInput, cwd);
+    assert.equal(verdict.type, 'outside');
+    assert.equal(verdict.bash?.targets.length, 1);
+    const auth = service({ prepareReview: reviewer(async () => allow) });
+    const result = auth.authorize({ ...read, ...verdict, reviewInput, workingDirectory: { kind: 'session-temp', path: cwd } }, new AbortController().signal);
+    await tick();
+    const pending = auth.pending()[0]!;
+    assert.equal(pending.review?.state, 'asked');
+    auth.decide(SESSION_ID, pending.requestId, 'deny');
+    assert.equal((await result).allowed, false);
+  });
+});
 
 for (const command of [
   'git push origin main', 'git -C . push origin main', 'git -c color.ui=false --git-dir=.git --work-tree=. push',

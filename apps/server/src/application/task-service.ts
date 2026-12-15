@@ -13,7 +13,6 @@ import { checkSchema as Check } from '../modules/validation.js';
 import type { TaskFacts, TaskFactsStore } from '../modules/tasks/task-facts.js';
 import type { WorkbenchEventPublisher } from './workbench-events.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
-import { blocksTask } from '../modules/tasks/external-operation.js';
 
 /** 任务状态转换：在任务事实事务内由当前任务计算下一状态，相关写入只经 facts 完成。 */
 /** 进展记录面向用户，属性名使用界面上的中文名称。 */
@@ -42,7 +41,7 @@ export interface TaskServiceOptions {
   /** 任务、运行、请求与成果事实；删除、编辑与完成保护都依赖其中的运行和请求记录。 */
   facts: TaskFactsStore;
   /**
-   * 任务事实提交后的必需业务协作（人工请求失效与恢复请求、成果复核、外发失效），在界面通知之后同步调用。
+   * 任务事实提交后的必需业务协作（人工请求失效与恢复请求、成果复核），在界面通知之后同步调用。
    * 这是业务流程的一部分，不经界面通知触发；单个处理失败只记录，不撤回已提交的事实。
    */
   afterCommit: (task: Task) => void;
@@ -332,7 +331,7 @@ export class TaskService {
       if (patch.humanOnly !== undefined && !!current.humanOnly !== patch.humanOnly) {
         const reason = this.boundaryEditReason(current);
         if (reason) invalid(reason);
-        if (current.currentRunId || this.options.facts.runs.list(taskId).length || this.pendingHumanRequest(taskId)) invalid('已有执行记录或待处理请求，不能切换“我来处理”标记。');
+        if (current.currentRunId || this.options.facts.runs.list(taskId).length || this.pendingRequest(taskId)) invalid('已有执行记录或待处理请求，不能切换“我来处理”标记。');
         next.reason = patch.humanOnly ? '由你处理，等待完成确认。' : '尚未启动执行。';
         next.nextStep = patch.humanOnly ? '处理后标记完成。' : '启动任务。';
       }
@@ -401,7 +400,6 @@ export class TaskService {
       if (this.options.facts.runs.active().some(run => run.taskId === taskId && run.runId !== exempt) || runs.some(run => run.runId !== exempt && (!run.stopConfirmed || run.pendingToolIds.length || run.nativePendingIds?.length))) {
         throw new TaskServiceError('TASK_CONFLICT', '执行停止尚未确认，请等待停止确认后再删除。');
       }
-      if (exempt && this.pendingExternalOperation(taskId)) invalid('请先完成外发操作对账，再删除任务。');
       if (this.pendingRequest(taskId)) invalid('请先取消任务，使待处理请求失效后再删除。');
       if (this.options.facts.tasks.list({ parentTaskId: taskId, limit: 1 }).total || this.options.facts.tasks.list({ dependencyId: taskId, limit: 1 }).total) {
         invalid('此任务仍有子任务或被其他任务依赖，请先解除关联。');
@@ -443,16 +441,10 @@ export class TaskService {
   checkCommand(commandId: string, key: string): void { this.replay(commandId, key); }
 
   /**
-   * 人工门禁：待处理人工请求或尚未终结的外发操作都会阻止任务继续、完成或删除。
+   * 人工门禁：待处理人工请求会阻止任务继续、完成或删除。
    * 只读持久事实，不依赖其他服务的后置接线，因此不会因装配遗漏而默认放行。
    */
   pendingRequest(taskId: string, except?: string): boolean {
-    return this.pendingExternalOperation(taskId) || this.pendingHumanRequest(taskId, except);
-  }
-  pendingExternalOperation(taskId: string): boolean {
-    return this.options.facts.externalOperations.operations().some((operation) => blocksTask(operation, taskId));
-  }
-  private pendingHumanRequest(taskId: string, except?: string): boolean {
     return this.options.facts.requests.list(taskId).some((request) => request.status === 'pending' && request.requestId !== except);
   }
   commandRecorded(commandId: string): boolean { return this.options.facts.tasks.command(commandId) !== null; }

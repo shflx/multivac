@@ -20,15 +20,10 @@ export function remoteRouteAllowed(method: string, path: string): boolean {
   if (method === 'GET' && path === '/api/speech/status' || method === 'POST' && path === '/api/speech/transcriptions') return true;
   if (method === 'GET' && ['/api/assistant/session', '/api/assistant/page-state', '/api/assistant/tools',
     '/api/assistant/model-selection', '/api/assistant/events', '/api/assistant/authorizations',
-    '/api/assistant/proposals', '/api/assistant/confirmations', '/api/events', '/api/inbox', '/api/daily', '/api/daily/projects'].includes(path)) return true;
+    '/api/assistant/proposals', '/api/events', '/api/inbox', '/api/daily', '/api/daily/projects'].includes(path)) return true;
   if (method === 'POST' && ['/api/daily', '/api/daily/preview', '/api/daily/images'].includes(path)) return true;
   if (method === 'GET' && /^\/api\/daily\/images\/[a-f0-9]{64}$/u.test(path)) return true;
-  const confirmation = /^\/api\/assistant\/confirmations\/([^/]+)(?:\/(decision|reconcile))?$/u.exec(path);
-  if (confirmation) {
-    if (!validRequestId(confirmation[1]!)) return false;
-    return confirmation[2] ? method === 'POST' : method === 'GET';
-  }
-  const inbox = /^\/api\/inbox\/([^/]+)(?:\/(state|decision|reconcile|artifact))?$/u.exec(path);
+  const inbox = /^\/api\/inbox\/([^/]+)(?:\/(state|decision|artifact))?$/u.exec(path);
   if (inbox) {
     if (!validRequestId(inbox[1]!)) return false;
     return !inbox[2] || inbox[2] === 'artifact' ? method === 'GET' : method === 'POST';

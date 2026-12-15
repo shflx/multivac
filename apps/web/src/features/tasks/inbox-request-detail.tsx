@@ -1,8 +1,6 @@
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { ArrowRight, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
-import { Type } from 'typebox';
-import { InboxItemSchema, type InboxDecision, type InboxItem } from '@multivac/contracts';
-import { fetchJson } from '../../data/assistant-api.js';
+import type { InboxDecision, InboxItem } from '@multivac/contracts';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { approvedDetail, authorizationDeadline, AUTHORIZATION_OUTCOMES, AUTHORIZATION_TOOL_ACTIONS, GRANT_REVOKE_PLACES } from '../assistant/tool-authorizations.js';
 import { TaskReviewItems } from './task-review-items.js';
@@ -13,7 +11,7 @@ import { MarkdownBody } from '../assistant/markdown-body.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { ReviewOpinion } from '../authorizations/review-opinion.js';
 
-export const INBOX_LABELS: Record<InboxItem['kind'], string> = { clarification: '澄清', authorization: '工具授权', external: '外发授权', review: '成果验收', recovery: '恢复确认', notification: '提醒通知', mcp: 'MCP 调用授权' };
+export const INBOX_LABELS: Record<InboxItem['kind'], string> = { clarification: '澄清', authorization: '工具授权', review: '成果验收', recovery: '恢复确认', notification: '提醒通知', mcp: 'MCP 调用授权' };
 
 /** 清理通知文本里后端拼接的英文运行状态码，保留人类可读的中文表达。 */
 export function formatInboxTitle(item: InboxItem): string {
@@ -54,7 +52,6 @@ export function inboxReceipt(item: InboxItem): string {
   if (item.mcp?.revokedAt) return '本次 MCP 许可已撤销；这不代表已开始的远端操作已停止。';
   if (item.mcp) return item.mcp.status === 'allowed' ? '已允许本次 MCP 调用，实际执行结果请在来源会话核对。' : item.mcp.status === 'denied' ? '已拒绝本次 MCP 调用。' : 'MCP 请求已过期、取消或失效，未因此取得许可。';
   if (item.authorization) return item.authorization.status === 'approved' ? approvedDetail(item.authorization) : item.authorization.status === 'pending' ? '' : AUTHORIZATION_OUTCOMES[item.authorization.status].detail;
-  if (item.external) return item.external.result || '发布请求已处理。';
   if (item.human) return item.human.status === 'answered' ? `回应已保存${item.human.answer ? `：${item.human.answer}` : ''}` : item.human.reason || '请求已失效。';
   return '本项已处理。';
 }
@@ -79,12 +76,11 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
   const answer = useRef<HTMLTextAreaElement>(null);
   const human = item.human;
   const authorization = item.authorization;
-  const external = item.external;
   const mcp = item.mcp;
   const notification = item.notification;
   const draft = drafts[item.id] ?? '';
   const busy = pending.has(item.id) || checking;
-  const resolved = item.status !== 'pending' && item.status !== 'unknown';
+  const resolved = item.status !== 'pending';
   const uncertain = mobile && item.status === 'pending' && uncertainDecisions.has(item.id);
   const remember = remote ? undefined : authorization?.remember;
   const safeChoice = authorization && (choice === 'project' && !remember?.projectId || choice === 'session' && !remember) ? 'once' : choice;
@@ -107,16 +103,6 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
     catch { setCheckError('暂时无法读取结果，请稍后再试。'); }
     finally { setChecking(false); }
   }
-  async function reconcile() {
-    if (!store || checking) return;
-    onRetainSelection();
-    setChecking(true); setCheckError('');
-    try {
-      const response = await fetchJson(`/api/inbox/${encodeURIComponent(item.id)}/reconcile`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, Type.Object({ item: InboxItemSchema }));
-      store.applyInbox(response.item);
-    } catch { setCheckError('远端核对失败，请稍后重试；没有再次执行发布。'); }
-    finally { setChecking(false); }
-  }
   const mcpChoices: Choice[] = [
     { value: 'once', label: '允许本次', description: '执行当前调用。' },
     { value: 'deny', label: '拒绝', description: '终止当前调用。' },
@@ -130,19 +116,18 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
   const replyInput = resolved ? null
     : item.scheduleInput ? { label: '回应', placeholder: '填写对本问题的回应；不扩大原执行权限' }
     : item.kind === 'review' && choice === 'changes' ? { label: '修改意见', placeholder: '说明需要修改的内容和期望结果' }
-    : !notification && !mcp && !authorization && !external && item.kind !== 'recovery' && item.kind !== 'review' ? { label: '回应', placeholder: '输入你的决定或补充说明…' }
+    : !notification && !mcp && !authorization && item.kind !== 'recovery' && item.kind !== 'review' ? { label: '回应', placeholder: '输入你的决定或补充说明…' }
     : null;
   let actions: ReactNode;
   if (resolved) actions = next ? <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button inbox-next" aria-label={`处理下一项：${next.title}`} title={`处理下一项：${formatInboxTitle(next)}`} onClick={() => onNext(next.id)}><span>处理下一项</span><ArrowRight aria-hidden="true" /></button></> : <button className="primary-button" onClick={onFinish}>{finishLabel}</button>;
   else if (uncertain) actions = <button className="secondary-button" disabled={busy} onClick={() => void checkDecision()}>刷新核对结果</button>;
   else if (notification) actions = <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button" disabled={busy} onClick={() => decide('acknowledge')}>知道了</button></>;
-  else if (external) actions = item.status === 'unknown' ? external.status === 'unknown' ? <button className="secondary-button" disabled={busy} onClick={() => void reconcile()}>只读核对远端结果</button> : <span className="inbox-action-note">正在发布，等待服务端核对结果。</span> : <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>拒绝发布</button><button className="primary-button" disabled={busy} onClick={() => decide('once')}>允许本次发布</button></>;
   else if (mcp) actions = <button className="primary-button" disabled={busy || !mcpChoices.some(option => option.value === safeMcpChoice)} onClick={() => decide(safeMcpChoice as InboxDecision['decision'])}>确认决定</button>;
   else if (authorization) actions = <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>拒绝</button><button className="primary-button" disabled={busy} onClick={() => decide(safeChoice as 'once' | 'session' | 'project')}>允许并继续</button></>;
   else if (item.kind === 'recovery') actions = <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button" disabled={busy || !choice || choice !== 'stop' && !human?.recovery?.canResume} onClick={() => decide(choice as 'continue' | 'restart' | 'stop')}>确认恢复方式</button></>;
   else if (item.kind === 'review') actions = choice === 'changes' ? <><button className="secondary-button" disabled={busy} onClick={() => choose('')}>返回</button><button className="primary-button" disabled={busy || !draft.trim()} onClick={() => decide('changes')}>提交修改意见</button></> : <><button className="secondary-button" disabled={busy} onClick={() => choose('changes')}>提出修改</button><button className="primary-button" disabled={busy} onClick={() => decide('accept')}>接受成果</button></>;
   else actions = <><button className="secondary-button" disabled={busy} onClick={() => decide('deny')}>不采用</button><button className="primary-button" disabled={busy || !draft.trim()} onClick={() => decide('answer')}>提交回应</button></>;
-  const hasEvidenceBelow = !resolved && Boolean(mcp || authorization || external || item.kind === 'recovery' || item.kind === 'review');
+  const hasEvidenceBelow = !resolved && Boolean(mcp || authorization || item.kind === 'recovery' || item.kind === 'review');
   const titleBody = <MarkdownBody identity={`inbox:${item.id}`} text={formatInboxTitle(item)} />;
   const notificationDelayed = notification ? Date.parse(notification.createdAt) - Date.parse(notification.scheduledAt) > 30_000 : false;
   const hasReviewContent = Boolean(item.artifactVersionId || human?.reviewItems?.length);
@@ -192,19 +177,6 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
             ]} />
             {remote && (mobile || authorization.remember) && <p className="inbox-hint">远程入口只能授权本次；记住授权请在本机处理。</p>}
             {safeChoice !== 'once' && <p className="inbox-grant-note"><ShieldCheck aria-hidden="true" /><span>记住的授权可在{safeChoice === 'project' ? GRANT_REVOKE_PLACES.project : GRANT_REVOKE_PLACES.session}中撤销。</span></p>}
-          </section> : external ? <section className="inbox-evidence">
-            <Facts entries={[
-              ['目标仓库', external.target],
-              ['远端分支', <code>{external.ref}</code>],
-              ['固定提交', <code>{external.commit}</code>],
-              ['认证方式', external.account],
-            ]} />
-            <div className="inbox-block">
-              <div className="inbox-section-label">待发布内容</div>
-              <pre className="inbox-output-preview">{external.summary}</pre>
-            </div>
-            {external.result && <p role="status">{external.result}</p>}
-            <p className="inbox-hint">仅推送到上述新分支；拒绝不会丢失已有本地成果。</p>
           </section> : item.kind === 'recovery' ? <section className="inbox-evidence">
             <Facts entries={[
               ['中断原因', human?.recovery?.reason],

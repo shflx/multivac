@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import type { HumanRequest } from '@multivac/contracts';
 import { TaskService, type TaskChange } from '../src/application/task-service.js';
+import { createMultivacApplication } from '../src/bootstrap/application.js';
+import { testApplicationEnvironment } from './fixtures/test-environment.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 
@@ -61,27 +63,57 @@ test('任务转换中后续写入失败时，人工请求、任务、回执与�
   }
 });
 
-test('人工门禁只读持久事实：未接线其他服务时，外发操作与待处理请求同样阻止删除', async () => {
-  const store = new SqliteAssistantStore(':memory:');
-  const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: () => {} });
+test('旧库发布记录重启后保持原样，不进入 Inbox 或任务门禁；待处理人工请求仍阻止删除', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-inbox-archive-'));
+  const open = () => createMultivacApplication(testApplicationEnvironment(root));
+  let app = open();
   try {
-    const task = tasks.create({ commandId: 'create', title: '外发核对', goal: '核对发布' }).task;
-    const at = new Date().toISOString();
-    const publish = {
-      id: 'publish-1', sessionId: 'session', taskId: task.taskId, revision: 1, status: 'unknown' as const,
-      repository: '/repo', remote: 'origin', target: 'origin/main', ref: 'main', commit: 'abc', summary: '发布', account: '', createdAt: at, updatedAt: at, result: '',
-    };
-    tasks.facts((facts) => facts.externalOperations.saveOperation(publish));
-    assert.equal(tasks.pendingRequest(task.taskId), true);
-    assert.throws(() => tasks.remove(task.taskId, { commandId: 'delete', revision: task.revision }), /待处理请求/);
+    await app.ready;
+    const task = app.tasks.create({ commandId: 'create', title: '旧任务', goal: '保留历史' }).task;
+    const path = app.paths.databasePath;
+    await app.close();
+    const rows = ['pending', 'executing', 'unknown', 'denied', 'invalidated', 'succeeded'].map(status => {
+      const id = `external:${status}`;
+      return { id, record_json: JSON.stringify({
+        id, sessionId: 'session', taskId: task.taskId, revision: 1, status,
+        repository: '/repo', remote: 'origin', target: 'origin/main', ref: 'refs/heads/main', commit: 'a'.repeat(40),
+        summary: '发布', account: 'Git', createdAt: task.createdAt, updatedAt: task.createdAt, result: '',
+      }) };
+    });
+    const db = new DatabaseSync(path);
+    try {
+      const insert = db.prepare('INSERT INTO inbox_external VALUES (?, ?)');
+      for (const row of rows) insert.run(row.id, row.record_json);
+    } finally { db.close(); }
 
-    tasks.facts((facts) => facts.externalOperations.saveOperation({ ...publish, revision: 2, status: 'succeeded' }));
-    tasks.facts((facts) => facts.requests.save(request(task.taskId)));
+    for (let restart = 0; restart < 2; restart++) {
+      app = open();
+      await app.ready;
+      const { inbox, tasks } = app;
+      assert.deepEqual(inbox.page({ status: 'all' }), { items: [], total: 0, pendingCount: 0, unseenCount: 0, nextOffset: null });
+      assert.equal(inbox.pendingIds().size, 0);
+      for (const { id } of rows) {
+        assert.throws(() => inbox.get(id), { code: 'NOT_FOUND' });
+        assert.throws(() => inbox.updateState(id, { revision: 0, seen: true }), { code: 'NOT_FOUND' });
+        await assert.rejects(inbox.decide(id, { commandId: id, decision: 'once', revision: 1 }), { code: 'NOT_FOUND' });
+      }
+      assert.equal(tasks.pendingRequest(task.taskId), false);
+      if (restart === 0) await app.close();
+    }
+    const archive = new DatabaseSync(path, { readOnly: true });
+    try {
+      assert.deepEqual(archive.prepare('SELECT * FROM inbox_external ORDER BY rowid').all().map(row => ({ ...row })), rows);
+    } finally { archive.close(); }
+    const { tasks } = app;
+    tasks.facts(facts => facts.requests.save(request(task.taskId)));
     assert.equal(tasks.pendingRequest(task.taskId), true);
     assert.equal(tasks.pendingRequest(task.taskId, 'request-1'), false);
     assert.throws(() => tasks.remove(task.taskId, { commandId: 'delete', revision: task.revision }), /待处理请求/);
+    tasks.facts(facts => facts.requests.save({ ...request(task.taskId), status: 'answered', revision: 2 }));
+    tasks.remove(task.taskId, { commandId: 'delete', revision: task.revision });
   } finally {
-    store.close();
+    await app.close();
+    await rm(root, { recursive: true, force: true });
   }
 });
 

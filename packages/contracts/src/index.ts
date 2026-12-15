@@ -38,7 +38,6 @@ export * from './reminder.js';
 export * from './notification-channel.js';
 export * from './wechat-notifications.js';
 export * from './reminder-time.js';
-export * from './external-operation.js';
 export * from './images.js';
 export * from './runs.js';
 export * from './usage.js';
