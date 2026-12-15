@@ -83,9 +83,14 @@ export function ModelProfileForm({
 }: ModelProfileFormProps) {
   const creating = saved === null;
   const contextHintId = useId();
+  const nativeSearchLabelId = useId();
+  const nativeSearchSwitchId = useId();
+  const nativeSearchHintId = useId();
   const imageId = useId();
   const reasoningId = useId();
   const levelId = useId();
+  const nativeSearchAllowed = draft.protocol === 'openai-responses';
+  const nativeSearchEnabled = nativeSearchAllowed && draft.nativeWebSearch === true;
   const source = draftCapabilitySource(draft, saved, 'reasoning');
   const imageSource = draftCapabilitySource(draft, saved, 'imageInput');
   const reasoning = draft.reasoning ?? 'auto';
@@ -137,9 +142,31 @@ export function ModelProfileForm({
           </span>
           <small id={contextHintId}>{draftDefaultContextWindow(draft, saved)}</small>
         </FormRow>
-        <FormRow className="model-field" label="原生网页搜索" info="仅适用于支持托管搜索的 OpenAI Responses 端点。使用当前模型认证，可能额外计费。">
-          <label><input type="checkbox" checked={draft.nativeWebSearch === true} disabled={locked || draft.protocol !== 'openai-responses'}
-            onChange={event => onChange('nativeWebSearch', event.currentTarget.checked)} /> 确认模型与端点支持</label>
+        <FormRow className="model-field" label={<span id={nativeSearchLabelId}>原生网页搜索</span>} info="仅适用于支持托管搜索的 OpenAI Responses 端点。使用当前模型认证，可能额外计费。">
+          <div className="model-form-inline model-switch-row">
+            <button
+              id={nativeSearchSwitchId}
+              type="button"
+              role="switch"
+              className="preference-switch"
+              aria-labelledby={nativeSearchLabelId}
+              aria-describedby={nativeSearchHintId}
+              aria-checked={nativeSearchEnabled}
+              disabled={locked || !nativeSearchAllowed}
+              onClick={() => onChange('nativeWebSearch', !nativeSearchEnabled)}
+            >
+              <span aria-hidden="true" />
+            </button>
+            <label
+              htmlFor={nativeSearchSwitchId}
+              className={`model-switch-state${nativeSearchEnabled ? ' active' : ''}${locked || !nativeSearchAllowed ? ' disabled' : ''}`}
+            >
+              {nativeSearchEnabled ? '已开启' : '未开启'}
+            </label>
+            <span id={nativeSearchHintId} className="reasoning-source">
+              {nativeSearchAllowed ? '需确认模型与端点支持' : '仅 OpenAI Responses 协议支持'}
+            </span>
+          </div>
         </FormRow>
         <FormRow className="model-field" label={<span id={imageId}>图片输入</span>} info="选择支持后，图片可发送至此模型端点。请先确认模型支持图片且端点可信。">
           <div className="model-form-inline">
