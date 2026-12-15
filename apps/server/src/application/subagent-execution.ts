@@ -1,3 +1,4 @@
+import { isNativeSearchRequest } from '../modules/web/native-search.js';
 import { randomUUID } from 'node:crypto';
 import { checkSchema as Check } from '../modules/validation.js';
 import {
@@ -130,6 +131,7 @@ export class SubagentExecution {
       const meter = { outputBytes: record.run.outputBytes, toolCalls: record.run.toolCalls, markers: record.markers };
       meterExecution(meter, phase, marker, bytes);
       record.run.outputBytes = meter.outputBytes;
+      if (isNativeSearchRequest(marker)) record.run.toolCalls = meter.toolCalls;
       record.markers = meter.markers;
       record.run.elapsedMs = Math.max(0, this.now() - Date.parse(record.run.createdAt));
       let parentRemaining = 0;
@@ -148,7 +150,7 @@ export class SubagentExecution {
     if (event.type === 'assistant.turn.ended') this.parentTurns.delete(event.assistantSessionId);
     const record = this.repository.bySession(event.assistantSessionId);
     if (!record || record.run.stopConfirmed) return;
-    if (event.type === 'assistant.tool.started' && !record.markers[`event:${event.data.toolCallId}`]) {
+    if (event.type === 'assistant.tool.started' && event.data.toolName !== 'native_web_search' && !record.markers[`event:${event.data.toolCallId}`]) {
       record.markers[`event:${event.data.toolCallId}`] = true; record.run.toolCalls++; this.repository.save(record);
     }
     if (event.type === 'assistant.tool.started') this.patch(record.run.id, { currentStep: `${event.data.toolName} ${event.data.inputText ?? ''}`.slice(0, 300) });

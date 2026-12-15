@@ -142,3 +142,50 @@ test('Pi 目录能力在本轮选模后生效，普通发送和两种追加均�
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('真实 Pi 交互按临时模型切换搜索，恢复后重新启用，伪造同名 function 不执行', { timeout: 15000 }, async () => {
+  const { captureResponses, searchItem, citedItem, toolItem } = await import('./fixtures/responses-stream.js');
+  const { WEB_TOOLS } = await import('../src/application/internal-tools/web-tools.js');
+  const root = await mkdtemp(join(tmpdir(), 'native-pi-'));
+  const authPath = join(root, 'auth.json');
+  await writeFile(authPath, JSON.stringify({ openai: { type: 'api_key', key: 'offline' } }), { mode: 0o600 });
+  const endpoint = 'https://controlled.invalid/v1';
+  const model = { provider: 'openai', modelId: 'gpt-5', protocol: 'openai-responses', source: 'controlled', profileId: 'a', endpoint,
+    resolvedEndpoint: endpoint, thinkingLevel: 'low', nativeWebSearch: true } as const;
+  const config: CoordinatorRuntimeConfig = { systemPrompt: '测试', authorizedContext: [], model, retry: { enabled: false, maxRetries: 0, baseDelayMs: 0 },
+    compaction: { enabled: false, reserveTokens: 1000, keepRecentTokens: 2000 } };
+  const adapter = new PiCoordinatorAdapter({ agentDir: root, sessionDir: join(root, 'sessions'),
+    sessionFactory: new DefaultPiCoordinatorSessionFactory({ authPath, temporaryRoot: root }) });
+  const previous = globalThis.fetch;
+  let local = 0, settled = 0;
+  const bodies: Record<string, any>[] = [], activities: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    assert.ok(bodies.length < 4);
+    const items = bodies.length === 0 ? [searchItem, { ...toolItem, name: 'web_search', arguments: '{"query":"测试"}' }] : [citedItem];
+    const wire = captureResponses([...completedItems(items), terminal('response.completed', {}, items)]);
+    const response = await wire.fetch(input, init);
+    assert.equal(wire.requests[0]!.url, endpoint + '/responses');
+    bodies.push(wire.requests[0]!.body);
+    return response;
+  };
+  try {
+    const ready = await adapter.createSession({ assistantSessionId: 'work', config, workingDirectory: { kind: 'session-temp', path: root }, internalTools: {
+      specs: WEB_TOOLS, validate: (_, value) => ({ ok: true, value }), invoke: async () => { local++; return { ok: false, reason: '拒绝' }; },
+      nativeSearch: { flags: async () => ({ enabled: true, configured: false }), acquire: (_, _id, signal) => ({ signal, check: () => 5000, settle: () => { settled++; } }) },
+    } });
+    assert.ok(ready.ok, JSON.stringify(ready));
+    adapter.subscribe('work', event => { if ('toolName' in event && event.toolName === 'native_web_search') activities.push(event.type); });
+    const first = await adapter.prompt('work', '测试');
+    assert.ok(first.ok, JSON.stringify(first));
+    const temporary = await adapter.prepareTurnExecution('work', { ...model, profileId: 'b', nativeWebSearch: false }, '临时');
+    assert.ok(temporary.ok, JSON.stringify(temporary));
+    temporary.value.activate();
+    assert.ok((await adapter.prompt('work', '临时')).ok);
+    temporary.value.restore();
+    assert.ok((await adapter.prompt('work', '恢复')).ok);
+    assert.deepEqual(bodies.map(body => body.tools.filter((tool: any) => tool.type === 'web_search').length), [1, 1, 0, 1]);
+    assert.ok(bodies.every(body => body.instructions && body.tools.some((tool: any) => tool.name === 'web_fetch')));
+    assert.deepEqual(activities, ['coordinator.tool.started', 'coordinator.tool.ended', 'coordinator.tool.started', 'coordinator.tool.ended', 'coordinator.tool.started', 'coordinator.tool.ended']);
+    assert.equal(local, 0); assert.equal(settled, 3);
+  } finally { globalThis.fetch = previous; adapter.dispose(); await rm(root, { recursive: true, force: true }); }
+});

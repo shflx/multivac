@@ -2,6 +2,8 @@ import type { UpdateWebSettings, WebSettings } from '@multivac/contracts';
 import { WebAccessError, type WebProvider } from '../modules/web/web-provider.js';
 
 /** 私有配置与凭据在同一锁内写入；秘密不进入公共配置或业务命令账本。 */
+import { routeSearch } from '../modules/web/native-search.js';
+
 export interface PrivateWebSettings { revision: number; enabled: boolean; provider: 'deepseek'; apiKey: string | null; lastCommandId: string | null; lastKeyAction: 'keep' | 'replace' | 'clear' }
 export const DEFAULT_WEB_SETTINGS: PrivateWebSettings = { revision: 0, enabled: false, provider: 'deepseek', apiKey: null, lastCommandId: null, lastKeyAction: 'keep' };
 export interface WebSettingsStore {
@@ -31,7 +33,6 @@ export class WebSettingsService {
       }
       if (current.revision !== input.revision) throw new WebSettingsError('网页配置已在别处修改，请刷新并核对后再保存。');
       const apiKey = input.clearKey ? null : input.apiKey ?? current.apiKey;
-      if (input.enabled && !apiKey) throw new WebSettingsError('请先填写 API Key，或关闭网页能力后保存。', 400);
       return { revision: current.revision + 1, enabled: input.enabled, provider: input.provider, apiKey, lastCommandId: input.commandId, lastKeyAction: keyAction };
     });
     this.changed();
@@ -41,7 +42,9 @@ export class WebSettingsService {
   async resolve(): Promise<WebProvider> {
     if (this.environmentProvider) return this.environmentProvider;
     const current = await (await this.store).read();
-    if (!current.enabled || !current.apiKey) throw new WebAccessError('网页能力尚未启用，请在设置 → 能力 → 网页中配置。');
+    const route = routeSearch('local-only', { enabled: current.enabled, configured: Boolean(current.apiKey) });
+    if (route.kind === 'none' && route.reason === 'disabled') throw new WebAccessError('网页能力尚未启用，请在设置 → 能力 → 网页中配置。');
+    if (!current.apiKey) throw new WebAccessError('独立搜索与网页读取尚未配置 API Key。');
     return this.createProvider(current.provider, current.apiKey);
   }
 }

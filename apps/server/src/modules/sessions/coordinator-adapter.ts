@@ -30,6 +30,7 @@ import type { SkillSource } from '../skills/skill-source.js';
  * 在目录边界中按效果类别声明规则，调用一律经 invoke 进入服务端注册表。
  */
 export interface CoordinatorInternalTools {
+  readonly nativeSearch?: import('../web/native-search.js').NativeSearchHost | undefined;
   readonly specs: readonly InternalToolSpec[];
   /** 参数校验（与 invoke 同一规则）；失败原因是模型可读的中文，调用不会执行。 */
   validate(toolName: string, args: unknown): { ok: true; value: unknown } | { ok: false; reason: string };

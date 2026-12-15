@@ -13,6 +13,7 @@ export function sameSessionModelConfig(left: CoordinatorModelConfig, right: Coor
     left.protocol === right.protocol && sameEndpoint(left.endpoint, right.endpoint) &&
     sameEndpoint(left.resolvedEndpoint, right.resolvedEndpoint) &&
     (left.endpointMode ?? 'fixed') === (right.endpointMode ?? 'fixed') &&
+    Boolean(left.nativeWebSearch) === Boolean(right.nativeWebSearch) &&
     left.reasoning === right.reasoning && left.imageInput === right.imageInput && left.contextWindow === right.contextWindow;
 }
 

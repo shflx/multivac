@@ -1,5 +1,6 @@
 import { Type } from 'typebox';
 
+/** enabled 为网页总许可，configured 仅表示独立服务已配置凭据。 */
 export const WebSettingsSchema = Type.Object({
   revision: Type.Integer({ minimum: 0 }), enabled: Type.Boolean(), provider: Type.Literal('deepseek'),
   configured: Type.Boolean(), source: Type.Union([Type.Literal('environment'), Type.Literal('settings')]),

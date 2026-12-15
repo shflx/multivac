@@ -1,3 +1,4 @@
+import { isNativeSearchRequest } from '../modules/web/native-search.js';
 import { skillInvocation } from '@multivac/contracts';
 import { satisfiesTaskDependency } from '@multivac/contracts';
 import { randomUUID } from 'node:crypto';
@@ -152,7 +153,7 @@ export class TaskExecutionService {
       if (phase === 'settled') run.nativePendingIds = pending.filter((id) => id !== marker);
       remaining = this.budget(run.rootTaskId ?? run.taskId).remainingBytes - bytes;
     }
-    run.lastActivityAt = this.now();
+    if (!isNativeSearchRequest(marker)) run.lastActivityAt = this.now();
     run.outputBytes = (run.outputBytes ?? 0) + bytes;
     facts.runs.save(run);
     return remaining;

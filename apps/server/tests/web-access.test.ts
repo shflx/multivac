@@ -162,3 +162,17 @@ test('替换服务商不改变工具契约；注册表验证参数并只公开�
     assert.deepEqual(fetched.result, { summary: '已读取 2 字', refs: [] });
   }
 });
+
+test('原生请求关闭时先中断，结算一次后才确认停止', async () => {
+  const budget = host();
+  const service = new WebAccessService(provider(async () => assert.fail()), budget);
+  const lease = service.acquireNative('s', 'native-web:a', signal(), budget);
+  assert.ok(lease.check());
+  const closed = service.close();
+  assert.ok(lease.signal.aborted);
+  assert.equal(service.stopped('s'), false);
+  lease.settle(12); lease.settle(30);
+  await closed;
+  assert.equal(service.stopped('s'), true);
+  assert.deepEqual(budget.calls.map(x => [x.phase, x.bytes]), [['starting', 0], ['check', 0], ['settled', 12]]);
+});

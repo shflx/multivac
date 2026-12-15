@@ -1,9 +1,10 @@
+import type { RequestId, SearchLease } from '../modules/web/native-search.js';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { WebAccessError, type WebProvider, type WebRequestContext } from '../modules/web/web-provider.js';
 
 export interface WebAccessHost {
-  lease(sessionId: string, phase: 'starting' | 'settled', marker: string, bytes: number): number;
+  lease(sessionId: string, phase: 'starting' | 'check' | 'settled', marker: string, bytes: number): number;
   remainingMillis(sessionId: string): number;
 }
 const MAX_RESPONSE_BYTES = 512 * 1024;
@@ -64,27 +65,50 @@ export class WebAccessService {
       return { provider: provider.id, url, title, content, truncated: content.length < page.content.length || title.length < page.title.length };
     });
   }
-  private async run(sessionId: string, signal: AbortSignal, action: (context: WebRequestContext) => Promise<unknown>): Promise<string> {
-    if (this.closed || signal.aborted) throw new WebAccessError('网页请求未执行，会话已停止。');
-    const marker = randomUUID(), controller = new AbortController();
-    let resolveDone!: () => void;
-    const done = new Promise<void>(resolve => { resolveDone = resolve; });
+  acquireNative(sessionId: string, id: RequestId, parent: AbortSignal, host: WebAccessHost): SearchLease {
+    return this.acquire(sessionId, id, parent, host);
+  }
+
+  private acquire(sessionId: string, marker: string, parent: AbortSignal, host: WebAccessHost): SearchLease & { maxBytes: number } {
+    if (this.closed || parent.aborted || this.pending.has(marker)) throw new WebAccessError('网页请求未执行，会话已停止。');
+    const controller = new AbortController();
+    const signal = AbortSignal.any([parent, controller.signal]);
+    let resolve!: () => void;
+    const done = new Promise<void>(ready => { resolve = ready; });
     this.pending.set(marker, { sessionId, controller, done });
-    let leased = false, bytes = 0, timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const maxBytes = Math.min(MAX_RESPONSE_BYTES, this.host.lease(sessionId, 'starting', marker, 0));
-      leased = true;
-      const millis = Math.min(30000, this.host.remainingMillis(sessionId));
-      if (maxBytes < 1 || millis < 1) throw new WebAccessError('任务共享预算已耗尽，网页请求未执行。');
-      timer = setTimeout(() => controller.abort(), millis);
-      const combined = AbortSignal.any([signal, controller.signal]);
-      const result = await action({ signal: combined, maxBytes, received: size => { bytes += size; } });
-      if (combined.aborted) throw new WebAccessError('网页请求已取消或超时。');
-      return JSON.stringify(result);
-    } finally {
+    let leased = false, settled = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (bytes: number) => {
+      if (settled) return;
+      settled = true;
       if (timer) clearTimeout(timer);
-      try { if (leased) this.host.lease(sessionId, 'settled', marker, bytes); }
-      finally { this.pending.delete(marker); resolveDone(); }
-    }
+      try { if (leased) host.lease(sessionId, 'settled', marker, bytes); }
+      finally { this.pending.delete(marker); resolve(); }
+    };
+    const check = (phase: 'starting' | 'check' = 'check') => {
+      try {
+        signal.throwIfAborted();
+        if (settled) throw new WebAccessError('网页请求已结束。');
+        const bytes = host.lease(sessionId, phase, marker, 0);
+        leased = true;
+        const millis = host.remainingMillis(sessionId);
+        if (!(bytes > 0 && millis > 0)) throw new WebAccessError('任务共享预算已耗尽，网页请求未执行。');
+        if (phase === 'starting' && millis <= 2147483647) timer = setTimeout(() => controller.abort(), millis);
+        return bytes;
+      } catch (error) { controller.abort(); throw error; }
+    };
+    try { return { signal, maxBytes: check('starting'), check: () => check(), settle }; }
+    catch (error) { settle(0); throw error; }
+  }
+
+  private async run(sessionId: string, signal: AbortSignal, action: (context: WebRequestContext) => Promise<unknown>): Promise<string> {
+    const lease = this.acquire(sessionId, randomUUID(), signal, {
+      lease: (...args) => this.host.lease(...args), remainingMillis: id => Math.min(30000, this.host.remainingMillis(id)),
+    });
+    let bytes = 0;
+    try {
+      const result = await action({ signal: lease.signal, maxBytes: Math.min(MAX_RESPONSE_BYTES, lease.maxBytes), received: size => { bytes += size; } });
+      if (lease.signal.aborted) throw new WebAccessError('网页请求已取消或超时。');
+      return JSON.stringify(result);
+    } finally { lease.settle(bytes); }
   }
 }

@@ -1,3 +1,5 @@
+import { WebAccessService } from '../src/application/web-access-service.js';
+import { WEB_TOOLS } from '../src/application/internal-tools/web-tools.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
@@ -126,7 +128,7 @@ for (const toolFailure of [false, true]) test(`真实 Agent 工具${toolFailure 
   }
 });
 
-test('协议已终止但流取消挂起时，阶段兜底保留停止门禁，迟到收敛不重放执行', async t => {
+for (const native of [false, true]) test(`协议已终止但流取消挂起时，首响应超时自动取消并保留停止门禁，迟到收敛不重放执行 native=${native}`, async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
   const directory = await mkdtemp(join(tmpdir(), 'responses-stop-'));
   const store = new SqliteAssistantStore(':memory:');
@@ -136,6 +138,15 @@ test('协议已终止但流取消挂起时，阶段兜底保留停止门禁，�
   const cancelEntered = barrier(), allowCancel = barrier();
   const source = controlledFetch([...completedItems(), terminal()], { onCancel: cancelEntered.release, cancelWait: allowCancel.promise });
   let sends = 0, cancels = 0, sdkFinished = false;
+  let settlements = 0, searches = 0;
+  const budget = {
+    lease(id: string, phase: 'starting' | 'check' | 'settled', marker: string, bytes: number): number {
+      if (phase === 'settled') settlements++;
+      return execution.nativeLease(id, phase, marker, bytes);
+    },
+    remainingMillis: () => 10000,
+  };
+  const web = new WebAccessService({ id: 'controlled', search: async () => { searches++; return []; }, fetch: async () => assert.fail() }, budget);
   const execution = new TaskExecutionService({ tasks, runs: store.taskRuns, events: stream, requestIdleTimeoutMs: 100, stopTimeoutMs: 20,
     prepare: async () => ({ directory: { kind: 'task-isolated', path: directory }, baseline: null }), createSession: async () => {},
     settleArtifacts: async () => {},
@@ -146,8 +157,12 @@ test('协议已终止但流取消挂起时，阶段兜底保留停止门禁，�
         sends++;
         stream.publish({ type: 'assistant.command.handed_to_pi', data: { dispatchMode: 'prompt' }, cursor: '1',
           assistantSessionId: command.assistantSessionId, commandId: command.commandId, occurredAt: new Date().toISOString() } as never);
-        const runtime = observedModelRuntime(() => ({ streamSimple: responsesSDK.streamSimple }) as never, command.assistantSessionId, diagnostics);
-        const message = await runtime.streamSimple(controlledModel as never, { messages: [] }, { apiKey: 'controlled', fetch: source.fetch, signal: delivery?.signal }).result();
+        const runtime = observedModelRuntime(() => ({ streamSimple: responsesSDK.streamSimple }) as never, command.assistantSessionId, diagnostics, () => native ? {
+          piSessionId: 'pi', activeTools: ['web_search'], publish: () => assert.fail(),
+          selection: { source: 'controlled', provider: 'openai', modelId: controlledModel.id, protocol: 'openai-responses', nativeWebSearch: true, resolvedEndpoint: controlledModel.baseUrl, thinkingLevel: 'off' },
+          host: { flags: async () => ({ enabled: true, configured: false }), acquire: (id, marker, signal) => web.acquireNative(id, marker, signal, budget) },
+        } : undefined);
+        const message = await runtime.streamSimple(controlledModel as never, { messages: [], tools: WEB_TOOLS.map(({ name, description, parameters }) => ({ name, description, parameters })) }, { sessionId: 'pi', apiKey: 'controlled', fetch: source.fetch, signal: delivery?.signal ?? new AbortController().signal }).result();
         sdkFinished = true;
         return { terminalOutcome: message.stopReason === 'aborted' ? 'cancelled' : 'succeeded', runtimeEntryId: 'checkpoint' } as never;
       },
@@ -160,15 +175,21 @@ test('协议已终止但流取消挂起时，阶段兜底保留停止门禁，�
     await execution.control(task.taskId, { commandId: 'start', revision: task.revision, action: 'start' });
     await cancelEntered.promise;
     assert.equal(sdkFinished, false);
+    assert.equal(web.hasActivity, native);
+    assert.equal(run().nativePendingIds?.length ?? 0, Number(native));
     const log = await readFile(diagnostics.path, 'utf8');
     assert.ok(log.includes('model.protocol.terminal')); assert.ok(log.includes('model.http.body_cancel_requested'));
     assert.ok(!log.includes('"event":"model.http.body_cancelled"')); assert.ok(!log.includes('model.request.ended'));
     t.mock.timers.tick(100); await flush(); t.mock.timers.tick(20); await flush();
     assert.equal(tasks.get(task.taskId).status, 'recovery'); assert.equal(run().stopConfirmed, false);
     assert.equal(run().requestTimeout?.phase, 'first-response');
+    assert.equal(web.stopped(run().sessionId), !native); assert.equal(settlements, 0);
     await assert.rejects(execution.control(task.taskId, { commandId: 'unsafe', revision: tasks.get(task.taskId).revision, action: 'resume' }), /尚未确认停止/);
     assert.equal(sends, 1); assert.equal(cancels, 1);
     allowCancel.release(); await execution.idle();
+    assert.equal(web.stopped(run().sessionId), true); assert.equal(settlements, Number(native));
+    assert.equal(searches, 0); assert.equal(cancels, 1);
+    assert.equal(web.hasActivity, false); assert.equal(run().nativePendingIds?.length ?? 0, 0);
     assert.equal(sdkFinished, true); assert.equal(run().stopConfirmed, true); assert.equal(tasks.get(task.taskId).status, 'paused');
     assert.equal(sends, 1); assert.equal(source.cancels(), 1); assert.equal(source.body.locked, false);
     t.diagnostic(JSON.stringify({ protocolTerminalReceived: true, cancelledInitially: false, recoveryBeforeStop: true,

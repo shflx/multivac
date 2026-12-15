@@ -57,10 +57,10 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
     const apiKey = key.trim();
     generation.current++; setLoading(false); setBusy(true); setError(''); setNotice(''); setPending(command); setKey('');
     try {
-      const value = await saveWebSettings({ ...command, enabled: clearKey ? false : enabled, provider: 'deepseek',
+      const value = await saveWebSettings({ ...command, enabled, provider: 'deepseek',
         ...(clearKey ? { clearKey: true } : apiKey ? { apiKey } : {}) });
       generation.current++; setLoading(false);
-      adopt(value); setPending(null); setNotice(clearKey ? '密钥已移除，网页能力已关闭' : '已保存，新配置即时生效');
+      adopt(value); setPending(null); setNotice(clearKey ? '独立服务密钥已移除' : '已保存，新配置即时生效');
     } catch (cause) {
       const rejected = cause instanceof AssistantApiError && cause.status >= 400 && cause.status < 500;
       if (rejected) setPending(null);
@@ -68,7 +68,7 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
     } finally { setBusy(false); }
   }
   async function removeKey() {
-    if (await confirm({ title: '移除网页 API Key？', description: '移除本实例保存的密钥，并关闭网页搜索与读取。', tone: 'danger', confirmLabel: '移除密钥' })) await save(true);
+    if (await confirm({ title: '移除网页 API Key？', description: '独立搜索与指定网址读取将不可用。网页总开关不变。', tone: 'danger', confirmLabel: '移除密钥' })) await save(true);
   }
   return <div className="web-settings-panel" data-web-settings>
     <SettingsCard title="网页搜索与读取"
@@ -76,12 +76,12 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
       info="对全局 Multivac、工作会话和后台任务生效。查询词与链接会发送给所选服务商。">
       {!snapshot ? <div className="web-settings-state" aria-live="polite">{error || <span className="loading-reveal">正在读取网页配置…</span>}{error && <button className="secondary-button" onClick={() => void load()}>重试</button>}</div> : <>
         {locked && <p className="web-settings-locked" role="status"><Info aria-hidden="true" />当前由环境变量配置。若要在此修改，请先移除网页环境变量并重启服务。</p>}
-        <SettingsRow label="启用网页能力" hint="保存后即时生效。关闭后不再发起新的网页请求。">
+        <SettingsRow label="启用网页能力" hint="优先使用模型声明的原生搜索，失败不切换。无独立密钥时，不支持原生搜索的模型无法搜索，也无法读取指定网址。">
           <button type="button" role="switch" aria-label="启用网页能力" className="preference-switch" aria-checked={enabled} disabled={disabled}
             onClick={() => { setEnabled(!enabled); setEdited(true); setNotice(''); }}><span aria-hidden="true" /></button>
         </SettingsRow>
-        <SettingsRow label="服务商" hint="与会话使用的模型独立。">
-          <TaskFilter label="服务商" name="网页服务商" icon={Globe} appearance="field" className="compact-select web-settings-select" portal disabled={disabled}
+        <SettingsRow label="独立服务商" hint="与会话使用的模型独立。">
+          <TaskFilter label="独立服务商" name="网页服务商" icon={Globe} appearance="field" className="compact-select web-settings-select" portal disabled={disabled}
             value="deepseek" options={[{ id: 'deepseek', label: 'DeepSeek' }]} onChange={() => {}} />
         </SettingsRow>
         <SettingsRow label="API Key" hint={snapshot.configured ? '已配置。留空保留现有密钥，填写新值可替换。' : '尚未配置。密钥仅保存在本实例，保存后不回显。'}>
@@ -90,7 +90,7 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
             onChange={event => { setKey(event.target.value); setNotice(''); }} />
         </SettingsRow>
         <div className="web-settings-actions">
-          <button type="button" className="primary-button compact" aria-label="保存网页配置" disabled={disabled || !dirty || (enabled && !snapshot.configured && !key.trim())} onClick={() => void save()}>{busy ? '正在保存…' : '保存'}</button>
+          <button type="button" className="primary-button compact" aria-label="保存网页配置" disabled={disabled || !dirty} onClick={() => void save()}>{busy ? '正在保存…' : '保存'}</button>
           {/* 配置变化经工作台事件自动重读，只在有草稿或保存待核对时才需要手动操作。 */}
           {pending ? <button type="button" className="secondary-button compact" disabled={busy || loading} onClick={() => void load()}>核对保存结果</button>
             : dirty && <button type="button" className="secondary-button compact" disabled={busy || loading} onClick={() => void load(true)}>放弃修改并刷新</button>}

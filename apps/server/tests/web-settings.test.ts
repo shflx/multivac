@@ -19,22 +19,26 @@ test('网页配置：私有持久化、不回显密钥、即时启停与重启�
     const service = new WebSettingsService(store, undefined, (_provider, key) => backend(key), () => { changes++; });
     assert.equal((await service.get()).configured, false);
     await assert.rejects(service.resolve(), /尚未启用/u);
-    await assert.rejects(service.update({ revision: 0, commandId: 'missing-key', enabled: true, provider: 'deepseek' }), /API Key/u);
-    const saved = await service.update({ revision: 0, commandId: 'save', enabled: true, provider: 'deepseek', apiKey: 'secret-key' });
-    assert.equal(saved.configured, true); assert.equal(saved.revision, 1);
+    await service.update({ revision: 0, commandId: 'missing-key', enabled: true, provider: 'deepseek' });
+    const reopened = new WebSettingsService(createWebSettingsStore(path), undefined, () => backend(''), () => {});
+    assert.equal((await reopened.get()).enabled, true);
+    await assert.rejects(reopened.resolve(), /API Key/u);
+    const saved = await service.update({ revision: 1, commandId: 'save', enabled: true, provider: 'deepseek', apiKey: 'secret-key' });
+    assert.equal(saved.configured, true); assert.equal(saved.revision, 2);
     assert.doesNotMatch(JSON.stringify(saved), /secret-key|apiKey/u);
     assert.equal((await (await service.resolve()).fetch('https://example.com', ctx())).content, 'secret-key');
     assert.equal((await stat(path)).mode & 0o777, 0o600);
     assert.match(await readFile(path, 'utf8'), /secret-key/u);
     const restarted = new WebSettingsService(createWebSettingsStore(path), undefined, (_provider, key) => backend(key), () => {});
     assert.deepEqual(await restarted.get(), saved);
-    await service.update({ revision: 1, commandId: 'disable', enabled: false, provider: 'deepseek' });
+    await service.update({ revision: 2, commandId: 'disable', enabled: false, provider: 'deepseek' });
     await assert.rejects(restarted.resolve(), /尚未启用/u);
     assert.equal((await service.get()).configured, true);
-    await service.update({ revision: 2, commandId: 'remove', enabled: false, provider: 'deepseek', clearKey: true });
+    await service.update({ revision: 3, commandId: 'remove', enabled: true, provider: 'deepseek', clearKey: true });
     assert.equal((await service.get()).configured, false);
     assert.doesNotMatch(await readFile(path, 'utf8'), /secret-key/u);
-    assert.equal(changes, 3);
+    assert.equal(changes, 4);
+    assert.equal((await restarted.get()).enabled, true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

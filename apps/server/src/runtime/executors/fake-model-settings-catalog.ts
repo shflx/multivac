@@ -33,7 +33,8 @@ class FakeModelSettingsCatalog implements ModelSettingsCatalog {
       profiles.map((profile) => {
         const reasoning = modelCapabilityOverride(profile.reasoning) ?? FAKE_CAPABILITIES.reasoning;
         const input: ModelCapabilities['input'] = profile.imageInput === 'disabled' ? ['text'] : FAKE_CAPABILITIES.input;
-        return [profile.profileId, { ...FAKE_CAPABILITIES, input, contextWindow: profile.contextWindow ?? FAKE_CAPABILITIES.contextWindow,
+        return [profile.profileId, { ...FAKE_CAPABILITIES, nativeWebSearch: profile.nativeWebSearch === true && profile.protocol === 'openai-responses',
+          input, contextWindow: profile.contextWindow ?? FAKE_CAPABILITIES.contextWindow,
           ...(profile.contextWindow !== undefined ? { defaultContextWindow: FAKE_CAPABILITIES.contextWindow } : {}), reasoning, thinkingLevels: fakeThinkingLevels(reasoning) }] as const;
       }),
     );

@@ -90,3 +90,12 @@ test('非 Responses 协议继续接收原始工具定义', () => {
   const raw = { streamSimple: (_model: unknown, received: unknown) => { assert.equal(received, context); } } as unknown as ModelRuntime;
   observedModelRuntime(() => raw, 'session').streamSimple({ api: 'anthropic-messages' } as never, context);
 });
+
+test('最终 payload 过滤替换 hook 在顶层或增量重新加入的搜索工具', async () => {
+  const { injectSearch } = await import('../src/runtime/executors/responses-native-search.js');
+  const search = { name: 'web_search', type: 'function' }, hosted = { type: 'web_search' };
+  const fetch = { name: 'web_fetch', type: 'function', strict: true };
+  const payload = { tools: [hosted, search, hosted], input: ['additional_tools', 'tool_search_output'].map(type => ({ type, tools: [search, fetch] })) };
+  assert.deepEqual(injectSearch(payload, true), { tools: [hosted], input: payload.input.map(({ type }) => ({ type, tools: [fetch] })) });
+  assert.throws(() => injectSearch({ ...payload, tools: [null] }, true));
+});

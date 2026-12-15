@@ -46,6 +46,11 @@ export function reasoningLabel(profile: ModelProfile): string {
   return `${profile.capabilities.reasoning ? '支持' : '不支持'}（${CAPABILITY_SOURCES[profile.capabilities.source]}）`;
 }
 
+export function nativeSearchLabel(profile: ModelProfile): string {
+  if (!profile.nativeWebSearch) return '未声明';
+  return profile.capabilities?.nativeWebSearch ? '手动声明支持' : '已声明，当前不可用';
+}
+
 export function imageInputLabel(profile: ModelProfile): string {
   if (!profile.capabilities) return '未知';
   const source = draftCapabilitySource(profile, profile, 'imageInput');

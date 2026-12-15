@@ -47,6 +47,8 @@ import { managedBashTool, type BashExecutionPort } from './managed-bash-tool.js'
 import { NativeTaskTools, type NativeTaskLease } from './native-task-tools.js';
 import { TaskToolLifecycle } from './task-tool-lifecycle.js';
 import type { ExecutionDiagnostics } from '../../application/execution-diagnostics.js';
+import type { SearchActivity } from '../../modules/web/native-search.js';
+import { nativeCandidate } from './pi-web-request.js';
 import { observedModelRuntime } from './observed-model-runtime.js';
 import { usageModelRuntime } from './usage-model-runtime.js';
 import { retryGatewayTransientErrors } from './gateway-retryable-errors.js';
@@ -135,6 +137,7 @@ export interface PiCoordinatorSessionResources {
   diagnostics: CoordinatorDiagnostic[];
   resumedExistingSession: boolean;
   appliedModelConfig: CoordinatorRuntimeConfig['model'];
+  subscribeSearch?: (active: () => boolean, publish: (event: SearchActivity) => void) => () => void;
   prepareModel?: (config: CoordinatorRuntimeConfig['model']) => Promise<{
     model: PiCoordinatorModel;
     config: CoordinatorRuntimeConfig['model'];
@@ -341,6 +344,7 @@ function cleanupIncompletePlaceholder(
 
 function runtimeSettings(config: CoordinatorRuntimeConfig) {
   return {
+    cacheWarming: 'off' as const,
     retry: { ...config.retry },
     compaction: { ...config.compaction },
     // 图片已由 Multivac 校验。发送时保留原始数据，能力准入以本轮模型目录为准。
@@ -563,10 +567,17 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
         ))) {
         throw new PiCoordinatorSessionFactoryError('INVALID_CONFIGURATION', '模型配置来源或关联字段无效。');
       }
-      let delegatedRuntime = await this.createRuntimeForConfig(input);
+      let binding = { runtime: await this.createRuntimeForConfig(input), selection: selected };
+      const host = !input.config.readingOnly && input.assistantSessionId ? input.internalTools?.nativeSearch : undefined;
+      let subscriber: { active: () => boolean; publish: (event: SearchActivity) => void } | undefined;
       // SDK stream 与 setter 共用同一代理；切换运行配置不重建会话或触碰消息。
       const recordedRuntime = usageModelRuntime(
-        observedModelRuntime(() => delegatedRuntime, input.assistantSessionId ?? sessionManager.getSessionId(), input.executionDiagnostics),
+        observedModelRuntime(() => binding.runtime, input.assistantSessionId ?? sessionManager.getSessionId(), input.executionDiagnostics, () => {
+          const current = subscriber;
+          if (!host || !current?.active() || !createdAgentSession || createdAgentSession.isCompacting) return;
+          return { host, piSessionId: sessionManager.getSessionId(), selection: binding.selection,
+            activeTools: createdAgentSession.getActiveToolNames(), publish: event => { if (subscriber === current) current.publish(event); } };
+        }),
         input.assistantSessionId ?? sessionManager.getSessionId(), sessionManager.getSessionId(), input.usageRecorder,
         // 手动压缩、自动压缩及分支摘要共用 Pi 的状态；按请求开始时的状态记账。
         () => createdAgentSession?.isCompacting ? 'compaction' : 'conversation',
@@ -644,6 +655,8 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
         ...(resolved.mode === 'pi-native-dynamic' ? { endpointMode: resolved.mode } : {}),
       };
 
+      binding = { runtime: binding.runtime, selection: appliedModelConfig };
+      if (host) input.internalTools?.bindLocalSearch?.(() => Boolean(subscriber && !nativeCandidate(binding.selection)));
       if (input.config.analysisOnly && !input.config.readingOnly) throw new Error('分析会话必须使用只读运行时。');
       const readOnlyTools = input.config.analysisOnly ? ANALYSIS_TOOL_NAMES : READING_PAGE_TOOL_NAMES;
       if (input.config.readingOnly && input.internalTools?.specs.some(spec => !readOnlyTools.includes(spec.name) || spec.effect !== 'query')) {
@@ -854,6 +867,10 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
         diagnostics,
         resumedExistingSession,
         appliedModelConfig,
+        subscribeSearch: (active, publish) => {
+          subscriber = { active, publish };
+          return () => { subscriber = undefined; };
+        },
         prepareModel: async (config) => {
           const candidate = await this.createRuntimeForConfig({ ...input, config: { ...input.config, model: config } });
           const next = candidate.getModel(config.provider, config.modelId);
@@ -872,12 +889,13 @@ export class DefaultPiCoordinatorSessionFactory implements PiCoordinatorSessionF
             (config.resolvedEndpoint && (resolved.mode !== 'fixed' || !equalModelEndpoints(resolved.endpoint, config.resolvedEndpoint)))) {
             throw new PiCoordinatorSessionFactoryError('INVALID_CONFIGURATION', 'Pi 目标模型的实际端点与选择快照不一致。');
           }
-          const previous = delegatedRuntime;
+          const previous = binding;
+          const selection = { ...config, protocol: next.api, resolvedEndpoint: resolved.endpoint };
           return {
             model: next,
-            config: { ...config, protocol: next.api, resolvedEndpoint: resolved.endpoint },
-            activate: () => { prefix?.reset(); delegatedRuntime = candidate; },
-            rollback: () => { prefix?.reset(); delegatedRuntime = previous; },
+            config: selection,
+            activate: () => { prefix?.reset(); binding = { runtime: candidate, selection }; },
+            rollback: () => { prefix?.reset(); binding = previous; },
           };
         },
       };

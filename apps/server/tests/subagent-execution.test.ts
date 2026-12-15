@@ -115,7 +115,13 @@ test('输出计入父级；耗尽后阻止后续工具，摘要有界且不拆�
   try {
     const pending = world.execution.delegate('parent', 'meter', input, new AbortController().signal); await tick();
     const id = world.repository.byCall('parent', 'meter')!.run.sessionId;
-    assert.equal(world.execution.lease(id, 'starting', 'tool', 100), 9900);
+    const marker = 'native-web:meter';
+    world.execution.lease(id, 'starting', marker, 0);
+    world.execution.event({ type: 'assistant.tool.started', assistantSessionId: id, occurredAt: 'now', cursor: '1', commandId: null,
+      data: { toolCallId: marker, toolName: 'native_web_search', inputText: '', inputTruncated: false } });
+    assert.equal(world.execution.lease(id, 'settled', marker, 100), 9900);
+    assert.equal(world.repository.bySession(id)!.run.toolCalls, 1);
+    world.execution.lease(id, 'starting', 'tool', 0);
     assert.equal(world.bytes(), 100);
     assert.throws(() => world.execution.lease(id, 'progress', 'tool', 10000), /额度/);
     assert.equal(world.repository.bySession(id)!.run.outputBytes, 10100);

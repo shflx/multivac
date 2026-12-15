@@ -186,6 +186,7 @@ export type AssistantToolExecutionStatus = Type.Static<typeof AssistantToolExecu
 
 /** 工具展示名称与摘要由契约统一提供，避免服务端与前端各写一份口径。 */
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
+  native_web_search: '模型原生网页搜索',
   read: '读取文件',
   bash: '执行命令',
   edit: '修改文件',

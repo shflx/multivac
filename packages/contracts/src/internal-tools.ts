@@ -302,9 +302,21 @@ export const AssistantToolReceiptSchema = Type.Object(
 );
 export type AssistantToolReceipt = Type.Static<typeof AssistantToolReceiptSchema>;
 
+const SearchCount = Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }));
+export const NativeSearchEvidenceSchema = Type.Object({
+  queries: Type.Array(Type.String({ minLength: 1, maxLength: 256 }), { maxItems: 8 }),
+  citations: Type.Array(Type.Object({
+    url: Type.String({ minLength: 1, maxLength: 2048 }),
+    title: Type.Optional(Type.String({ maxLength: 200 })),
+  }, { additionalProperties: false }), { maxItems: 20 }),
+  usage: Type.Optional(Type.Object({ tool_search: SearchCount, tool_fetch: SearchCount }, { additionalProperties: false })),
+  truncated: Type.Boolean(),
+}, { additionalProperties: false });
+export type NativeSearchEvidence = Type.Static<typeof NativeSearchEvidenceSchema>;
+
 /**
  * 内部工具结果中公开的部分（字段白名单）：一句中文结果摘要与涉及的对象；管理类工具另有回执。
- * 工具返回给模型的正文不公开；只有内部工具成功时才有这一项，内置工具（read、bash 等）始终没有。
+ * 工具返回给模型的正文不公开；仅内部工具或原生搜索成功时有这一项，内置工具（read、bash 等）始终没有。
  * 后续的扩展同样以新增可选字段的方式进行，仍按白名单校验。
  */
 export const AssistantToolResultSchema = Type.Object(
@@ -312,6 +324,7 @@ export const AssistantToolResultSchema = Type.Object(
     summary: Type.String({ minLength: 1, maxLength: INTERNAL_TOOL_RESULT_SUMMARY_MAX_LENGTH }),
     refs: Type.Array(AssistantToolObjectRefSchema, { maxItems: INTERNAL_TOOL_RESULT_MAX_REFS }),
     receipt: Type.Optional(AssistantToolReceiptSchema),
+    nativeSearch: Type.Optional(NativeSearchEvidenceSchema),
   },
   { additionalProperties: false },
 );

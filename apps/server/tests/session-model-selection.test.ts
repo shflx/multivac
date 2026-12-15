@@ -557,3 +557,14 @@ test('仅修改图片输入也会刷新会话并更新 SQLite 快照，恢复自
     }
   } finally { h.close(); }
 });
+
+test('原生搜索随当前档案刷新，取消声明后 SQLite 不残留', async () => {
+  const h = await harness(new FakeCoordinatorAdapter(), 'gpt');
+  try {
+    for (const [revision, enabled] of [true, false].entries()) {
+      await h.settings.save({ commandId: `native-${revision}`, revision, profile: { ...initial.profiles[1]!, ...(enabled ? { nativeWebSearch: true } : {}) } });
+      await h.selection.validateForSend();
+      assert.equal(h.store.selections.getSelection(id)?.model.nativeWebSearch, enabled || undefined);
+    }
+  } finally { h.close(); }
+});
