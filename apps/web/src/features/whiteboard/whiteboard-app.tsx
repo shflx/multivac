@@ -1,10 +1,13 @@
-import { lazy, Suspense, useEffect, useReducer, useState } from 'react';
+import { type ComponentProps, lazy, Suspense, useEffect, useReducer, useState } from 'react';
 import { loadEditor } from './load-editor.js';
 import { openBoard, type SaveController } from './save-controller.js';
 
 const Editor = lazy(loadEditor);
 let opening: Promise<SaveController> | undefined;
-export default function WhiteboardApp({ active }: { active: boolean }) {
+export default function WhiteboardApp({ active, onShortcut }: {
+  active: boolean;
+  onShortcut: ComponentProps<typeof Editor>['onShortcut'];
+}) {
   const [board, setBoard] = useState<SaveController>();
   const [error, setError] = useState('');
   const [, render] = useReducer(n => n + 1, 0);
@@ -38,5 +41,5 @@ export default function WhiteboardApp({ active }: { active: boolean }) {
   }, [board, active]);
   if (error) return <p role="alert">白板读取失败：{error} <button onClick={() => setError('')}>重试</button></p>;
   if (!active) return null;
-  return <Suspense fallback="正在打开白板…">{board ? <Editor key={board.generation} board={board}/> : '正在读取白板…'}</Suspense>;
+  return <Suspense fallback="正在打开白板…">{board ? <Editor key={board.generation} board={board} onShortcut={onShortcut}/> : '正在读取白板…'}</Suspense>;
 }

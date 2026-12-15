@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Excalidraw, MainMenu, WelcomeScreen, CaptureUpdateAction } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI, ExcalidrawProps, NormalizedZoomValue } from '@excalidraw/excalidraw/types';
 import { Download, HelpCircle, History, Image, Info, Trash2, Upload } from 'lucide-react';
+import { shellShortcut } from '../../app/shell-shortcuts.js';
 import { digest, type Content } from '../../data/whiteboard-api.js';
 import type { SaveController } from './save-controller.js';
 import { binary, decode, importFile, restore } from './interchange.js';
@@ -13,6 +14,8 @@ import { Dialogs, type Dialog } from './dialogs.js';
 import '@excalidraw/excalidraw/index.css';
 import './whiteboard.css';
 
+// Excalidraw 将常驻的颜色、字体工具栏也标为模态；真正的弹层仍优先。
+const modalSelector = '[aria-modal="true"]:not(.wb-page .color-picker-container, .wb-page .FontPicker__container)';
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const privacy = 'whiteboard-privacy:';
 async function initial(board: SaveController) {
@@ -24,7 +27,10 @@ async function initial(board: SaveController) {
   };
 }
 
-export default function BoardEditor({ board }: { board: SaveController }) {
+export default function BoardEditor({ board, onShortcut }: {
+  board: SaveController;
+  onShortcut: (shortcut: 'panel-switcher' | 'quick-switcher') => boolean;
+}) {
   const [data, setData] = useState<Awaited<ReturnType<typeof initial>>>();
   const [error, setError] = useState('');
   const [dialog, show] = useState<Dialog | null>(() => localStorage.getItem(privacy + board.scope) ? null : 'privacy');
@@ -120,6 +126,14 @@ export default function BoardEditor({ board }: { board: SaveController }) {
   }} onDropCapture={event => {
     event.preventDefault(); event.stopPropagation(); load(event.dataTransfer.files[0]);
   }} onKeyDownCapture={event => {
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+    const shortcut = shellShortcut(event);
+    if (shortcut === 'quick-switcher' || shortcut === 'panel-switcher') {
+      if (!document.querySelector(modalSelector) && onShortcut(shortcut)) {
+        event.preventDefault(); event.stopPropagation();
+        return;
+      }
+    }
     if (event.target instanceof HTMLElement && event.target.closest('dialog,input,textarea,[contenteditable]')) return;
     const key = event.key.toLowerCase();
     if ((event.ctrlKey || event.metaKey) && ['k', 'o', 's', 'e', 'p', '/'].includes(key) || key === '?') {

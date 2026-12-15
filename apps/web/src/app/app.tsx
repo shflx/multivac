@@ -681,7 +681,7 @@ export function App() {
     ),
     whiteboard: (
       <Suspense fallback={APP_PAGE_FALLBACK}>
-        <WhiteboardApp active={showManagement && currentPage === 'whiteboard'} />
+        <WhiteboardApp active={showManagement && currentPage === 'whiteboard'} onShortcut={shortcut => shortcutRef.current(shortcut)} />
       </Suspense>
     ),
     notes: (
