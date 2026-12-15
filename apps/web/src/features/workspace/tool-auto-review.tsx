@@ -16,29 +16,30 @@ export function editableToolReview(session: WorkspaceSession | null | undefined)
 }
 
 /**
- * 会话标题下的轻量状态标识：开启时出现，关闭时不占位。
- * 开启但未配置审核模型时写明“需配置模型”，可直接前往偏好配置；不只靠颜色传达。
+ * 会话标题栏里的轻量图标标识：开启时出现，关闭时不占位。
+ * 悬停提示写明当前状态；开启但未配置审核模型时以警示色图标提示并可直接前往偏好配置。
  */
 export function ToolReviewStatus({ session, modelConfigured }: { session: WorkspaceSession | null; modelConfigured: ToolReviewModelState }) {
   const openPage = usePageOpener();
   if (!editableToolReview(session) || !session.toolAutoReview.enabled) return null;
   if (modelConfigured === false) {
-    const label = '自动审核 · 需配置模型';
     const title = '已开启工具自动审核，但还没有选择工具审核模型，授权申请仍由你审核。';
     return openPage ? (
       <button type="button" className="tool-review-status attention" title={`${title}点击前往“设置 · 偏好”。`}
         aria-label={`${title}前往偏好配置`} onClick={() => openPage('preferences')}>
         <CircleAlert aria-hidden="true" />
-        <span>{label}</span>
       </button>
     ) : (
-      <span className="tool-review-status attention" title={title}><CircleAlert aria-hidden="true" /><span>{label}</span></span>
+      <span className="tool-review-status attention" title={title} aria-label={title}><CircleAlert aria-hidden="true" /></span>
     );
   }
   return (
-    <span className="tool-review-status" title="已开启工具自动审核：符合条件的授权申请先由审核模型判断，只自动批准单次，其余转交你处理。">
+    <span
+      className="tool-review-status"
+      aria-label="已开启工具自动审核"
+      title="已开启工具自动审核：符合条件的授权申请先由审核模型判断，只自动批准单次，其余转交你处理。"
+    >
       <ScanEye aria-hidden="true" />
-      <span>自动审核</span>
     </span>
   );
 }

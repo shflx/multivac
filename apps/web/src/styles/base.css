@@ -685,9 +685,49 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   max-width: calc(100% - 720px);
 }
 
-/* 布局控件由工作区视图放入；不在工作区时为空，不占位。 */
+/* 顶栏左侧品牌与工作区归属面包屑组合：品牌区贴满顶栏高度，所有页面保持同一宽度与热区。 */
+.shell-brand-group {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+  gap: 0;
+}
+
+.shell-context-slot,
 .shell-layout-slot {
   display: contents;
+}
+
+/* 顶栏归属项目面包屑：静默展示当前工作区/项目目录，完整路径由原生悬停提示承接。 */
+.workspace-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.workspace-breadcrumb-sep {
+  margin: 0 3px 0 4px;
+  color: var(--line-strong);
+  font-size: 14px;
+  user-select: none;
+}
+
+.workspace-breadcrumb-static {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  max-width: 220px;
+  padding: 0 8px;
+  color: var(--n-700);
+  font-size: 13px;
+  font-weight: 520;
+}
+
+.workspace-breadcrumb-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 工作区布局：聚焦按钮与并排栏数合为统一分段槽，固定尺寸，不压缩其后的运行状态与 Inbox。 */
@@ -753,15 +793,17 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  width: 196px;
+  width: auto;
+  height: 100%;
   min-width: 0;
   gap: 8px;
   padding: 0 12px 0 14px;
   border: 0;
-  background: var(--surface);
+  background: transparent;
   color: var(--ink);
   text-align: left;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
 .logo-area:hover {
@@ -5223,25 +5265,38 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  min-height: 48px;
+  min-height: 38px;
   gap: 8px;
-  padding: 4px 12px 4px 16px;
+  padding: 4px 10px 4px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
   transition: background-color 160ms ease;
 }
 
-/* 当前会话：标题栏提亮并高亮栏位胶囊，去掉通栏粗底线以保持轻盈。 */
+/* 当前会话：标题栏提亮，顶部 2px 强调细线与深底序号高亮，保持轻盈又一眼可辨。 */
 .conversation-panel.active .conversation-header {
   background: var(--surface);
 }
 
+.conversation-panel.active .conversation-header::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 .conversation-header h2 {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: var(--t-md);
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 560;
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: color 140ms ease;
@@ -5249,47 +5304,57 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 
 .conversation-panel.active .conversation-header h2 {
   color: var(--ink);
+  font-weight: 620;
 }
 
-/* 标题行：并排时标题前显示栏位标记，与会话列表里的“第 k 栏”对应。 */
+/* 标题行：并排时标题前显示紧凑数字栏位序号，次级差异信息内联排在标题之后。 */
 .conversation-name {
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 8px;
+  gap: 7px;
 }
 
 .slot-tag {
-  display: inline-flex;
+  display: inline-grid;
   flex: 0 0 auto;
-  align-items: center;
+  place-items: center;
+  min-width: 18px;
   height: 18px;
-  padding: 0 6px;
+  padding: 0 5px;
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  color: var(--muted);
-  font-size: var(--t-xs);
-  font-weight: 500;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--faint);
+  font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.conversation-panel.active .slot-tag {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
+.slot-tag.task-slot {
+  padding: 0 6px;
+  font-family: inherit;
+  font-weight: 550;
 }
 
-/* 标题区：栈式子会话在标题上方显示路径，左侧提供返回父会话。 */
+.conversation-panel.active .slot-tag:not(.task-slot) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* 标题区：栈式子会话在标题上方显示路径，左侧提供返回父会话；严格限制在剩余宽度内，不与右侧操作重叠。 */
 .conversation-title {
   display: flex;
+  flex: 1 1 0%;
   align-items: center;
   min-width: 0;
   gap: 6px;
 }
 
 .conversation-title > div {
+  flex: 1 1 0%;
   min-width: 0;
 }
 
@@ -5663,20 +5728,20 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .tool-review-status {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
-  gap: 4px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
+  border-radius: var(--r-sm);
   background: transparent;
-  color: var(--muted);
-  font-size: var(--t-xs);
-  line-height: 1.6;
-  white-space: nowrap;
+  color: var(--faint);
 }
 
 .tool-review-status svg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 
 .tool-review-status.attention {
@@ -5684,20 +5749,22 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 }
 
 button.tool-review-status {
-  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
 button.tool-review-status:hover {
-  text-decoration: underline;
+  background: var(--surface-subtle);
 }
 
-/* 放大入口常驻但降权，标题才是面板的主视觉。 */
+/* 非当前栏右侧按钮默认降权，悬停或成为当前栏时恢复清晰。 */
 .conversation-tools .icon-button {
   opacity: 0.45;
 }
 
+.conversation-panel.active .conversation-tools .icon-button,
 .conversation-panel:hover .conversation-tools .icon-button,
+.terminal-view.active .conversation-tools .icon-button,
+.terminal-view:hover .conversation-tools .icon-button,
 .conversation-tools .icon-button:focus-visible {
   opacity: 1;
 }

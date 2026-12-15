@@ -1,7 +1,7 @@
-import { Archive, ArrowLeft, ChevronDown, CircleAlert, Columns2, FileText, FolderInput, Layers3, Maximize2, MoreHorizontal, RotateCcw, ShieldCheck, Quote, X } from 'lucide-react';
+import { Archive, ArrowLeft, ChevronDown, CircleAlert, FileText, FolderInput, Layers3, MoreHorizontal, RotateCcw, ShieldCheck, Quote, X } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { createPortal } from 'react-dom';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react';
 import type { AssistantQuote, CurrentFileReading, SessionFileReference, WorkingDirectory, WorkspaceSession } from '@multivac/contracts';
 import { useSessionResetAvailability } from './session-reset.js';
 import { AssistantView } from '../assistant/assistant-view.js';
@@ -26,6 +26,8 @@ interface ConversationPanelProps {
   title: string;
   /** 会话的工作目录，取自会话记录；会话列表尚未读到时为空。 */
   workingDirectory: WorkingDirectory | null;
+  /** 当前项目工作区主目录：与本会话目录一致时由顶栏面包屑承接，栏内不再重复展示。 */
+  workspaceDirectoryPath?: string | null;
   /** 工作区是否可见。 */
   visible: boolean;
   /** 是否为当前会话（焦点高亮，接住焦点）。 */
@@ -89,13 +91,21 @@ function activates(event: SyntheticEvent): boolean {
  * 消息、Markdown、运行轨迹、工具记录与输入区都复用 Multivac 首页的组件。
  */
 export function ConversationPanel({
-  sessionId, workspaceId, projectId = null, onReadingFocus, title, workingDirectory, visible, current, claimFocus = true, focusRequest, draftCursorAtEnd, focused, slotLabel = '', collapseComposer,
+  sessionId, workspaceId, projectId = null, onReadingFocus, title, workingDirectory, workspaceDirectoryPath = null, visible, current, claimFocus = true, focusRequest, draftCursorAtEnd, focused, slotLabel = '', collapseComposer,
   onActivate, onFocusMode, onReturnToParallel, onManageModels, onHandToMultivac, onDrillDown,
   stackPath = [], originText = null, onBackToParent, onMoveToProject, onArchive, onReset, resetSession = null, taskId = null, toolReviewModel = null,
 }: ConversationPanelProps) {
   const taskView = Boolean(taskId);
   // 任务会话的审核由所属任务控制，这里不呈现会话开关与标识。
   const reviewSession = taskView ? null : resetSession;
+  const showDirectory = Boolean(workingDirectory) && (!workspaceDirectoryPath || workingDirectory!.path !== workspaceDirectoryPath);
+  const showAutoReview = Boolean(reviewSession?.toolAutoReview?.enabled && editableToolReview(reviewSession));
+  const onHeaderDoubleClick = (event: MouseEvent<HTMLElement>) => {
+    if (taskView) return;
+    if (event.target instanceof Element && event.target.closest('button, a, input, [role="menu"], [role="dialog"]')) return;
+    if (focused) onReturnToParallel();
+    else onFocusMode();
+  };
   const [reading, updateReading] = useReadingScene(workspaceId, sessionId, workingDirectory?.path ?? '');
   const filesOpen = !reading.hidden;
   const readingView = reading.view;
@@ -174,7 +184,11 @@ export function ConversationPanel({
       onPointerDownCapture={(event) => { if (activates(event)) onActivate(); reportReading(event.target instanceof Element && event.target.closest('.conversation-original') ? 'file' : 'discussion'); }}
       onFocusCapture={(event) => { if (activates(event)) onActivate(); reportReading(event.target instanceof Element && event.target.closest('.conversation-original') ? 'file' : 'discussion'); }}
     >
-      <header className="conversation-header">
+      <header
+        className="conversation-header"
+        onDoubleClick={onHeaderDoubleClick}
+        title={taskView ? undefined : focused ? '双击返回并排' : '双击放大会话'}
+      >
         <div className="conversation-title">
           {onBackToParent && (
             <button
@@ -194,24 +208,28 @@ export function ConversationPanel({
               </div>
             )}
             <div className="conversation-name">
-              {taskView && <span className="slot-tag">{taskId ? <ObjectLink target={{ kind: 'task', id: taskId }}>任务会话</ObjectLink> : '任务会话'}</span>}
-              {slotLabel && <span className="slot-tag">{slotLabel}</span>}
+              {taskView && <span className="slot-tag task-slot">{taskId ? <ObjectLink target={{ kind: 'task', id: taskId }}>任务会话</ObjectLink> : '任务会话'}</span>}
+              {slotLabel && <span className="slot-tag" aria-label={`第 ${slotLabel} 栏`} title={`第 ${slotLabel} 栏`}>{slotLabel}</span>}
               <h2 title={title}>{title}</h2>
+              {(showDirectory || originText) && (
+                <div className="session-meta">
+                  {showDirectory && workingDirectory && <>
+                    <span className="session-meta-sep" aria-hidden="true">·</span>
+                    <SessionDirectory sessionId={sessionId} directory={workingDirectory} />
+                  </>}
+                  {originText && <>
+                    <span className="session-meta-sep" aria-hidden="true">·</span>
+                    <StackOriginPopover originText={originText} visible={visible} />
+                  </>}
+                </div>
+              )}
             </div>
-            {(workingDirectory || originText) && (
-              <div className="session-meta">
-                {workingDirectory && <SessionDirectory sessionId={sessionId} directory={workingDirectory} />}
-                {workingDirectory && originText && <span className="session-meta-sep" aria-hidden="true">·</span>}
-                {originText && <StackOriginPopover originText={originText} visible={visible} />}
-                {reviewSession?.toolAutoReview?.enabled && editableToolReview(reviewSession) && <>
-                  <span className="session-meta-sep" aria-hidden="true">·</span>
-                  <ToolReviewStatus session={reviewSession} modelConfigured={toolReviewModel} />
-                </>}
-              </div>
-            )}
           </div>
         </div>
         <div className="conversation-tools">
+          {showAutoReview && reviewSession && (
+            <ToolReviewStatus session={reviewSession} modelConfigured={toolReviewModel} />
+          )}
           {workingDirectory && <button type="button" className="icon-button" aria-label={browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'} title={browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'} onClick={() => { setReading((scene) => ({ ...scene, hidden: false, view: 'auto' })); onFocusMode(); }}><FileText /></button>}
           {(onMoveToProject || onArchive) && (
             <SessionTitleMenu
@@ -225,20 +243,10 @@ export function ConversationPanel({
               toolReviewModel={toolReviewModel}
             />
           )}
-          {focused ? (
+          {focused && taskView && (
             <button type="button" className="return-parallel" onClick={onReturnToParallel}>
-              {taskView ? <ArrowLeft aria-hidden="true" /> : <Columns2 aria-hidden="true" />}
-              {taskView ? '返回工作区' : '返回并排'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={`放大「${title}」`}
-              title="放大会话"
-              onClick={onFocusMode}
-            >
-              <Maximize2 aria-hidden="true" />
+              <ArrowLeft aria-hidden="true" />
+              返回工作区
             </button>
           )}
         </div>

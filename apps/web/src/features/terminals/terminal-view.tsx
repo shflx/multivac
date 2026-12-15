@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Check as CheckSchema } from 'typebox/value';
 import { agentSessionTrackable, TerminalServerMessageSchema, terminalIsActive, TERMINAL_LIMITS, TERMINAL_THEME, type ProjectTerminal, type TerminalClientMessage, type TerminalSize } from '@multivac/contracts';
-import { Columns2, Expand, LoaderCircle, Maximize2, MoreHorizontal, Power, RotateCcw, Shrink, X } from 'lucide-react';
+import { Expand, LoaderCircle, MoreHorizontal, Power, RotateCcw, Shrink, X } from 'lucide-react';
 import { terminalAction } from '../../data/terminal-api.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { useTerminals } from './terminals-provider.js';
@@ -35,14 +35,16 @@ const FONT = '"SF Mono", SFMono-Regular, Menlo, Monaco, "MesloLGS NF", "MesloLGS
 /** 连接说明：已连接时不显示，避免与运行状态重复。 */
 type Connection = 'connecting' | 'connected' | 'disconnected' | 'unavailable';
 
-export function TerminalView({ record, visible, current, slotLabel = '', focused, onActivate, onFocus, onReturnToParallel, onClosed }: {
+export function TerminalView({ record, visible, current, slotLabel = '', workspaceDirectoryPath = null, focused, onActivate, onFocus, onReturnToParallel, onClosed }: {
   record: ProjectTerminal;
   visible: boolean;
-  /** 是否为工作区的当前对象：标题栏与会话一样提亮并带强调色底线。 */
+  /** 是否为工作区的当前对象：标题栏与会话一样提亮并带强调色顶线。 */
   current: boolean;
   onActivate: () => void;
-  /** 并排时的栏位标记，如“第 2 栏”。 */
+  /** 并排时的栏位序号（如 “2”）。 */
   slotLabel?: string;
+  /** 当前项目工作区主目录：与本终端目录一致时由顶栏面包屑承接，栏内不再重复展示。 */
+  workspaceDirectoryPath?: string | null;
   /** 是否单独查看（聚焦）；并排栏位中为 false。 */
   focused: boolean;
   onFocus: () => void;
@@ -270,23 +272,45 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
   </> : <button type="button" className="primary-button" disabled={busy} title="在原目录用原命令启动新进程" onClick={() => void action('reopen')}><RotateCcw aria-hidden="true" />重新打开终端</button>;
   const connectionNote = running && !detached ? (connection === 'connecting' ? '正在接回画面' : connection === 'disconnected' ? '连接已断开，正在重连' : '') : '';
   const ended = !running || Boolean(record.closedAt);
-  // 标题栏沿用会话面板的结构与样式：栏位标记、名称、信息行，右侧为更多操作与放大/返回并排。
+  const showDirectory = !workspaceDirectoryPath || record.directory !== workspaceDirectoryPath;
+  const showStatus = !running || record.status !== 'running';
+  const hasInlineMeta = showDirectory || showStatus || Boolean(connectionNote);
+  const onHeaderDoubleClick = (event: MouseEvent<HTMLElement>) => {
+    if (event.target instanceof Element && event.target.closest('button, a, input, [role="menu"], [role="dialog"]')) return;
+    if (focused) onReturnToParallel();
+    else onFocus();
+  };
+  // 标题栏沿用会话面板的结构与样式：单行紧凑排布，双击标题栏放大/返回并排，右侧仅留更多操作。
   return <section className={`terminal-view${current ? ' active' : ''}${focused ? ' focused' : ''}`} ref={root} aria-label={`终端：${record.title}`} data-terminal-id={record.terminalId} data-connection={connection} data-owner={owner}
     onPointerDownCapture={onActivate} onFocusCapture={onActivate}
     onPointerDown={event => { if (!(event.target as Element).closest('header')) focusTerminal.current(); }}>
-    <header className="conversation-header terminal-header">
+    <header
+      className="conversation-header terminal-header"
+      onDoubleClick={onHeaderDoubleClick}
+      title={focused ? '双击返回并排' : '双击放大终端'}
+    >
       <div className="conversation-title">
         <div>
           <div className="conversation-name">
-            {slotLabel && <span className="slot-tag">{slotLabel}</span>}
+            {slotLabel && <span className="slot-tag" aria-label={`第 ${slotLabel} 栏`} title={`第 ${slotLabel} 栏`}>{slotLabel}</span>}
             <h2 title={record.title}>{record.title}</h2>
             <AgentMark preset={record.preset} />
-          </div>
-          {/* 信息行与会话一致：可展开的目录说明在前；正常运行时不显示状态，只有结束、正在结束等情况才显示。 */}
-          <div className="session-meta terminal-meta">
-            <TerminalDirectory path={record.directory} />
-            {(!running || record.status !== 'running') && <span className="terminal-status">{statusText(record)}</span>}
-            {connectionNote && <span>{connectionNote}</span>}
+            {hasInlineMeta && (
+              <div className="session-meta terminal-meta">
+                {showDirectory && <>
+                  <span className="session-meta-sep" aria-hidden="true">·</span>
+                  <TerminalDirectory path={record.directory} />
+                </>}
+                {showStatus && <>
+                  <span className="session-meta-sep" aria-hidden="true">·</span>
+                  <span className="terminal-status">{statusText(record)}</span>
+                </>}
+                {connectionNote && <>
+                  <span className="session-meta-sep" aria-hidden="true">·</span>
+                  <span>{connectionNote}</span>
+                </>}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -300,9 +324,6 @@ export function TerminalView({ record, visible, current, slotLabel = '', focused
             {!record.closedAt && <button type="button" role="menuitem" disabled={busy} onClick={run(close)}><X aria-hidden="true" />关闭终端</button>}
           </div>}
         </div>
-        {focused
-          ? <button type="button" className="return-parallel" onClick={onReturnToParallel}><Columns2 aria-hidden="true" />返回并排</button>
-          : <button type="button" className="icon-button" aria-label={`放大「${record.title}」`} title="放大终端" onClick={onFocus}><Maximize2 aria-hidden="true" /></button>}
       </div>
     </header>
     {error && <p role="alert" className="terminal-error">{error}<button type="button" className="icon-button" aria-label="关闭提示" onClick={() => setError('')}><X /></button></p>}

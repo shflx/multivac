@@ -63,6 +63,7 @@ import { useWorkspaces, useWorkspaceSessions } from './workspace-sessions-provid
 import { validProjectWorkspaceId, workspaceName } from './workspaces.js';
 import { usePreferences } from '../preferences/use-preferences.js';
 import { MOD_KEY } from '../../app/shortcut-help.js';
+import { WorkspaceBreadcrumb } from './workspace-breadcrumb.js';
 import { railFallbackFocus, type WorkspaceRailController } from './workspace-rail.js';
 
 /** 现场变化后延迟保存，拖动分隔线等连续操作只写一次。 */
@@ -80,6 +81,8 @@ interface WorkspaceViewProps {
   onSwitchWorkspace: (workspaceId: string) => Promise<boolean>;
   /** 最后进入的项目工作区（含默认）：侧栏从最近返回、或最近被关闭时回到这里。 */
   lastProjectId: string;
+  /** 应用顶栏中放置归属项目面包屑的位置；只在本工作区显示时放入。 */
+  contextSlot: HTMLElement | null;
   /** 应用顶栏中放置布局控件的位置；只在本工作区显示时把控件放进去。 */
   layoutSlot: HTMLElement | null;
   /** 本页各工作区的最新现场（带服务端版本）：进入时优先使用，离开后切回来原样恢复。 */
@@ -126,7 +129,7 @@ interface WorkspaceNotice {
  * 会话列表、现场与“已归档”区只看本工作区；项目工作区中新建的会话使用项目目录。
  */
 export function WorkspaceView({
-  workspaceId, onSwitchWorkspace, lastProjectId, layoutSlot, sceneCache, active, onManageModels, openRequest = null, onOpenHandled,
+  workspaceId, onSwitchWorkspace, lastProjectId, contextSlot, layoutSlot, sceneCache, active, onManageModels, openRequest = null, onOpenHandled,
   onFocusChange, onHandToMultivac, onOpenSession, onViewChange, resetRef, railRef: pickerRef, railControllerRef, railPinned, railCrowded, onToggleRailPin, onCloseOverlay, onChooseLayout,
 }: WorkspaceViewProps) {
   // 工作区与工作会话列表在应用内只有一份，其他界面的改名、归档、恢复在这里即时可见。
@@ -136,6 +139,7 @@ export function WorkspaceView({
   const workspaceSessions = useWorkspaceSessions();
   const { ensureLoaded, upsert } = workspaceSessions;
   const { workspaces, ensureLoaded: ensureWorkspacesLoaded } = useWorkspaces();
+  const currentWorkspace = workspaces?.find((item) => item.workspaceId === workspaceId) ?? null;
   const name = workspaceName(workspaces, workspaceId);
   const { preferences } = usePreferences();
   const [clock, setClock] = useState(Date.now);
@@ -144,6 +148,8 @@ export function WorkspaceView({
   const recentDays = preferences?.recentDays ?? DEFAULT_RECENT_DAYS;
   const recentTerminals = terminals.terminals.filter(item => isRecentTerminal(item, recentDays, now));
   const isRecent = workspaceId === RECENT_WORKSPACE_ID;
+  // 归属项目已上提到顶栏面包屑；项目工作区内与主目录一致的栏位不再重复显示目录。
+  const projectDirectoryPath = !isRecent ? (currentWorkspace?.project?.directories[0]?.path ?? null) : null;
   const liveTerminals = isRecent ? recentTerminals : terminals.terminals.filter(item => terminalWorkspaceId(item) === workspaceId && !item.closedAt);
   const selectedTerminal = liveTerminals.find(item => item.terminalId === selection?.terminalId);
   // 即使当前在别的工作区，也清除已关闭或超出最近窗口的栏位和焦点。
@@ -780,6 +786,15 @@ export function WorkspaceView({
     });
   });
 
+  // 归属项目面包屑在应用顶栏：收起侧栏时仍能明确当前项目目录并查看完整路径。
+  const workspaceBreadcrumb = active && contextSlot && createPortal(
+    <WorkspaceBreadcrumb
+      workspaceId={workspaceId}
+      workspaces={workspaces}
+    />,
+    contextSlot,
+  );
+
   // 布局控件在应用顶栏：侧栏隐藏时仍可用；聚焦按钮再按一次回到并排。
   const layoutSwitch = active && layoutSlot && createPortal(
     <div className="workspace-layout-switch" role="group" aria-label="工作区布局">
@@ -805,6 +820,7 @@ export function WorkspaceView({
 
   return (
     <>
+      {workspaceBreadcrumb}
       {layoutSwitch}
       <div className="workspace-main">
 
@@ -882,7 +898,8 @@ export function WorkspaceView({
                   current={record.terminalId === currentTerminalId}
                   onActivate={() => { if (selection?.terminalId !== record.terminalId) terminals.select(workspaceId, { terminalId: record.terminalId }); }}
                   focused={terminalFocused}
-                  slotLabel={!terminalFocused && viewMode === 'parallel' ? `第 ${columnKeys.indexOf(id) + 1} 栏` : ''}
+                  slotLabel={!terminalFocused && viewMode === 'parallel' ? String(columnKeys.indexOf(id) + 1) : ''}
+                  workspaceDirectoryPath={projectDirectoryPath}
                   onFocus={() => terminals.select(workspaceId, { terminalId: record.terminalId, focused: true })}
                   onReturnToParallel={() => switchViewMode('parallel')}
                   onClosed={() => {
@@ -909,7 +926,8 @@ export function WorkspaceView({
               claimFocus={id !== remoteCurrentId && !selection}
               {...(openedFocus?.sessionId === id ? { focusRequest: openedFocus.request, draftCursorAtEnd: openedFocus.draftCursorAtEnd } : {})}
               focused={viewMode === 'focus'}
-              slotLabel={viewMode === 'parallel' && columnKeys.includes(id) ? `第 ${columnKeys.indexOf(id) + 1} 栏` : ''}
+              slotLabel={viewMode === 'parallel' && columnKeys.includes(id) ? String(columnKeys.indexOf(id) + 1) : ''}
+              workspaceDirectoryPath={projectDirectoryPath}
               collapseComposer={viewMode === 'parallel' && id !== currentId}
               onActivate={() => { if (selection) terminals.select(workspaceId, null); setFocusedId(id); }}
               onFocusMode={() => {

@@ -2,15 +2,15 @@
 .terminal-view { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--surface); color: var(--ink); }
 .terminal-view:fullscreen { background: var(--surface); }
 
-/* 标题栏沿用会话面板（.conversation-header）；当前终端提亮并高亮栏位标记，不使用通栏粗底线。 */
+/* 标题栏沿用会话面板（.conversation-header）；当前终端提亮，顶部 2px 强调细线与深底序号高亮。 */
 .terminal-view.active .terminal-header { background: var(--surface); }
-.terminal-view.active .terminal-header h2 { color: var(--ink); }
-.terminal-view.active .slot-tag { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.terminal-view.active .terminal-header::before { content: ''; position: absolute; top: -1px; right: 0; left: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.terminal-view.active .terminal-header h2 { color: var(--ink); font-weight: 620; }
+.terminal-view.active .slot-tag { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .terminal-header .conversation-name .terminal-badge { width: 18px; height: 18px; }
-.terminal-meta { align-items: center; gap: 6px; color: var(--muted); font-size: var(--t-xs); line-height: 1.6; white-space: nowrap; }
+.terminal-meta { align-items: center; gap: 5px; color: var(--muted); font-size: var(--t-xs); line-height: 1.5; white-space: nowrap; }
 .terminal-meta .session-directory-detail { white-space: normal; }
-.terminal-meta > * + span::before { content: '·'; margin-right: 6px; color: var(--faint); }
-.terminal-meta > span { overflow: hidden; text-overflow: ellipsis; }
+.terminal-meta > span:not(.session-meta-sep) { overflow: hidden; text-overflow: ellipsis; }
 
 
 .terminal-error { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); background: var(--danger-soft); color: var(--danger); font-size: var(--t-xs); }

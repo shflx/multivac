@@ -145,7 +145,8 @@ export function App() {
   // 工作区显示时由工作区视图填入：快速跳转的「重置当前会话」经此走与标题栏菜单相同的流程。
   const workspaceResetRef = useRef<((sessionId: string) => void) | null>(null);
   const [railVisible, setRailVisible] = useState(false);
-  // 顶栏中工作区布局控件的位置：工作区视图显示时把控件放进来，其他界面为空。
+  // 顶栏中工作区上下文（归属项目面包屑）与布局控件的位置：工作区视图显示时放入，其他界面为空。
+  const [workspaceContextSlot, setWorkspaceContextSlot] = useState<HTMLDivElement | null>(null);
   const [workspaceLayoutSlot, setWorkspaceLayoutSlot] = useState<HTMLDivElement | null>(null);
   const [managementNavOpen, setManagementNavOpen] = useState(rememberedManagementNavOpen);
   const [managementNavPeek, setManagementNavPeek] = useState<'closed' | 'hover' | 'unpinned'>('closed');
@@ -750,20 +751,23 @@ export function App() {
           {/* 顶栏：桌面端保留 Logo、每日一句与操作；窄屏隐藏全局顶栏，直接呈现内容。 */}
           {!narrow && (
             <header className="shell-header">
-              <button
-                type="button"
-                className="logo-area"
-                data-shell-navigation
-                onClick={() => void goHome()}
-                aria-label="回到 Multivac"
-                title="回到 Multivac"
-                disabled={managementMode && modelSettingsBusy}
-              >
-                <MultivacIcon aria-hidden="true" />
-                <span className="logo-copy">
-                  <strong>Multivac</strong>
-                </span>
-              </button>
+              <div className="shell-brand-group">
+                <button
+                  type="button"
+                  className="logo-area"
+                  data-shell-navigation
+                  onClick={() => void goHome()}
+                  aria-label="回到 Multivac"
+                  title="回到 Multivac"
+                  disabled={managementMode && modelSettingsBusy}
+                >
+                  <MultivacIcon aria-hidden="true" />
+                  <span className="logo-copy">
+                    <strong>Multivac</strong>
+                  </span>
+                </button>
+                <div ref={setWorkspaceContextSlot} className="shell-context-slot" />
+              </div>
 
               <DailyQuote />
 
@@ -901,6 +905,7 @@ export function App() {
                     active={workspaceVisible}
                     railToggleRef={railToggleRef} onRailVisibleChange={setRailVisible}
                     resetRef={workspaceResetRef}
+                    contextSlot={workspaceContextSlot}
                     layoutSlot={workspaceLayoutSlot}
                     onManageModels={() => openManagementPage('models')}
                     openRequest={workspaceOpenRequest}

@@ -29,6 +29,8 @@ interface WorkspaceShellProps {
   onRailVisibleChange?: (visible: boolean) => void;
   /** 当前工作区发起重置会话的入口（快速跳转使用）；工作区显示时由工作区视图填入。 */
   resetRef?: MutableRefObject<((sessionId: string) => void) | null>;
+  /** 应用顶栏中工作区归属项目面包屑的位置。 */
+  contextSlot?: HTMLElement | null;
   /** 应用顶栏中工作区布局控件的位置。 */
   layoutSlot?: HTMLElement | null;
 }
@@ -59,7 +61,7 @@ export interface WorkspaceOpenRequest extends WorkspaceTarget {
  * 侧栏与全局 Multivac 不随工作区变化。
  */
 export function WorkspaceShell({
-  active, onManageModels, openRequest, onNavigate, onOpenResult, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange, resetRef, layoutSlot = null,
+  active, onManageModels, openRequest, onNavigate, onOpenResult, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange, resetRef, contextSlot = null, layoutSlot = null,
 }: WorkspaceShellProps) {
   const { sessions } = useWorkspaceSessions();
   const [currentTaskSessionId, setCurrentTaskSessionId] = useState(rememberedTaskSessionId);
@@ -270,6 +272,7 @@ export function WorkspaceShell({
           onSwitchWorkspace={switchWorkspace}
           // 进入工作区时已记下最后的项目（见 rememberWorkspaceId），这里随工作区切换重新读取。
           lastProjectId={workspaceId === RECENT_WORKSPACE_ID ? rememberedProjectWorkspaceId() : workspaceId}
+          contextSlot={contextSlot}
           layoutSlot={layoutSlot}
           sceneCache={sceneCache}
           active={active && !taskSessionId}
