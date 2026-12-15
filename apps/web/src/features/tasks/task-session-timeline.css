@@ -47,6 +47,13 @@
 .message-stream.task-timeline .chat-row.assistant > .avatar { display: none; }
 .message-stream.task-timeline .chat-row.assistant .chat-content { max-width: 100%; }
 
+/* 时间线内的授权卡与确认卡：去掉普通对话的 41px 头像缩进与负上边距，与轮次标题和正文左对齐。 */
+.message-stream.task-timeline .authorization-card,
+.message-stream.task-timeline .task-receipt {
+  max-width: 100%;
+  margin: 2px 0 18px;
+}
+
 /* 兜底的独立任务系统命令（尚无紧邻轨迹时）：同样挂在时间线左轴上。 */
 .task-system-command { position: relative; margin: 18px 0 6px; }
 .task-system-command.first { margin-top: 0; }

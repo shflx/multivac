@@ -117,11 +117,15 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
       data-request-id={request.requestId}
       data-tool-call-id={request.toolCallId}
     >
-      {!remote && <ObjectLink target={{ kind: 'inbox', id: `authorization:${request.requestId}` }}>在 Inbox 中查看原请求</ObjectLink>}
       <div className="authorization-card-head">
         <span className="request-type">工具授权</span>
         <strong>{bash ? '允许执行涉及范围外目录的命令？' : `允许${action}工作目录外的文件？`}</strong>
-        {deadline && <span>{deadline}</span>}
+        {(deadline || !remote) && (
+          <div className="authorization-card-head-meta">
+            {deadline && <span>{deadline}</span>}
+            {!remote && <ObjectLink target={{ kind: 'inbox', id: `authorization:${request.requestId}` }}>在 Inbox 中查看原请求</ObjectLink>}
+          </div>
+        )}
       </div>
       {bash ? <>
         <pre className="authorization-command"><code>{bash.command}</code></pre>
@@ -165,7 +169,9 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
         </p>
       ))}
       <ReviewOpinion review={request.review} />
-      {(request.status === 'expired' || request.status === 'invalidated') && <p>原调用未执行。请返回来源会话核对当前上下文，再明确要求重新发起；旧请求不能再次批准。</p>}
+      {(request.status === 'expired' || request.status === 'invalidated') && (
+        <p className="authorization-remember">原调用未执行。请返回来源会话核对当前上下文，再明确要求重新发起；旧请求不能再次批准。</p>
+      )}
       {decision?.error && (
         <p className="authorization-error" role="alert">
           <CircleAlert aria-hidden="true" />
