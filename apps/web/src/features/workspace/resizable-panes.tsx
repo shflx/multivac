@@ -12,6 +12,8 @@ interface ResizablePanesProps {
   onWidthsChange: (widths: number[] | undefined) => void;
   /** 各栏名称，用于分隔线的可访问标签。 */
   labels: readonly string[];
+  /** 仅在聚焦与并排切换时播放极轻落位动效。 */
+  layoutTransition?: 'focus' | 'parallel';
   /** 每栏一个元素，需带稳定的 key。 */
   children: readonly ReactNode[];
 }
@@ -20,7 +22,7 @@ interface ResizablePanesProps {
  * 多栏并排布局：每相邻两栏之间都有分隔线，可拖动或用键盘调整列宽，双击或 Home 恢复等宽。
  * 每栏都不小于最小宽度；可用宽度不足时由网格自身横向滚动，不挤压外侧的侧栏。
  */
-export function ResizablePanes({ widths: storedWidths, onWidthsChange, labels, children }: ResizablePanesProps) {
+export function ResizablePanes({ widths: storedWidths, onWidthsChange, labels, layoutTransition, children }: ResizablePanesProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; widths: number[]; overflowing: boolean } | null>(null);
   const [available, setAvailable] = useState(0);
@@ -68,6 +70,7 @@ export function ResizablePanes({ widths: storedWidths, onWidthsChange, labels, c
     <div
       ref={gridRef}
       className={`workspace-panels parallel count-${children.length}`}
+      data-layout-transition={layoutTransition}
       style={{ gridTemplateColumns: gridColumns(children.length, widths, available) }}
     >
       {children.map((child, index) => (

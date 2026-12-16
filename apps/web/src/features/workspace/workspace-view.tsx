@@ -1002,15 +1002,29 @@ function WorkspacePanels({ ids, widths, onWidthsChange, renderPanel, titleOf }: 
   renderPanel: (id: string | null, index: number) => ReactNode;
   titleOf: (id: string) => string;
 }) {
-  if (ids.length > 1) {
+  const single = ids.length <= 1;
+  const prevSingleRef = useRef(single);
+  const transitionRef = useRef<'focus' | 'parallel' | undefined>(undefined);
+  if (prevSingleRef.current !== single) {
+    transitionRef.current = single ? 'focus' : 'parallel';
+    prevSingleRef.current = single;
+  }
+  const layoutTransition = transitionRef.current;
+
+  if (!single) {
     return (
-      <ResizablePanes widths={widths} onWidthsChange={onWidthsChange} labels={ids.map((id, index) => id === null ? `第 ${index + 1} 栏` : titleOf(id))}>
+      <ResizablePanes
+        widths={widths}
+        onWidthsChange={onWidthsChange}
+        labels={ids.map((id, index) => id === null ? `第 ${index + 1} 栏` : titleOf(id))}
+        {...(layoutTransition ? { layoutTransition } : {})}
+      >
         {ids.map(renderPanel)}
       </ResizablePanes>
     );
   }
   return (
-    <div className="workspace-panels single">
+    <div className="workspace-panels single" data-layout-transition={layoutTransition}>
       {ids.map((id, index) => <div key={id} className="workspace-slot">{renderPanel(id, index)}</div>)}
     </div>
   );
