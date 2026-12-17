@@ -182,21 +182,6 @@ export class ProjectService {
     return this.absolutePath(rawPath);
   }
 
-  /**
-   * 已经把这个目录（按字面路径与真实路径比较）作为目录的项目；没有、或路径不合法时为 null。只读。
-   * 对话中“把某个目录作为项目”时据此说明它已经在某个项目里，不用重复创建。
-   */
-  directoryOwner(rawPath: string): Project | null {
-    let forms: string[];
-    try {
-      forms = pathForms(this.absolutePath(rawPath));
-    } catch {
-      return null;
-    }
-    return this.options.projects.list().find((project) => project.directories
-      .some((directory) => overlapsAny(forms, pathForms(directory.path), (left, right) => left === right))) ?? null;
-  }
-
   /** 删除全部项目与项目工作区，仅供 Fake E2E 在用例之间恢复初始状态；目录本身不删除。 */
   resetForTest(): void {
     this.options.projects.deleteAllForTest();
@@ -223,7 +208,10 @@ export class ProjectService {
       const path = this.absolutePath(rawPath);
       const directory = project.directories.find((item) => item.path === path)
         ?? this.mountableDirectory(rawPath, project.projectId);
-      if (directories.some((item) => item.path === directory.path)) throw invalid(`同一个目录不能出现两次：${directory.path}`);
+      const forms = pathForms(directory.path);
+      if (directories.some((item) => item.path === directory.path || overlapsAny(forms, pathForms(item.path), (left, right) => left === right))) {
+        throw invalid(`同一个目录不能出现两次：${directory.path}`);
+      }
       directories.push(directory);
     }
     return directories;
@@ -234,7 +222,7 @@ export class ProjectService {
    * - 绝对路径（`~` 与 `~/` 按用户主目录展开），已存在且是目录；
    * - 不是根目录、用户主目录本身、工作文件根目录本身；
    * - 不在内部数据目录之中，也不包含内部数据目录或工作文件根目录；
-   * - 不是本项目或其他项目已有的目录。
+   * - 不是本项目已有的目录（允许不同项目共享关联同一目录）。
    * 每条都按字面路径与真实路径（跟随符号链接）各比一次。记录规范化后的字面路径。
    */
   private mountableDirectory(rawPath: string, projectId: string | null): ProjectDirectory {
@@ -262,9 +250,8 @@ export class ProjectService {
     if (contains(dataDir)) throw invalid(`这个目录包含 Multivac 的内部数据目录（${dataDir}），不能挂载。`);
     if (contains(workRoot)) throw invalid(`这个目录包含工作文件根目录（${workRoot}），不能挂载。`);
 
-    const owner = this.options.projects.list().find((project) => project.directories.some((directory) => same(directory.path)));
-    if (owner) {
-      throw invalid(owner.projectId === projectId ? `这个目录已经在项目中：${path}` : `这个目录已属于项目「${owner.name}」：${path}`);
+    if (projectId !== null && this.options.projects.get(projectId)?.directories.some((directory) => same(directory.path))) {
+      throw invalid(`这个目录已经在项目中：${path}`);
     }
     return { kind: 'mounted', path };
   }

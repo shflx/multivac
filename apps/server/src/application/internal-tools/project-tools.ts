@@ -161,7 +161,7 @@ export const proposeCreateProjectTool = defineInternalTool({
   description: `提议新建一个项目（例如用户说“把 ~/code/x 作为项目”）。${PROPOSAL_GUIDE}` +
     'name 为项目名称（用户没说时可以取目录的最后一段）；directory 为要挂载的已有目录（绝对路径或 ~/ 开头），' +
     '不给时由 Multivac 创建托管目录。卡上写明将使用的目录、类型与普通项目工作会话的文件访问规则；' +
-    '目录不合法或名称重名时卡上写明原因、不能确认；目录已经是某个项目的目录时不生成卡片，而是告诉你它在哪个项目里。' +
+    '目录不合法或名称重名时卡上写明原因、不能确认；允许与其他项目共享同一已有目录。' +
     '确认后项目与同名工作区出现。',
   parameters: Type.Object(
     {
@@ -183,7 +183,7 @@ export const proposeMountDirectoryTool = defineInternalTool({
   name: 'propose_mount_directory',
   effect: 'propose',
   description: `提议把一个已有目录挂载到项目，之后这个目录内的修改也将自动执行。${PROPOSAL_GUIDE}${PROJECT_ID_GUIDE}` +
-    'directory 为已有目录（绝对路径或 ~/ 开头）；挂载后排在已有目录之后，不改变主目录。目录不存在、范围过大或已属于某个项目时，' +
+    'directory 为已有目录（绝对路径或 ~/ 开头）；挂载后排在已有目录之后，不改变主目录。目录不存在、范围过大或已在本项目中时，' +
     `卡上写明原因、不能确认。${PROJECT_FILE_SCOPE_NOTE}${PROJECT_CWD_CHANGE_NOTE}${PROJECT_SCOPE_LIMIT_NOTE}`,
   parameters: Type.Object(
     { projectId: ProjectIdParameter, directory: DirectoryParameter('要挂载的已有目录。') },

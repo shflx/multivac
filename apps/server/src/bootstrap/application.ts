@@ -626,7 +626,6 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       createProject: (input, origin) => projectService.createProject(input, origin),
       previewDirectories: (projectId, directories) => projectService.previewDirectories(projectId, directories),
       normalizeDirectoryPath: (path) => projectService.normalizeDirectoryPath(path),
-      directoryOwner: (path) => projectService.directoryOwner(path),
       updateProject: (projectId, input, origin) => projectService.updateProject(projectId, input, origin),
     },
   };

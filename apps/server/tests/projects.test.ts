@@ -225,7 +225,7 @@ test('新建项目：托管目录按名称做文件名安全处理并在重名�
   }
 });
 
-test('挂载目录的校验：拒绝根目录、用户主目录与工作文件根目录本身、内部数据目录及包含它的目录、已属于项目的目录，原因写明', async () => {
+test('挂载目录的校验：拒绝根目录、用户主目录与工作文件根目录本身、内部数据目录及包含它的目录；允许不同项目共享同一目录', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-projects-validation-'));
   const store = new SqliteAssistantStore(join(testDataDir(root), 'multivac.sqlite'));
   try {
@@ -253,11 +253,11 @@ test('挂载目录的校验：拒绝根目录、用户主目录与工作文件�
     mkdirSync(join(testDataDir(root), 'sessions'), { recursive: true });
     rejects(() => mount(join(testDataDir(root), 'sessions')), /内部数据目录或其中的目录/u);
     rejects(() => mount(root), /包含 Multivac 的内部数据目录/u);
-    // 已属于项目的目录：同一路径的另一种写法、指向它的符号链接也算。
-    rejects(() => mount(`${join(home, 'code')}/`), /已属于项目「主目录下的项目」/u);
+    // 不同项目允许共享已有目录（含路径写法不同或经符号链接）。
+    assert.deepEqual(mount(`${join(home, 'code')}/`, '架构项目').project.directories, [{ kind: 'mounted', path: join(home, 'code') }]);
     symlinkSync(join(home, 'code'), join(root, 'link-to-code'));
-    rejects(() => mount(join(root, 'link-to-code')), /已属于项目「主目录下的项目」/u);
-    assert.equal(service.listProjects().projects.length, 1);
+    assert.deepEqual(mount(join(root, 'link-to-code'), '符号链接项目').project.directories, [{ kind: 'mounted', path: join(root, 'link-to-code') }]);
+    assert.equal(service.listProjects().projects.length, 3);
   } finally {
     store.close();
     await rm(root, { recursive: true, force: true });
@@ -335,22 +335,35 @@ test('更新项目：改名（工作区随之改名）、挂载与卸载目录�
     // 大小写不同的自身名称不算重名。
     assert.equal(service.updateProject(managed.projectId, { name: '技术研究' }).project.name, '技术研究');
 
-    // 挂载：新路径按挂载目录校验，已有目录保持原类型；顺序即主目录顺序。
-    const mounted = service.updateProject(managed.projectId, { directories: [managedDir.path, `${docs}/`, code] }).project;
-    assert.deepEqual(mounted.directories, [managedDir, { kind: 'mounted', path: docs }, { kind: 'mounted', path: code }]);
+    // 挂载：新路径按挂载目录校验，已有目录保持原类型；顺序即主目录顺序；允许挂载其他项目的目录（含托管目录）。
+    const sharedOther = other.directories[0]!.path;
+    const mounted = service.updateProject(managed.projectId, { directories: [managedDir.path, `${docs}/`, code, sharedOther] }).project;
+    assert.deepEqual(mounted.directories, [
+      managedDir,
+      { kind: 'mounted', path: docs },
+      { kind: 'mounted', path: code },
+      { kind: 'mounted', path: sharedOther },
+    ]);
+    // 其他项目自身目录类型不变。
+    assert.deepEqual(service.getProject(other.projectId).directories, other.directories);
     rejects(() => service.updateProject(managed.projectId, { directories: [managedDir.path, join(root, 'missing')] }), /目录不存在/u);
     rejects(() => service.updateProject(managed.projectId, { directories: [managedDir.path, testDataDir(root)] }), /内部数据目录/u);
-    rejects(() => service.updateProject(managed.projectId, { directories: [managedDir.path, other.directories[0]!.path] }), /已属于项目「其他」/u);
     rejects(() => service.updateProject(managed.projectId, { directories: [docs, `${docs}/.`] }), /不能出现两次/u);
     symlinkSync(docs, join(root, 'link-to-docs'));
     rejects(() => service.updateProject(managed.projectId, { directories: [docs, join(root, 'link-to-docs')] }), /已经在项目中/u);
+    // 同一次更新中两个新路径经符号链接指向同一目录也拒绝。
+    const extra = join(root, 'extra');
+    mkdirSync(extra);
+    symlinkSync(extra, join(root, 'link-to-extra'));
+    rejects(() => service.updateProject(managed.projectId, { directories: [managedDir.path, extra, join(root, 'link-to-extra')] }), /不能出现两次/u);
     rejects(() => service.updateProject(managed.projectId, { directories: [] }), /至少保留一个目录/u);
     // 校验失败时什么都不改。
     assert.deepEqual(service.getProject(managed.projectId).directories, mounted.directories);
 
-    // 切换主目录与卸载：卸载只解除记录，目录本身（包括托管目录）不删除；已有目录被移走后仍可调整。
+    // 切换主目录与卸载：卸载只解除记录，目录本身（包括托管目录）不删除，也不影响其他项目对共享目录的关联；已有目录被移走后仍可调整。
     const switched = service.updateProject(managed.projectId, { directories: [code, docs, managedDir.path] }).project;
     assert.deepEqual(switched.directories.map((directory) => directory.path), [code, docs, managedDir.path]);
+    assert.deepEqual(service.getProject(other.projectId).directories, other.directories);
     rmSync(docs, { recursive: true });
     const unmounted = service.updateProject(managed.projectId, { directories: [code] }).project;
     assert.deepEqual(unmounted.directories, [{ kind: 'mounted', path: code }]);

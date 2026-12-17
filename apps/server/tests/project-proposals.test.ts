@@ -239,9 +239,13 @@ test('新建项目：只生成与界面同一核对的确认卡，确认前什�
     assert.equal((await decide(mounted.proposal.proposalId, 'confirm')).status, 'executed');
     assert.equal(projects.listProjects().projects.length, 1);
 
-    // 已是某个项目的目录（含其他写法）：不生成卡片，直接说明它在哪个项目里、不用重复创建。
-    const reason = await failed('propose_create_project', { name: '重复', directory: `${target}/` });
-    assert.match(reason, new RegExp(`已经是项目 \\[读书笔记\\]\\(multivac://project/${project.projectId}\\)（id: ${project.projectId}）的目录，不用重复创建`, 'u'));
+    // 已被其他项目使用的目录仍可用来新建另一个项目（跨项目共享同一目录）。
+    const shared = await propose('propose_create_project', { name: '平台架构', directory: `${target}/` });
+    assert.equal(shared.proposal.problem, null);
+    assert.deepEqual(shared.proposal.preview, { name: '平台架构', directory: { kind: 'mounted', path: target } });
+    const sharedCreated = await decide(shared.proposal.proposalId, 'confirm');
+    assert.equal(sharedCreated.status, 'executed');
+    assert.equal(projects.listProjects().projects.length, 2);
 
     // 不合法的卡不能靠确认执行：重新校验不通过即过期（界面上确认按钮本就不可用）。
     const invalid = await decide(problems[0]!.proposal.proposalId, 'confirm');
@@ -252,14 +256,14 @@ test('新建项目：只生成与界面同一核对的确认卡，确认前什�
     const moved = await decide(managed.proposal.proposalId, 'confirm');
     assert.equal(moved.status, 'expired');
     assert.equal(moved.reason, `将使用的目录已变为 项目托管目录 ${managedPath}-2（卡上是 ${managedPath}）。`);
-    assert.equal(projects.listProjects().projects.length, 1);
+    assert.equal(projects.listProjects().projects.length, 2);
     assert.equal(existsSync(`${managedPath}-2`), false);
 
     // 没有卡上选项的种类不接受选项。
     const another = await propose('propose_create_project', { name: '另一个' });
     await assert.rejects(decide(another.proposal.proposalId, 'confirm', { moveFiles: true }),
       (error: unknown) => error instanceof ProposalServiceError && error.code === 'INVALID_REQUEST');
-    assert.equal(projects.listProjects().projects.length, 1);
+    assert.equal(projects.listProjects().projects.length, 2);
 
     // 名称在提出之后被别的项目占用：过期。
     await ok('rename_project', { projectId: project.projectId, name: '另一个' });
@@ -268,7 +272,7 @@ test('新建项目：只生成与界面同一核对的确认卡，确认前什�
   });
 });
 
-test('挂载 / 卸载 / 设主目录：与设置 · 项目同一套校验与说明；未确认不改目录；确认时目录已被别处挂载、主目录已变化即过期', async () => {
+test('挂载 / 卸载 / 设主目录：与设置 · 项目同一套校验与说明；允许跨项目共享目录；未确认不改目录；确认时目录已在本项目或主目录已变化即过期', async () => {
   await withWorld(async ({ failed, propose, decide, projects, mkdir, code }) => {
     const first = mkdir('app');
     const second = mkdir('docs');
@@ -285,18 +289,19 @@ test('挂载 / 卸载 / 设主目录：与设置 · 项目同一套校验与说�
     assert.match(await failed('propose_set_primary_directory', { projectId: project.projectId, directory: 'docs' }),
       /没有提出设主目录：目录必须是绝对路径/u);
 
-    // 挂载：卡片写明将挂载的目录；非法目录（与设置页同一句原因）不能确认。
+    // 挂载：卡片写明将挂载的目录；允许挂载其他项目的目录；非法目录（与设置页同一句原因）不能确认。
     const mount = await propose('propose_mount_directory', { projectId: project.projectId, directory: `${second}/` });
     assert.equal(mount.proposal.title, `把 ${second}/ 挂载到项目「应用」`);
     assert.deepEqual(mount.proposal.preview, { projectName: '应用', directory: { kind: 'mounted', path: second } });
+    const shareOther = await propose('propose_mount_directory', { projectId: project.projectId, directory: other.directories[0]!.path });
+    assert.equal(shareOther.proposal.problem, null);
+    assert.deepEqual(shareOther.proposal.preview, { projectName: '应用', directory: { kind: 'mounted', path: other.directories[0]!.path } });
     const invalidMounts = await Promise.all([
       propose('propose_mount_directory', { projectId: project.projectId, directory: first }),
-      propose('propose_mount_directory', { projectId: project.projectId, directory: join(other.directories[0]!.path) }),
       propose('propose_mount_directory', { projectId: project.projectId, directory: join(code, 'missing') }),
     ]);
     assert.deepEqual(invalidMounts.map(({ proposal }) => proposal.problem), [
       `同一个目录不能出现两次：${first}`,
-      `这个目录已属于项目「别的」：${other.directories[0]!.path}`,
       `目录不存在：${join(code, 'missing')}`,
     ]);
     // 只剩一个目录不能卸载；已经是主目录不必再设。
@@ -314,12 +319,16 @@ test('挂载 / 卸载 / 设主目录：与设置 · 项目同一套校验与说�
     assert.match(mounted.outcome!.receipt!.detail, /挂载、卸载和会话归属变化对后续文件及 bash 调用生效/u);
     assert.match(mounted.outcome!.receipt!.detail, /调整主目录不会迁移已有会话的工作目录/u);
 
-    // 目录在提出之后被别的项目挂载：确认时过期，不挂载。
+    // 提出之后被其他项目挂载不影响本项目确认；若本项目自己已先挂载则确认时过期。
     const late = await propose('propose_mount_directory', { projectId: project.projectId, directory: third });
     projects.updateProject(other.projectId, { directories: [...directoriesOf(other.projectId), third] });
-    const expired = await decide(late.proposal.proposalId, 'confirm');
-    assert.deepEqual([expired.status, expired.reason], ['expired', `这个目录已属于项目「别的」：${third}`]);
-    assert.deepEqual(directoriesOf(), [first, second]);
+    const duplicate = await propose('propose_mount_directory', { projectId: project.projectId, directory: third });
+    assert.equal((await decide(late.proposal.proposalId, 'confirm')).status, 'executed');
+    assert.deepEqual(directoriesOf(), [first, second, third]);
+    const expired = await decide(duplicate.proposal.proposalId, 'confirm');
+    assert.deepEqual([expired.status, expired.reason], ['expired', `同一个目录不能出现两次：${third}`]);
+    assert.deepEqual(directoriesOf(), [first, second, third]);
+    projects.updateProject(project.projectId, { directories: [first, second] });
 
     // 设主目录：主目录在提出之后换过即过期；按当前状态再提一次后确认。
     const setPrimary = await propose('propose_set_primary_directory', { projectId: project.projectId, directory: second });

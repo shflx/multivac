@@ -162,10 +162,16 @@ test('“把目录作为项目”：对话中的卡与“新建项目…”内�
   await send(home(page), '复述服务端通知');
   await expect(home(page).locator('article.chat-row.assistant').last()).toContainText('用户已确认，已执行：已创建项目「notes」');
 
-  // 已是项目目录：不再出卡，回复说明它在哪个项目里。
-  await callTool(home(page), '再把它作为项目', 'propose_create_project', { name: 'notes 2', directory });
-  await expect(home(page).locator('article.chat-row.assistant').last()).toContainText('已经是项目 notes');
-  await expect(home(page).locator('article.chat-row.assistant').last()).toContainText('不用重复创建');
+  // 已被其他项目使用的目录仍可创建新项目共享关联。
+  const sharedId = await callTool(home(page), '再把它作为项目', 'propose_create_project', { name: 'notes 2', directory });
+  const shared = card(home(page), sharedId);
+  await expect(shared).toHaveAttribute('data-status', 'pending');
+  await shared.getByRole('button', { name: '创建项目' }).click();
+  await expect(shared).toHaveAttribute('data-status', 'executed');
+  expect((await listProjects(request)).map((item) => [item.name, item.directories])).toEqual([
+    ['notes', [{ kind: 'mounted', path: directory }]],
+    ['notes 2', [{ kind: 'mounted', path: directory }]],
+  ]);
 
   // “切到工作区”：进入同名工作区。
   await proposed.getByRole('button', { name: '切到工作区「notes」' }).click();

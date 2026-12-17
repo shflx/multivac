@@ -172,10 +172,10 @@ test('真实 Pi：“把 X 作为项目”生成确认卡，确认后项目出�
     assert.deepEqual([project.name, project.directories], ['x', [{ kind: 'mounted', path: code }]]);
     assert.ok(projects.listWorkspaces().workspaces.some((workspace) => workspace.workspaceId === project.projectId));
 
-    // 下一轮：服务端通知在用户消息之前，写明结果与执行后的对象。再提一次同一目录：不生成卡片，说明已在项目里。
+    // 下一轮：服务端通知在用户消息之前，写明结果与执行后的对象。再提一次同一目录：允许跨项目共享，正常生成待确认卡片。
     model.script(
       { toolCalls: [{ name: 'propose_create_project', arguments: { name: 'x2', directory: code } }] },
-      { text: '这个目录已经是项目 x 了。' },
+      { text: '已提出新建项目 x2，等你确认。' },
     );
     const next = await send('cmd-3', '好了吗？再建一个');
     const texts = next.requests[0]!.userTexts;
@@ -185,8 +185,9 @@ test('真实 Pi：“把 X 作为项目”生成确认卡，确认后项目出�
       `- 提议「新建项目「x」」（${create.proposalId}）：用户已确认，已执行：已创建项目「x」。` +
         `涉及：[x](multivac://project/${project.projectId})、工作区「x」。`,
     ].join('\n'));
-    assert.match(next.toolResults[0]!, /已经是项目 \[x\]\(multivac:\/\/project\/[^)]+\)（id: [^）]+）的目录，不用重复创建/u);
-    assert.equal(proposals.list(GLOBAL_ASSISTANT_SESSION_ID).length, 1);
+    assert.match(next.toolResults[0]!, /已提出「新建项目「x2」」/u);
+    assert.equal(proposals.list(GLOBAL_ASSISTANT_SESSION_ID).length, 2);
+    assert.equal(proposalOf(1).problem, null);
 
     // 归入项目：会话运行中（含等待授权）时卡片不能确认——确认时按当前状态重新校验，过期、不执行。
     const { session } = await sessions.create({ sessionId: 'work-a', title: '接口调研' });
@@ -204,7 +205,7 @@ test('真实 Pi：“把 X 作为项目”生成确认卡，确认后项目出�
     );
     const moveProposed = await send('cmd-4', '把接口调研归入项目 x');
     assert.match(moveProposed.toolResults[0]!, /已提出「把「接口调研」归入项目「x」」/u);
-    const busyCard = proposalOf(1);
+    const busyCard = proposalOf(2);
     assert.equal((busyCard.preview as { move: { running: boolean } }).move.running, true);
     const busy = await proposals.decide(GLOBAL_ASSISTANT_SESSION_ID, busyCard.proposalId, 'confirm', undefined, { moveFiles: true });
     assert.deepEqual([busy.status, busy.reason], ['expired', '会话正在运行（或在等待授权），请先停止这一轮，再归入项目。']);
@@ -225,7 +226,7 @@ test('真实 Pi：“把 X 作为项目”生成确认卡，确认后项目出�
     // 过期的结果在这一轮开始时告诉模型：写明原因，没有执行。
     assert.match(retried.requests[0]!.userTexts.at(-2)!, new RegExp(
       `^${SERVER_NOTICE_MARKER}[^]*（${busyCard.proposalId}）：用户确认时提议已过期，没有执行：会话正在运行（或在等待授权）`, 'u'));
-    const moveCard = proposalOf(2);
+    const moveCard = proposalOf(3);
     const moved = await proposals.decide(GLOBAL_ASSISTANT_SESSION_ID, moveCard.proposalId, 'confirm', undefined, { moveFiles: false });
     assert.equal(moved.status, 'executed', moved.reason ?? undefined);
     assert.equal(sessions.get('work-a').workspaceId, project.projectId);
@@ -260,7 +261,7 @@ test('真实 Pi：“把 X 作为项目”生成确认卡，确认后项目出�
       ['x 项目', '只改 docs/'],
     );
     assert.ok(projects.listWorkspaces().workspaces.some((workspace) => workspace.name === 'x 项目'));
-    assert.equal(proposals.list(GLOBAL_ASSISTANT_SESSION_ID).length, 3);
+    assert.equal(proposals.list(GLOBAL_ASSISTANT_SESSION_ID).length, 4);
   } finally {
     runtimes.releaseAll();
     adapter.dispose();

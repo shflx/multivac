@@ -33,7 +33,7 @@ import {
 } from '@multivac/contracts';
 import { InternalToolError } from '../../modules/internal-tools/internal-tool.js';
 import { defineProposalKind, ProposalExecutionError, type ProposalKind } from '../../modules/proposals/proposal.js';
-import { clip, projectLink, projectRef, sessionRef } from '../internal-tools/tool-text.js';
+import { clip, projectRef, sessionRef } from '../internal-tools/tool-text.js';
 import { ProjectServiceError, type ProjectService } from '../project-service.js';
 import { WorkspaceSessionServiceError, type WorkspaceSessionService } from '../workspace-session-service.js';
 
@@ -54,7 +54,7 @@ export interface ProjectProposalDependencies {
   projects: Pick<
     ProjectService,
     | 'getProject' | 'previewProject' | 'createProject' | 'previewDirectories' | 'normalizeDirectoryPath'
-    | 'directoryOwner' | 'updateProject'
+    | 'updateProject'
   >;
 }
 
@@ -163,8 +163,7 @@ function createInput(payload: CreateProjectProposalPayload): CreateProject {
 }
 
 /**
- * 新建项目：与界面“新建项目…”同一套核对（`previewProject`）。目录已是某个项目的目录时不生成卡片，
- * 直接说明它已经在那个项目里、不用重复创建；其他不合法的目录与名称在卡上写明原因、不能确认。
+ * 新建项目：与界面“新建项目…”同一套核对（`previewProject`）。不合法的目录与名称在卡上写明原因、不能确认。
  * 确认时再核对一次，将使用的名称或目录（如托管目录的重名序号）与卡上不同即过期。
  */
 export function createProjectKind(dependencies: ProjectProposalDependencies): ProposalKind {
@@ -172,13 +171,6 @@ export function createProjectKind(dependencies: ProjectProposalDependencies): Pr
     kind: CREATE_PROJECT_PROPOSAL_KIND,
     payload: CreateProjectProposalPayloadSchema,
     prepare(payload) {
-      if (payload.directory !== null) {
-        const owner = dependencies.projects.directoryOwner(payload.directory);
-        if (owner) {
-          throw new InternalToolError(`没有提出新建项目：${payload.directory.trim()} 已经是项目 ${projectLink(owner)}` +
-            `（id: ${owner.projectId}）的目录，不用重复创建。可以直接在这个项目的工作区里工作，或把会话归入它。`);
-        }
-      }
       const name = payload.name.trim() || payload.name;
       try {
         const preview = dependencies.projects.previewProject(createInput(payload));
@@ -240,7 +232,7 @@ export function createProjectKind(dependencies: ProjectProposalDependencies): Pr
 
 /**
  * 挂载目录：与设置 · 项目的挂载同一套校验（挂载后的全部目录交给 `previewDirectories`，即更新接口的校验）。
- * 不合法的目录（不存在、根目录、已在本项目或其他项目中等）卡上写明原因、不能确认；确认时目录已被别处挂载等即过期。
+ * 不合法的目录（不存在、根目录、已在本项目中等）卡上写明原因、不能确认；确认时目录已在本项目中或目标变化即过期。
  */
 export function mountDirectoryKind(dependencies: ProjectProposalDependencies): ProposalKind {
   return defineProposalKind<typeof ProjectDirectoryProposalPayloadSchema, MountDirectoryProposalPreview>({
