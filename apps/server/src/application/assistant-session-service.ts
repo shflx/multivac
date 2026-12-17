@@ -37,14 +37,21 @@ import { ModelSettingsServiceError } from '../modules/model-settings/model-setti
 import type { SessionSelectionRepository, StoredSessionSelection } from '../modules/sessions/session-model-selection.js';
 import { sameSessionModelConfig } from '../modules/sessions/session-model-selection.js';
 import type { MessageFileSources } from './message-file-sources.js';
+import { WorkingDirectoryUnavailableError } from './session-working-directories.js';
 
 export class AssistantSessionServiceError extends Error {
+  readonly workingDirectoryUnavailable: boolean;
+  readonly workingDirectoryPath?: string;
+
   constructor(
     readonly code: AssistantApiErrorCode,
     message: string,
+    options?: { workingDirectoryUnavailable?: boolean; workingDirectoryPath?: string },
   ) {
     super(message);
     this.name = 'AssistantSessionServiceError';
+    this.workingDirectoryUnavailable = options?.workingDirectoryUnavailable === true;
+    if (options?.workingDirectoryPath !== undefined) this.workingDirectoryPath = options.workingDirectoryPath;
   }
 }
 
@@ -154,10 +161,16 @@ export class AssistantSessionService {
   }
 
   async getSessionPage(query: AssistantSessionQuery): Promise<AssistantSessionPageResponse> {
-    const binding = await this.initialize();
+    const { binding, live, cwd } = await this.initializeForRead();
     // 以下读取均同步执行：正文快照、历史与 cursor 属于同一事件循环窗口。
     const eventCursor = this.options.eventRepository?.latestCursor() ?? '0';
-    const snapshot = this.options.adapter.readActiveBranch(this.assistantSessionId);
+    const snapshot = live
+      ? this.options.adapter.readActiveBranch(this.assistantSessionId)
+      : this.options.adapter.readPersistedHistory(
+          { harness: binding.harness, runtimeSessionId: binding.runtimeSessionId, runtimeSessionRef: binding.runtimeSessionRef },
+          cwd ?? binding.runtimeSessionRef,
+          this.assistantSessionId,
+        );
     if (!snapshot.ok) {
       throw new AssistantSessionServiceError(
         'ASSISTANT_SESSION_UNAVAILABLE',
@@ -171,7 +184,7 @@ export class AssistantSessionService {
       );
     }
 
-    this.captureFileSources(snapshot.value);
+    if (live) this.captureFileSources(snapshot.value);
     const messages = snapshot.value.messages;
     const eventRepoWithVersion = this.options.eventRepository as (AssistantEventRepository & { readVersion?: (sessionId: string) => string | undefined }) | undefined;
     const dbVersion = eventRepoWithVersion?.readVersion?.(this.assistantSessionId);
@@ -249,7 +262,7 @@ export class AssistantSessionService {
   async listToolExecutions(
     query: AssistantToolExecutionQuery = {},
   ): Promise<AssistantToolExecutionListResponse> {
-    await this.initialize();
+    await this.initializeForRead();
     if (query.before !== undefined) {
       const before = Number(query.before);
       if (!Number.isSafeInteger(before) || before < 0) {
@@ -275,7 +288,7 @@ export class AssistantSessionService {
   }
 
   async getToolExecution(toolCallId: string): Promise<AssistantToolExecutionDetail> {
-    await this.initialize();
+    await this.initializeForRead();
     const projection = this.options.eventRepository?.toolExecutionProjection?.(
       this.assistantSessionId,
       toolCallId,
@@ -287,7 +300,7 @@ export class AssistantSessionService {
   }
 
   async getPageState(): Promise<AssistantPageState> {
-    await this.initialize();
+    await this.initializeForRead();
     return this.options.pageStateRepository.get(this.assistantSessionId);
   }
 
@@ -315,13 +328,7 @@ export class AssistantSessionService {
     const workingDirectory = this.workingDirectory();
     const cwd = workingDirectory.path;
     const savedBinding = this.options.bindingRepository.get(this.assistantSessionId);
-    const selection = this.options.selectionRepository?.getSelection(this.assistantSessionId);
-    // binding 丢失但选择账本仍在时，只恢复已知身份，不能扫描最近会话或消费新默认。
-    // 选择账本只由当前执行器写出，身份属于它；续接时适配器仍会核对会话本身。
-    const existing = savedBinding ?? (selection ? {
-      assistantSessionId: this.assistantSessionId, harness: this.options.adapter.harness, runtimeSessionId: selection.runtimeSessionId,
-      runtimeSessionRef: selection.runtimeSessionRef, updatedAt: this.now(),
-    } : undefined);
+    const existing = this.persistedBinding(savedBinding);
     if (existing) {
       const config = this.configForBinding(existing, cwd);
       const restored = await this.options.adapter.continueSession({
@@ -510,12 +517,47 @@ export class AssistantSessionService {
     return this.options.internalTools ? { internalTools: this.options.internalTools } : {};
   }
 
+  /** 只读查询前优先初始化运行时；工作目录不可用且会话已有持久化绑定时降级为只读，不阻断历史展示。 */
+  private async initializeForRead(): Promise<{ binding: CoordinatorSessionBinding; live: boolean; cwd?: string }> {
+    try {
+      return { binding: await this.initialize(), live: true };
+    } catch (error) {
+      if (!(error instanceof AssistantSessionServiceError) || !error.workingDirectoryUnavailable) throw error;
+      const binding = this.persistedBinding();
+      if (!binding) throw error;
+      return { binding, live: false, ...(error.workingDirectoryPath ? { cwd: error.workingDirectoryPath } : {}) };
+    }
+  }
+
+  /** 读取已有持久化绑定；binding 丢失但选择账本仍在时沿用账本中的已知身份。 */
+  private persistedBinding(
+    savedBinding = this.options.bindingRepository.get(this.assistantSessionId),
+  ): CoordinatorSessionBinding | undefined {
+    if (savedBinding) return savedBinding;
+    const selection = this.options.selectionRepository?.getSelection(this.assistantSessionId);
+    return selection ? {
+      assistantSessionId: this.assistantSessionId,
+      harness: this.options.adapter.harness,
+      runtimeSessionId: selection.runtimeSessionId,
+      runtimeSessionRef: selection.runtimeSessionRef,
+      updatedAt: this.now(),
+    } : undefined;
+  }
+
   /** 会话工作目录不可用（记录缺失、目录无法创建等）时，会话不启动运行时。 */
   private workingDirectory(): WorkingDirectory {
     try {
       return this.options.resolveWorkingDirectory();
-    } catch {
-      throw new AssistantSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', '会话工作目录当前不可用。');
+    } catch (error) {
+      if (error instanceof WorkingDirectoryUnavailableError) {
+        throw new AssistantSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', error.message, {
+          workingDirectoryUnavailable: true,
+          workingDirectoryPath: error.path,
+        });
+      }
+      throw new AssistantSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', '会话工作目录当前不可用。', {
+        workingDirectoryUnavailable: true,
+      });
     }
   }
 

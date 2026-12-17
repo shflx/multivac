@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, rmSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { SessionManager } from '@earendil-works/pi-coding-agent';
 import type {
   AssistantMessageView,
   AssistantPageState,
@@ -7,12 +12,17 @@ import type {
   CoordinatorSessionBinding,
 } from '@multivac/contracts';
 import { AssistantSessionService, AssistantSessionServiceError } from '../src/application/assistant-session-service.js';
+import { SessionWorkingDirectories, WorkingDirectoryUnavailableError } from '../src/application/session-working-directories.js';
 import type {
   AssistantPageStateRepository,
   AssistantSessionBindingRepository,
 } from '../src/modules/sessions/assistant-session.js';
 import { AssistantPageStateRevisionConflictError } from '../src/modules/sessions/assistant-session.js';
+import { resolveMultivacWorkPaths } from '../src/modules/sessions/work-paths.js';
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
+import { PiCoordinatorAdapter } from '../src/runtime/executors/pi-coordinator-adapter.js';
+import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
+import { testDataDir, testWorkRoot } from './fixtures/test-environment.js';
 
 const config: CoordinatorRuntimeConfig = {
   systemPrompt: '你是 Multivac。',
@@ -266,4 +276,187 @@ test('页面状态保存 revision 冲突映射为稳定应用错误', async () =
     target.putPageState({ draft: '旧草稿', anchorEntryId: null, anchorOffsetPx: 0, revision: 0 }),
     (error: unknown) => error instanceof AssistantSessionServiceError && error.code === 'PAGE_STATE_CONFLICT',
   );
+});
+
+test('工作目录（如任务 worktree）被删除后，已有绑定会话的只读查询可降级展示历史，启动与写入仍拦截并保留原因', async () => {
+  const missingWorktree = '/tmp/multivac-deleted-worktree';
+  const adapter = new FakeCoordinatorAdapter({
+    sessionId: 'pi-task-1',
+    sessionRef: '/persisted/pi-task-1.jsonl',
+    history: history(3),
+  });
+  const bindings = new MemoryBindingRepository();
+  const pageStates = new MemoryPageStateRepository();
+  let worktreeExists = true;
+  const createTarget = () => new AssistantSessionService({
+    assistantSessionId: 'task-session-1',
+    kind: 'work',
+    adapter,
+    bindingRepository: bindings,
+    pageStateRepository: pageStates,
+    runtimeConfig: config,
+    resolveWorkingDirectory: () => {
+      if (!worktreeExists) {
+        throw new WorkingDirectoryUnavailableError('任务 worktree 目录不存在，可能已被移动或移除', missingWorktree);
+      }
+      return { kind: 'worktree', path: missingWorktree };
+    },
+  });
+
+  // 先正常初始化建立绑定，随后释放运行时并删除 worktree（模拟重启或运行时释放后目录被删）。
+  const binding = await createTarget().initialize();
+  adapter.disposeSession(binding.assistantSessionId);
+  adapter.calls.length = 0;
+  worktreeExists = false;
+
+  const target = createTarget();
+
+  // 只读接口降级读取持久化历史与页面状态，不启动运行时。
+  const page = await target.getSessionPage({ limit: 10 });
+  assert.equal(page.runtimeSessionId, binding.runtimeSessionId);
+  assert.deepEqual(page.messages.map((message) => message.runtimeEntryId), ['entry-1', 'entry-2', 'entry-3']);
+  assert.equal(adapter.calls.some((call) => call.method === 'continueSession'), false);
+
+  const state = await target.getPageState();
+  assert.equal(state.revision, 0);
+
+  const tools = await target.listToolExecutions({});
+  assert.deepEqual(tools.tools, []);
+
+  // 启动运行时和写入操作仍被拒绝，并保留原始 worktree 错误原因与路径。
+  await assert.rejects(
+    target.initialize(),
+    (error: unknown) =>
+      error instanceof AssistantSessionServiceError &&
+      error.code === 'ASSISTANT_SESSION_UNAVAILABLE' &&
+      error.message.includes('任务 worktree 目录不存在') &&
+      error.message.includes(missingWorktree),
+  );
+  await assert.rejects(
+    target.putPageState({ draft: '草稿', anchorEntryId: null, anchorOffsetPx: 0, revision: 0 }),
+    (error: unknown) =>
+      error instanceof AssistantSessionServiceError &&
+      error.code === 'ASSISTANT_SESSION_UNAVAILABLE' &&
+      error.message.includes(missingWorktree),
+  );
+
+  // 运行时已释放时不再降级读取。
+  target.close();
+  await assert.rejects(
+    target.getSessionPage({ limit: 10 }),
+    (error: unknown) =>
+      error instanceof AssistantSessionServiceError &&
+      error.code === 'ASSISTANT_SESSION_UNAVAILABLE' &&
+      error.message === '会话运行时已释放，请重试。',
+  );
+});
+
+test('从未建立绑定的会话在工作目录不可用时，只读查询仍报错并保留原始原因', async () => {
+  const missingWorktree = '/tmp/multivac-never-initialized-worktree';
+  const target = new AssistantSessionService({
+    assistantSessionId: 'task-session-new',
+    kind: 'work',
+    adapter: new FakeCoordinatorAdapter(),
+    bindingRepository: new MemoryBindingRepository(),
+    pageStateRepository: new MemoryPageStateRepository(),
+    runtimeConfig: config,
+    resolveWorkingDirectory: () => {
+      throw new WorkingDirectoryUnavailableError('任务 worktree 目录不存在', missingWorktree);
+    },
+  });
+
+  await assert.rejects(
+    target.getSessionPage({ limit: 10 }),
+    (error: unknown) =>
+      error instanceof AssistantSessionServiceError &&
+      error.code === 'ASSISTANT_SESSION_UNAVAILABLE' &&
+      error.message.includes(missingWorktree),
+  );
+});
+
+test('真实 Pi：任务 worktree 删除后仍可只读展示历史消息，但拒绝初始化运行时', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-worktree-readonly-'));
+  const dataDir = testDataDir(root);
+  const agentDir = join(dataDir, 'pi-agent');
+  const sessionDir = join(dataDir, 'pi-sessions', 'work');
+  const workPaths = resolveMultivacWorkPaths(testWorkRoot(root), dataDir);
+  const store = new SqliteAssistantStore(join(dataDir, 'multivac.sqlite'));
+  const adapter = new PiCoordinatorAdapter({ agentDir, sessionDir });
+  try {
+    const worktreePath = join(root, 'task-worktree');
+    mkdirSync(worktreePath, { recursive: true });
+    mkdirSync(sessionDir, { recursive: true });
+
+    const manager = SessionManager.create(worktreePath, sessionDir);
+    manager.appendMessage({ role: 'user', content: '请排查任务结果', timestamp: 1_700_000_000_000 });
+    manager.appendMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: '已完成任务并提交改动。' }],
+      api: 'openai-completions',
+      provider: 'fake',
+      model: 'fake',
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      stopReason: 'stop',
+      timestamp: 1_700_000_001_000,
+    });
+    const sessionFile = manager.getSessionFile();
+    assert.ok(sessionFile);
+
+    const sessionId = 'task-worktree-session';
+    store.sessions.insertIfAbsent({
+      sessionId,
+      title: '任务会话',
+      kind: 'work',
+      workspaceId: 'default',
+      createdAt: '2026-09-14T08:00:00.000Z',
+      workingDirectory: { kind: 'worktree', path: worktreePath },
+    });
+    store.bindings.insertIfAbsent({
+      assistantSessionId: sessionId,
+      harness: 'pi',
+      runtimeSessionId: manager.getSessionId(),
+      runtimeSessionRef: sessionFile,
+      updatedAt: '2026-09-14T08:00:00.000Z',
+    });
+
+    // 模拟任务 worktree 被删除。
+    rmSync(worktreePath, { recursive: true, force: true });
+
+    const directories = new SessionWorkingDirectories(workPaths, store.sessions, dataDir);
+    const target = new AssistantSessionService({
+      assistantSessionId: sessionId,
+      kind: 'work',
+      adapter,
+      bindingRepository: store.bindings,
+      pageStateRepository: store.pageStates,
+      selectionRepository: store.selections,
+      runtimeConfig: config,
+      resolveWorkingDirectory: () => directories.resolveForRuntime(sessionId),
+      sessionDir,
+    });
+
+    const page = await target.getSessionPage({ limit: 20 });
+    assert.equal(page.runtimeSessionId, manager.getSessionId());
+    assert.deepEqual(
+      page.messages.map((message) => ({ role: message.role, text: message.text })),
+      [
+        { role: 'user', text: '请排查任务结果' },
+        { role: 'assistant', text: '已完成任务并提交改动。' },
+      ],
+    );
+    assert.equal((await target.getPageState()).revision, 0);
+
+    await assert.rejects(
+      target.initialize(),
+      (error: unknown) =>
+        error instanceof AssistantSessionServiceError &&
+        error.code === 'ASSISTANT_SESSION_UNAVAILABLE' &&
+        error.message.includes('任务 worktree 目录不存在') &&
+        error.message.includes(worktreePath),
+    );
+  } finally {
+    adapter.dispose();
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

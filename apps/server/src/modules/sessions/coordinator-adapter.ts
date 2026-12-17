@@ -282,7 +282,11 @@ export interface CoordinatorAdapter {
    * 不打开会话、不建立运行时，也不写任何文件；供读取未打开或已归档会话的最近内容。
    * cwd 为会话记录中的工作目录，不读取会话头。
    */
-  readPersistedHistory(identity: CoordinatorSessionRecoveryIdentity, cwd: string): CoordinatorResult<CoordinatorHistorySnapshot>;
+  readPersistedHistory(
+    identity: CoordinatorSessionRecoveryIdentity,
+    cwd: string,
+    assistantSessionId?: string,
+  ): CoordinatorResult<CoordinatorHistorySnapshot>;
   isStreaming(assistantSessionId: string): CoordinatorResult<boolean>;
   /**
    * context、quote 与 text 属于同一次发送：上下文与引用先落入会话，再由正文触发本轮。

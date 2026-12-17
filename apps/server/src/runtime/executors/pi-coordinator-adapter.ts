@@ -423,6 +423,7 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
   readPersistedHistory(
     identity: CoordinatorSessionRecoveryIdentity,
     cwd: string,
+    assistantSessionId?: string,
   ): CoordinatorResult<CoordinatorHistorySnapshot> {
     if (identity.harness !== this.harness) return failure(FOREIGN_HARNESS);
     try {
@@ -436,7 +437,7 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
         runtimeSessionId: identity.runtimeSessionId,
         leafEntryId: branch.at(-1)?.id ?? null,
         branchEntryIds: branch.map(entry => entry.id),
-        messages: mapPiActiveBranch(identity.runtimeSessionId, branch),
+        messages: mapPiActiveBranch(identity.runtimeSessionId, branch, assistantSessionId),
       });
     } catch {
       return failure({ code: 'SESSION_OPEN_FAILED', message: 'Pi 会话历史不可读取。' });
