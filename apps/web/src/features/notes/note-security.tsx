@@ -1,5 +1,7 @@
 import { ConfirmCard } from '../../components/confirm-card.js';
-import { Lock, LockKeyhole, LockOpen } from 'lucide-react';
+import { LockKeyhole } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
+import { LockClosedIcon, LockUnlockedIcon } from './note-toolbar-icons.js';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePageOpener } from '../assistant/object-links.js';
@@ -109,8 +111,20 @@ export function NoteEncryptionActions({ note, save, blocked, onBusy, decryptRoot
 
   return <span className="note-encryption-actions">
     {encrypted
-      ? <button type="button" className="note-lock-toggle active" disabled={blocked || busy} aria-label="锁定笔记" title="已解锁 · 点击锁定" onClick={() => void lockNow()}><LockOpen size={16} aria-hidden="true" /></button>
-      : <button type="button" className="note-lock-toggle" disabled={blocked || busy} aria-label="加密此笔记" title="加密此笔记" onClick={() => void startEncrypt()}><Lock size={16} aria-hidden="true" /></button>}
+      ? (
+        <Tooltip content="已解锁 · 点击锁定">
+          <button type="button" className="note-lock-toggle active" disabled={blocked || busy} aria-label="锁定笔记" onClick={() => void lockNow()}>
+            <LockUnlockedIcon />
+          </button>
+        </Tooltip>
+      )
+      : (
+        <Tooltip content="加密此笔记">
+          <button type="button" className="note-lock-toggle" disabled={blocked || busy} aria-label="加密此笔记" onClick={() => void startEncrypt()}>
+            <LockClosedIcon />
+          </button>
+        </Tooltip>
+      )}
     {encrypted && decryptRoot && createPortal(<button type="button" className="note-decrypt-link" disabled={blocked || busy} onClick={() => { setMode('decrypt'); setError(''); }}>取消加密</button>, decryptRoot)}
     {mode === 'setup' && <ConfirmCard title="尚未设置笔记密码" description="所有加密笔记共用一个密码。请先在「偏好」中设置笔记密码，再回来加密此笔记。"
       confirmLabel={openPage ? '前往设置' : '知道了'} cancelLabel="返回"

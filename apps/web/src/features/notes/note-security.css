@@ -21,10 +21,11 @@
 
 /* 工具栏中的锁按钮：与历史、专注等图标按钮同尺寸；已加密时用主题色。 */
 .note-encryption-actions { position: relative; display: inline-flex; align-items: center; }
-.note-lock-toggle { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer; }
-.note-lock-toggle:hover:not(:disabled), .note-lock-toggle[aria-expanded="true"] { background: var(--surface-strong); color: var(--ink); }
-.note-lock-toggle.active { color: var(--accent); }
-.note-lock-toggle:disabled { opacity: .5; cursor: default; }
+.note-lock-toggle { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 120ms ease-out; }
+.note-lock-toggle:hover:not(:disabled), .note-lock-toggle[aria-expanded="true"] { background: var(--n-100); color: var(--ink); }
+.note-lock-toggle:active:not(:disabled) { transform: scale(0.95); }
+.note-lock-toggle.active { color: var(--accent); background: var(--accent-soft); }
+.note-lock-toggle:disabled { opacity: .45; cursor: default; }
 /* 底栏加密状态旁的取消加密：弱化的文字按钮。 */
 .note-vault-status { display: inline-flex; align-items: center; gap: 10px; }
 .note-decrypt-link { padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

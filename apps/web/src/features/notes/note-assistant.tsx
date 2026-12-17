@@ -3,6 +3,8 @@ import { noteVaultStorage } from './note-vault.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Quote, X, Send, Square, Sparkles } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
+import { CompanionChatIcon } from './note-toolbar-icons.js';
 import { Check } from 'typebox/value';
 import { NoteSelectionSchema, type NoteDiscussion, type NoteSelection, type NoteSnapshot, validNoteSelection } from '@multivac/contracts';
 import { ensureNoteCompanion, prepareNoteContext } from '../../data/note-assistant-api.js';
@@ -89,7 +91,14 @@ export function NoteAssistant({ bridge }: { bridge: NoteEditorBridge }) {
   }
   function toggle() { setOpen(value => { try { sessionStorage.setItem(`multivac:note-assistant:${noteId}`, value ? 'closed' : 'open'); } catch {} return !value; }); }
   return <div className={`note-assistant-shell ${open ? 'open' : 'closed'}`}>
-    {bridge.companionToggleRoot && createPortal(<button type="button" className="note-companion-toggle" aria-label="梳理助手" title={open ? '收起梳理助手' : '展开梳理助手'} aria-pressed={open} aria-expanded={open} aria-controls={`note-companion-${noteId}`} onClick={toggle}><Sparkles size={16} aria-hidden="true" /></button>, bridge.companionToggleRoot)}
+    {bridge.companionToggleRoot && createPortal(
+      <Tooltip content={open ? '收起梳理助手' : '梳理助手'}>
+        <button type="button" className="note-companion-toggle" aria-label="梳理助手" aria-pressed={open} aria-expanded={open} aria-controls={`note-companion-${noteId}`} onClick={toggle}>
+          <CompanionChatIcon />
+        </button>
+      </Tooltip>,
+      bridge.companionToggleRoot,
+    )}
     {bridge.selection && bridge.selectionToolbarRoot && createPortal(<div className="note-selection-bar" role="toolbar" aria-label="笔记选区操作" onKeyDown={bridge.selectionToolbarKeyDown} onMouseDown={event => event.preventDefault()}><button type="button" aria-label="引用给助手" title="引用给梳理助手" disabled={busy || bridge.busy || !discussion} onClick={() => void referenceSelection()}><Quote size={13} aria-hidden="true" />引用</button></div>, bridge.selectionToolbarRoot)}
     <aside id={`note-companion-${noteId}`} className="note-companion" aria-label="梳理助手" hidden={!open}>
       <header className="note-companion-header"><span className="note-companion-badge" aria-hidden="true"><Sparkles size={15} /></span><div><strong>梳理助手</strong><small>围绕当前笔记与选区对话</small></div></header>{protectedNote(noteId) && <p className="notes-hint">发送提问会将笔记正文及引用发送给当前所选模型。</p>}

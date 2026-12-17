@@ -4,7 +4,16 @@ import { flushNoteVault, noteVaultStatus, retryNoteVault } from './note-vault.js
 import { createPortal } from 'react-dom';
 import { Check as checkSchema } from 'typebox/value';
 import { useCallback, useEffect, useId, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, Save, LoaderCircle, PencilLine, Maximize2, Minimize2, History, Trash2 } from 'lucide-react';
+import { PencilLine, Trash2 } from 'lucide-react';
+import { Tooltip, modShortcut } from '../../components/tooltip.js';
+import {
+  FocusExpandIcon,
+  FocusShrinkIcon,
+  HistoryClockIcon,
+  SaveDiskIcon,
+  SavedTickIcon,
+  SavingSpinnerIcon,
+} from './note-toolbar-icons.js';
 import { DeleteNoteSchema, type DeleteNote, type Note, type NoteSelection } from '@multivac/contracts';
 import { getNote, updateNote, deleteNote, NotesApiError } from '../../data/notes-api.js';
 import { newCommandId } from '../../data/command-id.js';
@@ -14,7 +23,7 @@ import { Slice } from '@tiptap/pm/model';
 import { canSplit } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { parseNoteMarkdown } from './note-markdown.js';
-import { NoteRichText, NoteRichTextTools } from './note-rich-text.js';
+import { NoteFormatDrawer, NoteRichText, NoteRichTextTools } from './note-rich-text.js';
 import { NoteEditErrorNotice, NoteSaveErrorNotice } from './note-edit-error.js';
 import { noteEditorErrors } from './note-edit-protection.js';
 import { useNoteSelectionToolbar } from './note-selection-toolbar.js';
@@ -89,6 +98,7 @@ export function NoteEditor({ source = libraryNotes, localOnly = false, initial, 
   const dismissedSelection = useRef<NoteSelection | null>(null);
   const clearSelection = useCallback(() => { dismissedSelection.current = selectedText.current; setSelection(null); }, []);
   const selectionToolbar = useNoteSelectionToolbar({ editor: bodyEditor, toolbar: selectionToolbarRoot, selection, onDismiss: clearSelection });
+  const [formatOpen, setFormatOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const paperScroll = useRef<HTMLDivElement>(null);
@@ -270,9 +280,53 @@ export function NoteEditor({ source = libraryNotes, localOnly = false, initial, 
     }}>
       <div className="note-editor-toolbar">
         {/* 编辑器就绪后重建订阅，避免工具栏保留空编辑器的初始快照。 */}
-        <NoteRichTextTools key={richEditor ? initial.id : 'pending'} noteId={initial.id} onPreferenceError={setError} editor={richEditor} disabled={securing || deleting || !!pendingDeletion} {...(!localOnly ? { onImages: (files: File[]) => imageInput.current?.(files) } : {})} />
-        <div className="note-document-actions">{!localOnly && <NoteEncryptionActions note={draft.base} save={save} blocked={busy || deleting || !!pendingDeletion || uploads > 0 || !!remote} onBusy={setSecuring} decryptRoot={decryptRoot} />}<span ref={setCompanionToggleRoot} /><button type="button" className="note-history-toggle" disabled={securing || deleting || !!pendingDeletion} aria-label="版本历史" title="版本历史" onClick={() => { clearSelection(); setHistoryOpen(true); }}><History size={15} aria-hidden="true" /></button><span className="note-toolbar-divider" aria-hidden="true" /><button type="button" className={`note-save ${dirty || draft.pending ? 'pending' : 'saved'}`} aria-label={saveLabel} title={dirty && !draft.pending && !busy ? '保存笔记（Ctrl/⌘+S）' : saveLabel} aria-keyshortcuts="Control+s Meta+s" disabled={uploads > 0 || securing || deleting || !!pendingDeletion || busy || !!remote && !draft.pending || !dirty && !draft.pending} onClick={() => void save()}>{busy ? <LoaderCircle size={15} aria-hidden="true" /> : dirty || draft.pending || uploads ? <Save size={15} aria-hidden="true" /> : <><Check size={12} aria-hidden="true" /><span>已保存</span></>}</button>{!localOnly && <button type="button" className="note-focus-toggle" aria-pressed={focused} aria-label={focused ? '退出专注写作' : '专注写作'} title={focused ? '退出专注写作' : '专注写作'} onClick={() => setFocused(value => !value)}>{focused ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>}</div>
+        <NoteRichTextTools
+          key={richEditor ? initial.id : 'pending'}
+          noteId={initial.id}
+          onPreferenceError={setError}
+          editor={richEditor}
+          disabled={securing || deleting || !!pendingDeletion}
+          formatOpen={formatOpen}
+          onToggleFormat={() => setFormatOpen(value => !value)}
+          {...(!localOnly ? { onImages: (files: File[]) => imageInput.current?.(files) } : {})}
+        />
+        <div className="note-document-actions">
+          <div className="note-tool-group" role="group" aria-label="笔记工具">
+            {!localOnly && <NoteEncryptionActions note={draft.base} save={save} blocked={busy || deleting || !!pendingDeletion || uploads > 0 || !!remote} onBusy={setSecuring} decryptRoot={decryptRoot} />}
+            <Tooltip content="版本历史">
+              <button type="button" className="note-history-toggle" disabled={securing || deleting || !!pendingDeletion} aria-label="版本历史" onClick={() => { clearSelection(); setHistoryOpen(true); }}>
+                <HistoryClockIcon />
+              </button>
+            </Tooltip>
+            <span ref={setCompanionToggleRoot} />
+          </div>
+          <span className="note-toolbar-divider" aria-hidden="true" />
+          <Tooltip content={dirty && !draft.pending && !busy ? '保存笔记' : saveLabel} shortcut={dirty && !draft.pending && !busy ? modShortcut('S') : undefined}>
+            <button
+              type="button"
+              className={`note-save ${busy ? 'busy' : dirty || draft.pending || uploads ? 'pending' : 'saved'}`}
+              aria-label={saveLabel}
+              aria-keyshortcuts="Control+s Meta+s"
+              disabled={uploads > 0 || securing || deleting || !!pendingDeletion || busy || !!remote && !draft.pending || !dirty && !draft.pending}
+              onClick={() => void save()}
+            >
+              {busy
+                ? <SavingSpinnerIcon />
+                : dirty || draft.pending || uploads
+                  ? <><SaveDiskIcon /><span className="note-save-dot" aria-hidden="true" /></>
+                  : <SavedTickIcon />}
+            </button>
+          </Tooltip>
+          {!localOnly && (
+            <Tooltip content={focused ? '退出专注写作' : '专注写作'}>
+              <button type="button" className="note-focus-toggle" aria-pressed={focused} aria-label={focused ? '退出专注写作' : '专注写作'} onClick={() => setFocused(value => !value)}>
+                {focused ? <FocusShrinkIcon /> : <FocusExpandIcon />}
+              </button>
+            </Tooltip>
+          )}
+        </div>
       </div>
+      {formatOpen && <NoteFormatDrawer key={richEditor ? `${initial.id}:format` : 'pending-format'} editor={richEditor} disabled={securing || deleting || !!pendingDeletion} />}
       {deleteError && <div className="notes-error" role="alert">{deleteError}</div>}
       {pendingDeletion && <p className="notes-hint">删除结果待核对，请重试原删除请求；核对期间暂停编辑与保存。</p>}
       <NoteEditErrorNotice error={editingError} disabled={securing || deleting || !!pendingDeletion || !richEditor} onReturn={() => {

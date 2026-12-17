@@ -1,0 +1,82 @@
+/*
+ * 浮层提示（Tooltip）
+ *
+ * 位于浏览器顶层（popover="manual"），避免被卡片 overflow 或局部 z-index 裁切；
+ * 相邻控件在免延迟窗口内切换时瞬切无动画，适合工具栏连续扫视。
+ */
+.ui-tooltip {
+  --tip-bg: var(--surface);
+  --tip-border: var(--line);
+  --tip-ink: var(--ink);
+  --tip-muted: var(--muted);
+  --tip-key: var(--surface-strong);
+  --tip-shadow: 0 6px 20px -4px rgb(27 32 35 / 10%), 0 2px 6px -1px rgb(27 32 35 / 5%);
+  --tip-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: fixed;
+  inset: auto;
+  z-index: 1001;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 16px));
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--tip-border);
+  border-radius: 7px;
+  background: var(--tip-bg);
+  box-shadow: var(--tip-shadow);
+  color: var(--tip-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+  letter-spacing: -0.005em;
+  text-align: start;
+  white-space: normal;
+  overflow: visible;
+  -webkit-font-smoothing: antialiased;
+  animation: ui-tooltip-in 150ms var(--tip-ease) both;
+}
+
+.ui-tooltip::backdrop {
+  display: none;
+}
+
+.ui-tooltip-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-tooltip-keys {
+  flex: none;
+  align-self: center;
+  margin-right: -3px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--tip-key);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--tip-muted);
+  white-space: nowrap;
+}
+
+.ui-tooltip[data-side="bottom"] { animation-name: ui-tooltip-in-down; }
+.ui-tooltip[data-side="left"] { animation-name: ui-tooltip-in-left; }
+.ui-tooltip[data-side="right"] { animation-name: ui-tooltip-in-right; }
+.ui-tooltip[data-instant] { animation: none; }
+
+@keyframes ui-tooltip-in { from { opacity: 0; transform: translateY(3px); } }
+@keyframes ui-tooltip-in-down { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes ui-tooltip-in-left { from { opacity: 0; transform: translateX(3px); } }
+@keyframes ui-tooltip-in-right { from { opacity: 0; transform: translateX(-3px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-tooltip {
+    animation: none;
+  }
+}

@@ -12,7 +12,23 @@ import { Plugin, EditorState, AllSelection, Selection, TextSelection } from '@ti
 import type { EditorView } from '@tiptap/pm/view';
 import type { Transaction } from '@tiptap/pm/state';
 import { Slice } from '@tiptap/pm/model';
-import { Bold, Heading, Italic, Strikethrough, List, ListOrdered, Quote, Code, SquareCode, Undo2, Redo2, ImagePlus, PanelsTopLeft } from 'lucide-react';
+import { Heading } from 'lucide-react';
+import { Tooltip, modShortcut } from '../../components/tooltip.js';
+import {
+  BlockquoteIcon,
+  BlocksLayoutIcon,
+  BoldIcon,
+  BulletListIcon,
+  CodeBlockIcon,
+  FormatToggleIcon,
+  ImageAddIcon,
+  InlineCodeIcon,
+  ItalicIcon,
+  OrderedListIcon,
+  RedoIcon,
+  StrikeIcon,
+  UndoIcon,
+} from './note-toolbar-icons.js';
 import { TaskFilter } from '../tasks/task-filter.js';
 import type { NoteSelection } from '@multivac/contracts';
 import { prepareNoteEdit, type NoteEditError } from './note-edit-protection.js';
@@ -182,60 +198,179 @@ export function NoteRichText({ allowImageUploads = true, noteId, body, disabled,
   return <><EditorContent editor={editor} />{preview && active && <ImagePreview sources={[preview]} start={0} close={() => setPreview(null)} portalRoot={previewRoot ?? null} />}</>;
 }
 
-export function NoteRichTextTools({ editor, disabled = false, onImages, noteId, onPreferenceError }: { editor: Editor | null; disabled?: boolean; noteId: string; onPreferenceError?(message: string): void; onImages?(files: File[]): void }) {
+/** 顶栏左侧：仅保留高频结构与历史控制，详细排版格式按需展开。 */
+export function NoteRichTextTools({
+  editor,
+  disabled = false,
+  onImages,
+  noteId,
+  onPreferenceError,
+  formatOpen = false,
+  onToggleFormat,
+}: {
+  editor: Editor | null;
+  disabled?: boolean;
+  noteId: string;
+  onPreferenceError?(message: string): void;
+  onImages?(files: File[]): void;
+  formatOpen?: boolean;
+  onToggleFormat?(): void;
+}) {
   const fileInput = useRef<HTMLInputElement>(null);
   const state = useEditorState({ editor, selector: ({ editor }) => editor ? {
-    bold: editor.isActive('bold'), italic: editor.isActive('italic'), strike: editor.isActive('strike'), code: editor.isActive('code'),
-    codeBlock: editor.state.selection.$head.parent.type.name === 'codeBlock',
-    bullet: editor.isActive('bulletList'), ordered: editor.isActive('orderedList'), quote: editor.isActive('blockquote'),
-    heading: editor.isActive('heading') ? String(editor.getAttributes('heading').level) : '0',
-    undo: editor.can().undo(), redo: editor.can().redo(), editable: editor.isEditable, blocks: !!noteBlocksPlugin.getState(editor.state)?.enabled,
+    undo: editor.can().undo(),
+    redo: editor.can().redo(),
+    editable: editor.isEditable,
+    blocks: !!noteBlocksPlugin.getState(editor.state)?.enabled,
   } : null });
-  const inlineButtons = [
-    { label: '粗体', icon: Bold, active: state?.bold, run: () => editor?.chain().focus().toggleBold().run() },
-    { label: '斜体', icon: Italic, active: state?.italic, run: () => editor?.chain().focus().toggleItalic().run() },
-    { label: '删除线', icon: Strikethrough, active: state?.strike, run: () => editor?.chain().focus().toggleStrike().run() },
-    { label: '行内代码', icon: Code, active: state?.code, run: () => editor?.chain().focus().toggleCode().run() },
-  ];
-  const blockButtons = [
-    { label: '代码块', icon: SquareCode, active: state?.codeBlock, run: () => editor?.chain().focus().command(({ tr, state }) => {
-      const { $head } = tr.selection;
-      const { paragraph, codeBlock } = state.schema.nodes;
-      if ($head.parent.type !== paragraph && $head.parent.type !== codeBlock) return false;
-      // 代码块只能保存文字和换行。图片、上传占位与保留语法必须留在原段落。
-      let convertible = true;
-      $head.parent.forEach(node => { if (!node.isText && node.type.name !== 'hardBreak') convertible = false; });
-      if (!convertible) return false;
-      tr.setBlockType($head.pos, $head.pos, ($head.parent.type === codeBlock ? paragraph : codeBlock)!);
-      return tr.docChanged;
-    }).run() },
-    { label: '无序列表', icon: List, active: state?.bullet, run: () => editor?.chain().focus().toggleBulletList().run() },
-    { label: '有序列表', icon: ListOrdered, active: state?.ordered, run: () => editor?.chain().focus().toggleOrderedList().run() },
-    { label: '引用段落', icon: Quote, active: state?.quote, run: () => editor?.chain().focus().toggleBlockquote().run() },
-  ];
-  const renderButton = (button: (typeof inlineButtons)[number]) => (
-    <button key={button.label} type="button" aria-label={button.label} title={button.label} aria-pressed={!!button.active} disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={button.run}><button.icon size={14} aria-hidden="true" /></button>
+
+  return (
+    <div className="note-format-tools" role="group" aria-label="编辑工具">
+      <div className="note-tool-group" role="group" aria-label="视图与插入">
+        {onToggleFormat && (
+          <Tooltip content={formatOpen ? '收起格式栏' : '格式工具'}>
+            <button
+              type="button"
+              aria-label="格式工具"
+              aria-pressed={formatOpen}
+              aria-expanded={formatOpen}
+              disabled={disabled || !state?.editable}
+              onMouseDown={event => event.preventDefault()}
+              onClick={onToggleFormat}
+            >
+              <FormatToggleIcon />
+            </button>
+          </Tooltip>
+        )}
+        {onImages && (
+          <>
+            <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="选择笔记图片" onChange={event => { onImages(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+            <Tooltip content="插入图片">
+              <button type="button" aria-label="插入图片" disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={() => fileInput.current?.click()}>
+                <ImageAddIcon />
+              </button>
+            </Tooltip>
+          </>
+        )}
+        <Tooltip content={state?.blocks ? '关闭分块模式' : '分块模式（按分割线折叠与排序）'}>
+          <button
+            type="button"
+            className="note-block-toggle"
+            aria-label="分块模式"
+            aria-pressed={!!state?.blocks}
+            disabled={!editor}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => { if (editor && !toggleNoteBlocks(editor, noteId)) onPreferenceError?.('分块显示已切换，但本机设置未能保存。'); }}
+          >
+            <BlocksLayoutIcon />
+          </button>
+        </Tooltip>
+      </div>
+      <span className="note-toolbar-divider" aria-hidden="true" />
+      <div className="note-tool-group" role="group" aria-label="撤销与重做">
+        <Tooltip content="撤销" shortcut={modShortcut('Z')}>
+          <button type="button" aria-label="撤销正文修改" disabled={disabled || !state?.editable || !state.undo} onMouseDown={event => event.preventDefault()} onClick={() => editor?.chain().focus().undo().run()}>
+            <UndoIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="重做" shortcut={modShortcut('⇧Z')}>
+          <button type="button" aria-label="重做正文修改" disabled={disabled || !state?.editable || !state.redo} onMouseDown={event => event.preventDefault()} onClick={() => editor?.chain().focus().redo().run()}>
+            <RedoIcon />
+          </button>
+        </Tooltip>
+      </div>
+    </div>
   );
-  return <div className="note-format-tools" role="group" aria-label="正文格式">
-    <TaskFilter label="段落样式" name="段落样式" icon={Heading} appearance="field" className="compact-select note-heading-select" portal disabled={disabled || !state?.editable} value={state?.heading ?? '0'}
-      options={[{ id: '0', label: '正文' }, ...[1, 2, 3, 4, 5, 6].map(level => ({ id: String(level), label: `标题 ${level}` }))]}
-      onChange={id => {
-        const level = Number(id);
-        // 下拉选完会把焦点交回触发器，等它完成后再回到正文，继续输入不用再点一次。
-        queueMicrotask(() => {
-          if (level === 0) editor?.chain().focus().setParagraph().run();
-          else editor?.chain().focus().setHeading({ level: level as 1 | 2 | 3 }).run();
-        });
-      }} />
-    <span className="note-toolbar-divider" aria-hidden="true" />
-    {inlineButtons.map(renderButton)}
-    <span className="note-toolbar-divider" aria-hidden="true" />
-    {blockButtons.map(renderButton)}
-    {onImages && <><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="选择笔记图片" onChange={event => { onImages(Array.from(event.target.files ?? [])); event.target.value = ''; }} /><button type="button" aria-label="插入图片" title="插入图片" disabled={disabled || !state?.editable} onMouseDown={event => event.preventDefault()} onClick={() => fileInput.current?.click()}><ImagePlus size={14} aria-hidden="true" /></button></>}
-    <span className="note-toolbar-divider" aria-hidden="true" />
-    <button type="button" className="note-block-toggle" aria-label="分块模式" title="分块模式（按顶层分割线分块，仅本笔记）" aria-pressed={!!state?.blocks} disabled={!editor} onMouseDown={event => event.preventDefault()} onClick={() => { if (editor && !toggleNoteBlocks(editor, noteId)) onPreferenceError?.('分块显示已切换，但本机设置未能保存。'); }}><PanelsTopLeft size={14} aria-hidden="true" /><span>分块</span></button>
-    <span className="note-toolbar-divider" aria-hidden="true" />
-    <button type="button" aria-label="撤销正文修改" title="撤销（Ctrl/⌘+Z）" disabled={disabled || !state?.editable || !state.undo} onMouseDown={event => event.preventDefault()} onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={14} aria-hidden="true" /></button>
-    <button type="button" aria-label="重做正文修改" title="重做" disabled={disabled || !state?.editable || !state.redo} onMouseDown={event => event.preventDefault()} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={14} aria-hidden="true" /></button>
-  </div>;
+}
+
+/** 按需展开的排版格式抽屉：承载标题、行内样式与段落块转换。 */
+export function NoteFormatDrawer({ editor, disabled = false }: { editor: Editor | null; disabled?: boolean }) {
+  const state = useEditorState({ editor, selector: ({ editor }) => editor ? {
+    bold: editor.isActive('bold'),
+    italic: editor.isActive('italic'),
+    strike: editor.isActive('strike'),
+    code: editor.isActive('code'),
+    codeBlock: editor.state.selection.$head.parent.type.name === 'codeBlock',
+    bullet: editor.isActive('bulletList'),
+    ordered: editor.isActive('orderedList'),
+    quote: editor.isActive('blockquote'),
+    heading: editor.isActive('heading') ? String(editor.getAttributes('heading').level) : '0',
+    editable: editor.isEditable,
+  } : null });
+
+  const inlineButtons = [
+    { label: '粗体', shortcut: modShortcut('B'), icon: BoldIcon, active: state?.bold, run: () => editor?.chain().focus().toggleBold().run() },
+    { label: '斜体', shortcut: modShortcut('I'), icon: ItalicIcon, active: state?.italic, run: () => editor?.chain().focus().toggleItalic().run() },
+    { label: '删除线', shortcut: modShortcut('⇧S'), icon: StrikeIcon, active: state?.strike, run: () => editor?.chain().focus().toggleStrike().run() },
+    { label: '行内代码', shortcut: modShortcut('E'), icon: InlineCodeIcon, active: state?.code, run: () => editor?.chain().focus().toggleCode().run() },
+  ];
+
+  const blockButtons = [
+    {
+      label: '代码块',
+      icon: CodeBlockIcon,
+      active: state?.codeBlock,
+      run: () => editor?.chain().focus().command(({ tr, state }) => {
+        const { $head } = tr.selection;
+        const { paragraph, codeBlock } = state.schema.nodes;
+        if ($head.parent.type !== paragraph && $head.parent.type !== codeBlock) return false;
+        // 代码块只能保存文字和换行。图片、上传占位与保留语法必须留在原段落。
+        let convertible = true;
+        $head.parent.forEach(node => { if (!node.isText && node.type.name !== 'hardBreak') convertible = false; });
+        if (!convertible) return false;
+        tr.setBlockType($head.pos, $head.pos, ($head.parent.type === codeBlock ? paragraph : codeBlock)!);
+        return tr.docChanged;
+      }).run(),
+    },
+    { label: '无序列表', icon: BulletListIcon, active: state?.bullet, run: () => editor?.chain().focus().toggleBulletList().run() },
+    { label: '有序列表', icon: OrderedListIcon, active: state?.ordered, run: () => editor?.chain().focus().toggleOrderedList().run() },
+    { label: '引用段落', icon: BlockquoteIcon, active: state?.quote, run: () => editor?.chain().focus().toggleBlockquote().run() },
+  ];
+
+  const renderButton = (button: { label: string; shortcut?: string; icon: typeof BoldIcon; active?: boolean; run(): void }) => (
+    <Tooltip key={button.label} content={button.label} shortcut={button.shortcut}>
+      <button
+        type="button"
+        aria-label={button.label}
+        aria-pressed={!!button.active}
+        disabled={disabled || !state?.editable}
+        onMouseDown={event => event.preventDefault()}
+        onClick={button.run}
+      >
+        <button.icon />
+      </button>
+    </Tooltip>
+  );
+
+  return (
+    <div className="note-format-drawer" role="toolbar" aria-label="正文排版格式">
+      <TaskFilter
+        label="段落样式"
+        name="段落样式"
+        icon={Heading}
+        appearance="field"
+        className="compact-select note-heading-select"
+        portal
+        disabled={disabled || !state?.editable}
+        value={state?.heading ?? '0'}
+        options={[{ id: '0', label: '正文' }, ...[1, 2, 3, 4, 5, 6].map(level => ({ id: String(level), label: `标题 ${level}` }))]}
+        onChange={id => {
+          const level = Number(id);
+          // 下拉选完会把焦点交回触发器，等它完成后再回到正文，继续输入不用再点一次。
+          queueMicrotask(() => {
+            if (level === 0) editor?.chain().focus().setParagraph().run();
+            else editor?.chain().focus().setHeading({ level: level as 1 | 2 | 3 }).run();
+          });
+        }}
+      />
+      <span className="note-toolbar-divider" aria-hidden="true" />
+      <div className="note-tool-group" role="group" aria-label="文字样式">
+        {inlineButtons.map(renderButton)}
+      </div>
+      <span className="note-toolbar-divider" aria-hidden="true" />
+      <div className="note-tool-group" role="group" aria-label="段落样式">
+        {blockButtons.map(renderButton)}
+      </div>
+    </div>
+  );
 }
