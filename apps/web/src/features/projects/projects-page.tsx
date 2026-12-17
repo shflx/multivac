@@ -1,3 +1,4 @@
+import { Tooltip } from '../../components/tooltip.js';
 import { McpScope } from '../mcp/mcp-scope.js';
 import { ProjectSkillsScope } from '../skills/project-skills-scope.js';
 import {
@@ -154,9 +155,11 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
             {/* 栏顶即页面标题：名称与数量，右侧图标按钮新建。 */}
             <div className="pane-list-header">
               <h2>项目<span>{projects.length}</span></h2>
-              <button type="button" ref={newButtonRef} className="icon-button pane-list-add" aria-label="新建项目…" title="新建项目" onClick={() => void guard(() => setCreating(true))}>
-                <Plus aria-hidden="true" />
-              </button>
+              <Tooltip content="新建项目">
+                <button type="button" ref={newButtonRef} className="icon-button pane-list-add" aria-label="新建项目…" onClick={() => void guard(() => setCreating(true))}>
+                  <Plus aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
             <div className="session-list project-list" role="list" aria-label="项目列表">
               {projects.map((project) => {

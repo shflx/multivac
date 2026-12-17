@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { normalizeWorkspaceSessionTitle, terminalIsActive, terminalWorkspaceId, TERMINAL_TITLE_MAX_LENGTH, WORKSPACE_SESSION_TITLE_MAX_LENGTH, RECENT_WORKSPACE_ID, recentSessions, type ProjectTerminal, type TerminalPreset, type Workspace, type WorkspaceSession } from '@multivac/contracts';
 import { SessionStatusBadge } from '../assistant/session-status-badge.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { NewProjectCard } from '../projects/new-project-card.js';
 import { confirmArchive } from './archive-confirm.js';
 import { validProjectWorkspaceId, workspaceName } from './workspaces.js';
@@ -229,11 +230,15 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
               <span className="rail-folder-icon">{open ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />}</span>
               <span className="nav-label">{workspace.name}</span>
             </button>}
-            {!logical && <button type="button" className="icon-button rail-folder-add" aria-label={terminals.available ? `在「${workspace.name}」新建会话或终端` : `在「${workspace.name}」新建会话`} title={terminals.available ? '新建会话或终端' : '新建会话'} aria-haspopup={terminals.available ? 'menu' : undefined} aria-expanded={terminals.available ? createMenu?.workspaceId === id : undefined} onClick={(event) => {
-              if (!terminals.available) { expandWorkspace(id); props.onCreate(id); return; }
-              const trigger = event.currentTarget;
-              setCreateMenu(createMenu?.workspaceId === id ? null : { workspaceId: id, trigger, ...anchored(trigger, 300) });
-            }}><Plus /></button>}
+            {!logical && (
+              <Tooltip content={terminals.available ? '新建会话或终端' : '新建会话'} side="right">
+                <button type="button" className="icon-button rail-folder-add" aria-label={terminals.available ? `在「${workspace.name}」新建会话或终端` : `在「${workspace.name}」新建会话`} aria-haspopup={terminals.available ? 'menu' : undefined} aria-expanded={terminals.available ? createMenu?.workspaceId === id : undefined} onClick={(event) => {
+                  if (!terminals.available) { expandWorkspace(id); props.onCreate(id); return; }
+                  const trigger = event.currentTarget;
+                  setCreateMenu(createMenu?.workspaceId === id ? null : { workspaceId: id, trigger, ...anchored(trigger, 300) });
+                }}><Plus /></button>
+              </Tooltip>
+            )}
           </div>
           {open && <div className="rail-group-items">
             {mixed.map((entry) => {
@@ -312,8 +317,16 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
     <div className="rail-view">
       {/* 纯图标切换：图标表示切换后的视图；关闭最近（时间范围为 0）时不提供切换。 */}
       {view === 'recent'
-        ? <button type="button" className="icon-button rail-scope-button" aria-label={`返回项目 ${workspaceName(props.workspaces, lastProjectId)}`} title={`返回项目 ${workspaceName(props.workspaces, lastProjectId)}`} onClick={() => void props.onSwitch(lastProjectId)}><Folder aria-hidden="true" /></button>
-        : props.recentDays > 0 && <button type="button" className="icon-button rail-scope-button" aria-label="切换到最近（跨项目）" title="切换到最近（跨项目）" onClick={() => void props.onSwitch(RECENT_WORKSPACE_ID)}><Clock3 aria-hidden="true" /></button>}
+        ? (
+          <Tooltip content={`返回项目 ${workspaceName(props.workspaces, lastProjectId)}`} side="right">
+            <button type="button" className="icon-button rail-scope-button" aria-label={`返回项目 ${workspaceName(props.workspaces, lastProjectId)}`} onClick={() => void props.onSwitch(lastProjectId)}><Folder aria-hidden="true" /></button>
+          </Tooltip>
+        )
+        : props.recentDays > 0 && (
+          <Tooltip content="切换到最近（跨项目）" side="right">
+            <button type="button" className="icon-button rail-scope-button" aria-label="切换到最近（跨项目）" onClick={() => void props.onSwitch(RECENT_WORKSPACE_ID)}><Clock3 aria-hidden="true" /></button>
+          </Tooltip>
+        )}
       {props.children}
     </div>
     {menu && createPortal(<div ref={menuRef} className="rail-menu" role="menu" aria-label={`会话操作：${menu.session.title}`} style={{ top: menu.top, left: menu.left }} onKeyDown={(event) => {

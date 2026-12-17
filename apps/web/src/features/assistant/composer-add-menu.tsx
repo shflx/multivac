@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImageIcon, FilePlus, Folder, Hash, Plus } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import { ImageInput } from './image-input.js';
 import type { useImageDraft } from './image-draft.js';
 import './composer-add-menu.css';
@@ -29,7 +30,9 @@ export function ComposerAddMenu({ draft, files, daily, project }: {
   return <div className="composer-add" ref={root}>
     {files && <input ref={fileInput} type="file" multiple hidden aria-label="选择附件文件" disabled={files.disabled} onChange={event => { files.add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; }} />}
     <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="选择图片文件" onChange={event => { draft.add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; }} />
-    <button ref={trigger} type="button" className="icon-button composer-image-add" title={label} aria-label={label} aria-expanded={open} onClick={() => setOpen(value => !value)}><Plus aria-hidden="true" /></button>
+    <Tooltip content={label} side="top">
+      <button ref={trigger} type="button" className="icon-button composer-image-add" aria-label={label} aria-expanded={open} onClick={() => setOpen(value => !value)}><Plus aria-hidden="true" /></button>
+    </Tooltip>
     {open && <div className="composer-add-menu" role="menu" aria-label={label} onKeyDown={event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus(); }
       if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {

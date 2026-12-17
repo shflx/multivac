@@ -1,5 +1,6 @@
 import { Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from '../../components/tooltip.js';
 
 const COPIED_MS = 1500;
 
@@ -50,9 +51,11 @@ export function CodeBlock({ code, language, children, preview, toolbarAction, sh
         <span className="markdown-copy-feedback" role="status" aria-live="polite">{feedback}</span>
         <div className="markdown-code-actions">
           {toolbarAction}
-          <button type="button" aria-label="复制代码" title="复制代码" disabled={copying} onClick={() => void copy()}>
-            <Copy aria-hidden="true" />
-          </button>
+          <Tooltip content="复制代码">
+            <button type="button" aria-label="复制代码" disabled={copying} onClick={() => void copy()}>
+              <Copy aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       </div>
       {preview}

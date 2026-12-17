@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Columns2, FileText, Folder, LoaderCircle, Maximize2, MessageSquare, RefreshCw, Search, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Tooltip } from '../../components/tooltip.js';
 import type { AssistantFileQuote, SessionFileEntry, SessionFileList } from '@multivac/contracts';
 import { listSessionFiles } from '../../data/session-files-api.js';
 import { FileActions, FileActionsActive, FileSourceQuote } from './file-actions.js';
@@ -88,13 +89,16 @@ export function FileBrowser({ sessionId, root, reading, setReading, visible, exp
   return <FileSourceQuote.Provider value={onReference}><FileActionsActive.Provider value={visible}><section ref={browserRef} className="file-browser" aria-label="工作目录文件浏览" onKeyDown={(event) => {
     if (event.key === 'Escape' && directoryOpen && !wide) { event.stopPropagation(); setDirectoryOpen(false); directoryTrigger.current?.focus(); }
   }}>
-    <header className="browser-toolbar"><button ref={directoryTrigger} className="icon-button" title="目录" aria-label="切换文件目录" aria-expanded={directoryOpen} onClick={() => setDirectoryOpen(!directoryOpen)}><Folder /></button><FileActions sessionId={sessionId} root={root} path="" kind="directory" onNotice={onNotice}><strong title={root}>{root}</strong></FileActions>
-      <button className="icon-button" aria-label="返回上一处阅读" title="返回上一处阅读" disabled={!reading.history.length} onClick={() => setReading((scene) => navigateReading(scene, 'previous'))}><ArrowLeft /></button>
-      <button className="icon-button" aria-label="前进下一处阅读" title="前进下一处阅读" disabled={!reading.future.length} onClick={() => setReading((scene) => navigateReading(scene, 'forward'))}><ArrowRight /></button>
-      <button className="icon-button" aria-label="选择工作目录文件" title="选择工作目录文件" onClick={() => setReading((scene) => ({ ...scene, chooser: true }))}><Search /></button>
-      <button className="icon-button" aria-label={expanded ? '并排讨论与原文' : '放大原文'} title={expanded ? '并排讨论与原文' : '放大原文'} onClick={onExpand}>{expanded ? <Columns2 /> : <Maximize2 />}</button>
-      <button className="icon-button" aria-label="回到当前讨论" title="回到当前讨论" onClick={onReturn}><MessageSquare /></button>
-      <button className="icon-button" aria-label="关闭文件浏览" title="关闭文件浏览" onClick={onClose}><X /></button></header>
+    <header className="browser-toolbar">
+      <Tooltip content="目录"><button ref={directoryTrigger} className="icon-button" aria-label="切换文件目录" aria-expanded={directoryOpen} onClick={() => setDirectoryOpen(!directoryOpen)}><Folder /></button></Tooltip>
+      <FileActions sessionId={sessionId} root={root} path="" kind="directory" onNotice={onNotice}><strong title={root}>{root}</strong></FileActions>
+      <Tooltip content="返回上一处阅读"><button className="icon-button" aria-label="返回上一处阅读" disabled={!reading.history.length} onClick={() => setReading((scene) => navigateReading(scene, 'previous'))}><ArrowLeft /></button></Tooltip>
+      <Tooltip content="前进下一处阅读"><button className="icon-button" aria-label="前进下一处阅读" disabled={!reading.future.length} onClick={() => setReading((scene) => navigateReading(scene, 'forward'))}><ArrowRight /></button></Tooltip>
+      <Tooltip content="选择工作目录文件"><button className="icon-button" aria-label="选择工作目录文件" onClick={() => setReading((scene) => ({ ...scene, chooser: true }))}><Search /></button></Tooltip>
+      <Tooltip content={expanded ? '并排讨论与原文' : '放大原文'}><button className="icon-button" aria-label={expanded ? '并排讨论与原文' : '放大原文'} onClick={onExpand}>{expanded ? <Columns2 /> : <Maximize2 />}</button></Tooltip>
+      <Tooltip content="回到当前讨论"><button className="icon-button" aria-label="回到当前讨论" onClick={onReturn}><MessageSquare /></button></Tooltip>
+      <Tooltip content="关闭文件浏览"><button className="icon-button" aria-label="关闭文件浏览" onClick={onClose}><X /></button></Tooltip>
+    </header>
     {reading.notice && <p className="browser-empty" role="status">{reading.notice}</p>}
     <div className="browser-body">
       <aside className={`browser-directory ${wide ? '' : 'overlay'}`} aria-label="会话工作目录" hidden={!directoryOpen || reading.chooser || !selected}>

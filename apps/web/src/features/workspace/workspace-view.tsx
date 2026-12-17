@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { Tooltip } from '../../components/tooltip.js';
 import { useTerminals } from '../terminals/terminals-provider.js';
 const LazyTerminalView = lazy(() => import('../terminals/terminal-view.js').then(module => ({ default: module.TerminalView })));
 import {
@@ -772,16 +773,21 @@ export function WorkspaceView({
       onCreate: (id) => { setCreationWorkspaceId(id); setCreating(true); },
       onAssign: assignSlot, onAssignTerminal: assignTerminal, onMove: setMoving,
       children: (
-        <button
-          type="button"
-          className={`icon-button rail-pin-button${railPinned ? ' pinned' : ''}`}
-          aria-label={railPinned ? '收起工作区侧栏' : railCrowded ? '收起工作区侧栏' : '固定工作区侧栏'}
-          aria-pressed={railPinned}
-          title={railPinned ? `取消固定工作区侧栏（${MOD_KEY}B）` : railCrowded ? '收起工作区侧栏' : `固定工作区侧栏（${MOD_KEY}B）`}
-          onClick={onToggleRailPin}
+        <Tooltip
+          content={railPinned ? '取消固定工作区侧栏' : railCrowded ? '收起工作区侧栏' : '固定工作区侧栏'}
+          shortcut={railCrowded ? undefined : `${MOD_KEY}B`}
+          side="right"
         >
-          <Pin aria-hidden="true" />
-        </button>
+          <button
+            type="button"
+            className={`icon-button rail-pin-button${railPinned ? ' pinned' : ''}`}
+            aria-label={railPinned ? '收起工作区侧栏' : railCrowded ? '收起工作区侧栏' : '固定工作区侧栏'}
+            aria-pressed={railPinned}
+            onClick={onToggleRailPin}
+          >
+            <Pin aria-hidden="true" />
+          </button>
+        </Tooltip>
       ),
     });
   });
@@ -798,20 +804,23 @@ export function WorkspaceView({
   // 布局控件在应用顶栏：侧栏隐藏时仍可用；聚焦按钮再按一次回到并排。
   const layoutSwitch = active && layoutSlot && createPortal(
     <div className="workspace-layout-switch" role="group" aria-label="工作区布局">
-      <button
-        type="button"
-        className="icon-button workspace-focus-button"
-        aria-label={focusLabel}
-        aria-pressed={focusPressed}
-        title={focusPressed ? `返回并排 ${parallelCount} 栏` : focusLabel}
-        disabled={!focusPressed && !currentId && !currentTerminalId}
-        onClick={() => switchViewMode(focusPressed ? 'parallel' : 'focus')}
-      >
-        <Maximize aria-hidden="true" />
-      </button>
+      <Tooltip content={focusPressed ? `返回并排 ${parallelCount} 栏` : focusLabel}>
+        <button
+          type="button"
+          className="icon-button workspace-focus-button"
+          aria-label={focusLabel}
+          aria-pressed={focusPressed}
+          disabled={!focusPressed && !currentId && !currentTerminalId}
+          onClick={() => switchViewMode(focusPressed ? 'parallel' : 'focus')}
+        >
+          <Maximize aria-hidden="true" />
+        </button>
+      </Tooltip>
       <div className="workspace-layout-counts" role="radiogroup" aria-label="并排栏数">
         {WORKSPACE_PARALLEL_OPTIONS.map((count) => (
-          <button type="button" role="radio" key={count} title={`并排 ${count} 栏`} aria-label={`并排 ${count} 栏`} aria-checked={!focusPressed && count === parallelCount} onClick={() => count === parallelCount ? switchViewMode('parallel') : changeParallelCount(count)}>{count}</button>
+          <Tooltip key={count} content={`并排 ${count} 栏`}>
+            <button type="button" role="radio" aria-label={`并排 ${count} 栏`} aria-checked={!focusPressed && count === parallelCount} onClick={() => count === parallelCount ? switchViewMode('parallel') : changeParallelCount(count)}>{count}</button>
+          </Tooltip>
         ))}
       </div>
     </div>,
@@ -841,9 +850,11 @@ export function WorkspaceView({
               在「{notice.open.workspaceName}」中打开
             </button>
           )}
-          <button type="button" className="icon-button" aria-label="关闭提示" title="关闭提示" onClick={() => setNotice(null)}>
-            <X aria-hidden="true" />
-          </button>
+          <Tooltip content="关闭提示">
+            <button type="button" className="icon-button" aria-label="关闭提示" onClick={() => setNotice(null)}>
+              <X aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 

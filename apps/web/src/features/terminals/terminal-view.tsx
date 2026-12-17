@@ -7,6 +7,7 @@ import { agentSessionTrackable, TerminalServerMessageSchema, terminalIsActive, T
 import { Expand, LoaderCircle, MoreHorizontal, Power, RotateCcw, Shrink, X } from 'lucide-react';
 import { terminalAction } from '../../data/terminal-api.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useTerminals } from './terminals-provider.js';
 import { TerminalDirectory } from './terminal-directory.js';
 import { AgentMark, exitText, presetCommand, statusText, TerminalBadge } from './terminal-presentation.js';
@@ -315,9 +316,9 @@ export function TerminalView({ record, visible, current, slotLabel = '', workspa
         </div>
       </div>
       <div className="conversation-tools">
-        {fullscreen && <button type="button" className="icon-button" title="退出全屏" aria-label="退出终端全屏" onClick={() => void document.exitFullscreen()}><Shrink aria-hidden="true" /></button>}
+        {fullscreen && <Tooltip content="退出全屏"><button type="button" className="icon-button" aria-label="退出终端全屏" onClick={() => void document.exitFullscreen()}><Shrink aria-hidden="true" /></button></Tooltip>}
         <div className="session-menu" ref={menuRef} onKeyDown={menuOpen ? onMenuKeyDown : undefined}>
-          <button type="button" ref={menuTrigger} className="icon-button" aria-label={`「${record.title}」的更多操作`} title="更多操作" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(value => !value)}><MoreHorizontal aria-hidden="true" /></button>
+          <Tooltip content="更多操作"><button type="button" ref={menuTrigger} className="icon-button" aria-label={`「${record.title}」的更多操作`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(value => !value)}><MoreHorizontal aria-hidden="true" /></button></Tooltip>
           {menuOpen && <div className="session-menu-list" role="menu" aria-label={`「${record.title}」的更多操作`} ref={menuList}>
             {!fullscreen && <button type="button" role="menuitem" onClick={run(() => void root.current?.requestFullscreen())}><Expand aria-hidden="true" />终端全屏</button>}
             {running && <button type="button" role="menuitem" disabled={busy} onClick={run(() => void action('end'))}><Power aria-hidden="true" />结束进程</button>}

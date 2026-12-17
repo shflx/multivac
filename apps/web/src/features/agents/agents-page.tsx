@@ -6,6 +6,7 @@ import {
   internalToolDisplay, type Agent, type AgentModelState, type ModelSettingsSnapshot, type UpdateAgent,
 } from '@multivac/contracts';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useDiscardGuard, useReportDirty } from '../../components/discard-guard.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
 import { createAgent, deleteAgent, updateAgent } from '../../data/agent-api.js';
@@ -76,9 +77,11 @@ export function AgentsPage({ active, onManageModels }: AgentsPageProps) {
           {/* 栏顶即页面标题：名称与数量，右侧图标按钮新建。 */}
           <div className="pane-list-header">
             <h2>智能体<span>{agents.agents.length}</span></h2>
-            <button type="button" ref={newButtonRef} className="icon-button pane-list-add" aria-label="新建智能体" title="新建智能体" disabled={creating} onClick={() => void guard(() => setCreating(true))}>
-              <Plus aria-hidden="true" />
-            </button>
+            <Tooltip content="新建智能体">
+              <button type="button" ref={newButtonRef} className="icon-button pane-list-add" aria-label="新建智能体" disabled={creating} onClick={() => void guard(() => setCreating(true))}>
+                <Plus aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
           <div className="session-list project-list" role="list" aria-label="智能体列表">
             {agents.agents.map((agent) => {

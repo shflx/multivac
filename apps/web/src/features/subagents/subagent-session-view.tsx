@@ -7,6 +7,7 @@ import { fetchJson } from '../../data/assistant-api.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
 import { ScrollArea } from '../../components/scroll-area.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useNarrowViewport } from '../../app/narrow-viewport.js';
 import { SUBAGENT_STATES } from './subagent-labels.js';
 import { delegationMarkdown, subagentOutcome, subagentTimeline } from './subagent-timeline.js';
@@ -122,7 +123,7 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
         if (event.key === 'Tab') { const items = focusableWithin(event.currentTarget); const next = wrapFocusIndex(items.length, items.indexOf(document.activeElement as HTMLElement), event.shiftKey); if (next !== null) { event.preventDefault(); items[next]?.focus(); } }
       }}>
       <header className="subagent-session-header">
-        <button type="button" className="icon-button" aria-label="关闭子智能体会话" title="返回" onClick={onClose}><ArrowLeft aria-hidden="true" /></button>
+        <Tooltip content="返回"><button type="button" className="icon-button" aria-label="关闭子智能体会话" onClick={onClose}><ArrowLeft aria-hidden="true" /></button></Tooltip>
         <strong className="subagent-session-title" title={`子智能体 ${item.agent.name}`}>{item.agent.name}</strong>
         <span className={`subagent-state ${item.status}`}>{SUBAGENT_STATES[item.status]}</span>
       </header>

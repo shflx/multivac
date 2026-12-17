@@ -4,6 +4,7 @@ import { clearNoteVaultMemory, protectionMarker, restoreOwnOrdinaryVault } from 
 import { LockedNote, convertingNotes } from './note-security.js';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Search, X, NotebookPen, PanelsTopLeft, Sparkles, LockKeyhole } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import { Check } from 'typebox/value';
 import { CreateNoteSchema, type CreateNote, type Note, type NoteSummary } from '@multivac/contracts';
 import { createNote, getNote, listNotes } from '../../data/notes-api.js';
@@ -180,7 +181,9 @@ export function NotesApp({ active }: { active: boolean }) {
     <aside className="notes-library" aria-label="笔记库">
       <header>
         <div className="notes-library-heading"><strong>全部笔记</strong>{notes && <small>{search.trim() ? `${matching?.length} / ${notes.length}` : notes.length}</small>}</div>
-        <button type="button" aria-label="新建笔记" title="新建笔记" disabled={creating} onClick={() => void create()}><Plus size={17} /></button>
+        <Tooltip content="新建笔记">
+          <button type="button" aria-label="新建笔记" disabled={creating} onClick={() => void create()}><Plus size={17} /></button>
+        </Tooltip>
       </header>
       <div className="notes-library-search"><Search size={14} aria-hidden="true" /><input ref={searchInput} type="search" aria-label="搜索笔记标题" placeholder="搜索笔记标题" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (!event.nativeEvent.isComposing && event.key === 'Escape' && search) { event.preventDefault(); event.stopPropagation(); setSearch(''); } }} />{search && <button type="button" aria-label="清除笔记搜索" onClick={() => { setSearch(''); searchInput.current?.focus(); }}><X size={13} /></button>}</div>
       <div className="notes-library-list">

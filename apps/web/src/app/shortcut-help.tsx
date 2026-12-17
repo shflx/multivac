@@ -1,5 +1,6 @@
 import { Command, Keyboard } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { Tooltip } from '../components/tooltip.js';
 import { modifierKeyLabel } from './shell-shortcuts.js';
 
 /** 快捷键的修饰键按系统显示：macOS 用 ⌘，其余用 Ctrl。 */
@@ -76,19 +77,20 @@ export function ShortcutHelp({ sidebarOpen, canToggleSidebar, onToggleSidebar, o
         if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
-      <button
-        ref={triggerRef}
-        type="button"
-        className={`icon-button shortcut-help-trigger${open ? ' active' : ''}`}
-        aria-label="快捷键"
-        title={`快捷键（${MOD_KEY}G 切换面板）`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((current) => !current)}
-      >
-        {MOD_KEY === '⌘' ? <Command aria-hidden="true" /> : <Keyboard aria-hidden="true" />}
-      </button>
+      <Tooltip content="快捷键" shortcut={`${MOD_KEY}G`}>
+        <button
+          ref={triggerRef}
+          type="button"
+          className={`icon-button shortcut-help-trigger${open ? ' active' : ''}`}
+          aria-label="快捷键"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={() => setOpen((current) => !current)}
+        >
+          {MOD_KEY === '⌘' ? <Command aria-hidden="true" /> : <Keyboard aria-hidden="true" />}
+        </button>
+      </Tooltip>
       {open && (
         <div id={menuId} className="shortcut-help-menu" role="dialog" aria-label="快捷键">
           <button type="button" aria-keyshortcuts={MOD_KEY === '⌘' ? 'Meta+G' : 'Control+G'} onClick={run(onOpenPanelSwitcher)}>

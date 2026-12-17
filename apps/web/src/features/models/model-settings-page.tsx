@@ -28,6 +28,7 @@ import {
   setDefaultModel,
 } from '../../data/model-settings-api.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useSavedFlash } from '../../components/saved-mark.js';
 import { ModelAccessPanel } from './model-access-panel.js';
 import { ModelFormActions, ModelProfileForm, modelProfileSaveDisabled } from './model-profile-form.js';
@@ -700,9 +701,11 @@ export function ModelSettingsPage({
         <section className="model-list-pane" aria-label="模型配置列表">
           <div className="pane-list-header">
             <h2>模型<span title={`${availableCount}/${snapshot.profiles.length} 可用`}>{snapshot.profiles.length}</span></h2>
-            <button type="button" className="icon-button pane-list-add" aria-label="添加模型" title="添加模型" onClick={() => void startCreate()} disabled={commandLocked}>
-              <Plus aria-hidden="true" />
-            </button>
+            <Tooltip content="添加模型">
+              <button type="button" className="icon-button pane-list-add" aria-label="添加模型" onClick={() => void startCreate()} disabled={commandLocked}>
+                <Plus aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
 
           {snapshot.profiles.length === 0 ? (

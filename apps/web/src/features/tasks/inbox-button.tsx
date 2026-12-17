@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Inbox } from 'lucide-react';
 import type { InboxItem } from '@multivac/contracts';
+import { Tooltip } from '../../components/tooltip.js';
 import { useTaskRequests } from './task-requests-provider.js';
 
 interface InboxButtonProps {
@@ -64,10 +65,12 @@ export function InboxButton({ open, inboxVisible, visibleSessionIds, onClick }: 
   }, [arrival]);
 
   return <>
-    <button className="shell-inbox" title={`Inbox · ${pendingCount} 项待处理`} aria-label={`Inbox，${pendingCount} 项待处理`} aria-haspopup="dialog" aria-expanded={open} onClick={onClick}>
-      <Inbox aria-hidden="true" />
-      {pendingCount > 0 && <span ref={badge} className={fresh ? 'inbox-count fresh' : 'inbox-count'} aria-hidden="true">{pendingCount}</span>}
-    </button>
+    <Tooltip content={`Inbox · ${pendingCount} 项待处理`}>
+      <button className="shell-inbox" aria-label={`Inbox，${pendingCount} 项待处理`} aria-haspopup="dialog" aria-expanded={open} onClick={onClick}>
+        <Inbox aria-hidden="true" />
+        {pendingCount > 0 && <span ref={badge} className={fresh ? 'inbox-count fresh' : 'inbox-count'} aria-hidden="true">{pendingCount}</span>}
+      </button>
+    </Tooltip>
     <span className="sr-only" aria-live="polite">{announcement}</span>
   </>;
 }

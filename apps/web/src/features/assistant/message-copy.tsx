@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import './message-copy.css';
 
 /** 复制成功的提示停留时长。 */
@@ -43,10 +44,14 @@ export function MessageActions({ text, createdAt, note }: { text?: string; creat
   const label = state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制消息';
   return <div className="message-actions">
     {note && <span className="message-note">{note}</span>}
-    {text && <button type="button" aria-label="复制消息" title={label} data-state={state} onClick={() => void copy()}>
-      <Copy className="message-copy-icon" aria-hidden="true" />
-      <Check className="message-copy-check" aria-hidden="true" />
-    </button>}
+    {text && (
+      <Tooltip content={label} side="top">
+        <button type="button" aria-label="复制消息" data-state={state} onClick={() => void copy()}>
+          <Copy className="message-copy-icon" aria-hidden="true" />
+          <Check className="message-copy-check" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    )}
     {createdAt && <time className="message-time" dateTime={createdAt} title={new Date(createdAt).toLocaleString('zh-CN')}>{messageTime(createdAt)}</time>}
     <span className="message-actions-feedback" role="status" aria-live="polite">{state === 'idle' ? '' : label}</span>
   </div>;

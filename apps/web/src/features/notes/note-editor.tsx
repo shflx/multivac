@@ -372,7 +372,12 @@ export function NoteEditor({ source = libraryNotes, localOnly = false, initial, 
       <footer className="note-editor-footer">{protectedNote(initial.id) && <span className="note-vault-status"><span role="status">{vaultStatus}{vaultStatus.includes("未保存") && <button type="button" onClick={() => void retryNoteVault(initial.id).catch(error => setStorageError((error as Error).message))}>重试加密草稿</button>}</span><span ref={setDecryptRoot} /></span>}<span>笔记<span className="note-editing-indicator"> · 正在编辑</span></span><span>{draft.body.length.toLocaleString()} 字符{dirty ? ' · 未保存' : ''}</span></footer>
     </section>
     {historyOpen && <NoteVersions {...("version" in source ? { source } : {})} current={draft.base} knownRevision={Math.max(draft.base.revision, remote?.revision ?? 0)} blocked={uploads ? '请先处理未完成的图片。' : busy ? '请等待当前保存完成。' : remote ? '请先核对笔记的版本冲突。' : draft.pending ? '请先核对原保存结果。' : dirty ? '请先保存当前草稿，再恢复历史版本。' : ''} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
-    {deleteRoot && createPortal(<button type="button" className="note-delete" aria-label={deleteLabel} title={draft.pending ? '请先核对原保存结果' : remote ? '请先核对版本冲突' : deleteLabel} disabled={busy || deleting || !!draft.pending || !!remote && !pendingDeletion} onClick={() => void remove()}><Trash2 size={15} aria-hidden="true" /></button>, deleteRoot)}
+    {deleteRoot && createPortal(
+      <Tooltip content={draft.pending ? '请先核对原保存结果' : remote ? '请先核对版本冲突' : deleteLabel}>
+        <button type="button" className="note-delete" aria-label={deleteLabel} disabled={busy || deleting || !!draft.pending || !!remote && !pendingDeletion} onClick={() => void remove()}><Trash2 size={15} aria-hidden="true" /></button>
+      </Tooltip>,
+      deleteRoot,
+    )}
     {companion?.({ note: draft.base, active: active && !focused, busy: busy || securing || deleting || !!pendingDeletion || uploads > 0, selection, selectionToolbarRoot, selectionToolbarKeyDown: selectionToolbar.onToolbarKeyDown, companionToggleRoot, clearSelection, revealCompanion: () => setFocused(false), save, draftBody: () => current.current.body, prepareInsertion })}
   </div>;
 }

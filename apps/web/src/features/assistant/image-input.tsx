@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { Plus, LoaderCircle, RefreshCw, X } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import { imageContentUrl } from '@multivac/contracts';
 import type { useImageDraft } from './image-draft.js';
 import { ImageGallery } from './image-gallery.js';
@@ -11,7 +12,9 @@ export function ImageInput({ draft }: { draft: ImageDraft }) {
   const input = useRef<HTMLInputElement>(null);
   return <>
     <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="选择图片文件" onChange={event => { draft.add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; }} />
-    <button type="button" className="icon-button composer-image-add" title="添加图片" aria-label="添加图片" onClick={() => input.current?.click()}><Plus aria-hidden="true" /></button>
+    <Tooltip content="添加图片" side="top">
+      <button type="button" className="icon-button composer-image-add" aria-label="添加图片" onClick={() => input.current?.click()}><Plus aria-hidden="true" /></button>
+    </Tooltip>
   </>;
 }
 

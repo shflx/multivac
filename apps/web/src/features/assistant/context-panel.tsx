@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, LoaderCircle, RefreshCw, SquareSlash, X } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import type { ContextCompactionOperation, ContextSnapshot } from '@multivac/contracts';
 import type { SessionContext } from './session-context.js';
 import './context-panel.css';
@@ -78,9 +79,11 @@ export function ContextUsageSection({ context }: { context: SessionContext }) {
       <strong>上下文</strong>
       <span className="context-embedded-right">
         {ratio !== null && <em>{percent(ratio, 1)}</em>}
-        <button type="button" className="context-icon-button" aria-label="刷新上下文状态" title="刷新状态" onClick={() => void context.refresh()} disabled={context.reading}>
-          <RefreshCw aria-hidden="true" className={context.reading ? 'spin' : undefined} />
-        </button>
+        <Tooltip content="刷新状态">
+          <button type="button" className="context-icon-button" aria-label="刷新上下文状态" onClick={() => void context.refresh()} disabled={context.reading}>
+            <RefreshCw aria-hidden="true" className={context.reading ? 'spin' : undefined} />
+          </button>
+        </Tooltip>
       </span>
     </div>
     {current ? <>
@@ -176,9 +179,11 @@ export function ContextPanel({ context }: { context: SessionContext }) {
     </summary>
     <div ref={popup} className="context-panel-content" aria-label="会话上下文详情" data-level={level}>
       <div className="context-panel-heading"><strong>上下文</strong>
-        <button type="button" className="context-icon-button" aria-label="刷新状态" title="刷新状态" onClick={() => void context.refresh()} disabled={context.reading}>
-          <RefreshCw aria-hidden="true" className={context.reading ? 'spin' : undefined} />
-        </button>
+        <Tooltip content="刷新状态">
+          <button type="button" className="context-icon-button" aria-label="刷新状态" onClick={() => void context.refresh()} disabled={context.reading}>
+            <RefreshCw aria-hidden="true" className={context.reading ? 'spin' : undefined} />
+          </button>
+        </Tooltip>
       </div>
       {current ? <>
         <div className="context-usage">

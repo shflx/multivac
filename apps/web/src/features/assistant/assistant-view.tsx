@@ -1,4 +1,5 @@
 import { ScrollArea } from '../../components/scroll-area.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { SpeechInputButton } from '../speech/speech-input-button.js';
 import { collaboration, roundKey, selectRound, selectTaskRound, subagentToolLink } from '../subagents/collaboration.js';
 import { CollaborationBar } from '../subagents/collaboration-view.js';
@@ -1380,9 +1381,11 @@ function AssistantSessionView({
                   </div>
                   <div className="composer-quote-actions">
                     {quoteLocation(pageState.quote)}
-                    <button type="button" className="composer-quote-remove" aria-label="移除引用" title="移除引用" onClick={removeQuote}>
-                      <X aria-hidden="true" />
-                    </button>
+                    <Tooltip content="移除引用" side="top">
+                      <button type="button" className="composer-quote-remove" aria-label="移除引用" onClick={removeQuote}>
+                        <X aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </div>
                 </div>
               )}
@@ -1551,24 +1554,30 @@ function AssistantSessionView({
                       });
                     }} />}
                   {runActive && !canRetryUnknown ? (
-                    <button type="button" className="composer-send-button stop" onClick={() => void session.cancelCurrentRun()}
-                      disabled={cancelling} aria-label="取消当前处理" aria-keyshortcuts="Escape" title={cancelling ? '停止中' : '停止当前处理（Esc）'}>
-                      {cancelling ? <LoaderCircle className="spin" aria-hidden="true" /> : <Square aria-hidden="true" />}
-                    </button>
+                    <Tooltip content={cancelling ? '停止中' : '停止当前处理'} shortcut={cancelling ? undefined : 'Esc'} side="top">
+                      <button type="button" className="composer-send-button stop" onClick={() => void session.cancelCurrentRun()}
+                        disabled={cancelling} aria-label="取消当前处理" aria-keyshortcuts="Escape">
+                        {cancelling ? <LoaderCircle className="spin" aria-hidden="true" /> : <Square aria-hidden="true" />}
+                      </button>
+                    </Tooltip>
                   ) : (
-                    <button
-                      type="button"
-                      className="composer-send-button"
-                      aria-label="发送消息"
-                      title={!modelState.loaded ? '正在读取会话模型'
+                    <Tooltip
+                      content={!modelState.loaded ? '正在读取会话模型'
                         : modelState.busy ? '模型选择正在提交或对账，暂不能发送'
                         : !modelState.available && !pageState.agentId && !session.currentExecutor ? '当前会话模型不可用，请查看模型选择状态'
                         : canRetryUnknown ? session.pendingSubmission?.agentId ? '核对发送结果' : '按原命令重试' : '发送消息'}
-                      disabled={!canSubmit}
-                      onClick={() => void submitDraft()}
+                      side="top"
                     >
-                      {submitting ? <LoaderCircle className="spin" aria-hidden="true" /> : mobileTaskPrompts ? <ArrowUp aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
-                    </button>
+                      <button
+                        type="button"
+                        className="composer-send-button"
+                        aria-label="发送消息"
+                        disabled={!canSubmit}
+                        onClick={() => void submitDraft()}
+                      >
+                        {submitting ? <LoaderCircle className="spin" aria-hidden="true" /> : mobileTaskPrompts ? <ArrowUp aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+                      </button>
+                    </Tooltip>
                   )}
                 </div>
               </div>

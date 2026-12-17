@@ -1,3 +1,4 @@
+import { Tooltip } from '../components/tooltip.js';
 import { getWorkspaceScene } from '../data/workspace-api.js';
 import { getPreferences } from '../data/preferences-api.js';
 import { AssistantApiError } from '../data/assistant-api.js';
@@ -752,20 +753,21 @@ export function App() {
           {!narrow && (
             <header className="shell-header">
               <div className="shell-brand-group">
-                <button
-                  type="button"
-                  className="logo-area"
-                  data-shell-navigation
-                  onClick={() => void goHome()}
-                  aria-label="回到 Multivac"
-                  title="回到 Multivac"
-                  disabled={managementMode && modelSettingsBusy}
-                >
-                  <MultivacIcon aria-hidden="true" />
-                  <span className="logo-copy">
-                    <strong>Multivac</strong>
-                  </span>
-                </button>
+                <Tooltip content="回到 Multivac">
+                  <button
+                    type="button"
+                    className="logo-area"
+                    data-shell-navigation
+                    onClick={() => void goHome()}
+                    aria-label="回到 Multivac"
+                    disabled={managementMode && modelSettingsBusy}
+                  >
+                    <MultivacIcon aria-hidden="true" />
+                    <span className="logo-copy">
+                      <strong>Multivac</strong>
+                    </span>
+                  </button>
+                </Tooltip>
                 <div ref={setWorkspaceContextSlot} className="shell-context-slot" />
               </div>
 
@@ -778,16 +780,17 @@ export function App() {
                 {navigationError && <span role="alert" className="shell-navigation-error">{navigationError}</span>}
                 {showAuthorizationAttention && (
                   <>
-                    <button
-                      type="button"
-                      className="shell-attention"
-                      aria-label="Multivac 等待你的授权，打开侧栏处理"
-                      title={`Multivac 等待你的授权：打开侧栏处理（${MULTIVAC_SIDEBAR_SHORTCUT.hint}）`}
-                      onClick={summonSidebar}
-                    >
-                      <span className="shell-attention-dot" aria-hidden="true" />
-                      <span>等待你的授权</span>
-                    </button>
+                    <Tooltip content="Multivac 等待你的授权：打开侧栏处理" shortcut={MULTIVAC_SIDEBAR_SHORTCUT.hint}>
+                      <button
+                        type="button"
+                        className="shell-attention"
+                        aria-label="Multivac 等待你的授权，打开侧栏处理"
+                        onClick={summonSidebar}
+                      >
+                        <span className="shell-attention-dot" aria-hidden="true" />
+                        <span>等待你的授权</span>
+                      </button>
+                    </Tooltip>
                     <span className="shell-divider" aria-hidden="true" />
                   </>
                 )}
@@ -812,16 +815,17 @@ export function App() {
               <div className="management-sidebar-wrap">
                 <ManagementNav current={currentPage} onNavigate={openManagementPage} />
                 <div className="management-sidebar-footer">
-                  <button
-                    type="button"
-                    className="icon-button management-sidebar-pin pinned"
-                    aria-label="收起管理侧栏"
-                    aria-pressed="true"
-                    title={`取消固定管理侧栏（${MOD_KEY}B）`}
-                    onClick={unpinManagementNav}
-                  >
-                    <Pin aria-hidden="true" />
-                  </button>
+                  <Tooltip content="取消固定管理侧栏" shortcut={`${MOD_KEY}B`} side="right">
+                    <button
+                      type="button"
+                      className="icon-button management-sidebar-pin pinned"
+                      aria-label="收起管理侧栏"
+                      aria-pressed="true"
+                      onClick={unpinManagementNav}
+                    >
+                      <Pin aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
                 <button
                   type="button"
@@ -852,16 +856,17 @@ export function App() {
                         }}
                       />
                       <div className="management-sidebar-footer">
-                        <button
-                          type="button"
-                          className="icon-button management-sidebar-pin"
-                          aria-label="固定管理侧栏"
-                          aria-pressed="false"
-                          title={`固定管理侧栏（${MOD_KEY}B）`}
-                          onClick={toggleManagementNav}
-                        >
-                          <Pin aria-hidden="true" />
-                        </button>
+                        <Tooltip content="固定管理侧栏" shortcut={`${MOD_KEY}B`} side="right">
+                          <button
+                            type="button"
+                            className="icon-button management-sidebar-pin"
+                            aria-label="固定管理侧栏"
+                            aria-pressed="false"
+                            onClick={toggleManagementNav}
+                          >
+                            <Pin aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                       </div>
                       <button
                         type="button"

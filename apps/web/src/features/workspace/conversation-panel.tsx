@@ -1,5 +1,6 @@
 import { Archive, ArrowLeft, ChevronDown, CircleAlert, FileText, FolderInput, Layers3, MoreHorizontal, RotateCcw, ShieldCheck, Quote, X } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react';
 import type { AssistantQuote, CurrentFileReading, SessionFileReference, WorkingDirectory, WorkspaceSession } from '@multivac/contracts';
@@ -191,15 +192,16 @@ export function ConversationPanel({
       >
         <div className="conversation-title">
           {onBackToParent && (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="返回父会话并归档本会话"
-              title="返回父会话，并归档本会话"
-              onClick={onBackToParent}
-            >
-              <ArrowLeft aria-hidden="true" />
-            </button>
+            <Tooltip content="返回父会话，并归档本会话">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="返回父会话并归档本会话"
+                onClick={onBackToParent}
+              >
+                <ArrowLeft aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
           <div>
             {stackPath.length > 1 && (
@@ -230,7 +232,13 @@ export function ConversationPanel({
           {showAutoReview && reviewSession && (
             <ToolReviewStatus session={reviewSession} modelConfigured={toolReviewModel} />
           )}
-          {workingDirectory && <button type="button" className="icon-button" aria-label={browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'} title={browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'} onClick={() => { setReading((scene) => ({ ...scene, hidden: false, view: 'auto' })); onFocusMode(); }}><FileText /></button>}
+          {workingDirectory && (
+            <Tooltip content={browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'}>
+              <button type="button" className="icon-button" aria-label={browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'} onClick={() => { setReading((scene) => ({ ...scene, hidden: false, view: 'auto' })); onFocusMode(); }}>
+                <FileText />
+              </button>
+            </Tooltip>
+          )}
           {(onMoveToProject || onArchive) && (
             <SessionTitleMenu
               sessionId={sessionId}
@@ -460,18 +468,19 @@ function SessionTitleMenu({ sessionId, visible, title, onMoveToProject, onArchiv
 
   return (
     <div className="session-menu" ref={rootRef} onKeyDown={open ? onKeyDown : undefined}>
-      <button
-        type="button"
-        ref={triggerRef}
-        className="icon-button"
-        aria-label={`「${title}」的更多操作`}
-        title="更多操作"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <MoreHorizontal aria-hidden="true" />
-      </button>
+      <Tooltip content="更多操作">
+        <button
+          type="button"
+          ref={triggerRef}
+          className="icon-button"
+          aria-label={`「${title}」的更多操作`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          <MoreHorizontal aria-hidden="true" />
+        </button>
+      </Tooltip>
       {open && (
         <div className="session-menu-list" role="menu" aria-label={`「${title}」的更多操作`} ref={listRef}>
           {onMoveToProject && (
