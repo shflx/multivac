@@ -6,6 +6,13 @@ const edges = (locator: Locator) => locator.evaluate(el => {
   return { left, right, width };
 });
 
+async function openAllTraces(scope: Locator) {
+  const closed = scope.locator('.run-trace:not([open]) > summary');
+  while ((await closed.count()) > 0) {
+    await closed.first().click();
+  }
+}
+
 async function startParallelDelegations(page: Page, request: APIRequestContext) {
   await resetE2eState(request);
   const agent = await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: crypto.randomUUID(), name: 'W'.repeat(60), description: '适合自包含的检查，不适合授权或外发', delegable: true, instructions: '返回简短结论。' } });
@@ -21,27 +28,27 @@ async function startParallelDelegations(page: Page, request: APIRequestContext) 
   const delegate = (reason: string, extra = {}) => '内部工具：delegate_to_subagent ' + JSON.stringify({ agentId, mode: 'read', goal: reason, context: '仅处理本次给出的资料。', deliverable: '给出结论', reason, ...extra });
   await draft.fill([delegate('核对两个来源'), delegate('检查重复内容')].join('\n'));
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
-  const cards = panel.locator('.delegation-batch .delegation');
+  const cards = panel.locator('.run-trace-tool.linked');
   await expect(cards).toHaveCount(2);
   const view = page.getByRole('dialog', { name: '子智能体会话' });
   return { panel, draft, delegate, cards, view, sessionId };
 }
 
-test('工作会话并行委派、委派卡片及只读会话视图，运行和用量归属可见', async ({ page, request }, testInfo) => {
+test('工作会话并行委派并入轨迹纵线及只读会话视图，运行和用量归属可见', async ({ page, request }, testInfo) => {
   const { panel, draft, delegate, cards, view, sessionId } = await startParallelDelegations(page, request);
   await expect(cards.and(panel.getByRole('button', { name: /，已完成$/ }))).toHaveCount(2);
-  await expect(panel.locator('.run-trace .delegation')).toHaveCount(0);
-  await expect(panel.locator('.delegation-batch header')).toHaveText('2 项委派 · 2 项完成');
+  await expect(panel.locator('.delegation-batch')).toHaveCount(0);
   const reply = panel.locator('.chat-row.assistant .chat-content').first();
   await expect(reply).toBeVisible();
+  await openAllTraces(panel);
+  await expect(cards.first()).toContainText('委派');
   for (const width of [2080, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const body = await edges(reply);
-    const batch = await edges(panel.locator('.delegation-batch'));
-    // 委派卡片组与正文左对齐，宽度上限为 560px。
-    expect(Math.abs(batch.left - body.left)).toBeLessThan(1);
-    expect(batch.right).toBeLessThanOrEqual(body.right + 1);
-    expect(batch.width).toBeLessThanOrEqual(560 + 1);
+    const trace = await edges(panel.locator('.run-trace').first());
+    // 轨迹与正文左对齐，不出现横向溢出。
+    expect(Math.abs(trace.left - body.left)).toBeLessThan(2);
+    expect(await panel.locator('.message-scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
   await cards.first().click();
   await expect(view).toContainText('子智能体会话只读'); await expect(view).toContainText('来自「委派验证」的委派');
@@ -55,13 +62,14 @@ test('工作会话并行委派、委派卡片及只读会话视图，运行和�
   expect(runs.items.every((item: any) => !JSON.stringify(sessions).includes(item.sessionId))).toBe(true);
   await draft.fill(delegate('运行局部检查', { mode: 'execute', writeScope: ['report.txt'], context: 'bash执行：' + JSON.stringify({ command: "printf '独立完整工具输出'", timeout: 10 }) }));
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
-  const execute = panel.getByRole('button', { name: /^查看子智能体过程：运行局部检查/ });
   await expect(cards.and(panel.getByRole('button', { name: /，已完成$/ }))).toHaveCount(3);
   await page.reload();
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await openPanel(page, 'workspace');
   await expect(cards).toHaveCount(3);
-  await expect(panel.locator('.delegation-batch header')).toHaveCount(1);
+  await expect(panel.locator('.delegation-batch')).toHaveCount(0);
+  await openAllTraces(panel);
+  const execute = panel.getByRole('button', { name: /^查看子智能体过程：运行局部检查/ });
   await expect(execute).toBeVisible();
   await execute.click();
   const execution = view.locator('.run-trace-tool').last();
@@ -178,13 +186,12 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
   await expect(inspector.locator('.subagent-open')).toHaveCount(2);
   await inspector.getByRole('button', { name: `打开任务会话：${task.title}`, exact: true }).click();
   const timeline = page.getByRole('region', { name: '任务会话视图' });
-  const cards = timeline.locator('.delegation-batch .delegation');
+  const cards = timeline.locator('.run-trace-tool.linked');
   await expect(cards).toHaveCount(2);
-  await expect(timeline.locator('.run-trace-tool.linked')).toHaveCount(0);
+  await expect(timeline.locator('.delegation-batch')).toHaveCount(0);
   await expect(timeline.locator('.collaboration-bar')).toContainText(/^本轮已结束2 项委派 · 2 项完成/);
-  await expect(timeline.locator('.run-trace ~ .delegation-batch ~ .chat-row.assistant').first()).toBeVisible();
-  const body = await edges(timeline.locator('.chat-row.assistant .chat-content').first());
-  expect(Math.abs((await edges(cards.first())).left - body.left)).toBeLessThanOrEqual(1);
+  await expect(timeline.locator('.run-trace ~ .chat-row.assistant').first()).toBeVisible();
+  await openAllTraces(timeline);
   await cards.first().click();
   const view = page.getByRole('dialog', { name: '子智能体会话' });
   await expect(view).toContainText('的委派'); await expect(view).toContainText('子智能体会话只读');
@@ -281,7 +288,7 @@ test('任务会话中途进入与刷新恢复当前运行，确认停止后可�
     await expect(bar).toContainText('主智能体执行中');
     await page.reload();
     await expect(bar).toContainText('1 个智能体工作中');
-    await expect(timeline.locator('.delegation')).toHaveCount(1);
+    await expect(timeline.locator('.run-trace-tool.linked')).toHaveCount(1);
     await bar.getByRole('button').click();
     await expect(panel.locator('.lane')).toHaveCount(1);
     const root = timeline.locator('.conversation-body');
@@ -305,10 +312,10 @@ test('任务会话中途进入与刷新恢复当前运行，确认停止后可�
   await bar.getByRole('button', { name: '关闭协作条' }).click();
   await expect(panel).toHaveCount(0);
   await expect(bar).toHaveCount(0);
-  await expect(timeline.locator('.delegation.completed')).toHaveCount(1);
+  await expect(timeline.locator('.run-trace-tool.linked.succeeded')).toHaveCount(1);
 });
 
-test('任务会话暂停恢复后两轮委派分组保留，重连与重开现场只显示新运行', async ({ page, request }, testInfo) => {
+test('任务会话暂停恢复后两轮委派并入各自轨迹，重连与重开现场只显示新运行', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const { agent } = await (await request.post(`${fakeApiRoot}/api/agents`, { data: {
     commandId: crypto.randomUUID(), name: '分轮核对', description: '独立检查', delegable: true, instructions: '',
@@ -327,7 +334,7 @@ test('任务会话暂停恢复后两轮委派分组保留，重连与重开现�
   const timeline = page.getByRole('region', { name: '任务会话视图' });
   const bar = timeline.locator('.collaboration-bar');
   const panel = timeline.getByRole('complementary', { name: '协作现场' });
-  const groups = timeline.locator('.delegation-batch');
+  const traces = timeline.locator('.run-trace');
   const open = async () => {
     await page.keyboard.press('ControlOrMeta+K');
     const palette = page.getByRole('dialog', { name: '快速跳转' });
@@ -345,7 +352,7 @@ test('任务会话暂停恢复后两轮委派分组保留，重连与重开现�
     await page.goto('/');
     await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
     await open();
-    await expect(groups).toHaveCount(1);
+    await expect(traces).toHaveCount(1);
     const pause = control('pause');
     await expect.poll(async () => (await detail()).runs[0].stopIntent).toBe('pause');
     await request.post(`${barrier}/release`);
@@ -355,7 +362,7 @@ test('任务会话暂停恢复后两轮委派分组保留，重连与重开现�
     await expect(bar).toContainText('1 项失败');
     await bar.getByRole('button', { name: '关闭协作条' }).click();
     await expect(bar).toHaveCount(0);
-    await expect(groups).toHaveCount(1);
+    await expect(traces).toHaveCount(1);
 
     expect((await request.post(`${barrier}/arm`)).ok()).toBe(true);
     // 仅让浏览器断网，独立 API 客户端在断线期间恢复任务，不能靠页面重载获取新运行。
@@ -376,9 +383,9 @@ test('任务会话暂停恢复后两轮委派分组保留，重连与重开现�
     expect(second.parentSessionId).toBe(first.parentSessionId);
     expect(second.taskRunId).not.toBe(first.taskRunId);
     expect(second.taskRunId).toBe((await detail()).task.currentRunId);
-    await expect(groups).toHaveCount(2);
-    await expect(groups.first().locator('.delegation.failed')).toHaveCount(1);
-    await expect(groups.last().locator('.delegation.running')).toHaveCount(1);
+    await expect(traces).toHaveCount(2);
+    await expect(traces.first().locator('.run-trace-tool.linked.failed')).toHaveCount(1);
+    await expect(traces.last().locator('.run-trace-tool.linked.running')).toHaveCount(1);
     await expect(bar).toContainText('1 个智能体工作中');
     await timeline.getByRole('button', { name: '返回工作区', exact: true }).click();
     await expect(timeline).toHaveCount(0);
@@ -386,9 +393,9 @@ test('任务会话暂停恢复后两轮委派分组保留，重连与重开现�
     await bar.getByRole('button').click();
     await expect(panel.locator('.lane')).toHaveCount(1);
     await expect(panel.locator('.lane .track .seg.running')).toHaveCount(1);
-    await expect(groups).toHaveCount(2);
+    await expect(traces).toHaveCount(2);
     for (const child of [first, second]) {
-      await expect(timeline.locator(`[data-tool-call-id="${child.parentToolCallId}"]`)).toHaveCount(0);
+      await expect(timeline.locator(`.run-trace-tool.linked[data-tool-call-id="${child.parentToolCallId}"]`)).toHaveCount(1);
     }
     await page.screenshot({ path: testInfo.outputPath('task-resumed.png') });
   } finally {
@@ -397,6 +404,6 @@ test('任务会话暂停恢复后两轮委派分组保留，重连与重开现�
   await expect(bar).toContainText('本轮已结束');
   await expect(bar).toContainText('1 项委派 · 1 项完成');
   await expect(panel.getByRole('region', { name: '本轮交付' })).toBeVisible();
-  await expect(groups).toHaveCount(2);
-  await expect(groups.last().locator('.delegation.completed')).toHaveCount(1);
+  await expect(traces).toHaveCount(2);
+  await expect(traces.last().locator('.run-trace-tool.linked.succeeded')).toHaveCount(1);
 });

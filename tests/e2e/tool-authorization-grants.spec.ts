@@ -94,7 +94,7 @@ async function expectRemembered(scope: Locator, record: ToolAuthorizationRequest
   expect(record.approval?.source).toBe('grant');
   await expect(scope.locator('article.chat-row.assistant').last()).toContainText(`已写入 ${record.targetPath}`);
   await expect(card(scope, record)).toHaveCount(0);
-  await expect(toolRow(scope, record).locator('em')).toHaveText(`已完成 · 按已记住的授权放行（${scopeLabel}）`);
+  await expect(toolRow(scope, record).locator('em')).toHaveText(new RegExp(`^(?:<1s|\\d+:\\d{2}) · 按已记住的授权放行（${scopeLabel}）$`));
   await expect(toolRow(scope, record)).toHaveClass(/\bsucceeded\b/u);
   expect(readFileSync(record.targetPath, 'utf8')).toBe('Fake 越界写入');
 }
@@ -125,7 +125,7 @@ test('本会话内允许：卡片写明记住的范围；之后同类写入不�
   await current.getByRole('button', { name: '本会话内允许' }).click();
   await expect(current).toContainText(`已批准（本会话内）：之后本会话修改或写入 ${directory}/ 中的文件不再确认`);
   await expect(current.locator('.authorization-actions').getByRole('button')).toHaveCount(0);
-  await expect(toolRow(scope, first).locator('em')).toHaveText('已完成 · 已批准（本会话内）');
+  await expect(toolRow(scope, first).locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 已批准（本会话内）$/);
   await expect(toolRow(scope, first)).toHaveClass(/\bsucceeded\b/u);
 
   // 同类操作直接放行，不出现新的授权卡。
@@ -174,7 +174,7 @@ test('本项目内始终允许：在同一项目的另一个会话中生效，�
   await expect(current.locator('.authorization-remember')).toContainText('“本项目内始终允许”作用于项目「授权项目」中的全部会话');
   await current.getByRole('button', { name: '本项目内始终允许' }).click();
   await expect(current).toContainText('已批准（本项目内始终）：之后项目中的会话修改或写入');
-  await expect(toolRow(first, pending).locator('em')).toHaveText('已完成 · 已批准（本项目内）');
+  await expect(toolRow(first, pending).locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 已批准（本项目内）$/);
 
   // 同一项目的另一个会话：直接放行，不出卡片。
   await second.getByRole('button', { name: '在「项目乙」中继续' }).click();

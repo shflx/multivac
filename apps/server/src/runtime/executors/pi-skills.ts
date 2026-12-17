@@ -151,10 +151,11 @@ export function createPiSkills(service: SkillSource, sessionId: string): PiSkill
           if (signal?.aborted) throw Error('本轮已取消。');
           if (!Check(SkillRefSchema, input)) throw Error('Skill 引用无效。');
           const text = service.load(sessionId, input, toolCallId);
+          const skillName = service.repository.get(input.skillId)?.name?.trim();
           return {
             content: [{ type: 'text', text }],
             details: {
-              summary: `已加载 Skill ${input.skillId}@${input.version}`.slice(
+              summary: (skillName ? `已加载 Skill「${skillName}」` : '已加载 Skill').slice(
                 0,
                 INTERNAL_TOOL_RESULT_SUMMARY_MAX_LENGTH,
               ),

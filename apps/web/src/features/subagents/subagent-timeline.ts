@@ -58,7 +58,7 @@ export function subagentTimeline(item: SubagentListItem, entries: readonly Subag
     records.set(toolCallId, {
       toolCallId, toolName, displayName: assistantToolDisplayName(toolName), commandId: item.parentCommandId, cursor,
       status: pending, summary: assistantToolSummary(toolName, pending), detail: assistantToolInputSummary(toolName, inputLines(entry.text)),
-      isError: pending === 'failed', startedAt, endedAt: null, detailState: 'absent', authorization: null,
+      isError: pending === 'failed', startedAt, endedAt: null, durationUnknown: true, detailState: 'absent', authorization: null,
     });
     traceEntries.push({ kind: 'tool', cursor, toolCallId });
   });

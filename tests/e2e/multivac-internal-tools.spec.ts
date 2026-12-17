@@ -45,7 +45,7 @@ test('全局 Multivac 调用示例内部工具：轨迹写明“列出工作区�
     // 有回复后轨迹自动收起；展开查看工具行。
     if (await trace.getAttribute('open') === null) await trace.locator('summary').click();
     await expect(toolRow(home(page), toolCallId).locator('span')).toHaveText('列出工作区');
-    await expect(toolRow(home(page), toolCallId).locator('em')).toHaveText('已完成 · 共 2 个工作区');
+    await expect(toolRow(home(page), toolCallId).locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 共 2 个工作区$/);
     await expect(toolRow(home(page), toolCallId)).toHaveClass(/succeeded/);
   };
   await expectTrace();

@@ -95,7 +95,7 @@ test('对话中新建会话：建在当前工作区，不自动跳转；另一�
   await expect(replyWith(home(page), '已在工作区「默认工作区」新建会话')).toHaveCount(1);
   const row = await toolRow(home(page), toolCallId);
   await expect(row.locator('span').first()).toHaveText('新建会话 对话新建');
-  await expect(row.locator('em')).toHaveText('已完成 · 已新建「对话新建」');
+  await expect(row.locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 已新建「对话新建」$/);
   expect((await allSessions(request)).filter((session) => session.title === '对话新建')).toHaveLength(1);
 
   // 不自动跳转：发起窗口仍在首页；另一个窗口的工作区不刷新即出现新会话。

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SubagentListItem } from '@multivac/contracts';
-import { batches, buildAxis, collaboration, laneGeometry, lowBudget, partition, roundElapsedMs, roundKey, selectRound, selectTaskRound, type TaskFacts, statusLabel, summarizeRound }
+import { batches, buildAxis, collaboration, laneGeometry, lowBudget, partition, roundElapsedMs, roundKey, selectRound, selectTaskRound, type TaskFacts, statusLabel, subagentToolLink, summarizeRound }
   from '../src/features/subagents/collaboration.js';
 
 import { readHistory, taskRunReader } from '../src/features/subagents/collaboration-data.js';
@@ -226,4 +226,46 @@ test('慢返回的旧运行或已离开的会话不能覆盖当前运行', async
   leaving.resolve(facts('r3'));
   await last;
   assert.deepEqual(published, [facts('r2')]);
+});
+
+test('subagentToolLink 生成统一轨迹委派步骤条数据：智能体前置，区分成功、运行中与失败摘要', () => {
+  const noop = () => {};
+  const ok = subagentToolLink(child('ok', { title: '扫描令牌逃逸', elapsedMs: 18_000 }), T0 + 20_000, noop);
+  assert.equal(ok.action, '委派');
+  assert.equal(ok.actor, '检查员');
+  assert.equal(ok.text, '扫描令牌逃逸');
+  assert.equal(ok.state, 'succeeded');
+  assert.equal(ok.status, '');
+  assert.equal(ok.meta, '0:18');
+
+  const running = subagentToolLink(child('run', {
+    mode: 'write',
+    status: 'running',
+    stopConfirmed: false,
+    createdAt: iso(0),
+    elapsedMs: 5_000,
+  }), T0 + 42_000, noop);
+  assert.equal(running.actor, '检查员');
+  assert.equal(running.state, 'running');
+  assert.equal(running.status, '分工写');
+  assert.equal(running.meta, '0:42');
+
+  const failed = subagentToolLink(child('fail', {
+    status: 'failed',
+    summary: '未检出远端分支',
+    elapsedMs: 11_000,
+  }), T0 + 20_000, noop);
+  assert.equal(failed.actor, '检查员');
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.status, '未检出远端分支');
+  assert.equal(failed.meta, '0:11');
+
+  const failedEmpty = subagentToolLink(child('fail-empty', {
+    status: 'interrupted',
+    summary: '   ',
+    elapsedMs: 9_000,
+  }), T0 + 20_000, noop);
+  assert.equal(failedEmpty.state, 'failed');
+  assert.equal(failedEmpty.status, '已中断');
+  assert.equal(failedEmpty.meta, '0:09');
 });

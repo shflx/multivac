@@ -31,6 +31,8 @@ export interface ToolExecution {
   isError: boolean;
   startedAt: string;
   endedAt: string | null;
+  /** 无法获取单步起止时间（如子智能体只读过程）时为 true，不展示伪造耗时。 */
+  durationUnknown?: boolean;
   detailState: 'absent' | 'loading' | 'ready' | 'error';
   inputText?: string;
   inputTruncated?: boolean;

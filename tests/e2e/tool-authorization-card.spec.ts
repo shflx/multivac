@@ -123,7 +123,7 @@ test('全局 Multivac 首页：等待授权时不显示执行中，刷新后卡�
   await expect(card(home(page), pending)).toContainText('已批准（仅这一次）');
   await expect(card(home(page), pending).locator('.authorization-actions').getByRole('button')).toHaveCount(0);
   await expect(home(page).locator('article.chat-row.assistant').last()).toContainText(`已写入 ${pending.targetPath}`);
-  await expect(toolRow(home(page), pending).locator('em')).toHaveText('已完成 · 已批准（仅这一次）');
+  await expect(toolRow(home(page), pending).locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 已批准（仅这一次）$/);
   expect(readFileSync(pending.targetPath, 'utf8')).toBe('Fake 越界写入');
   expect((await authorizations(request)).find((item) => item.requestId === pending.requestId)?.status).toBe('approved');
 });
@@ -227,7 +227,7 @@ test('工作会话：刷新后仍可批准；等待中服务重启后，卡片�
   await card(scope, approved).getByRole('button', { name: '仅这一次' }).click();
   await expect(card(scope, approved)).toContainText('已批准（仅这一次）');
   await expect(scope.locator('article.chat-row.assistant').last()).toContainText(`已写入 ${approved.targetPath}`);
-  await expect(toolRow(scope, approved).locator('em')).toHaveText('已完成 · 已批准（仅这一次）');
+  await expect(toolRow(scope, approved).locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 已批准（仅这一次）$/);
   expect(readFileSync(approved.targetPath, 'utf8')).toBe('Fake 越界写入');
 
   const interrupted = await startOutsideWrite(scope, request, sessionId);

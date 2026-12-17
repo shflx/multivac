@@ -1,12 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
-import { type SubagentListItem } from '@multivac/contracts';
-import { batches, clock, lowBudget, modes, partition, phase, roundKey, statusLabel, summarizeRound, type Round } from './collaboration.js';
+import { CircleCheck, LoaderCircle, X } from 'lucide-react';
+import { clock, lowBudget, roundKey, summarizeRound, type Round } from './collaboration.js';
 import { RoundOverview, RoundTimeline, Slots } from './collaboration-timeline.js';
 import './collaboration.css';
 
-type Props = { items: readonly SubagentListItem[]; open: (id: string) => void };
 type BarProps = {
   sessionId: string;
   round: Round;
@@ -32,55 +30,8 @@ function useClock(active: boolean) {
   return now;
 }
 
-/** 卡片默认保持两行；仅失败或异常态补充简短原因，详细过程点开只读会话查看。 */
-function failureDetail(item: SubagentListItem) {
-  if (phase(item) !== 'failed') return '';
-  return `${statusLabel(item)}：${item.summary.trim() || '未记录具体原因'}`;
-}
-
-function Delegations({ items, open }: Props) {
-  const now = useClock(items.some(item => item.status === 'running' && !item.stopConfirmed));
-  return items.map(item => {
-    const state = phase(item);
-    const Icon = state === 'running' ? LoaderCircle : state === 'completed' ? CircleCheck : CircleAlert;
-    const heading = item.title?.trim() || item.goal;
-    const failure = failureDetail(item);
-    // 服务端按 createdAt 计时，只在事件时更新 elapsedMs；停止待核对时不能推算仍在执行。
-    const live = item.status === 'running' && !item.stopConfirmed ? now - Date.parse(item.createdAt) : 0;
-    const time = clock(Math.max(live, item.elapsedMs));
-    return <button type="button" className={`delegation ${state}`} key={item.id}
-      aria-label={`查看子智能体过程：${heading}，${item.agent.name}，${statusLabel(item)}`} aria-haspopup="dialog" onClick={() => open(item.id)}>
-      <Icon className={`st${state === 'running' ? ' spin' : ''}`} aria-hidden="true" />
-      <span className="delegation-body">
-        <span className="goal" title={item.goal}>{heading}</span>
-        {failure && <span className="delegation-detail" title={failure}>{failure}</span>}
-      </span>
-      <span className="delegation-meta">
-        <span className="agent" title={item.agent.name}>{item.agent.name}</span>
-        {item.mode !== 'read' && <><span className="sep" aria-hidden="true">·</span><span className={`mode ${item.mode}`}>{modes[item.mode]}</span></>}
-        <span className="sep" aria-hidden="true">·</span>
-        <span className="time">{time}</span>
-      </span>
-      <ChevronRight className="chev" aria-hidden="true" />
-    </button>;
-  });
-}
-
 function Failures({ count }: { count: number }) {
   return count > 0 ? <span> · <span className="fail">{count} 项失败</span></span> : null;
-}
-
-export function DelegationCards({ items, open }: Props) {
-  return batches(items).map(group => {
-    const { running, completed, failed } = partition(group);
-    return <section key={group[0]!.id} className="delegation-batch" aria-label="子智能体委派">
-      {group.length > 1 && <header><Bot aria-hidden="true" /><span>{group.length} 项委派
-        {running.length > 0 && ` · ${running.length} 项执行中`}
-        {completed.length > 0 && ` · ${completed.length} 项完成`}
-        <Failures count={failed.length} /></span></header>}
-      <Delegations items={group} open={open} />
-    </section>;
-  });
 }
 
 export function CollaborationBar({ sessionId, round, open, mainStatus, root, onExpandSession }: BarProps) {

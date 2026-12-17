@@ -1,5 +1,6 @@
 import type { AssistantCommandAnchor, AssistantRunTraceView, SubagentListItem, Task, TaskRun } from '@multivac/contracts';
 import type { AssistantGroupedTimelineItem } from '../assistant/tool-executions.js';
+import type { ToolLink } from '../assistant/tool-execution.js';
 import { SUBAGENT_STATES } from './subagent-labels.js';
 
 export const modes = { read: '只读', write: '分工写', execute: '执行' } as const;
@@ -217,4 +218,32 @@ export function clock(ms: number) {
 
 export function tokens(count: number) {
   return count < 1000 ? String(count) : `${(count / 1000).toFixed(1)}k`;
+}
+
+/** 将子智能体委派映射为运行轨迹内的可点击步骤条数据（对齐 RunTrace 统一纵线呈现）。 */
+export function subagentToolLink(item: SubagentListItem, nowMs: number, open: () => void): ToolLink {
+  const state = phase(item);
+  const heading = item.title?.trim() || item.goal;
+  // 服务端按 createdAt 计时，只在事件时更新 elapsedMs；停止待核对时不能推算仍在执行。
+  const live = item.status === 'running' && !item.stopConfirmed ? nowMs - Date.parse(item.createdAt) : 0;
+  const elapsed = clock(Math.max(live, item.elapsedMs));
+  const labelState = statusLabel(item);
+  const failureReason = item.summary.trim();
+  const modeLabel = item.mode !== 'read' ? modes[item.mode] : '';
+  const status = state === 'failed' ? (failureReason || labelState) : modeLabel;
+  const statusTitle = state === 'failed'
+    ? `${labelState}${failureReason ? `：${failureReason}` : ''} · ${item.agent.name} · ${elapsed}`
+    : `${item.agent.name}${modeLabel ? ` · ${modeLabel}` : ''} · ${labelState} · ${elapsed}`;
+  return {
+    label: `查看子智能体过程：${heading}，${item.agent.name}，${labelState}`,
+    action: '委派',
+    actor: item.agent.name,
+    text: heading,
+    title: item.goal,
+    status,
+    meta: elapsed,
+    statusTitle,
+    state: state === 'completed' ? 'succeeded' : state,
+    open,
+  };
 }

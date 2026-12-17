@@ -105,7 +105,7 @@ test('示例提议卡：出现在提出它的那一轮之后，刷新后仍待�
   const trace = traceOf(home(page), toolCallId);
   if (await trace.getAttribute('open') === null) await trace.locator('summary').click();
   await expect(home(page).locator(toolRowSelector(toolCallId)).locator('span')).toHaveText('提议改名为 接口调研 v2');
-  await expect(home(page).locator(toolRowSelector(toolCallId)).locator('em')).toHaveText('已完成 · 已提出，等待你确认');
+  await expect(home(page).locator(toolRowSelector(toolCallId)).locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 已提出，等待你确认$/);
   expect(await trace.evaluate((node, other) => Boolean(node.compareDocumentPosition(other!) & Node.DOCUMENT_POSITION_FOLLOWING),
     await pending.elementHandle())).toBe(true);
   await expect(home(page).locator('article.chat-row.assistant').last()).toContainText('等待用户在对话中的确认卡上确认');

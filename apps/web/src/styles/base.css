@@ -71,6 +71,7 @@
   /* 比 --muted 更弱一档，用于时间、计数等附属信息；落在更深的底色（选中行、--surface-strong）上时改用 --muted。 */
   --faint: var(--n-550);
   --line: var(--n-200);
+  --line-subtle: var(--n-100);
   --line-strong: var(--n-300);
   --accent: var(--a-500);
   --accent-hover: var(--a-600);
@@ -108,6 +109,8 @@
   /* ⌘K 面板与确认卡这类居中浮层：更深的遮罩（配合轻微模糊）与更长的投影 */
   --scrim-overlay: #141a1e38;
   --shadow-overlay: 0 28px 70px #1b20233d;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
   font-synthesis: none;
@@ -1504,7 +1507,8 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   margin-top: 0;
 }
 
-.chat-row.continued .avatar {
+.chat-row.continued .avatar,
+.chat-row.after-trace > .avatar {
   visibility: hidden;
 }
 
@@ -1656,34 +1660,46 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   vertical-align: middle;
 }
 
-/* 安全运行 Trace：贴近下方助手正文左对齐，去掉全宽分割线，仅以轻量行内触发器展示阶段与用时。 */
+/* 安全运行 Trace：轻量行内触发器 + 极淡 1px 叙事纵线串联思考、过程说明与工具步骤条。 */
 .run-trace {
+  position: relative;
   max-width: calc(100% - 48px);
-  margin: -6px 0 6px 40px;
+  margin: 0 0 8px 41px;
+}
+
+.run-trace-avatar {
+  position: absolute;
+  left: -41px;
+  top: -1.5px;
+  pointer-events: none;
 }
 
 .run-trace > summary {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
-  gap: 5px;
+  min-height: 26px;
+  gap: 6px;
   margin-left: -6px;
-  padding: 2px 8px 2px 6px;
-  border-radius: var(--r-sm);
+  padding: 0 8px 0 6px;
+  border-radius: var(--r-md);
   color: var(--faint);
   cursor: pointer;
   list-style: none;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background 140ms var(--ease-out), color 140ms var(--ease-out);
 }
 
 .run-trace > summary::-webkit-details-marker { display: none; }
 .run-trace > summary:hover { background: var(--surface-subtle); color: var(--ink); }
+.run-trace > summary:focus-visible { outline: 0; box-shadow: var(--focus-halo); }
 .run-trace > summary > span { font-size: var(--t-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
+.run-trace-summary-icon { width: 13px; height: 13px; flex: none; }
 
 .run-trace > summary > .disclosure-chevron {
   width: 12px;
   height: 12px;
-  transition: transform 150ms ease;
+  flex: none;
+  color: var(--faint);
+  transition: transform 200ms var(--ease-out);
 }
 .run-trace[open] > summary > .disclosure-chevron { transform: rotate(90deg); }
 .run-trace.empty { margin-bottom: 4px; }
@@ -1696,72 +1712,301 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .run-trace-command > summary { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; color: var(--faint); font-size: var(--t-xs); list-style: none; cursor: pointer; }
 .run-trace-command > summary::-webkit-details-marker { display: none; }
 .run-trace-command > summary:hover { color: var(--muted); }
-.run-trace-command > summary > .disclosure-chevron { width: 12px; height: 12px; transition: transform 120ms ease; }
+.run-trace-command > summary > .disclosure-chevron { width: 12px; height: 12px; transition: transform 150ms var(--ease-out); }
 .run-trace-command[open] > summary > .disclosure-chevron { transform: rotate(90deg); }
 .run-trace-command > .run-trace-thought { margin: 4px 0 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-subtle); font-size: var(--t-xs); }
 
+/* 展开内容：左侧 1px 纵线串联思考、过程说明与工具步骤，让多步过程清晰可扫视。 */
 .run-trace-content {
-  display: grid;
-  gap: 10px;
-  padding: 8px 0 6px;
-  animation: message-rise 160ms ease-out;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 4px 0 4px 5px;
+  padding: 4px 0 4px 16px;
+  border-left: 1px solid var(--line);
+  animation: message-rise 180ms var(--ease-out);
 }
 
 /* 旧图片定位在展开时测量坐标，图片容器不能同时位移。 */
 .run-trace-content:has(.message-images) { animation: none; }
+.run-trace-content > * { min-width: 0; }
 
+/* 纵线节点圆点：思考为空心轻点，工具按执行状态区分为实心、强调、虚线待授权与失败红点。 */
+.run-trace-content > :is(.run-trace-thought, .run-trace-thought-inline, .run-trace-tool, .run-trace-search, .run-trace-command, .run-failure-reason) {
+  position: relative;
+}
+.run-trace-content > :is(.run-trace-thought, .run-trace-thought-inline, .run-trace-tool, .run-trace-search, .run-trace-command, .run-failure-reason)::before {
+  content: "";
+  box-sizing: border-box;
+  position: absolute;
+  left: -20px;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1.5px solid var(--line-strong);
+}
+.run-trace-content > .run-trace-note::before { border-color: var(--n-400); }
+.run-trace-content > .run-trace-command::before { top: 7px; }
+.run-trace-content > .run-trace-tool::before { left: -21px; top: 11.5px; }
+.run-trace-content > .run-trace-search::before { top: 12.5px; }
+.run-trace-content > :is(.run-trace-tool, .run-trace-search).succeeded::before {
+  border-color: var(--line-strong);
+  background: var(--line-strong);
+}
+.run-trace-content > :is(.run-trace-tool, .run-trace-search).running::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.run-trace-content > :is(.run-trace-tool, .run-trace-search).awaiting-authorization::before {
+  border-color: var(--warn-bright);
+  background: var(--surface);
+  border-style: dashed;
+}
+.run-trace-content > :is(.run-trace-tool, .run-trace-search):is(.failed, .not-authorized)::before {
+  border-color: var(--danger-bright);
+  background: var(--danger-bright);
+}
+.run-trace-content > .run-failure-reason {
+  padding: 8px 10px;
+  border: 1px solid var(--danger-line);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+}
+.run-trace-content > .run-failure-reason::before {
+  left: -21px;
+  top: 15.5px;
+  border-color: var(--danger-bright);
+  background: var(--danger-bright);
+}
+.run-trace-content > .run-failure-reason > .run-trace-thought { color: var(--danger); }
+
+/* 思考过程段落：保留 3 行清晰预览，末行右侧平滑羽化贴合三点微胶囊「···」（零额外行高、零文字干扰）。 */
 .run-trace-thought {
+  display: block;
   margin: 0;
   /* 过程说明中的长路径须能换行，避免撑宽同列的说明与工具行。 */
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: var(--t-sm);
-  line-height: 1.75;
+  line-height: 1.72;
   white-space: pre-wrap;
 }
 
-.run-trace-tool {
-  display: grid;
-  /* 状态与结果摘要在窄处（侧栏）可以截断，工具名至少保留几个字。 */
-  grid-template-columns: 18px minmax(6em, 1fr) minmax(0, max-content);
+/* 助手正文型的过程说明比内部思考略深一档，便于区分“内部推理”与“对外阶段说明”。 */
+.run-trace-thought.run-trace-note { color: var(--n-700); }
+
+.run-trace-thought-inline {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.run-trace-thought-3line {
+  max-height: calc(1.72em * 3);
+  overflow: hidden;
+  transition: color 140ms var(--ease-out);
+}
+.run-trace-thought-more {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
   align-items: center;
-  min-width: 0;
-  gap: 8px;
-  color: var(--faint);
+  height: 1.72em;
+  padding-left: 34px;
+  background: linear-gradient(to right, transparent 0%, var(--surface) 48%, var(--surface) 100%);
   font-size: var(--t-sm);
 }
+.run-trace-thought-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-strong);
+  color: var(--faint);
+  line-height: 0;
+  transition: background 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.run-trace-thought-pill.collapse-btn {
+  margin-left: 6px;
+  vertical-align: middle;
+  transform: translateY(-0.5px);
+  cursor: pointer;
+}
+.run-trace-thought-inline:hover .run-trace-thought-3line { color: var(--n-700); }
+.run-trace-thought-inline:hover .run-trace-thought-pill,
+.run-trace-thought-inline:focus-visible .run-trace-thought-pill,
+.run-trace-thought-pill.collapse-btn:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.run-trace-thought-inline:focus-visible,
+.run-trace-thought-pill.collapse-btn:focus-visible { outline: 0; box-shadow: var(--focus-halo); }
 
-.run-trace-tool > svg { width: 15px; height: 15px; }
+/* 轻薄工具步骤条：单行紧凑底框，突出动作与目标参数，右侧收拢状态、批准依据与结果摘要。 */
+.run-trace-tool {
+  display: grid;
+  /* 状态与结果摘要在窄处（侧栏）可以截断，工具展示名（如“加载 Skill”）保留足够宽度。 */
+  grid-template-columns: 15px minmax(8em, 1fr) minmax(0, max-content);
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+  column-gap: 8px;
+  row-gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out);
+}
+.run-trace-tool:hover {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.run-trace-tool > svg { width: 14px; height: 14px; flex: none; }
 .run-trace-tool.succeeded > svg { color: var(--success); }
-.run-trace-tool.running { color: var(--accent); }
-.run-trace-tool.failed > svg { color: var(--danger); }
+.run-trace-tool.running > svg { color: var(--accent); }
+.run-trace-tool.running:not(.linked) {
+  border-color: var(--accent-line);
+  background: var(--surface);
+  color: var(--accent);
+}
+.run-trace-tool.failed,
+.run-trace-tool.not-authorized {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.run-trace-tool.failed:hover,
+.run-trace-tool.not-authorized:hover {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+}
+.run-trace-tool.failed > svg,
+.run-trace-tool.not-authorized > svg { color: var(--danger); }
+.run-trace-tool.failed em,
+.run-trace-tool.not-authorized em { color: var(--danger); }
+
 .run-trace-tool > span {
   min-width: 0;
   overflow: hidden;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.run-trace-tool-action { font-weight: 540; color: inherit; }
+.run-trace-tool-target { color: var(--muted); font-size: var(--t-xs); font-weight: 400; }
+.run-trace-tool-target.mono { font-family: var(--font-mono); font-size: 12px; }
+
 .run-trace-tool em {
   min-width: 0;
   overflow: hidden;
-  color: var(--muted);
+  color: var(--faint);
   font-size: var(--t-xs);
   font-style: normal;
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .run-trace.cancelled .run-trace-content { opacity: 0.72; }
-/* 可打开的工具行：与普通工具行同排版，末尾多一个箭头。 */
-.run-trace-tool.linked { grid-template-columns: 18px minmax(6em, 1fr) minmax(0, max-content) 14px; width: 100%; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; font: inherit; text-align: left; cursor: pointer; }
-.run-trace-tool.linked:hover > span { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+/* 可打开的工具行（如子智能体委派）：整行点击跳转，沿用轻薄步骤条表面。 */
+.run-trace-tool.linked {
+  grid-template-columns: 15px minmax(5em, 1fr) minmax(0, auto);
+  width: 100%;
+  font: inherit;
+  font-size: var(--t-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.run-trace-tool.linked .run-trace-tool-action,
+.run-trace-tool.linked .run-trace-tool-actor { font-weight: 560; color: inherit; }
+.run-trace-link-label {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.run-trace-link-prefix {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: none;
+  min-width: 0;
+}
+.run-trace-tool-actor {
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-trace-link-label > .run-trace-tool-target {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-trace-link-sep { flex: none; color: var(--n-400); font-weight: 400; }
+.run-trace-tool.linked.failed .run-trace-link-sep { color: var(--danger); opacity: 0.6; }
+.run-trace-tool.linked:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+.run-trace-tool.linked.failed:hover {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+}
 .run-trace-tool.linked:focus-visible { outline: 0; box-shadow: var(--focus-halo); }
-.run-trace-link-chevron { width: 14px; height: 14px; color: var(--faint); }
-/* 等待授权：本轮暂停在用户决定上，用警告色而不是运行中的强调色。 */
+.run-trace-link-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.run-trace-link-primary {
+  min-width: 0;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-trace-link-meta {
+  flex: none;
+  font-size: inherit;
+  white-space: nowrap;
+}
+/* 等待授权：本轮暂停在用户决定上，用警告色柔和底框而不是运行中的强调色。 */
 .run-trace.awaiting-authorization > summary { color: var(--warn); }
-.run-trace-tool.awaiting-authorization { color: var(--warn); }
-.run-trace-tool.not-authorized > svg { color: var(--danger); }
+.run-trace-tool.awaiting-authorization {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.run-trace-tool.awaiting-authorization:hover {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+.run-trace-tool.awaiting-authorization em,
+.run-trace-tool.awaiting-authorization .run-trace-tool-target { color: var(--warn); }
+
 /* 批准依据（本会话内 / 本项目内 / 按已记住的授权放行）与内部工具的结果摘要跟在状态之后，与状态同一字号。 */
-.run-trace-tool .run-trace-approval,
+.run-trace-tool .run-trace-approval { font-size: inherit; color: var(--muted); }
 .run-trace-tool .run-trace-result { font-size: inherit; }
 
 /* 内部工具结果涉及的会话与项目：工具行第二行的一排标签，与工具名对齐。 */
@@ -1771,9 +2016,55 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   flex-wrap: wrap;
   align-items: center;
   min-width: 0;
-  gap: 4px;
+  gap: 5px;
 }
 .run-trace-refs small { color: var(--faint); font-size: var(--t-xs); }
+
+/* 模型原生联网搜索：步骤条下方附带查询条件与外部引用标签。 */
+.run-trace-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.run-trace-search-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run-trace-search-queries {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--faint);
+  font-size: var(--t-xs);
+}
+.run-trace-search-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.run-trace-search-citation {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--t-xs);
+  text-decoration: none;
+  transition: border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.run-trace-search-citation > svg { width: 11px; height: 11px; flex: none; color: var(--faint); }
+.run-trace-search-citation > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-trace-search-citation:hover { border-color: var(--line-strong); color: var(--ink); }
+.run-trace-search-citation:focus-visible { outline: 0; box-shadow: var(--focus-halo); }
+.run-trace-search-truncated { color: var(--faint); font-size: var(--t-xs); }
 
 /*
  * 对象链接（会话、项目）：点开在工作区打开会话或打开设置 · 项目。回复正文中与普通链接同一写法；
@@ -1797,9 +2088,9 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  min-height: 20px;
+  min-height: 22px;
   gap: 4px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--surface);
@@ -1809,6 +2100,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: border-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }
 .object-link.chip:hover { border-color: var(--line-strong); color: var(--ink); }
 .object-link.chip.unavailable { color: var(--faint); }
@@ -1824,6 +2116,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   border-radius: var(--r-md);
   background: var(--surface);
 }
+.run-trace + .authorization-card { margin-top: 8px; }
 
 .authorization-card.pending {
   border-color: var(--warn-line);
@@ -3254,6 +3547,16 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .multivac-panel .assistant-composer textarea {
   min-height: 56px;
   font-size: var(--t-sm);
+}
+
+.multivac-panel .run-trace {
+  max-width: calc(100% - 32px);
+  margin-left: 32px;
+}
+
+.multivac-panel .run-trace-avatar {
+  left: -32px;
+  top: 1px;
 }
 
 .multivac-panel .authorization-card,

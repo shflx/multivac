@@ -62,7 +62,7 @@ test('“有哪些项目”：回答来自真实项目，工具行与回复中�
   await expect(reply).toContainText('默认约束：只改文档。');
   const row = await toolRow(home(page), toolCallId);
   await expect(row.locator('span').first()).toHaveText('列出项目');
-  await expect(row.locator('em')).toHaveText('已完成 · 共 1 个项目');
+  await expect(row.locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 共 1 个项目$/);
 
   // 工具行上的项目标签：打开设置 · 项目并选中它。
   await row.locator('.run-trace-refs').getByRole('button', { name: '查询项目' }).click();
@@ -94,7 +94,7 @@ test('“X 进展如何”：读取会话最近的正文（不含思考），工
 
   const row = await toolRow(home(page), toolCallId);
   await expect(row.locator('span').first()).toHaveText('读取会话 progress-a');
-  await expect(row.locator('em')).toHaveText('已完成 · 读取「接口调研」最近消息预览');
+  await expect(row.locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 读取「接口调研」最近消息预览$/);
   await expect(row.locator('.run-trace-refs').getByRole('button', { name: '接口调研' })).toBeVisible();
 
   // 回复中的会话链接：切到工作区并聚焦这个会话。
@@ -107,7 +107,7 @@ test('“X 进展如何”：读取会话最近的正文（不含思考），工
   await page.reload();
   await openPanel(page, 'home');
   const restored = await toolRow(home(page), toolCallId);
-  await expect(restored.locator('em')).toHaveText('已完成 · 读取「接口调研」最近消息预览');
+  await expect(restored.locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 读取「接口调研」最近消息预览$/);
   await expect(restored.locator('.run-trace-refs').getByRole('button', { name: '接口调研' })).toBeVisible();
 });
 
@@ -128,7 +128,7 @@ test('“第二栏是什么”：侧栏发送时带上当前视图，回答写�
   await expect(reply).toContainText('第 1 栏：乙方案');
   await expect(reply).toContainText('第 2 栏：甲方案');
   const row = await toolRow(sidebar(page), toolCallId);
-  await expect(row.locator('em')).toHaveText('已完成 · 工作区「默认工作区」· 并排 2 栏');
+  await expect(row.locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 工作区「默认工作区」· 并排 2 栏$/);
 
   // 回复中的“第 2 栏”会话链接：聚焦它（已在工作区中）。
   await reply.getByRole('button', { name: '甲方案' }).first().click();
@@ -155,7 +155,7 @@ test('已归档的会话：链接先说明需要恢复，取消不恢复；确�
   await expect(reply).toContainText('已归档（归档于');
   const row = await toolRow(home(page), toolCallId);
   await expect(row.locator('span').first()).toHaveText('列出会话');
-  await expect(row.locator('em')).toHaveText('已完成 · 找到 1 个会话');
+  await expect(row.locator('em')).toHaveText(/^(?:<1s|\d+:\d{2}) · 找到 1 个会话$/);
 
   const chip = row.locator('.run-trace-refs').getByRole('button', { name: /旧的方案/ });
   await expect(chip).toContainText('已归档');

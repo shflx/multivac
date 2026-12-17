@@ -1,9 +1,8 @@
 import { SpeechInputButton } from '../speech/speech-input-button.js';
-import { collaboration, roundKey, selectRound, selectTaskRound } from '../subagents/collaboration.js';
-import { CollaborationBar, DelegationCards } from '../subagents/collaboration-view.js';
+import { collaboration, roundKey, selectRound, selectTaskRound, subagentToolLink } from '../subagents/collaboration.js';
+import { CollaborationBar } from '../subagents/collaboration-view.js';
 import { useSubagents, useTaskRunDetail } from '../subagents/subagent-activity.js';
 import { SubagentSessionView } from '../subagents/subagent-session-view.js';
-import { SUBAGENT_STATES, formatElapsed } from '../subagents/subagent-labels.js';
 import { FileDraftPreview, MessageFiles } from './file-input.js';
 import { CompactFeedback } from './context-panel.js';
 import { MessageActions } from './message-copy.js';
@@ -332,17 +331,22 @@ function AssistantSessionView({
       : selectRound(subagentItems, session.activeCommandId, session.runTraces);
   }, [collaborative, subagentItems, taskId, session.sessionId, taskDetail, session.activeCommandId, session.runTraces]);
   const [openedSubagent, setOpenedSubagent] = useState<string | null>(null);
+  const hasRunningSubagent = children.some(child => child.status === 'running' && !child.stopConfirmed);
+  const [subagentNow, setSubagentNow] = useState(Date.now);
+  useEffect(() => {
+    if (!hasRunningSubagent) return;
+    setSubagentNow(Date.now());
+    const timer = window.setInterval(() => setSubagentNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [hasRunningSubagent]);
   const mainStatus = cancelling ? '停止中' : runFeedback.phase === 'authorization' ? '等待授权'
     : runFeedback.phase === 'retry' ? '重试中' : runFeedback.phase === 'compaction' ? '压缩中'
     : runFeedback.phase === 'unknown' ? '待核对' : '执行中';
-  const linkedChildren = collaborative && !taskId ? [] : children.filter(child => !delegation?.calls.has(child.parentToolCallId));
-  const subagentLinks = new Map<string, ToolLink>(linkedChildren.map(child => [child.parentToolCallId, {
-    label: `查看子智能体过程：${child.goal}`,
-    text: `委派子智能体（${child.agent.name}）`,
-    state: !child.stopConfirmed ? 'running' : child.status === 'succeeded' ? 'succeeded' : 'failed',
-    status: child.stopConfirmed ? SUBAGENT_STATES[child.status] : `${formatElapsed(child.elapsedMs)} · ${child.toolCalls} 次工具`,
-    open: () => setOpenedSubagent(child.id),
-  }]));
+  // 子智能体委派统一并入 RunTrace 纵线，点击打开对应只读子智能体会话。
+  const subagentLinks = new Map<string, ToolLink>(children.map(child => [
+    child.parentToolCallId,
+    subagentToolLink(child, subagentNow, () => setOpenedSubagent(child.id)),
+  ]));
   const openedSubagentItem = subagents.page?.items.find(child => child.id === openedSubagent);
   const proposalState = useProposals(isCoordinator);
   const proposals = isCoordinator ? proposalState.proposals ?? [] : [];
@@ -807,6 +811,36 @@ function AssistantSessionView({
     return executor;
   });
 
+  const traceShowsAvatar = timeline.map((item, index) => {
+    if (taskId || item.kind !== 'trace' || traceTitles[index]) return false;
+    // 取消且无可展开内容的轨迹不会渲染，不能提前把头像归属转给它。
+    const hasExtraLinks = Boolean(delegation?.after.get(index)?.length);
+    const hasEntries = item.tools.length > 0 || (item.notes?.length ?? 0) > 0 || (item.images?.length ?? 0) > 0
+      || hasExtraLinks || Boolean(item.trace?.entries.some(entry => entry.kind !== 'user'));
+    if (item.trace?.status === 'cancelled' && !hasEntries) return false;
+    // 如果紧邻在已有助手正文或轨迹之后（例如流式正文后的失败轨迹），不再重复头像。
+    for (let position = index - 1; position >= 0; position -= 1) {
+      const previous = timeline[position]!;
+      if (previous.kind === 'trace') return false;
+      if (isToolImageMessage(previous.message)) continue;
+      return previous.message.role !== 'assistant';
+    }
+    return true;
+  });
+
+  /** 本条助手回复紧接在已承载头像的轨迹之后时隐藏重复头像，保持同一轮整体视觉。 */
+  function followsTraceAvatar(index: number): boolean {
+    const current = timeline[index];
+    if (taskId || current?.kind !== 'message' || current.message.role !== 'assistant') return false;
+    for (let position = index - 1; position >= 0 && !taskReplies?.before.has(position + 1); position -= 1) {
+      const previous = timeline[position]!;
+      if (previous.kind === 'trace') return Boolean(traceShowsAvatar[position]);
+      if (isToolImageMessage(previous.message)) continue;
+      return false;
+    }
+    return false;
+  }
+
   /** 图集不参与发言人分组。只有身份匹配的轨迹才能替代正文的头像。 */
   function continuesSpeaker(index: number): boolean {
     const current = timeline[index];
@@ -1101,7 +1135,12 @@ function AssistantSessionView({
                       <ExecutorLabel executor={traceTitles[index] ?? null} />
                       <ToolExecutionGroup
                         records={item.tools}
-                        {...(delegation ? { separateCalls: delegation.calls } : {})}
+                        showAvatar={Boolean(traceShowsAvatar[index])}
+                        {...(delegation?.after.has(index) ? {
+                          extraToolLinks: delegation.after.get(index)!
+                            .map((child) => ({ toolCallId: child.parentToolCallId, link: subagentLinks.get(child.parentToolCallId)! }))
+                            .filter((entry) => Boolean(entry.link)),
+                        } : {})}
                         {...(item.images ? { images: toolImageSources(item.images) } : {})}
                         {...(item.unanchored ? { unanchored: true } : {})}
                         {...(item.notes ? { notes: item.notes } : {})}
@@ -1127,6 +1166,7 @@ function AssistantSessionView({
                         'chat-row',
                         item.message.role,
                         continuesSpeaker(index) && !taskReplies?.before.has(index) ? 'continued' : '',
+                        followsTraceAvatar(index) ? 'after-trace' : '',
                         item.message.id === echoId ? 'pending' : '',
                       ].filter(Boolean).join(' ')}
                       data-reading-anchor={index === questionIndex && processIndex < questionIndex ? 'question'
@@ -1190,7 +1230,7 @@ function AssistantSessionView({
                         {item.message.text && item.message.streamCursor === undefined && <MessageActions text={item.message.text} createdAt={item.message.createdAt} />}
                       </div>
                     </article>
-                  ), delegation?.after.has(index) && <DelegationCards key={`delegation:${item.key}`} items={delegation.after.get(index)!} open={setOpenedSubagent} />])}
+                  )])}
                   {quoteLocationError && <p role="alert">{quoteLocationError}</p>}
                   {openedSubagentItem && <SubagentSessionView item={openedSubagentItem} onClose={() => setOpenedSubagent(null)} />}
                   {taskReplies?.tail.map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} time={taskReplyTimes.get(request.requestId) ?? ''} />)}

@@ -10,5 +10,5 @@ export interface SkillSource {
   catalog(context: SkillContext): SkillAvailability[];
   resource(sessionId: string, ref: SkillRef, path: string, toolCallId: string): Buffer;
   load(sessionId: string, ref: SkillRef, toolCallId: string): string;
-  readonly repository: Pick<SkillRepository, 'beginEffect' | 'endEffect'>;
+  readonly repository: Pick<SkillRepository, 'beginEffect' | 'endEffect' | 'get'>;
 }

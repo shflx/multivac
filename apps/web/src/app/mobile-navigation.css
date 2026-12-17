@@ -143,7 +143,8 @@
   margin-bottom: 18px;
 }
 
-:is(.app-shell.narrow, .remote-entry.mobile-shell) .chat-row.assistant > .avatar {
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .chat-row.assistant > .avatar,
+:is(.app-shell.narrow, .remote-entry.mobile-shell) .run-trace-avatar {
   display: none;
 }
 
