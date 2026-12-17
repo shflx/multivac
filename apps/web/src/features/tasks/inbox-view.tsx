@@ -1,6 +1,7 @@
 import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../components/focus-return.js';
 import { useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
+import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Maximize2, X, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -79,7 +80,17 @@ const REMOTE_SOURCE: InboxSource = { name: item => ({ title: item.sourceLabel ??
 /** 抽屉与管理页共用请求事实与决定，只有证据正文滚动，操作栏保持可见。 */
 function InboxPanel({ active, compact = false, mobile = false, selected, onSelect, detailOpen, onDetail, scroll, choices, onClose, onExpand, source }: Omit<InboxViewProps, 'onSource'> & { source: InboxSource }) {
   const state = useTaskRequests();
-  const list = state.items.filter(item => item.status === 'pending').sort(compareInboxItems);
+  const allPending = state.items.filter(item => item.status === 'pending').sort(compareInboxItems);
+  const [filter, setFilter] = useState<'all' | 'blocking' | 'notification'>('all');
+  const blockingCount = allPending.filter(item => item.blocksWork).length;
+  const notificationCount = allPending.filter(item => item.kind === 'notification').length;
+  const showFilter = !mobile && blockingCount > 0 && blockingCount < allPending.length;
+  const activeFilter = showFilter ? filter : 'all';
+  const list = activeFilter === 'blocking'
+    ? allPending.filter(item => item.blocksWork)
+    : activeFilter === 'notification'
+      ? allPending.filter(item => item.kind === 'notification')
+      : allPending;
   const [receipt, setReceipt] = useState('');
   const detail = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -136,71 +147,139 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
     return () => window.clearTimeout(timer);
   }, [receipt]);
   const position = item ? list.findIndex(value => value.id === item.id) : -1;
+  const mergedCompactDetailHeader = compact && !mobile && detailOpen && Boolean(item);
+  const renderSourceNode = (current: InboxItem) => (
+    source.open && source.available(current)
+      ? (
+        <Tooltip content={`返回来源会话：${sourceText(source.name(current))}`}>
+          <button type="button" className="inbox-detail-source-link" aria-label="返回来源会话" onClick={() => source.open?.(current)}>
+            <SourceLabel className="inbox-detail-source" name={source.name(current)} />
+            <ArrowUpRight aria-hidden="true" />
+          </button>
+        </Tooltip>
+      )
+      : <SourceLabel className="inbox-detail-source" name={source.name(current)} />
+  );
+  const renderPager = () => (
+    position >= 0 && list.length > 1 ? (
+      <span className="inbox-detail-pager">
+        <Tooltip content="上一条">
+          <button type="button" className="icon-button" aria-label="上一条" disabled={position === 0} onClick={() => select(list[position - 1]!.id)}><ChevronLeft /></button>
+        </Tooltip>
+        <span aria-label={`第 ${position + 1} 条，共 ${list.length} 条`}>{position + 1} / {list.length}</span>
+        <Tooltip content="下一条">
+          <button type="button" className="icon-button" aria-label="下一条" disabled={position === list.length - 1} onClick={() => select(list[position + 1]!.id)}><ChevronRight /></button>
+        </Tooltip>
+      </span>
+    ) : null
+  );
+  const renderFilterBar = () => (
+    showFilter ? (
+      <div className="inbox-filter-bar" role="tablist" aria-label="筛选待处理事项">
+        <button type="button" role="tab" aria-selected={activeFilter === 'all'} onClick={() => setFilter('all')}>全部 <span>{allPending.length}</span></button>
+        <button type="button" role="tab" aria-selected={activeFilter === 'blocking'} onClick={() => setFilter('blocking')}>等待决定 <span>{blockingCount}</span></button>
+        {notificationCount > 0 && <button type="button" role="tab" aria-selected={activeFilter === 'notification'} onClick={() => setFilter('notification')}>通知 <span>{notificationCount}</span></button>}
+      </div>
+    ) : null
+  );
   return <div className={`inbox-view${compact ? ' compact' : ''}${mobile ? ' mobile' : ''}`}>
-    {compact && <header className={`inbox-header${mobile && !detailOpen ? ' mobile-list-header' : ''}`}>
-      {detailOpen && <button className="icon-button" aria-label="返回 Inbox 列表" onClick={returnToList}><ArrowLeft /></button>}
-      {mobile && !detailOpen ? <h1 className="inbox-mobile-heading">Inbox</h1> : <h2>Inbox</h2>}
-      <span className={mobile && !detailOpen ? 'inbox-mobile-badge' : undefined}>{state.pendingCount} 项待处理</span>
-      {onExpand && <button className="icon-button" aria-label="展开到管理" onClick={onExpand}><Maximize2 /></button>}
-      {!mobile && <button className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>}
-    </header>}
+    {compact && (
+      <header className={`inbox-header${mobile && !detailOpen ? ' mobile-list-header' : ''}${mergedCompactDetailHeader ? ' merged-detail' : ''}`}>
+        {detailOpen && (
+          <Tooltip content="返回列表">
+            <button type="button" className="icon-button" aria-label="返回 Inbox 列表" onClick={returnToList}><ArrowLeft /></button>
+          </Tooltip>
+        )}
+        {mergedCompactDetailHeader && item ? (
+          <div className="inbox-detail-context">
+            <span className={`inbox-type${item.blocksWork ? ' blocking' : ''}`}>{INBOX_LABELS[item.kind]}</span>
+            {renderSourceNode(item)}
+            {renderPager()}
+          </div>
+        ) : (
+          <>
+            {mobile && !detailOpen ? <h1 className="inbox-mobile-heading">Inbox</h1> : <h2>Inbox</h2>}
+            <span className={mobile && !detailOpen ? 'inbox-mobile-badge' : undefined}>{state.pendingCount} 项待处理</span>
+          </>
+        )}
+        {onExpand && (
+          <Tooltip content="展开到管理页">
+            <button type="button" className="icon-button" aria-label="展开到管理" onClick={onExpand}><Maximize2 /></button>
+          </Tooltip>
+        )}
+        {!mobile && (
+          <Tooltip content="关闭 Inbox">
+            <button type="button" className="icon-button" aria-label="关闭 Inbox" onClick={onClose}><X /></button>
+          </Tooltip>
+        )}
+      </header>
+    )}
     {state.inboxError && <div role="alert" className="inbox-error">{state.inboxError}<button className="inline-link" onClick={() => void state.store?.refreshInbox().catch(() => undefined)}>重新读取</button></div>}
     {!state.loaded && !state.inboxError && <p className="inbox-loading loading-reveal" role="status">正在读取 Inbox…</p>}
     {mobile && <div role="status" className={receipt ? 'mobile-inbox-receipt' : 'sr-only'}>{receipt}</div>}
     <div className="inbox-layout">
       <section className="inbox-list" aria-label="待处理事项" hidden={compact && detailOpen}>
-        <div ref={listRef} className="inbox-list-scroll" onScroll={event => { if (active && (!compact || !detailOpen)) scroll.current.list = event.currentTarget.scrollTop; }}>
-          {list.map(value => {
-            const uncertain = mobile && state.uncertainDecisions.has(value.id);
-            const impactText = uncertain ? '结果待核对' : value.blocksWork ? '等待决定' : '';
-            if (mobile) {
-              return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} aria-expanded={detailOpen && value.id === item?.id} onClick={() => { setReceipt(''); select(value.id); }}>
-                <span className="inbox-mobile-top">
-                  <span className={`inbox-mobile-kind${value.blocksWork ? ' blocking' : ''}`}>
-                    <span className="inbox-mobile-kind-dot" aria-hidden="true" />
-                    {INBOX_LABELS[value.kind]}
-                    {uncertain && <em className="inbox-mobile-uncertain"> · 结果待核对</em>}
+        {!compact && (
+          <header className="inbox-list-header">
+            <div className="inbox-list-heading">
+              <strong>待处理</strong>
+              <small>{state.pendingCount}</small>
+            </div>
+          </header>
+        )}
+        {renderFilterBar()}
+        <ScrollArea
+          className="inbox-list-scroll-wrap"
+          viewportRef={listRef}
+          fade
+          onScroll={event => { if (active && (!compact || !detailOpen)) scroll.current.list = event.currentTarget.scrollTop; }}
+        >
+          <div className="inbox-list-scroll">
+            {list.map(value => {
+              const uncertain = mobile && state.uncertainDecisions.has(value.id);
+              if (mobile) {
+                return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} aria-expanded={detailOpen && value.id === item?.id} onClick={() => { setReceipt(''); select(value.id); }}>
+                  <span className="inbox-mobile-top">
+                    <span className={`inbox-mobile-kind${value.blocksWork ? ' blocking' : ''}`}>
+                      <span className="inbox-mobile-kind-dot" aria-hidden="true" />
+                      {INBOX_LABELS[value.kind]}
+                      {uncertain && <em className="inbox-mobile-uncertain"> · 结果待核对</em>}
+                    </span>
+                    <time dateTime={value.createdAt} title={new Date(value.createdAt).toLocaleString()}>{age(value.createdAt)}</time>
                   </span>
+                  <span className="inbox-item-title"><strong>{formatInboxTitle(value)}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
+                  <span className="inbox-mobile-footer">
+                    <SourceLabel className="inbox-source" name={source.name(value)} />
+                    <ChevronRight className="inbox-mobile-chevron" aria-hidden="true" />
+                  </span>
+                </button>;
+              }
+              return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} onClick={() => select(value.id)}>
+                <span className="inbox-item-top">
+                  {!value.state.seen && <i className="inbox-unread-dot" aria-label="未查看" role="img" />}
+                  <strong>{formatInboxTitle(value)}</strong>
                   <time dateTime={value.createdAt} title={new Date(value.createdAt).toLocaleString()}>{age(value.createdAt)}</time>
                 </span>
-                <span className="inbox-item-title"><strong>{formatInboxTitle(value)}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
-                <span className="inbox-mobile-footer">
+                <span className="inbox-item-sub">
+                  <span className={`inbox-type${value.blocksWork ? ' blocking' : ''}`}>{INBOX_LABELS[value.kind]}</span>
                   <SourceLabel className="inbox-source" name={source.name(value)} />
-                  <ChevronRight className="inbox-mobile-chevron" aria-hidden="true" />
                 </span>
               </button>;
-            }
-            return <button key={value.id} className="inbox-item" aria-current={value.id === item?.id ? 'true' : undefined} onClick={() => select(value.id)}>
-              <span className="inbox-item-title"><strong>{formatInboxTitle(value)}</strong>{!value.state.seen && <i aria-label="未查看" role="img" />}</span>
-              <SourceLabel className="inbox-source" name={source.name(value)} />
-              <span className="inbox-meta">
-                <span className={`inbox-type${value.blocksWork ? ' blocking' : ''}`}>{INBOX_LABELS[value.kind]}</span>
-                {impactText && <span className={value.blocksWork ? 'inbox-impact blocking' : 'inbox-impact'}>{impactText}</span>}
-                <time dateTime={value.createdAt} title={new Date(value.createdAt).toLocaleString()}>{age(value.createdAt)}</time>
-              </span>
-            </button>;
-          })}
-          {state.loaded && !list.length && !state.inboxError && <Completion />}
-        </div>
-        {compact && !mobile && <footer className="inbox-list-footer"><span>{list.length ? '选择事项查看详情' : '没有待处理事项'}</span><button className="secondary-button" onClick={onClose}>关闭 Inbox</button></footer>}
+            })}
+            {state.loaded && !list.length && !state.inboxError && <Completion />}
+          </div>
+        </ScrollArea>
       </section>
       <section ref={detail} className="inbox-detail" aria-label="请求详情" tabIndex={-1} hidden={compact && !detailOpen}>
         {item ? <>
-          {/* 吸顶头保持轻薄：类型、来源与逐条翻页；请求原文放在下方滚动区，支持超长折叠。 */}
-          <header className="inbox-detail-header"><div className="inbox-detail-context">
-            <span className={`inbox-type${item.blocksWork ? ' blocking' : ''}`}>{INBOX_LABELS[item.kind]}</span>
-            {source.open && source.available(item)
-              ? <Tooltip content={`返回来源会话：${sourceText(source.name(item))}`}><button type="button" className="inbox-detail-source-link" aria-label="返回来源会话" onClick={() => source.open?.(item)}>
-                  <SourceLabel className="inbox-detail-source" name={source.name(item)} />
-                  <ArrowUpRight aria-hidden="true" />
-                </button></Tooltip>
-              : <SourceLabel className="inbox-detail-source" name={source.name(item)} />}
-            {position >= 0 && list.length > 1 && <span className="inbox-detail-pager">
-              <button type="button" className="icon-button" aria-label="上一条" disabled={position === 0} onClick={() => select(list[position - 1]!.id)}><ChevronLeft /></button>
-              <span aria-label={`第 ${position + 1} 条，共 ${list.length} 条`}>{position + 1} / {list.length}</span>
-              <button type="button" className="icon-button" aria-label="下一条" disabled={position === list.length - 1} onClick={() => select(list[position + 1]!.id)}><ChevronRight /></button>
-            </span>}
-          </div></header>
+          {/* 桌面端抽屉详情已合并至单层顶栏；管理页与移动端保留轻量详情头。 */}
+          {!mergedCompactDetailHeader && (
+            <header className="inbox-detail-header"><div className="inbox-detail-context">
+              <span className={`inbox-type${item.blocksWork ? ' blocking' : ''}`}>{INBOX_LABELS[item.kind]}</span>
+              {renderSourceNode(item)}
+              {renderPager()}
+            </div></header>
+          )}
           <InboxRequestDetail key={item.id} item={item} titleId={titleId} active={visible} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
         </> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
         {!mobile && <div role="status" className="sr-only">{receipt}</div>}

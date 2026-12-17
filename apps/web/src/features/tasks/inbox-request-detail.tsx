@@ -7,6 +7,7 @@ import { TaskReviewItems } from './task-review-items.js';
 import { ArtifactPreview } from './artifact-preview.js';
 import { McpRequestEvidence } from './mcp-request-evidence.js';
 import { ExpandableContent } from '../../components/expandable-content.js';
+import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { useTaskRequests } from './task-requests-provider.js';
@@ -31,9 +32,19 @@ function Facts({ entries }: { entries: [string, ReactNode][] }) {
 interface Choice { value: string; label: string; description: string; disabled?: boolean }
 function DecisionOptions({ legend, choices, value, onChange, disabled }: { legend: string; choices: Choice[]; value: string; onChange: (value: string) => void; disabled: boolean }) {
   const name = useId();
-  return <fieldset className="inbox-decision-options" disabled={disabled}><legend className="inbox-section-label">{legend}</legend>{choices.map(choice => <label key={choice.value} className={`inbox-decision-option${value === choice.value ? ' selected' : ''}${choice.disabled ? ' unavailable' : ''}`}>
-    <input type="radio" name={name} value={choice.value} checked={value === choice.value} disabled={choice.disabled} onChange={() => onChange(choice.value)} /><span><strong>{choice.label}</strong><small>{choice.description}</small></span>
-  </label>)}</fieldset>;
+  return (
+    <fieldset className="inbox-decision-options" disabled={disabled}>
+      <legend className="inbox-section-label">{legend}</legend>
+      <div className="inbox-decision-group">
+        {choices.map(choice => (
+          <label key={choice.value} className={`inbox-decision-option${value === choice.value ? ' selected' : ''}${choice.disabled ? ' unavailable' : ''}`}>
+            <input type="radio" name={name} value={choice.value} checked={value === choice.value} disabled={choice.disabled} onChange={() => onChange(choice.value)} />
+            <span><strong>{choice.label}</strong><small>{choice.description}</small></span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 function formatDelayedNote(localTime: string, createdAt: string) {
@@ -133,11 +144,17 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
   const notificationDelayed = notification ? Date.parse(notification.createdAt) - Date.parse(notification.scheduledAt) > 30_000 : false;
   const hasReviewContent = Boolean(item.artifactVersionId || human?.reviewItems?.length);
   return <>
-    <div className="inbox-detail-scroll" ref={body} onScroll={event => { if (active) scroll.current[item.id] = event.currentTarget.scrollTop; }}>
-      <div className="inbox-detail-inner">
+    <ScrollArea
+      className="inbox-detail-scroll-wrap"
+      viewportRef={body}
+      fade
+      onScroll={event => { if (active) scroll.current[item.id] = event.currentTarget.scrollTop; }}
+    >
+      <div className="inbox-detail-scroll">
+        <div className="inbox-detail-inner">
         {/* 仅当下方还有结构化证据/选项时折叠超长正文；纯阅读的澄清与通知直接完整铺开自然滚动。 */}
         <div id={titleId} className="inbox-request-title">
-          {hasEvidenceBelow ? <ExpandableContent maxHeight={180}>{titleBody}</ExpandableContent> : titleBody}
+          {hasEvidenceBelow ? <ExpandableContent maxHeight={108}>{titleBody}</ExpandableContent> : titleBody}
         </div>
         {notification && notificationDelayed && <div className="inbox-delayed-note" role="note">
           <Clock aria-hidden="true" />
@@ -154,6 +171,11 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
           {!next && <div className="inbox-completion inline"><h3>全部处理完毕</h3><p>新的决策请求会显示在这里。</p></div>}
         </div> : <>
           {item.scheduleInput ? null : notification ? null : mcp ? <><McpRequestEvidence request={mcp} /><DecisionOptions legend="调用决定" choices={mcpChoices} value={safeMcpChoice} onChange={choose} disabled={busy} /></> : authorization ? <section className="inbox-evidence">
+            {authorization.bash && <div className="inbox-block">
+              <div className="inbox-section-label">命令全文（不在沙箱中运行）</div>
+              <pre className="inbox-output-preview">{authorization.bash.command}</pre>
+            </div>}
+            <ReviewOpinion review={authorization.review} />
             <Facts entries={authorization.bash ? [
               ['操作', '执行命令'],
               ['启动目录', <code>{authorization.targetPath}</code>],
@@ -166,11 +188,6 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
               ['工作目录', <code>{authorization.workingDirectory.path}</code>],
               ['有效期', authorizationDeadline(authorization)],
             ]} />
-            <ReviewOpinion review={authorization.review} />
-            {authorization.bash && <div className="inbox-block">
-              <div className="inbox-section-label">命令全文（不在沙箱中运行）</div>
-              <pre className="inbox-output-preview">{authorization.bash.command}</pre>
-            </div>}
             <DecisionOptions legend="允许范围" value={safeChoice} onChange={choose} disabled={busy} choices={[
               { value: 'once', label: '仅这一次', description: authorization.bash ? '只放行这条命令的这次执行' : '再次执行相同操作时仍需确认' },
               ...(remember ? [{ value: 'session', label: '当前会话', description: `允许本会话中${AUTHORIZATION_TOOL_ACTIONS[authorization.toolName]}「${remember.directory}」及其子目录` }] : []),
@@ -202,8 +219,9 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
           </section> : null}
         </>}
         {(!mobile || !resolved) && (errors[item.id] || checkError) && <p className="inbox-error" role="alert">{[errors[item.id], checkError].filter(Boolean).join("。")}{!uncertain && errors[item.id] && draft && <button className="inline-link" onClick={() => void store?.retryDraft(item.id)}>保留本窗口草稿并重试保存</button>}</p>}
+        </div>
       </div>
-    </div>
+    </ScrollArea>
     <footer className={`inbox-action-bar${replyInput ? ' with-reply' : ''}`}>
       {replyInput && <textarea ref={answer} className="inbox-reply-input" aria-label={replyInput.label} maxLength={4000} rows={3} value={draft} placeholder={replyInput.placeholder} disabled={busy} onChange={event => store?.draft(item.id, event.target.value)} />}
       {replyInput ? <div className="inbox-action-buttons">{actions}</div> : actions}
