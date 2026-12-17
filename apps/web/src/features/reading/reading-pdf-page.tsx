@@ -9,6 +9,7 @@ import { getPdfPage } from '../../data/reading-api.js';
 import { mapPdfText, pdfTextPosition, pdfRawRanges, type PdfTextMap } from './reading-pdf-map.js';
 import { validBookReference, positionRank, type ReadingBook } from './reading-book.js';
 import { textEndpoint } from './reading-layout.js';
+import { Tooltip } from '../../components/tooltip.js';
 
 export interface PdfPageState {
   number: number; ready: boolean; painted: boolean; book: Book | null; reference: BookReference | null;
@@ -275,7 +276,7 @@ export function ReadingPdfPage({ book, number, zoom, active, records, notes, loc
       {slow && <button className="reading-command" onClick={() => setAttempt(n => n + 1)}>重试原页加载</button>}
     </div>}
     {warning && <div className="reading-pdf-info" onKeyDown={event => { if (event.key === 'Escape' && warningOpen) { event.stopPropagation(); setWarningOpen(false); } }}>
-      <button className="reading-icon" aria-label="本页文字说明" title="本页文字说明" aria-expanded={warningOpen} onClick={() => setWarningOpen(value => !value)}><Info size={16} /></button>
+      <Tooltip content="本页文字说明"><button className="reading-icon" aria-label="本页文字说明" aria-expanded={warningOpen} onClick={() => setWarningOpen(value => !value)}><Info size={16} /></button></Tooltip>
       {warningOpen && <div className="reading-pdf-warning" role="note">{warning}<button className="reading-icon" aria-label="关闭文字说明" onClick={() => setWarningOpen(false)}><X size={14} /></button></div>}
     </div>}
     <div ref={host} className={`reading-pdf-viewport${zoom > 1 ? ' is-zoomed' : ''}${dragging ? ' dragging' : ''}`} tabIndex={0} aria-label={`PDF 原始第 ${number} 页`} aria-busy={rendering}

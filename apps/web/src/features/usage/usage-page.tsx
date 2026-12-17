@@ -3,6 +3,7 @@ import { AlertCircle, LoaderCircle, RefreshCw } from 'lucide-react';
 import { DEFAULT_USAGE_DAYS, USAGE_DAYS, type UsageDaily, type UsageDays, type UsageTotals } from '@multivac/contracts';
 import { ManagementPageTitleExtra } from '../../app/management-layout.js';
 import { SettingsCard } from '../../components/settings-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useUsageStatistics } from './use-usage-statistics.js';
 import './usage.css';
 
@@ -44,19 +45,21 @@ function DailyChart({ daily }: { daily: UsageDaily[] }) {
       <div className="usage-chart-bars" role="group" aria-label="每日 token 用量">
         {daily.map((day, index) => {
           const title = `${day.date} · 已记录 ${value(day.total, day)} token\n${breakdown(day)} · ${day.requests} 次已观测请求${day.missingRequests ? ` · ${day.missingRequests} 次缺失用量` : ''}`;
-          return <button type="button" key={day.date} className="usage-bar" aria-label={title} aria-pressed={active.date === day.date}
-            title={title} aria-describedby={detailId} tabIndex={active.date === day.date ? 0 : -1}
-            onMouseEnter={() => setSelected(day.date)} onFocus={() => setSelected(day.date)} onClick={() => setSelected(day.date)}
-            onKeyDown={event => {
-              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              const next = event.key === 'Home' ? 0 : event.key === 'End' ? daily.length - 1 : Math.max(0, Math.min(daily.length - 1, index + (event.key === 'ArrowLeft' ? -1 : 1)));
-              (event.currentTarget.parentElement?.children.item(next) as HTMLButtonElement | null)?.focus();
-            }}>
-            {day.total > 0 && <span className="usage-bar-stack" style={{ height: `${day.total / peak * 100}%` }} aria-hidden="true">
-              <i className="input" style={{ flexGrow: day.input }} /><i className="cache" style={{ flexGrow: day.cacheRead }} /><i className="output" style={{ flexGrow: day.output }} />
-            </span>}
-          </button>;
+          return <Tooltip key={day.date} content={title}>
+            <button type="button" className="usage-bar" aria-label={title} aria-pressed={active.date === day.date}
+              aria-describedby={detailId} tabIndex={active.date === day.date ? 0 : -1}
+              onMouseEnter={() => setSelected(day.date)} onFocus={() => setSelected(day.date)} onClick={() => setSelected(day.date)}
+              onKeyDown={event => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? daily.length - 1 : Math.max(0, Math.min(daily.length - 1, index + (event.key === 'ArrowLeft' ? -1 : 1)));
+                (event.currentTarget.parentElement?.children.item(next) as HTMLButtonElement | null)?.focus();
+              }}>
+              {day.total > 0 && <span className="usage-bar-stack" style={{ height: `${day.total / peak * 100}%` }} aria-hidden="true">
+                <i className="input" style={{ flexGrow: day.input }} /><i className="cache" style={{ flexGrow: day.cacheRead }} /><i className="output" style={{ flexGrow: day.output }} />
+              </span>}
+            </button>
+          </Tooltip>;
         })}
       </div>
     </div>

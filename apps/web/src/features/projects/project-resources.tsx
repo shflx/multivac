@@ -25,6 +25,7 @@ import {
   type ProjectResourceListResponse,
 } from '@multivac/contracts';
 import { ConfirmCard, useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import {
   createProjectResource,
   fileToBase64,
@@ -299,19 +300,23 @@ function ResourceRow({ resource, onOpen, onReveal, onEdit, onTogglePinned, onRem
 
   return (
     <li className={missing ? 'resource-row missing' : 'resource-row'}>
-      <button type="button" className="resource-main" title={missing ? '文件不存在，可能已被移动或删除' : `用系统默认程序打开 ${resource.path}`} disabled={missing} onClick={onOpen}>
-        <ResourceIcon resource={resource} />
-        <span className="resource-copy">
-          <strong>{title}</strong>
-          <small>{source}{detail ? ` · ${detail}` : ''}</small>
-        </span>
-      </button>
+      <Tooltip content={missing ? '文件不存在，可能已被移动或删除' : `用系统默认程序打开 ${resource.path}`}>
+        <button type="button" className="resource-main" disabled={missing} onClick={onOpen}>
+          <ResourceIcon resource={resource} />
+          <span className="resource-copy">
+            <strong>{title}</strong>
+            <small>{source}{detail ? ` · ${detail}` : ''}</small>
+          </span>
+        </button>
+      </Tooltip>
       {resource.pinned && <span className="resource-tag pinned"><Pin aria-hidden="true" />常驻</span>}
       {missing && <span className="resource-tag missing">文件缺失</span>}
       <span className="resource-time">{formatModified(resource.file.modifiedAt)}</span>
-      <button ref={trigger} type="button" className="icon-button resource-more" aria-label={`「${title}」的操作`} title="资料操作" aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={openMenu}>
-        <MoreHorizontal aria-hidden="true" />
-      </button>
+      <Tooltip content="资料操作">
+        <button ref={trigger} type="button" className="icon-button resource-more" aria-label={`「${title}」的操作`} aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={openMenu}>
+          <MoreHorizontal aria-hidden="true" />
+        </button>
+      </Tooltip>
       {menu && createPortal(
         <div ref={menuRef} className="file-action-menu" role="menu" aria-label={`「${title}」的操作`} style={{ left: menu.left, top: menu.top }} onKeyDown={(event) => {
           event.stopPropagation();
@@ -327,9 +332,11 @@ function ResourceRow({ resource, onOpen, onReveal, onEdit, onTogglePinned, onRem
           <button type="button" role="menuitem" disabled={missing} onClick={run(onReveal)}><FolderOpen aria-hidden="true" />在文件管理器中显示</button>
           <div className="file-action-separator" role="separator" />
           <button type="button" role="menuitem" onClick={run(onEdit)}><Pencil aria-hidden="true" />编辑标题和简介</button>
-          <button type="button" role="menuitem" disabled={!resource.pinned && (!resource.text || missing)} title={!resource.text ? '只有文本类资料可以常驻' : undefined} onClick={run(onTogglePinned)}>
-            {resource.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}{resource.pinned ? '取消常驻' : '设为常驻'}
-          </button>
+          <Tooltip content={!resource.text ? '只有文本类资料可以常驻' : undefined}>
+            <button type="button" role="menuitem" disabled={!resource.pinned && (!resource.text || missing)} onClick={run(onTogglePinned)}>
+              {resource.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}{resource.pinned ? '取消常驻' : '设为常驻'}
+            </button>
+          </Tooltip>
           <div className="file-action-separator" role="separator" />
           <button type="button" role="menuitem" className="danger" onClick={run(onRemove)}><Trash2 aria-hidden="true" />移除</button>
         </div>,

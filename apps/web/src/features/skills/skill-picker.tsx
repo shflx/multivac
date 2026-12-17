@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { CircleAlert, Layers, Search, SearchX, SlidersHorizontal, SquareSlash, X } from 'lucide-react';
 import { parseSkillInvocation, skillInvocation, type SkillAvailability } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { skillApi } from './skills-store.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import './skill-picker.css';
@@ -45,26 +46,26 @@ function EmbeddedSkillList({
     ) : (
       <div role="listbox" aria-label="选择 Skill" className="cap-list">
         {visible.map((item) => (
-          <button
-            key={item.record.skillId}
-            type="button"
-            role="option"
-            className="cap-row"
-            aria-selected={selectedSkillId === item.record.skillId}
-            aria-disabled={!item.available}
-            title={item.available ? item.record.description : item.reasons.join('；')}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              if (!item.available) return;
-              onSelect(item);
-            }}
-          >
-            <Layers className="cap-icon" aria-hidden="true" />
-            <span className="cap-title">{item.record.displayName}</span>
-            {!item.available
-              ? <CircleAlert className="cap-warn" aria-label="不可用" />
-              : item.record.projectId ? <span className="cap-meta">项目</span> : null}
-          </button>
+          <Tooltip key={item.record.skillId} content={item.available ? item.record.description : item.reasons.join('；')}>
+            <button
+              type="button"
+              role="option"
+              className="cap-row"
+              aria-selected={selectedSkillId === item.record.skillId}
+              aria-disabled={!item.available}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (!item.available) return;
+                onSelect(item);
+              }}
+            >
+              <Layers className="cap-icon" aria-hidden="true" />
+              <span className="cap-title">{item.record.displayName}</span>
+              {!item.available
+                ? <CircleAlert className="cap-warn" aria-label="不可用" />
+                : item.record.projectId ? <span className="cap-meta">项目</span> : null}
+            </button>
+          </Tooltip>
         ))}
       </div>
     )}
@@ -210,24 +211,25 @@ export function useSkillPicker(
   };
 
   const trigger = enabled ? (
-    <button
-      type="button"
-      className="skill-invoke-button"
-      aria-label="选择 Skill"
-      aria-expanded={open}
-      aria-controls={menuId}
-      title="选择 Skill，也可以在输入框开头输入 /"
-      onMouseDown={(e) => {
-        if (open) e.preventDefault();
-      }}
-      onClick={() => {
-        if (open) close();
-        else openMenu();
-      }}
-    >
-      <Layers aria-hidden="true" />
-      <span>Skill</span>
-    </button>
+    <Tooltip content="选择 Skill，也可以在输入框开头输入 /" side="top">
+      <button
+        type="button"
+        className="skill-invoke-button"
+        aria-label="选择 Skill"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onMouseDown={(e) => {
+          if (open) e.preventDefault();
+        }}
+        onClick={() => {
+          if (open) close();
+          else openMenu();
+        }}
+      >
+        <Layers aria-hidden="true" />
+        <span>Skill</span>
+      </button>
+    </Tooltip>
   ) : null;
 
   const renderEmbedded = (onDismiss: () => void, embeddedFilter = '') => (
@@ -386,9 +388,11 @@ export function useSkillPicker(
           <div className="composer-skill">
             <Layers aria-hidden="true" />
             <span title={selected.label}>Skill · {selected.label}</span>
-            <button type="button" aria-label="移除 Skill" title="移除 Skill" onClick={() => update(selected.text)}>
-              <X aria-hidden="true" />
-            </button>
+            <Tooltip content="移除 Skill" side="top">
+              <button type="button" aria-label="移除 Skill" onClick={() => update(selected.text)}>
+                <X aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
         )}
         {open && (

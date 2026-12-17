@@ -10,6 +10,7 @@ import {
 } from '@multivac/contracts';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { ScrollArea } from '../../components/scroll-area.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { MessageActions } from '../assistant/message-copy.js';
 import { ToolExecutionGroup } from '../assistant/tool-execution.js';
@@ -396,9 +397,11 @@ export function AnalysisAssistant({ book, active, selected, bridge, draft, setDr
                 <p>{draft.quote.text.slice(0, 160)}</p>
               </div>
               <div className="composer-quote-actions">
-                <button type="button" className="composer-quote-remove" aria-label="移除引用" title="移除引用" onClick={() => setDraft({ question: draft.question })}>
-                  <X aria-hidden="true" />
-                </button>
+                <Tooltip content="移除引用" side="top">
+                  <button type="button" className="composer-quote-remove" aria-label="移除引用" onClick={() => setDraft({ question: draft.question })}>
+                    <X aria-hidden="true" />
+                  </button>
+                </Tooltip>
               </div>
             </div>
           )}
@@ -441,25 +444,27 @@ export function AnalysisAssistant({ book, active, selected, bridge, draft, setDr
             </div>
             <div className="composer-submit-actions">
               {running ? (
-                <button
-                  type="button"
-                  className="composer-send-button stop"
-                  aria-label="停止分析回答"
-                  title="停止当前回答（Esc）"
-                  onClick={() => void cancelCurrent()}
-                >
-                  <Square aria-hidden="true" />
-                </button>
+                <Tooltip content="停止当前回答（Esc）" side="top">
+                  <button
+                    type="button"
+                    className="composer-send-button stop"
+                    aria-label="停止分析回答"
+                    onClick={() => void cancelCurrent()}
+                  >
+                    <Square aria-hidden="true" />
+                  </button>
+                </Tooltip>
               ) : (
-                <button
-                  type="submit"
-                  className="composer-send-button"
-                  disabled={sending || !conversation || !draft.question.trim()}
-                  aria-label="发送问题"
-                  title="发送问题（Enter）"
-                >
-                  <ArrowRight aria-hidden="true" />
-                </button>
+                <Tooltip content="发送问题（Enter）" side="top">
+                  <button
+                    type="submit"
+                    className="composer-send-button"
+                    disabled={sending || !conversation || !draft.question.trim()}
+                    aria-label="发送问题"
+                  >
+                    <ArrowRight aria-hidden="true" />
+                  </button>
+                </Tooltip>
               )}
             </div>
           </div>

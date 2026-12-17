@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, ChevronUp, Columns2, LayoutDashboard, MoreHo
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MultivacIcon } from '../components/multivac-icon.js';
 import { captureFocusReturn, restoreFocusReturn } from '../components/focus-return.js';
+import { Tooltip } from '../components/tooltip.js';
 import { CommandPalette, PaletteFooter } from './command-palette.js';
 import { searchJumpItems } from './jump-search.js';
 import {
@@ -498,19 +499,20 @@ export function PanelSwitcher({ current, currentPage, onPick, onPickPage, onClos
                   </button>
                 );
               })}
-              <button
-                type="button"
-                id={`${listId}-toggle:all`}
-                role="option"
-                aria-selected={activeId === 'toggle:all'}
-                aria-expanded={allOpen}
-                aria-label={allOpen ? '收起全部页面' : '展开全部页面'}
-                title={allOpen ? '收起全部页面' : '展开全部页面'}
-                className={`panel-switcher-all-trigger${activeId === 'toggle:all' ? ' selected' : ''}`}
-                onClick={() => activateById('toggle:all')}
-              >
-                {allOpen ? <ChevronUp aria-hidden="true" /> : <MoreHorizontal aria-hidden="true" />}
-              </button>
+              <Tooltip content={allOpen ? '收起全部页面' : '展开全部页面'}>
+                <button
+                  type="button"
+                  id={`${listId}-toggle:all`}
+                  role="option"
+                  aria-selected={activeId === 'toggle:all'}
+                  aria-expanded={allOpen}
+                  aria-label={allOpen ? '收起全部页面' : '展开全部页面'}
+                  className={`panel-switcher-all-trigger${activeId === 'toggle:all' ? ' selected' : ''}`}
+                  onClick={() => activateById('toggle:all')}
+                >
+                  {allOpen ? <ChevronUp aria-hidden="true" /> : <MoreHorizontal aria-hidden="true" />}
+                </button>
+              </Tooltip>
             </div>
 
             {allOpen && (

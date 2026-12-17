@@ -483,16 +483,17 @@ function ProjectDetail({ project, active, onDirtyChange }: { project: Project; a
                         设为主目录
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label={`卸载 ${directory.path}`}
-                      title={onlyOne ? '项目至少保留一个目录' : `卸载 ${directory.path}`}
-                      disabled={busy || onlyOne}
-                      onClick={() => void unmount(directory.path, primary)}
-                    >
-                      <X aria-hidden="true" />
-                    </button>
+                    <Tooltip content={onlyOne ? '项目至少保留一个目录' : `卸载 ${directory.path}`}>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`卸载 ${directory.path}`}
+                        disabled={busy || onlyOne}
+                        onClick={() => void unmount(directory.path, primary)}
+                      >
+                        <X aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </span>
                 </li>
               );

@@ -853,16 +853,17 @@ function ModelDetailHeading({
           <Pencil aria-hidden="true" />
           编辑
         </button>
-        {!isDefault && <button
-          type="button"
-          className="secondary-button"
-          onClick={onSetDefault}
-          disabled={locked || !view.available}
-          title={!view.available ? '只有可用的模型才能设为默认' : undefined}
-        >
-          {defaultBusy && <LoaderCircle className="spin" aria-hidden="true" />}
-          设为默认
-        </button>}
+        {!isDefault && <Tooltip content={!view.available ? '只有可用的模型才能设为默认' : undefined}>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={onSetDefault}
+            disabled={locked || !view.available}
+          >
+            {defaultBusy && <LoaderCircle className="spin" aria-hidden="true" />}
+            设为默认
+          </button>
+        </Tooltip>}
         <button
           type="button"
           className="secondary-button danger"

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { CircleAlert, LoaderCircle, ScanEye } from 'lucide-react';
 import type { WorkspaceSession } from '@multivac/contracts';
+import { Tooltip } from '../../components/tooltip.js';
 import { usePageOpener } from '../assistant/object-links.js';
 import { useWorkspaceSessions } from './workspace-sessions-provider.js';
 
@@ -27,15 +28,16 @@ export function ToolReviewStatus({ session, modelConfigured }: { session: Worksp
   if (missingModel) {
     const tip = '已开启工具自动审核，但尚未配置审核模型';
     return openPage ? (
-      <button
-        type="button"
-        className="tool-review-status attention"
-        title={`${tip}，点击前往偏好配置`}
-        aria-label={`${tip}，前往偏好配置`}
-        onClick={() => openPage('preferences')}
-      >
-        <CircleAlert aria-hidden="true" />
-      </button>
+      <Tooltip content={`${tip}，点击前往偏好配置`}>
+        <button
+          type="button"
+          className="tool-review-status attention"
+          aria-label={`${tip}，前往偏好配置`}
+          onClick={() => openPage('preferences')}
+        >
+          <CircleAlert aria-hidden="true" />
+        </button>
+      </Tooltip>
     ) : (
       <span className="tool-review-status attention" title={tip} aria-label={tip}>
         <CircleAlert aria-hidden="true" />

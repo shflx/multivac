@@ -827,13 +827,14 @@ export function App() {
                     </button>
                   </Tooltip>
                 </div>
-                <button
-                  type="button"
-                  className="management-sidebar-divider"
-                  aria-label="收起管理侧栏"
-                  title={`点击收起管理侧栏（${MOD_KEY}B）`}
-                  onClick={toggleManagementNav}
-                />
+                <Tooltip content="点击收起管理侧栏" shortcut={`${MOD_KEY}B`} side="right">
+                  <button
+                    type="button"
+                    className="management-sidebar-divider"
+                    aria-label="收起管理侧栏"
+                    onClick={toggleManagementNav}
+                  />
+                </Tooltip>
               </div>
             )}
 
@@ -868,13 +869,14 @@ export function App() {
                           </button>
                         </Tooltip>
                       </div>
-                      <button
-                        type="button"
-                        className="management-sidebar-divider"
-                        aria-label="固定管理侧栏"
-                        title={`点击固定管理侧栏（${MOD_KEY}B）`}
-                        onClick={toggleManagementNav}
-                      />
+                      <Tooltip content="点击固定管理侧栏" shortcut={`${MOD_KEY}B`} side="right">
+                        <button
+                          type="button"
+                          className="management-sidebar-divider"
+                          aria-label="固定管理侧栏"
+                          onClick={toggleManagementNav}
+                        />
+                      </Tooltip>
                     </div>
                   )}
                 </>

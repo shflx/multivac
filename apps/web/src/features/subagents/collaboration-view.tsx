@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleCheck, LoaderCircle, X } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import { clock, lowBudget, roundKey, summarizeRound, type Round } from './collaboration.js';
 import { RoundOverview, RoundTimeline, Slots } from './collaboration-timeline.js';
 import './collaboration.css';
@@ -113,7 +114,7 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
         </span>
         <span className="open">{expanded ? '收起' : '查看'}</span>
       </button>
-      {done && <button type="button" className="collaboration-dismiss" aria-label="关闭协作条" title="关闭协作条" onClick={dismiss}><X aria-hidden="true" /></button>}
+      {done && <Tooltip content="关闭协作条"><button type="button" className="collaboration-dismiss" aria-label="关闭协作条" onClick={dismiss}><X aria-hidden="true" /></button></Tooltip>}
     </div>
     {expanded && root.current && createPortal(
       <aside id={id} className="collaboration-panel" aria-label="协作现场"

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react';
 import { Folder, Search, TriangleAlert, X } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import type { CoordinatorProject } from './coordinator-project.js';
 import { advanceComposerHashTrigger, consumeComposerHashTrigger, hashTriggerAtSelection, type ComposerHashTrigger, type ComposerHashTriggerReplacement } from './composer-hash-trigger.js';
 import './daily-reference-picker.css';
@@ -134,15 +135,19 @@ export function useCoordinatorProjectPicker(
         ? `新任务默认归入「${current.name}」，点击切换项目` : '关联的项目已不可用，点击重新选择或解除关联';
       const menuOpen = open && picker?.kind === 'menu';
       return <div className={`composer-project-chip${available ? '' : ' unavailable'}`} role="group" aria-label="关联项目">
-        <button ref={chipToggle} type="button" className="composer-project-chip-main"
-          aria-label={available ? `关联项目：${current.name}` : '关联项目不可用'} aria-describedby={hintId} title={hint}
-          aria-expanded={menuOpen} aria-controls={menuOpen ? listId : undefined} disabled={!active || busy || project.pending}
-          onClick={event => { if (menuOpen) dismiss(); else openMenu(event.currentTarget); }}>
-          {available ? <Folder aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
-          <span className="composer-project-chip-name">{available ? current.name : '项目不可用'}</span>
-        </button>
-        <button type="button" className="composer-project-chip-remove" aria-label={available ? `解除关联项目：${current.name}` : '解除不可用的关联项目'}
-          title="解除项目关联" disabled={busy || chooseDisabled} onClick={unlink}><X aria-hidden="true" /></button>
+        <Tooltip content={hint} side="top">
+          <button ref={chipToggle} type="button" className="composer-project-chip-main"
+            aria-label={available ? `关联项目：${current.name}` : '关联项目不可用'} aria-describedby={hintId}
+            aria-expanded={menuOpen} aria-controls={menuOpen ? listId : undefined} disabled={!active || busy || project.pending}
+            onClick={event => { if (menuOpen) dismiss(); else openMenu(event.currentTarget); }}>
+            {available ? <Folder aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+            <span className="composer-project-chip-name">{available ? current.name : '项目不可用'}</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="解除项目关联" side="top">
+          <button type="button" className="composer-project-chip-remove" aria-label={available ? `解除关联项目：${current.name}` : '解除不可用的关联项目'}
+            disabled={busy || chooseDisabled} onClick={unlink}><X aria-hidden="true" /></button>
+        </Tooltip>
         <div id={hintId} hidden>{hint}</div>
       </div>;
     })(),

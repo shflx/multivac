@@ -9,6 +9,7 @@ import type {
   WorkspaceSession,
 } from '@multivac/contracts';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { restoreNoticeText } from '../workspace/temp-retention.js';
 import { useWorkspaceSessions, useWorkspaceStores, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { TASK_STATUS_LABELS } from '../tasks/task-event-presentation.js';
@@ -221,17 +222,18 @@ function LocalObjectLink({ target, children, variant = 'inline' }: {
       ? `切到工作区「${object.title}」`
       : object.archived ? `「${object.title}」已归档，恢复后才能在工作区打开` : `在工作区打开「${object.title}」`;
   return (
-    <button
-      type="button"
-      className={className}
-      data-object-kind={target.kind}
-      data-object-id={target.id}
-      title={title}
-      onClick={() => void context.open(target)}
-    >
-      {children}
-      {object.archived && <span className="object-link-mark">已归档</span>}
-    </button>
+    <Tooltip content={title}>
+      <button
+        type="button"
+        className={className}
+        data-object-kind={target.kind}
+        data-object-id={target.id}
+        onClick={() => void context.open(target)}
+      >
+        {children}
+        {object.archived && <span className="object-link-mark">已归档</span>}
+      </button>
+    </Tooltip>
   );
 }
 

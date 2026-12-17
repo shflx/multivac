@@ -1,6 +1,7 @@
 import { MainMenu } from '@excalidraw/excalidraw';
 import { Maximize, Search, SquareDashed } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from '../../components/tooltip.js';
 import { filterFrames, label, type Frame } from './frame-index.js';
 
 export function FrameMenu({ frames, current, go }: { frames: Frame[]; current: Frame | undefined; go: (id?: string) => void }) {
@@ -20,10 +21,10 @@ export function FrameMenu({ frames, current, go }: { frames: Frame[]; current: F
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); if (query) search(''); else close(); }
   }}>
-    <button ref={button} className="wb-toolbar-button" aria-expanded={open} aria-haspopup="dialog" title="画框导航"
+    <Tooltip content="画框导航"><button ref={button} className="wb-toolbar-button" aria-expanded={open} aria-haspopup="dialog"
       onClick={() => { search(''); setOpen(!open); }}><SquareDashed size={15}/>
       <span className="wb-float-label">{current ? label(current) : '画框'}</span><small>{frames.length}</small>
-    </button>
+    </button></Tooltip>
     {open && <div role="dialog" aria-label="画框导航" className="dropdown-menu wb-popover">
       <div className="Island dropdown-menu-container">
         <label className="wb-frames-search"><Search size={14}/><input autoFocus type="search" placeholder="搜索画框" aria-label="搜索画框名称"

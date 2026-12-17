@@ -263,9 +263,11 @@ export function ConversationPanel({
         <div className="conversation-file-notice" role="alert">
           <CircleAlert aria-hidden="true" />
           <span>{fileOpenError}</span>
-          <button type="button" className="icon-button" aria-label="关闭提示" title="关闭提示" onClick={() => setFileOpenError('')}>
-            <X aria-hidden="true" />
-          </button>
+          <Tooltip content="关闭提示">
+            <button type="button" className="icon-button" aria-label="关闭提示" onClick={() => setFileOpenError('')}>
+              <X aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
       <div className={`discussion-surface ${browserVisible && readingView !== 'discussion' && !discussionHidden ? 'has-reading' : ''}`}>
@@ -305,7 +307,7 @@ export function ConversationPanel({
         <button onClick={() => useFileSelection('quote')}><Quote />引用</button>
         {onDrillDown && <button onClick={() => useFileSelection('drill')}><Layers3 />深入一层</button>}
         {onHandToMultivac && <button onClick={() => useFileSelection('hand')}><MultivacIcon />交给 Multivac</button>}
-        <button title="关闭选中工具条" aria-label="关闭原文选中工具条" onClick={() => { fileSelection.clear(); setFileSelection(null); }}><X /></button>
+        <Tooltip content="关闭选中工具条"><button aria-label="关闭原文选中工具条" onClick={() => { fileSelection.clear(); setFileSelection(null); }}><X /></button></Tooltip>
       </div>, document.body)}
     </section>
   );
@@ -370,20 +372,21 @@ function StackOriginPopover({ originText, visible }: { originText: string; visib
         triggerRef.current?.focus();
       }}
     >
-      <button
-        type="button"
-        ref={triggerRef}
-        className="stack-source-trigger"
-        aria-expanded={open}
-        aria-controls={open ? detailId : undefined}
-        aria-label="来自父会话的选中内容"
-        title={open ? undefined : `来自父会话的选中内容：\n${originText}`}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Layers3 aria-hidden="true" />
-        <span>来源内容</span>
-        <ChevronDown aria-hidden="true" />
-      </button>
+      <Tooltip content={open ? undefined : `来自父会话的选中内容：\n${originText}`}>
+        <button
+          type="button"
+          ref={triggerRef}
+          className="stack-source-trigger"
+          aria-expanded={open}
+          aria-controls={open ? detailId : undefined}
+          aria-label="来自父会话的选中内容"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Layers3 aria-hidden="true" />
+          <span>来源内容</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      </Tooltip>
       {open && (
         <div
           id={detailId}

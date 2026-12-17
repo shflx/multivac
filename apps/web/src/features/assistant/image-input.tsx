@@ -26,9 +26,9 @@ export function ImageDraftPreview({ draft, sessionId }: { draft: ImageDraft; ses
       const src = item.preview ?? (item.image ? imageContentUrl(sessionId, item.image.id) : undefined);
       return <div className="image-draft-item" key={item.key}>
         {src && item.status !== 'error' ? <ImageGallery sources={[{ url: src, alt: item.name }]} /> : <span className="image-draft-preview" />}
-        <button type="button" className="image-remove" aria-label={`移除 ${item.name}`} title="移除图片" onClick={() => draft.remove(item.key)}><X size={14} /></button>
+        <Tooltip content="移除图片" side="top"><button type="button" className="image-remove" aria-label={`移除 ${item.name}`} onClick={() => draft.remove(item.key)}><X size={14} /></button></Tooltip>
         {item.status === 'uploading' && <span role="status"><LoaderCircle size={14} className="spin" />上传中</span>}
-        {item.status === 'error' && <span role="alert">{item.error}{item.file && <button type="button" title="重试上传" aria-label="重试上传" onClick={() => draft.retry(item.key)}><RefreshCw size={14} /></button>}</span>}
+        {item.status === 'error' && <span role="alert">{item.error}{item.file && <Tooltip content="重试上传" side="top"><button type="button" aria-label="重试上传" onClick={() => draft.retry(item.key)}><RefreshCw size={14} /></button></Tooltip>}</span>}
       </div>;
     })}</div>
     {draft.error && <p className="send-error" role="alert">{draft.error}</p>}

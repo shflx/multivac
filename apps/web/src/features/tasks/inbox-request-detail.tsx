@@ -7,6 +7,7 @@ import { TaskReviewItems } from './task-review-items.js';
 import { ArtifactPreview } from './artifact-preview.js';
 import { McpRequestEvidence } from './mcp-request-evidence.js';
 import { ExpandableContent } from '../../components/expandable-content.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { ReviewOpinion } from '../authorizations/review-opinion.js';
@@ -119,7 +120,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
     : !notification && !mcp && !authorization && item.kind !== 'recovery' && item.kind !== 'review' ? { label: '回应', placeholder: '输入你的决定或补充说明…' }
     : null;
   let actions: ReactNode;
-  if (resolved) actions = next ? <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button inbox-next" aria-label={`处理下一项：${next.title}`} title={`处理下一项：${formatInboxTitle(next)}`} onClick={() => onNext(next.id)}><span>处理下一项</span><ArrowRight aria-hidden="true" /></button></> : <button className="primary-button" onClick={onFinish}>{finishLabel}</button>;
+  if (resolved) actions = next ? <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<Tooltip content={`处理下一项：${formatInboxTitle(next)}`}><button className="primary-button inbox-next" aria-label={`处理下一项：${next.title}`} onClick={() => onNext(next.id)}><span>处理下一项</span><ArrowRight aria-hidden="true" /></button></Tooltip></> : <button className="primary-button" onClick={onFinish}>{finishLabel}</button>;
   else if (uncertain) actions = <button className="secondary-button" disabled={busy} onClick={() => void checkDecision()}>刷新核对结果</button>;
   else if (notification) actions = <>{compact && <button className="secondary-button" onClick={onReturn}>返回列表</button>}<button className="primary-button" disabled={busy} onClick={() => decide('acknowledge')}>知道了</button></>;
   else if (mcp) actions = <button className="primary-button" disabled={busy || !mcpChoices.some(option => option.value === safeMcpChoice)} onClick={() => decide(safeMcpChoice as InboxDecision['decision'])}>确认决定</button>;

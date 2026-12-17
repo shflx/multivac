@@ -4,6 +4,7 @@ import './session-agent.css';
 import { AtSign, Check, CircleAlert, LoaderCircle, RefreshCw, Search, SearchX, X } from 'lucide-react';
 import { useAgentList } from '../agents/use-agents.js';
 import { MultivacIcon } from '../../components/multivac-icon.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { THINKING_LEVEL_LABELS } from '../models/model-profile-view.js';
 import type { AssistantSession } from './assistant-session.js';
 
@@ -64,24 +65,27 @@ export function WorkSessionAgentPanel({ session, filter = '', onClose }: { sessi
           const detail = invocation?.executor
             ? `${invocation.executor.modelName} · 推理${THINKING_LEVEL_LABELS[invocation.executor.thinkingLevel]}`
             : invocation?.error ?? '模型无法核对';
-          return <button
+          return <Tooltip
             key={agent.agentId}
-            type="button"
-            role="option"
-            className="cap-row"
-            aria-selected={selected}
-            aria-disabled={!available}
-            title={locked ? `${agent.name}（运行中暂不可切换）` : `${agent.name} · ${detail}`}
-            onClick={() => choose(agent.agentId)}
+            content={locked ? `${agent.name}（运行中暂不可切换）` : `${agent.name} · ${detail}`}
           >
-            <MultivacIcon className="cap-icon" />
-            <span className="cap-title">{agent.name}</span>
-            {!invocation?.executor
-              ? <CircleAlert className="cap-warn" aria-label="模型待核对" />
-              : selected
-                ? <Check className="cap-check" aria-label="已选择" />
-                : <span className="cap-meta">{invocation.executor.modelName}</span>}
-          </button>;
+            <button
+              type="button"
+              role="option"
+              className="cap-row"
+              aria-selected={selected}
+              aria-disabled={!available}
+              onClick={() => choose(agent.agentId)}
+            >
+              <MultivacIcon className="cap-icon" />
+              <span className="cap-title">{agent.name}</span>
+              {!invocation?.executor
+                ? <CircleAlert className="cap-warn" aria-label="模型待核对" />
+                : selected
+                  ? <Check className="cap-check" aria-label="已选择" />
+                  : <span className="cap-meta">{invocation.executor.modelName}</span>}
+            </button>
+          </Tooltip>;
         })}
       </div>
     )}
@@ -182,15 +186,19 @@ export function WorkSessionAgentPicker({ session, request, openRequest = 0, hide
       <div className="composer-agent-mention" role="group" aria-label="本轮智能体" onKeyDown={event => {
         if ((event.key === 'Backspace' || event.key === 'Delete') && !event.nativeEvent.isComposing) { event.preventDefault(); remove(); }
       }}>
-        <button type="button" className="composer-agent-name" aria-label="更换本轮智能体" aria-describedby={`${menuId}-name`} aria-expanded={open} aria-controls={menuId} aria-keyshortcuts="Backspace Delete" title={`本轮智能体：${selectedName}，点击切换`} disabled={locked} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={toggle}>
-          <MultivacIcon /><span id={`${menuId}-name`}>{selectedName}</span>
-        </button>
-        <button type="button" className="composer-agent-remove" aria-label="移除本轮智能体" title="移除智能体" disabled={locked} onClick={remove}><X aria-hidden="true" /></button>
+        <Tooltip content={`本轮智能体：${selectedName}，点击切换`} side="top">
+          <button type="button" className="composer-agent-name" aria-label="更换本轮智能体" aria-describedby={`${menuId}-name`} aria-expanded={open} aria-controls={menuId} aria-keyshortcuts="Backspace Delete" disabled={locked} onMouseDown={event => { if (open) event.preventDefault(); }} onClick={toggle}>
+            <MultivacIcon /><span id={`${menuId}-name`}>{selectedName}</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="移除智能体" side="top">
+          <button type="button" className="composer-agent-remove" aria-label="移除本轮智能体" disabled={locked} onClick={remove}><X aria-hidden="true" /></button>
+        </Tooltip>
       </div>, mentionTarget,
     )}
     {(!hideTrigger || open) && <div className="work-session-agent-picker">
-    {!hideTrigger && <button type="button" className="agent-invoke-button" aria-label="选择本轮智能体" aria-expanded={open} aria-controls={menuId} title="选择本轮智能体" disabled={locked}
-      onMouseDown={event => { if (open) event.preventDefault(); }} onClick={toggle}><AtSign aria-hidden="true" /><span>智能体</span></button>}
+    {!hideTrigger && <Tooltip content="选择本轮智能体" side="top"><button type="button" className="agent-invoke-button" aria-label="选择本轮智能体" aria-expanded={open} aria-controls={menuId} disabled={locked}
+      onMouseDown={event => { if (open) event.preventDefault(); }} onClick={toggle}><AtSign aria-hidden="true" /><span>智能体</span></button></Tooltip>}
     {open && <div ref={menu} className="agent-invoke-menu" id={menuId} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
       <div className="agent-invoke-heading"><strong>选择智能体</strong><span>后续消息沿用</span></div>
       <div className="agent-invoke-search">

@@ -27,16 +27,16 @@ function DirectoryBranch({ sessionId, root, path, query, selected, onSelect, exp
     return () => { clearTimeout(timer); abort.abort(); };
   }, [sessionId, root, path, query, retry]);
   // 读取、空目录、失败与上限说明都以树内紧凑行呈现，与子项同一缩进。
-  if (error) return <div className="browser-tree-note error" role="alert"><span>{error}</span><button className="icon-button" aria-label="重试目录读取" title="重试" onClick={() => setRetry(retry + 1)}><RefreshCw /></button></div>;
+  if (error) return <div className="browser-tree-note error" role="alert"><span>{error}</span><Tooltip content="重试"><button className="icon-button" aria-label="重试目录读取" onClick={() => setRetry(retry + 1)}><RefreshCw /></button></Tooltip></div>;
   if (!listing) return <p className="browser-tree-note loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" />正在读取…</p>;
   return <><ul className="browser-tree">{listing.entries.map((entry) => <li key={entry.path}>
-    <FileActions sessionId={sessionId} root={root} path={entry.path} kind={entry.kind} onNotice={onNotice}><button type="button" title={`${root}/${entry.path}`} aria-current={selected === entry.path ? 'true' : undefined}
+    <FileActions sessionId={sessionId} root={root} path={entry.path} kind={entry.kind} onNotice={onNotice}><Tooltip content={`${root}/${entry.path}`}><button type="button" aria-current={selected === entry.path ? 'true' : undefined}
       {...(entry.kind === 'directory' ? { 'aria-expanded': expanded.includes(entry.path) } : {})}
       onClick={() => entry.kind === 'file' ? onSelect(entry) : onToggle(entry.path)}>
       {/* 文件用占位代替展开箭头，使同级文件与目录图标对齐。 */}
       {entry.kind === 'directory' ? <>{expanded.includes(entry.path) ? <ChevronDown /> : <ChevronRight />}<Folder /></> : <><span className="browser-tree-spacer" aria-hidden="true" /><FileText /></>}
       <span>{entry.name}{query && <small>{entry.path}</small>}</span>
-    </button></FileActions>
+    </button></Tooltip></FileActions>
     {entry.kind === 'directory' && expanded.includes(entry.path) && <DirectoryBranch sessionId={sessionId} root={root} path={entry.path} query="" selected={selected} onSelect={onSelect} expanded={expanded} onToggle={onToggle} onNotice={onNotice} />}
   </li>)}</ul>{!listing.entries.length && <p className="browser-tree-note">{query ? '没有匹配的文件' : '空目录'}</p>}{listing.limited && <p className="browser-tree-note">已达到浏览上限，请缩小搜索范围或展开子目录。</p>}</>;
 }
@@ -106,8 +106,8 @@ export function FileBrowser({ sessionId, root, reading, setReading, visible, exp
         <div className="browser-directory-scroll">{branch}</div>
       </aside>
       <div className="browser-reader">{reading.chooser || !selected ? <div className="browser-chooser">
-        <label className="browser-search"><Search /><input aria-label="搜索工作目录文件" placeholder="搜索文件名" value={query} onChange={(event) => setQuery(event.target.value)} />{selected && <button className="icon-button" aria-label="返回当前文件" title="返回当前文件" onClick={() => setReading((scene) => ({ ...scene, chooser: false }))}><X /></button>}</label>
-        {!query && reading.recent.length > 0 && <><h3>最近查看</h3><ul className="browser-tree">{reading.recent.map((path) => <li key={path}><FileActions sessionId={sessionId} root={root} path={path} kind="file" onNotice={onNotice}><button title={`${root}/${path}`} onClick={() => onSelect({ kind: 'file', path, name: path.split('/').at(-1)! })}><FileText /><span>{path}</span></button></FileActions></li>)}</ul></>}
+        <label className="browser-search"><Search /><input aria-label="搜索工作目录文件" placeholder="搜索文件名" value={query} onChange={(event) => setQuery(event.target.value)} />{selected && <Tooltip content="返回当前文件"><button className="icon-button" aria-label="返回当前文件" onClick={() => setReading((scene) => ({ ...scene, chooser: false }))}><X /></button></Tooltip>}</label>
+        {!query && reading.recent.length > 0 && <><h3>最近查看</h3><ul className="browser-tree">{reading.recent.map((path) => <li key={path}><FileActions sessionId={sessionId} root={root} path={path} kind="file" onNotice={onNotice}><Tooltip content={`${root}/${path}`}><button onClick={() => onSelect({ kind: 'file', path, name: path.split('/').at(-1)! })}><FileText /><span>{path}</span></button></Tooltip></FileActions></li>)}</ul></>}
         <h3>{query ? '搜索结果' : '工作目录文件'}</h3>{branch}
       </div> : <FileReader key={JSON.stringify([selected, navigation.current.id])} sessionId={sessionId} root={root} path={selected} position={reading.position} visible={visible}
         onSelection={onSelection} onReadingFocus={onReadingFocus} onNotice={onNotice}
@@ -115,7 +115,7 @@ export function FileBrowser({ sessionId, root, reading, setReading, visible, exp
     </div>
     {notice && <div key={notice.stamp} className="browser-toast" data-error={notice.error || undefined} role={notice.error ? 'alert' : 'status'}>
       <span>{notice.message}</span>
-      {notice.error && <button type="button" className="icon-button" aria-label="关闭提示" title="关闭提示" onClick={() => setNotice(null)}><X /></button>}
+      {notice.error && <Tooltip content="关闭提示"><button type="button" className="icon-button" aria-label="关闭提示" onClick={() => setNotice(null)}><X /></button></Tooltip>}
     </div>}
   </section></FileActionsActive.Provider></FileSourceQuote.Provider>;
 }

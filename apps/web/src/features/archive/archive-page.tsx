@@ -2,6 +2,7 @@ import { AlertCircle, Archive, Folder, FolderKanban, LoaderCircle, RefreshCw, Se
 import { TaskFilter } from '../tasks/task-filter.js';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkspaceSession } from '@multivac/contracts';
+import { Tooltip } from '../../components/tooltip.js';
 import { SessionAuthorizationsDialog } from '../authorizations/session-authorizations-dialog.js';
 import { recordTime } from '../authorizations/authorization-view.js';
 import { stackPath } from '../workspace/session-stack.js';
@@ -193,9 +194,11 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
                         <small>归档于 {recordTime(session.archivedAt!)}{parent && <> · 来自「{parent}」</>}</small>
                       </div>
                       <div className="archive-row-actions">
-                        <button type="button" className="icon-button" aria-label="授权" title="本会话的授权" disabled={busy} onClick={() => setAuthorization(session)}>
-                          <ShieldCheck aria-hidden="true" />
-                        </button>
+                        <Tooltip content="本会话的授权">
+                          <button type="button" className="icon-button" aria-label="授权" disabled={busy} onClick={() => setAuthorization(session)}>
+                            <ShieldCheck aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                         <button type="button" className="archive-restore" disabled={busy} onClick={() => void restoreSession(session, false)}>恢复</button>
                         <button type="button" disabled={busy} onClick={() => void restoreSession(session, true)}>恢复并打开</button>
                       </div>

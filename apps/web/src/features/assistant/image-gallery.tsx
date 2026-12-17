@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, LoaderCircle, Maximize, RefreshCw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
+import { Tooltip } from '../../components/tooltip.js';
 
 export interface ImageSource { url: string; alt: string; entryId?: string }
 
@@ -17,7 +18,7 @@ function ImageThumbnail({ source, open }: { source: ImageSource; open: () => voi
       <img key={attempt} src={content.url} alt={source.alt} loading="lazy" referrerPolicy="no-referrer" onLoad={() => setStatus('ready')} onError={() => setStatus('error')} />
       {status === 'loading' && <span role="status" className="loading-reveal"><LoaderCircle size={16} className="spin" />加载中</span>}
     </button>
-    {status === 'error' && <span className="image-load-error" role="alert">图片不可用<button type="button" title="重新加载图片" aria-label="重新加载图片" onClick={() => { setStatus('loading'); setAttempt(value => value + 1); }}><RefreshCw size={14} /></button></span>}
+    {status === 'error' && <span className="image-load-error" role="alert">图片不可用<Tooltip content="重新加载图片"><button type="button" aria-label="重新加载图片" onClick={() => { setStatus('loading'); setAttempt(value => value + 1); }}><RefreshCw size={14} /></button></Tooltip></span>}
   </span>;
 }
 
@@ -179,13 +180,13 @@ export function ImagePreview({ sources, start, close, portalRoot }: { sources: I
       </div>
       <div className="image-preview-actions">
         <div className="image-preview-zoom" role="group" aria-label="缩放">
-          <button type="button" aria-label="缩小图片" title="缩小（-）" disabled={failed || zoom <= MIN_ZOOM} onClick={zoomOut}><ZoomOut /></button>
+          <Tooltip content="缩小" shortcut="-"><button type="button" aria-label="缩小图片" disabled={failed || zoom <= MIN_ZOOM} onClick={zoomOut}><ZoomOut /></button></Tooltip>
           <span aria-live="polite">{Math.round(zoom * 100)}%</span>
-          <button type="button" aria-label="放大图片" title="放大（+）" disabled={failed || zoom >= MAX_ZOOM} onClick={zoomIn}><ZoomIn /></button>
-          <button type="button" aria-label="适应窗口" title="适应窗口（0）" disabled={zoom === MIN_ZOOM} onClick={() => changeZoom(MIN_ZOOM)}><Maximize /></button>
+          <Tooltip content="放大" shortcut="+"><button type="button" aria-label="放大图片" disabled={failed || zoom >= MAX_ZOOM} onClick={zoomIn}><ZoomIn /></button></Tooltip>
+          <Tooltip content="适应窗口" shortcut="0"><button type="button" aria-label="适应窗口" disabled={zoom === MIN_ZOOM} onClick={() => changeZoom(MIN_ZOOM)}><Maximize /></button></Tooltip>
         </div>
         <span className="image-preview-divider" aria-hidden="true" />
-        <button ref={closeButton} type="button" aria-label="关闭图片预览" title="关闭（Esc）" onClick={close}><X /></button>
+        <Tooltip content="关闭" shortcut="Esc"><button ref={closeButton} type="button" aria-label="关闭图片预览" onClick={close}><X /></button></Tooltip>
       </div>
     </header>
     <div className="image-preview-body">
@@ -223,7 +224,7 @@ export function ImagePreview({ sources, start, close, portalRoot }: { sources: I
         onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
         <div ref={canvas} className="image-preview-canvas">
           {failed
-            ? <p className="image-preview-failed" role="alert">图片不可用<button type="button" aria-label="重新加载图片" title="重新加载图片" onClick={retry}><RefreshCw /></button></p>
+            ? <p className="image-preview-failed" role="alert">图片不可用<Tooltip content="重新加载图片"><button type="button" aria-label="重新加载图片" onClick={retry}><RefreshCw /></button></Tooltip></p>
             : <img ref={image} key={`${source.url}:${attempt}`} src={content.url} alt={source.alt} referrerPolicy="no-referrer" draggable={false}
               title={pannable ? '拖动查看，双击还原' : '双击放大'}
               style={fitted ? { width: fitted.width * zoom, height: fitted.height * zoom } : { visibility: 'hidden' }}
@@ -232,8 +233,8 @@ export function ImagePreview({ sources, start, close, portalRoot }: { sources: I
         </div>
       </div>
       {sources.length > 1 && <>
-        <button type="button" className="image-preview-nav previous" aria-label="上一张图片" title="上一张（←）" onClick={() => move(-1)}><ChevronLeft /></button>
-        <button type="button" className="image-preview-nav next" aria-label="下一张图片" title="下一张（→）" onClick={() => move(1)}><ChevronRight /></button>
+        <Tooltip content="上一张" shortcut="←" side="right"><button type="button" className="image-preview-nav previous" aria-label="上一张图片" onClick={() => move(-1)}><ChevronLeft /></button></Tooltip>
+        <Tooltip content="下一张" shortcut="→" side="left"><button type="button" className="image-preview-nav next" aria-label="下一张图片" onClick={() => move(1)}><ChevronRight /></button></Tooltip>
       </>}
     </div>
   </div>, portalRoot ?? document.body);

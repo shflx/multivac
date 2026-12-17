@@ -1,5 +1,6 @@
 import { Layers, PanelRight, PanelRightClose } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
+import { Tooltip } from '../../components/tooltip.js';
 import type { AssistantQuote } from '@multivac/contracts';
 import { AssistantView } from './assistant-view.js';
 import type { MultivacFocus } from './multivac-focus.js';
@@ -83,7 +84,6 @@ export function MultivacSidebar({
   onIncomingQuoteHandled, focusRequest,
 }: MultivacSidebarProps) {
   const overlay = dock === 'overlay';
-  const hint = shortcut ? `（${shortcut.hint}）` : '';
   const dockLabel = dockLocked
     ? '窗口较窄，侧栏浮在页面上'
     : overlay ? '改为与页面并排' : '改为浮在页面上';
@@ -100,26 +100,28 @@ export function MultivacSidebar({
         </div>
         <div className="multivac-sidebar-tools">
           {/* 并排会挤窄页面，浮层不动页面但会盖住右侧一部分，按当下的内容切换。 */}
-          <button
-            type="button"
-            className="multivac-sidebar-tool"
-            aria-label={dockLabel}
-            aria-disabled={dockLocked || undefined}
-            title={dockLabel}
-            onClick={() => { if (!dockLocked) onDockChange(overlay ? 'push' : 'overlay'); }}
-          >
-            {overlay ? <PanelRight aria-hidden="true" /> : <Layers aria-hidden="true" />}
-          </button>
-          <button
-            type="button"
-            className="multivac-sidebar-tool"
-            aria-label="收起 Multivac"
-            aria-keyshortcuts={shortcut?.keys}
-            title={`收起 Multivac${hint}`}
-            onClick={onCollapse}
-          >
-            <PanelRightClose aria-hidden="true" />
-          </button>
+          <Tooltip content={dockLabel}>
+            <button
+              type="button"
+              className="multivac-sidebar-tool"
+              aria-label={dockLabel}
+              aria-disabled={dockLocked || undefined}
+              onClick={() => { if (!dockLocked) onDockChange(overlay ? 'push' : 'overlay'); }}
+            >
+              {overlay ? <PanelRight aria-hidden="true" /> : <Layers aria-hidden="true" />}
+            </button>
+          </Tooltip>
+          <Tooltip content="收起 Multivac" shortcut={shortcut?.hint}>
+            <button
+              type="button"
+              className="multivac-sidebar-tool"
+              aria-label="收起 Multivac"
+              aria-keyshortcuts={shortcut?.keys}
+              onClick={onCollapse}
+            >
+              <PanelRightClose aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       </header>
       <AssistantView

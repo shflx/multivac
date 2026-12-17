@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { AssistantFileQuote, SessionFileEntry } from '@multivac/contracts';
 import { getSessionFileTarget, revealSessionFile } from '../../data/session-files-api.js';
+import { Tooltip } from '../../components/tooltip.js';
 import './file-actions.css';
 
 export const FileActionsActive = createContext(true);
@@ -70,7 +71,7 @@ export function FileActions({ sessionId, root, path, kind, onNotice, children }:
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); event.stopPropagation(); const rect = trigger.current!.getBoundingClientRect(); setAnchor({ left: rect.left, top: rect.bottom }); }
   }}>
     {children}
-    <button ref={trigger} type="button" className="icon-button file-action-trigger" aria-label={`「${path || root}」的文件操作`} title="文件操作" aria-haspopup="menu" aria-expanded={Boolean(anchor)} onClick={() => { const rect = trigger.current!.getBoundingClientRect(); setAnchor(anchor ? null : { left: rect.left, top: rect.bottom }); }}><MoreHorizontal aria-hidden="true" /></button>
+    <Tooltip content="文件操作"><button ref={trigger} type="button" className="icon-button file-action-trigger" aria-label={`「${path || root}」的文件操作`} aria-haspopup="menu" aria-expanded={Boolean(anchor)} onClick={() => { const rect = trigger.current!.getBoundingClientRect(); setAnchor(anchor ? null : { left: rect.left, top: rect.bottom }); }}><MoreHorizontal aria-hidden="true" /></button></Tooltip>
     {active && anchor && createPortal(<div ref={menu} className="file-action-menu" role="menu" aria-label={`「${path || root}」的文件操作`} style={{ left: anchor.left, top: anchor.top }} onContextMenu={event => event.preventDefault()} onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Escape') { event.preventDefault(); close(); }

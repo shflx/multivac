@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Cpu, LogOut, Zap } from 'lucide-react';
+import { Tooltip } from '../components/tooltip.js';
 import { useAssistantSession } from '../features/assistant/assistant-session.js';
 import { useShowMobileTaskPrompts, writeShowMobileTaskPrompts } from './mobile-preferences.js';
 import './mobile-settings.css';
@@ -91,22 +92,23 @@ export function MobileSettingsView({ remote = false, logoutBusy = false, error =
             </div>
 
             {remote && onLogout && (
-              <button
-                type="button"
-                className="mobile-settings-row mobile-settings-action danger"
-                aria-label="退出登录"
-                title="退出登录"
-                disabled={logoutBusy}
-                onClick={onLogout}
-              >
-                <span className="mobile-settings-icon danger" aria-hidden="true">
-                  <LogOut size={18} strokeWidth={1.8} />
-                </span>
-                <span className="mobile-settings-copy">
-                  <strong>{logoutBusy ? '正在退出…' : '退出远程访问'}</strong>
-                  <small>仅远程访问模式显示</small>
-                </span>
-              </button>
+              <Tooltip content="退出登录">
+                <button
+                  type="button"
+                  className="mobile-settings-row mobile-settings-action danger"
+                  aria-label="退出登录"
+                  disabled={logoutBusy}
+                  onClick={onLogout}
+                >
+                  <span className="mobile-settings-icon danger" aria-hidden="true">
+                    <LogOut size={18} strokeWidth={1.8} />
+                  </span>
+                  <span className="mobile-settings-copy">
+                    <strong>{logoutBusy ? '正在退出…' : '退出远程访问'}</strong>
+                    <small>仅远程访问模式显示</small>
+                  </span>
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>

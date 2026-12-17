@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, CircleAlert, CircleStop, FileText, LoaderCir
 import { isActiveManagedProcess, ProcessPreviewSchema, ProcessLogSchema, ProcessStopReceiptSchema, ProcessSessionStopReceiptSchema, type ProcessPreview, type ProcessLog, type ProcessListItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { fetchJson } from '../../data/assistant-api.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { TaskIconButton } from '../tasks/task-icon-button.js';
 import { useProcesses } from './runs-provider.js';
 import { durationLabel } from './run-presentation.js';
@@ -100,7 +101,7 @@ function uptime(item: ProcessListItem, now: number) { return item.startedAt ? du
 
 /** 来源：任务可打开任务详情，工作会话可进入会话；来源已失效时如实说明。 */
 function ProcessSource({ item, onOpenTask, onOpenSession }: { item: ProcessListItem; onOpenTask: (id: string, trigger: HTMLElement) => void; onOpenSession: (id: string) => void }) {
-  if (item.taskAvailable && item.taskId) return <button type="button" className="inline-link" title={item.taskTitle ?? undefined} aria-label={`来源任务：${item.taskTitle ?? item.taskId}`} onClick={(event) => onOpenTask(item.taskId!, event.currentTarget)}>{item.taskTitle}</button>;
+  if (item.taskAvailable && item.taskId) return <Tooltip content={item.taskTitle ?? undefined}><button type="button" className="inline-link" aria-label={`来源任务：${item.taskTitle ?? item.taskId}`} onClick={(event) => onOpenTask(item.taskId!, event.currentTarget)}>{item.taskTitle}</button></Tooltip>;
   if (item.taskId) return <span>来源任务已不可用</span>;
   if (item.sessionAvailable) return <button type="button" className="inline-link" aria-label={`来源会话：${item.sessionTitle ?? '工作会话'}`} onClick={() => onOpenSession(item.sessionId)}>{item.sessionTitle ?? '工作会话'}</button>;
   return <span>来源会话已不可用</span>;

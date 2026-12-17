@@ -174,9 +174,11 @@ export function ContextPanel({ context }: { context: SessionContext }) {
       event.preventDefault(); event.stopPropagation(); root.current.open = false; trigger.current?.focus();
     }
   }}>
-    <summary aria-label="会话上下文" ref={trigger} title={title} data-level={level} data-stale={context.stale || undefined}>
-      <UsageRing ratio={ratio} />{label && <span className="context-label">{label}</span>}
-    </summary>
+    <Tooltip content={title} side="top">
+      <summary aria-label="会话上下文" ref={trigger} data-level={level} data-stale={context.stale || undefined}>
+        <UsageRing ratio={ratio} />{label && <span className="context-label">{label}</span>}
+      </summary>
+    </Tooltip>
     <div ref={popup} className="context-panel-content" aria-label="会话上下文详情" data-level={level}>
       <div className="context-panel-heading"><strong>上下文</strong>
         <Tooltip content="刷新状态">
@@ -213,6 +215,6 @@ export function CompactFeedback({ operation, onDismiss }: { operation: ContextCo
   return <div className="compact-feedback" role="status" data-status={operation.status}>
     <Icon className={running ? 'spin' : undefined} aria-hidden="true" />
     <span>{running ? '正在压缩较早上下文…' : operationNames[operation.status]}{operation.error ? `：${operation.error.message}` : ''}</span>
-    {!running && <button type="button" aria-label="关闭" title="关闭" onClick={onDismiss}><X aria-hidden="true" /></button>}
+    {!running && <Tooltip content="关闭" side="top"><button type="button" aria-label="关闭" onClick={onDismiss}><X aria-hidden="true" /></button></Tooltip>}
   </div>;
 }

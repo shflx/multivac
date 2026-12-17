@@ -320,16 +320,22 @@ function AgentDetail({ agent: listed, isDefaultTaskAgent, modelState, snapshot, 
         <div className="agent-identity-actions">
           {identityChanged ? (
             <>
-              <button type="button" className="inline-link" disabled={busy} title="撤销（Esc）" onClick={cancelEdit}>撤销</button>
-              <button type="submit" className="primary-button compact" disabled={busy} title="保存（Enter）">
-                {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Check aria-hidden="true" />}保存
-              </button>
+              <Tooltip content="撤销（Esc）">
+                <button type="button" className="inline-link" disabled={busy} onClick={cancelEdit}>撤销</button>
+              </Tooltip>
+              <Tooltip content="保存（Enter）">
+                <button type="submit" className="primary-button compact" disabled={busy}>
+                  {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Check aria-hidden="true" />}保存
+                </button>
+              </Tooltip>
             </>
           ) : (
-            <button type="button" ref={deleteButtonRef} className="secondary-button danger compact" disabled={busy || !deletable}
-              title={deletable ? undefined : '默认的通用执行不能删除'} onClick={() => void remove()}>
-              <Trash2 aria-hidden="true" />删除
-            </button>
+            <Tooltip content={deletable ? undefined : '默认的通用执行不能删除'}>
+              <button type="button" ref={deleteButtonRef} className="secondary-button danger compact" disabled={busy || !deletable}
+                onClick={() => void remove()}>
+                <Trash2 aria-hidden="true" />删除
+              </button>
+            </Tooltip>
           )}
         </div>
         <div className="agent-identity-description">

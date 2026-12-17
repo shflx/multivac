@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { TaskFilter } from '../tasks/task-filter.js';
 import { InfoTip } from '../../components/info-tip.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { DetailTabPanel, DetailTabs } from '../../components/detail-tabs.js';
 import {
   SKILL_DRAFT_SOURCE_PREFIX,
@@ -584,9 +585,11 @@ function SkillImportPanel(props: {
                   {upload.ignored > 0 && ` · 已忽略 ${upload.ignored} 项隐藏内容`}
                 </small>
               </span>
-              <button type="button" className="icon-button" aria-label="移除所选包" title="移除所选包" disabled={busy} onClick={props.onClearUpload}>
-                <X aria-hidden="true" />
-              </button>
+              <Tooltip content="移除所选包">
+                <button type="button" className="icon-button" aria-label="移除所选包" disabled={busy} onClick={props.onClearUpload}>
+                  <X aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
           ) : (
             <>
@@ -815,38 +818,41 @@ function SkillDetail(props: {
             <div className="skills-body-actions">
               {inlineDraft ? (
                 <>
+                  <Tooltip content="取消编辑（Esc）">
+                    <button
+                      type="button"
+                      className="icon-button skills-body-action"
+                      aria-label="取消编辑"
+                      disabled={busy}
+                      onClick={props.onCancelEdit}
+                    >
+                      <X aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="保存（⌘S / Ctrl+S）">
+                    <button
+                      type="button"
+                      className={`icon-button skills-body-action${inlineChanged && inlineDraft.body.trim() ? ' save-ready' : ''}`}
+                      aria-label="保存 Skill"
+                      disabled={busy || !inlineChanged || !inlineDraft.body.trim()}
+                      onClick={props.onSaveEdit}
+                    >
+                      {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+                    </button>
+                  </Tooltip>
+                </>
+              ) : (
+                <Tooltip content="编辑正文">
                   <button
                     type="button"
                     className="icon-button skills-body-action"
-                    aria-label="取消编辑"
-                    title="取消编辑（Esc）"
+                    aria-label="编辑正文"
                     disabled={busy}
-                    onClick={props.onCancelEdit}
+                    onClick={props.onStartEdit}
                   >
-                    <X aria-hidden="true" />
+                    <Pencil aria-hidden="true" />
                   </button>
-                  <button
-                    type="button"
-                    className={`icon-button skills-body-action${inlineChanged && inlineDraft.body.trim() ? ' save-ready' : ''}`}
-                    aria-label="保存 Skill"
-                    title="保存（⌘S / Ctrl+S）"
-                    disabled={busy || !inlineChanged || !inlineDraft.body.trim()}
-                    onClick={props.onSaveEdit}
-                  >
-                    {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="icon-button skills-body-action"
-                  aria-label="编辑正文"
-                  title="编辑正文"
-                  disabled={busy}
-                  onClick={props.onStartEdit}
-                >
-                  <Pencil aria-hidden="true" />
-                </button>
+                </Tooltip>
               )}
             </div>
           </div>
@@ -978,18 +984,19 @@ function SkillMoreMenu({ enabled, busy, exportHref, onState }: {
 
   return (
     <div className="skills-more">
-      <button
-        ref={trigger}
-        type="button"
-        className="secondary-button compact skills-more-trigger"
-        aria-label="更多 Skill 操作"
-        title="更多操作"
-        aria-expanded={open}
-        disabled={busy}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <MoreHorizontal aria-hidden="true" />
-      </button>
+      <Tooltip content="更多操作">
+        <button
+          ref={trigger}
+          type="button"
+          className="secondary-button compact skills-more-trigger"
+          aria-label="更多 Skill 操作"
+          aria-expanded={open}
+          disabled={busy}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <MoreHorizontal aria-hidden="true" />
+        </button>
+      </Tooltip>
       {open && (
         <div
           ref={menu}

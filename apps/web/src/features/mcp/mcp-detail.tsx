@@ -6,6 +6,7 @@ import { useConfirm } from '../../components/confirm-card.js';
 import { Disclosure } from '../../components/disclosure.js';
 import { DetailTabPanel, DetailTabs } from '../../components/detail-tabs.js';
 import { InfoTip } from '../../components/info-tip.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { listWorkspaceSessions } from '../../data/workspace-api.js';
 import { McpAccountEditor } from './mcp-account.js';
 import { McpConfigCard } from './mcp-config-card.js';
@@ -130,7 +131,9 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
         <span className={`mcp-tag ${status.tone}`}>{status.label}</span>
         {service.removed && <span className="mcp-head-kind">仅保留历史</span>}
         {!service.removed && <div className="mcp-head-actions">
-          <button type="button" className={`${service.enabled ? 'secondary-button' : 'primary-button'} compact`} disabled={disabled} title={service.enabled ? '停用服务并关闭当前连接' : '启用服务'} onClick={() => void run(() => mcpApi('/state', { commandId: mcpCommand(), serviceId: service.serviceId, revision: service.revision, action: service.enabled ? 'disable' : 'enable' }))}><Power aria-hidden="true" />{service.enabled ? '停用' : '启用服务'}</button>
+          <Tooltip content={service.enabled ? '停用服务并关闭当前连接' : '启用服务'}>
+            <button type="button" className={`${service.enabled ? 'secondary-button' : 'primary-button'} compact`} disabled={disabled} onClick={() => void run(() => mcpApi('/state', { commandId: mcpCommand(), serviceId: service.serviceId, revision: service.revision, action: service.enabled ? 'disable' : 'enable' }))}><Power aria-hidden="true" />{service.enabled ? '停用' : '启用服务'}</button>
+          </Tooltip>
           <button type="button" className="mcp-remove-button" disabled={disabled} onClick={() => void confirm({ title: `移除「${service.name}」`, description: '停止后续使用并关闭现有连接。保留历史事实、调用与引用；不会撤销提供方的账号。', tone: 'danger', confirmLabel: '移除服务', action: () => run(() => mcpApi('/state', { commandId: mcpCommand(), serviceId: service.serviceId, revision: service.revision, action: 'remove' })) })}><Trash2 aria-hidden="true" />移除</button>
         </div>}
       </div>
@@ -196,12 +199,13 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
       </McpSection>}
 
       <McpSection title="连接" info="测试连接会临时握手并刷新工具目录，完成后立即断开；会话内的实际连接在对应聊天页按需建立。"
-        action={!service.removed && <button type="button" className="mcp-ghost-action" disabled={disabled || !service.enabled || !connectAccount}
-          title={!service.enabled ? '先启用服务再测试连接' : !connectAccount ? '先在上方选择就绪账号' : '验证连接并刷新工具列表'}
-          onClick={() => void probe()}>
-          {probing ? <LoaderCircle className="spin" aria-hidden="true" /> : <Link2 aria-hidden="true" />}
-          {probing ? '测试中…' : '测试连接'}
-        </button>}>
+        action={!service.removed && <Tooltip content={!service.enabled ? '先启用服务再测试连接' : !connectAccount ? '先在上方选择就绪账号' : '验证连接并刷新工具列表'}>
+          <button type="button" className="mcp-ghost-action" disabled={disabled || !service.enabled || !connectAccount}
+            onClick={() => void probe()}>
+            {probing ? <LoaderCircle className="spin" aria-hidden="true" /> : <Link2 aria-hidden="true" />}
+            {probing ? '测试中…' : '测试连接'}
+          </button>
+        </Tooltip>}>
         {probeResult && <p role={probeResult.ok ? 'status' : 'alert'} className={`mcp-probe-result ${probeResult.ok ? 'ok' : 'fail'}`}>
           {probeResult.ok ? <Check aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
           <span>{probeResult.text}</span>

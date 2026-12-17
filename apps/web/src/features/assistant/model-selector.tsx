@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Cpu, Settings2, ArrowRight, Brain } from 'lucide-react';
 import { focusableWithin } from '../../components/focus-trap.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { CoordinatorThinkingLevel, ModelConnectionCheck } from '@multivac/contracts';
@@ -111,19 +112,20 @@ export function ModelSelector({ active, running, onManage, context, compact = fa
               : option.connection?.status === 'timed-out' ? '连接超时'
                 : option.connection?.status === 'checking' ? '检查中' : null;
           return <div key={option.profileId} className="model-option">
-          <button type="button" className={option.profileId === selection?.profileId ? 'selected' : ''}
-            disabled={Boolean(disabledReason) || Boolean(readError)}
-            aria-describedby={`${menuId}-status-${option.profileId}`}
-            title={`${option.displayName}\n${option.provider} / ${option.modelId}\n${status}${option.availability.message ? `\n${option.availability.message}` : ''}`}
-            data-unavailable={!option.availability.available}
-            onClick={() => option.availability.available ? void change({ profileId: option.profileId })
-              : reportError(option.availability.message ?? '当前模型不可用，请进入管理页面修复。')}>
-            <Cpu aria-hidden="true" /><span className="model-option-copy"><strong>{option.displayName}</strong><small>{option.provider} / {option.modelId}</small></span>
-            <span className="model-option-indicator">
-              {badge && <em>{badge}</em>}
-              {option.profileId === selection?.profileId && <Check aria-label="已选择" />}
-            </span>
-          </button>
+          <Tooltip content={`${option.displayName}\n${option.provider} / ${option.modelId}\n${status}${option.availability.message ? `\n${option.availability.message}` : ''}`}>
+            <button type="button" className={option.profileId === selection?.profileId ? 'selected' : ''}
+              disabled={Boolean(disabledReason) || Boolean(readError)}
+              aria-describedby={`${menuId}-status-${option.profileId}`}
+              data-unavailable={!option.availability.available}
+              onClick={() => option.availability.available ? void change({ profileId: option.profileId })
+                : reportError(option.availability.message ?? '当前模型不可用，请进入管理页面修复。')}>
+              <Cpu aria-hidden="true" /><span className="model-option-copy"><strong>{option.displayName}</strong><small>{option.provider} / {option.modelId}</small></span>
+              <span className="model-option-indicator">
+                {badge && <em>{badge}</em>}
+                {option.profileId === selection?.profileId && <Check aria-label="已选择" />}
+              </span>
+            </button>
+          </Tooltip>
           <small id={`${menuId}-status-${option.profileId}`} className="model-option-status sr-only">{status}</small>
         </div>;
         })}
@@ -145,19 +147,21 @@ export function ModelSelector({ active, running, onManage, context, compact = fa
   return <div className={`model-selector${compact ? ' compact' : ''}`} ref={root} onKeyDown={(event) => {
     if (event.key === 'Escape') { setOpen(false); trigger.current?.focus({ preventScroll: true }); event.stopPropagation(); }
   }}>
-    <button type="button" ref={trigger} className="model-selector-trigger" aria-label={context ? '当前会话模型与上下文' : '当前会话模型'}
-      aria-expanded={open} aria-controls={menuId} title={disabledReason ?? (context ? `${title} · ${contextUsageSummary(context)}` : title)}
-      onPointerDown={() => { if (!open && document.activeElement instanceof HTMLElement) originalFocus.current = document.activeElement; }}
-      onClick={() => { const next = !open; setOpen(next); void refresh(); if (next) void context?.refresh(); }}
-      onKeyDown={event => {
-        if (portal && open && event.key === 'Tab' && !event.shiftKey && popup.current) {
-          const first = focusableWithin(popup.current)[0];
-          if (first) { event.preventDefault(); first.focus({ preventScroll: true }); }
-        }
-      }}>
-      {context ? <ContextPie context={context} /> : <Cpu className="model-selector-cpu" aria-hidden="true" />}<span className="model-selector-name">{title}</span>
-      <small>{selection ? THINKING_LEVEL_LABELS[selection.thinkingLevel] : '未知'}</small><ChevronDown aria-hidden="true" />
-    </button>
+    <Tooltip content={disabledReason ?? (context ? `${title} · ${contextUsageSummary(context)}` : title)} side="top">
+      <button type="button" ref={trigger} className="model-selector-trigger" aria-label={context ? '当前会话模型与上下文' : '当前会话模型'}
+        aria-expanded={open} aria-controls={menuId}
+        onPointerDown={() => { if (!open && document.activeElement instanceof HTMLElement) originalFocus.current = document.activeElement; }}
+        onClick={() => { const next = !open; setOpen(next); void refresh(); if (next) void context?.refresh(); }}
+        onKeyDown={event => {
+          if (portal && open && event.key === 'Tab' && !event.shiftKey && popup.current) {
+            const first = focusableWithin(popup.current)[0];
+            if (first) { event.preventDefault(); first.focus({ preventScroll: true }); }
+          }
+        }}>
+        {context ? <ContextPie context={context} /> : <Cpu className="model-selector-cpu" aria-hidden="true" />}<span className="model-selector-name">{title}</span>
+        <small>{selection ? THINKING_LEVEL_LABELS[selection.thinkingLevel] : '未知'}</small><ChevronDown aria-hidden="true" />
+      </button>
+    </Tooltip>
     {portal && menu ? createPortal(menu, document.body) : menu}
   </div>;
 }

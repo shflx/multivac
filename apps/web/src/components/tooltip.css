@@ -4,6 +4,16 @@
  * 位于浏览器顶层（popover="manual"），避免被卡片 overflow 或局部 z-index 裁切；
  * 相邻控件在免延迟窗口内切换时瞬切无动画，适合工具栏连续扫视。
  */
+.ui-tooltip-disabled-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ui-tooltip-disabled-wrap > :disabled {
+  pointer-events: none;
+}
+
 .ui-tooltip {
   --tip-bg: var(--surface);
   --tip-border: var(--line);
@@ -21,7 +31,7 @@
   gap: 7px;
   box-sizing: border-box;
   width: max-content;
-  max-width: min(240px, calc(100vw - 16px));
+  max-width: min(340px, calc(100vw - 24px));
   margin: 0;
   padding: 5px 9px;
   border: 1px solid var(--tip-border);

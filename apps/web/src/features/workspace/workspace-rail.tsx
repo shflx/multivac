@@ -274,10 +274,12 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                       </span>
                       {slot >= 0 && <small className="rail-slot">{slot + 1}</small>}
                     </button>
-                    <button type="button" className="icon-button rail-more" onMouseDown={focusWithoutScrolling} aria-label={`更多「${terminal.title}」`} title="更多" aria-expanded={terminalMenu?.workspaceId === id && terminalMenu.terminal.terminalId === terminal.terminalId} onClick={(event) => {
-                      const trigger = event.currentTarget;
-                      setTerminalMenu(terminalMenu?.workspaceId === id && terminalMenu.terminal.terminalId === terminal.terminalId ? null : { terminal, workspaceId: id, trigger, ...anchored(trigger, 220) });
-                    }}><MoreHorizontal /></button>
+                    <Tooltip content="更多" side="right">
+                      <button type="button" className="icon-button rail-more" onMouseDown={focusWithoutScrolling} aria-label={`更多「${terminal.title}」`} aria-expanded={terminalMenu?.workspaceId === id && terminalMenu.terminal.terminalId === terminal.terminalId} onClick={(event) => {
+                        const trigger = event.currentTarget;
+                        setTerminalMenu(terminalMenu?.workspaceId === id && terminalMenu.terminal.terminalId === terminal.terminalId ? null : { terminal, workspaceId: id, trigger, ...anchored(trigger, 220) });
+                      }}><MoreHorizontal /></button>
+                    </Tooltip>
                   </>}
                 </div>;
               }
@@ -297,11 +299,13 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                   <button type="button" className="icon-button" aria-label="取消改名" onClick={() => setEditing(null)}><X /></button>
                 </form> : <>
                   <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={session.title} aria-describedby={`rail-status-${id}-${session.sessionId}`} title={logical ? `${session.title} · ${workspaceName(props.workspaces, session.workspaceId)}` : session.title} onClick={() => props.onOpen(id, session.sessionId)}><span className="nav-label">{session.title}</span>{logical && <small className="nav-label rail-owner">{workspaceName(props.workspaces, session.workspaceId)}</small>}<span className="rail-status-slot"><SessionStatusBadge id={`rail-status-${id}-${session.sessionId}`} sessionId={session.sessionId} /></span>{slot >= 0 && <small className="rail-slot">{slot + 1}</small>}</button>
-                  <button type="button" className="icon-button rail-more" onMouseDown={focusWithoutScrolling} aria-label={`更多「${session.title}」`} title="更多" aria-expanded={menu?.key === key} onClick={(event) => {
-                    const trigger = event.currentTarget;
-                    const rect = trigger.getBoundingClientRect();
-                    setMenu(menu?.key === key ? null : { key, session, trigger, top: Math.max(8, Math.min(rect.top, window.innerHeight - 270)), left: Math.min(root.current?.getBoundingClientRect().right ?? rect.right, window.innerWidth - 230) + 4 });
-                  }}><MoreHorizontal /></button>
+                  <Tooltip content="更多" side="right">
+                    <button type="button" className="icon-button rail-more" onMouseDown={focusWithoutScrolling} aria-label={`更多「${session.title}」`} aria-expanded={menu?.key === key} onClick={(event) => {
+                      const trigger = event.currentTarget;
+                      const rect = trigger.getBoundingClientRect();
+                      setMenu(menu?.key === key ? null : { key, session, trigger, top: Math.max(8, Math.min(rect.top, window.innerHeight - 270)), left: Math.min(root.current?.getBoundingClientRect().right ?? rect.right, window.innerWidth - 230) + 4 });
+                    }}><MoreHorizontal /></button>
+                  </Tooltip>
                 </>}
               </div>;
             })}

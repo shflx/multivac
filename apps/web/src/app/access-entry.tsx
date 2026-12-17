@@ -3,6 +3,7 @@ import { LogOut } from 'lucide-react';
 import { GLOBAL_ASSISTANT_SESSION_ID } from '@multivac/contracts';
 import { MultivacIcon } from '../components/multivac-icon.js';
 import { ConfirmProvider } from '../components/confirm-card.js';
+import { Tooltip } from '../components/tooltip.js';
 import { AccessIdentityError, loginRemote, logoutRemote, readAccessIdentity, type AccessIdentity } from '../data/access-api.js';
 import { AssistantSessionsProvider, useAssistantSession } from '../features/assistant/assistant-session.js';
 import { AssistantView } from '../features/assistant/assistant-view.js';
@@ -114,9 +115,11 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
       <span><MultivacIcon />Multivac</span>
       <div className="remote-header-actions">
         <InboxButton open={open} inboxVisible={open} visibleSessionIds={REMOTE_VISIBLE_SESSIONS} onClick={show} />
-        <button className="icon-button remote-logout-button" type="button" aria-label="退出登录" title="退出登录" disabled={busy} onClick={onLogout}>
-          <LogOut aria-hidden="true" />
-        </button>
+        <Tooltip content="退出登录">
+          <button className="icon-button remote-logout-button" type="button" aria-label="退出登录" disabled={busy} onClick={onLogout}>
+            <LogOut aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
     </header>}
     {error && !mobileSettings && <p role="alert" className="remote-error">{error}</p>}

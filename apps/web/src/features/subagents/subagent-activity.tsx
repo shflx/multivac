@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, CheckCircle2, ChevronRight, CircleAlert, LoaderCircle } from 'lucide-react';
 import { TaskDetailSchema, SubagentPageSchema, type SubagentListItem, type SubagentPage } from '@multivac/contracts';
 import { fetchJson } from '../../data/assistant-api.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { SUBAGENT_STATES as states, formatElapsed } from './subagent-labels.js';
 import type { TaskFacts } from './collaboration.js';
@@ -86,7 +87,7 @@ export function SubagentGroupCard({ items, onOpen }: { items: readonly SubagentL
       const heading = item.title?.trim() || item.goal;
       const Icon = !done ? LoaderCircle : item.status === 'succeeded' ? CheckCircle2 : CircleAlert;
       return <div className={`subagent-item ${item.status}`} key={item.id}>
-        <button type="button" className="subagent-open" aria-label={`查看子智能体过程：${heading}`} aria-haspopup="dialog" title={item.goal} onClick={() => onOpen(item)}>
+        <Tooltip content={item.goal}><button type="button" className="subagent-open" aria-label={`查看子智能体过程：${heading}`} aria-haspopup="dialog" onClick={() => onOpen(item)}>
           <Icon className={done ? '' : 'spin'} aria-hidden="true" />
           <span className="subagent-item-main">
             <strong>{heading}</strong>
@@ -94,7 +95,7 @@ export function SubagentGroupCard({ items, onOpen }: { items: readonly SubagentL
           </span>
           {item.status !== 'succeeded' && <span className="subagent-item-state">{states[item.status]}</span>}
           <ChevronRight aria-hidden="true" />
-        </button>
+        </button></Tooltip>
       </div>;
     })}
   </section>;

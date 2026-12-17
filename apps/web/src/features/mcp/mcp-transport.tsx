@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { McpTransport } from '@multivac/contracts';
+import { Tooltip } from '../../components/tooltip.js';
 
 /**
  * 传输配置代码块：单层细框代码容器，顶栏仅保留 JSON 标识与一键复制。
@@ -26,9 +27,11 @@ export function McpTransportFacts({ name, transport }: {
   return <div className="mcp-code-block">
     <div className="mcp-code-bar">
       <span className="mcp-code-lang">JSON</span>
-      <button type="button" className="mcp-copy-button" aria-label={copied ? '已复制' : '复制配置 JSON'} title={copied ? '已复制' : '复制配置 JSON'} onClick={copy}>
-        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      </button>
+      <Tooltip content={copied ? '已复制' : '复制配置 JSON'}>
+        <button type="button" className="mcp-copy-button" aria-label={copied ? '已复制' : '复制配置 JSON'} onClick={copy}>
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </button>
+      </Tooltip>
     </div>
     <pre className="mcp-code-body">{rawJson}</pre>
   </div>;

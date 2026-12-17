@@ -268,9 +268,9 @@ export function TerminalView({ record, visible, current, slotLabel = '', workspa
 
   // coding agent 可接回时，默认继续原会话，另可开始新会话；其他终端只能用原命令重新打开。
   const reopenButtons = agentResumable ? <>
-    <button type="button" className="secondary-button" disabled={busy} title="开始一个新会话" onClick={() => void action('reopen', 'new')}>新会话</button>
-    <button type="button" className="primary-button" disabled={busy} title="接回同一个会话" onClick={() => void action('reopen', 'resume')}><RotateCcw aria-hidden="true" />继续原会话</button>
-  </> : <button type="button" className="primary-button" disabled={busy} title="在原目录用原命令启动新进程" onClick={() => void action('reopen')}><RotateCcw aria-hidden="true" />重新打开终端</button>;
+    <Tooltip content="开始一个新会话"><button type="button" className="secondary-button" disabled={busy} onClick={() => void action('reopen', 'new')}>新会话</button></Tooltip>
+    <Tooltip content="接回同一个会话"><button type="button" className="primary-button" disabled={busy} onClick={() => void action('reopen', 'resume')}><RotateCcw aria-hidden="true" />继续原会话</button></Tooltip>
+  </> : <Tooltip content="在原目录用原命令启动新进程"><button type="button" className="primary-button" disabled={busy} onClick={() => void action('reopen')}><RotateCcw aria-hidden="true" />重新打开终端</button></Tooltip>;
   const connectionNote = running && !detached ? (connection === 'connecting' ? '正在接回画面' : connection === 'disconnected' ? '连接已断开，正在重连' : '') : '';
   const ended = !running || Boolean(record.closedAt);
   const showDirectory = !workspaceDirectoryPath || record.directory !== workspaceDirectoryPath;

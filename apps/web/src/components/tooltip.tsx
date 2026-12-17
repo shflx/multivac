@@ -185,7 +185,24 @@ export function Tooltip({
     open && (quiet ? (shortcut ? keysId : null) : tipId),
   ].filter(Boolean).join(' ') || undefined;
 
-  const trigger = cloneElement(children as ReactElement<Record<string, unknown>>, {
+  const isDisabledTrigger = Boolean(ownProps.disabled);
+
+  const trigger = isDisabledTrigger ? (
+    <span
+      ref={(el) => { triggerRef.current = el; }}
+      className="ui-tooltip-disabled-wrap"
+      aria-describedby={describedBy}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== 'touch') show(false);
+      }}
+      onPointerLeave={(event) => {
+        blockedRef.current = false;
+        if (event.pointerType !== 'touch') hide(true);
+      }}
+    >
+      {children}
+    </span>
+  ) : cloneElement(children as ReactElement<Record<string, unknown>>, {
     ref: (el: HTMLElement | null) => {
       triggerRef.current = el;
       const ownRef = ownProps.ref;

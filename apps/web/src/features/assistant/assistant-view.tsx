@@ -901,14 +901,14 @@ function AssistantSessionView({
     const sourceSessionId = quote.sourceSessionId;
     const crossSession = sourceSessionId && sourceSessionId !== session.sessionId;
     if (crossSession && (!quoteNavigation || remote)) return null;
-    return <button className="quote-location" type="button" aria-label="定位引用来源" title="定位引用来源" onClick={() => {
+    return <Tooltip content="定位引用来源"><button className="quote-location" type="button" aria-label="定位引用来源" onClick={() => {
       setQuoteLocationError('');
       if (crossSession) {
         void quoteNavigation?.openQuoteLocation({ ...quote, sourceSessionId }).catch(() => setQuoteLocationError('无法打开来源会话。'));
       } else {
         setQuoteTarget(quote);
       }
-    }}><ArrowUpRight aria-hidden="true" /></button>;
+    }}><ArrowUpRight aria-hidden="true" /></button></Tooltip>;
   }
 
   const RunIcon = runFeedback.phase === 'authorization'
@@ -956,16 +956,17 @@ function AssistantSessionView({
       <span>{runFeedback.message}</span>
       {/* 展开的输入区里停止按钮在发送按钮的位置；收起时没有发送按钮，停止留在状态条上。 */}
       {runActive && composerCollapsed && (
-        <button
-          type="button"
-          onClick={() => void session.cancelCurrentRun()}
-          disabled={cancelling}
-          aria-label="取消当前处理"
-          title="取消当前处理"
-        >
-          <CircleStop aria-hidden="true" />
-          {cancelling ? '停止中' : '停止'}
-        </button>
+        <Tooltip content="取消当前处理" side="top">
+          <button
+            type="button"
+            onClick={() => void session.cancelCurrentRun()}
+            disabled={cancelling}
+            aria-label="取消当前处理"
+          >
+            <CircleStop aria-hidden="true" />
+            {cancelling ? '停止中' : '停止'}
+          </button>
+        </Tooltip>
       )}
     </div>
   );
@@ -1098,15 +1099,16 @@ function AssistantSessionView({
                         <strong>更早消息加载失败</strong>
                         <p>{historyError}</p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={loadEarlier}
-                        aria-label="重试加载更早消息"
-                        title="重试加载更早消息"
-                      >
-                        <RefreshCw aria-hidden="true" />
-                        <span>重试</span>
-                      </button>
+                      <Tooltip content="重试加载更早消息">
+                        <button
+                          type="button"
+                          onClick={loadEarlier}
+                          aria-label="重试加载更早消息"
+                        >
+                          <RefreshCw aria-hidden="true" />
+                          <span>重试</span>
+                        </button>
+                      </Tooltip>
                     </div>
                   ) : (
                     <button
@@ -1228,7 +1230,7 @@ function AssistantSessionView({
                                 : {})}
                             >{item.message.text}</p>
                           ) : null}
-                        {onOpenFileReference && item.message.fileReferences?.some((reference) => reference.startOffset === undefined && reference.kind !== 'image') && <div className="discussion-references">{item.message.fileReferences.filter((reference) => reference.startOffset === undefined && reference.kind !== 'image').map((reference) => <button key={reference.href} type="button" title={`${reference.root}/${reference.path}${reference.section ? ` · ${reference.section}` : ''}`} aria-label={`打开原文 ${reference.path}`} onClick={() => onOpenFileReference(reference)}><FileText /><span>{reference.path}{reference.line ? ` · 第 ${reference.line}${reference.endLine ? `-${reference.endLine}` : ''} 行` : reference.section ? ` · ${reference.section}` : ''}</span></button>)}</div>}
+                        {onOpenFileReference && item.message.fileReferences?.some((reference) => reference.startOffset === undefined && reference.kind !== 'image') && <div className="discussion-references">{item.message.fileReferences.filter((reference) => reference.startOffset === undefined && reference.kind !== 'image').map((reference) => <Tooltip key={reference.href} content={`${reference.root}/${reference.path}${reference.section ? ` · ${reference.section}` : ''}`}><button type="button" aria-label={`打开原文 ${reference.path}`} onClick={() => onOpenFileReference(reference)}><FileText /><span>{reference.path}{reference.line ? ` · 第 ${reference.line}${reference.endLine ? `-${reference.endLine}` : ''} 行` : reference.section ? ` · ${reference.section}` : ''}</span></button></Tooltip>)}</div>}
                         {/* 流式输出中的消息不提供复制，避免复制到半截内容。 */}
                         {item.message.text && item.message.streamCursor === undefined && <MessageActions text={item.message.text} createdAt={item.message.createdAt} />}
                       </div>
@@ -1293,15 +1295,16 @@ function AssistantSessionView({
                   交给 Multivac
                 </button>
               )}
-              <button
-                type="button"
-                className="selection-toolbar-close"
-                aria-label="关闭引用工具条"
-                title="关闭"
-                onClick={clearQuoteSelection}
-              >
-                <X aria-hidden="true" />
-              </button>
+              <Tooltip content="关闭">
+                <button
+                  type="button"
+                  className="selection-toolbar-close"
+                  aria-label="关闭引用工具条"
+                  onClick={clearQuoteSelection}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
           )}
 

@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import 'highlight.js/styles/github.css';
 import { parseMultivacObjectLink, type SessionFileReference } from '@multivac/contracts';
+import { Tooltip } from '../../components/tooltip.js';
 import { ObjectLink } from './object-links.js';
 import { imageContentUrl, type MessageImageReference } from '@multivac/contracts';
 import { CodeBlock } from './code-block.js';
@@ -203,11 +204,11 @@ export const MarkdownBody = memo(function MarkdownBody({
   referenceRendering.current = { fileReferences, onOpenFileReference };
   // 指针按下会更新阅读焦点；保持渲染器身份，避免抬起前重建按钮而丢失 click。
   const fileComponents = useMemo<Components>(() => {
-    const fileButton = (source: SessionFileReference, children: React.ReactNode) => <button type="button" className="file-reference-link" aria-label={`打开原文 ${source.path}${source.line ? `:${source.line}${source.endLine ? `–${source.endLine}` : ''}` : source.section ? `#${source.section}` : ''}`} title={fileReferenceTitle(source)} onClick={(event) => {
+    const fileButton = (source: SessionFileReference, children: React.ReactNode) => <Tooltip content={fileReferenceTitle(source)}><button type="button" className="file-reference-link" aria-label={`打开原文 ${source.path}${source.line ? `:${source.line}${source.endLine ? `–${source.endLine}` : ''}` : source.section ? `#${source.section}` : ''}`} onClick={(event) => {
       const selection = event.currentTarget.ownerDocument.getSelection();
       if (event.detail > 0 && selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return;
       referenceRendering.current.onOpenFileReference?.(source);
-    }}>{children}</button>;
+    }}>{children}</button></Tooltip>;
     return { ...components,
       a: ({ href, children, node, ...properties }) => {
         const { fileReferences, onOpenFileReference } = referenceRendering.current;

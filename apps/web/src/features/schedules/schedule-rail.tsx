@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { type ControlSchedule, type ScheduleDetail, type ScheduleOccurrence, type Schedule } from '@multivac/contracts';
 import { Bell, Bot, CalendarClock, ChevronLeft, ChevronRight, CircleAlert, Globe, Inbox, LoaderCircle, MessageSquare, Pause, Pencil, Play, Plus, RefreshCw, Square, Trash2, X, Zap } from 'lucide-react';
 import { InfoTip } from '../../components/info-tip.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { agentName, useAgents } from '../agents/use-agents.js';
 import { TaskIconButton } from '../tasks/task-icon-button.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
@@ -110,7 +111,9 @@ function ScheduleRow({ item, locked, onSelect, onToggle }: { item: ListItem; loc
       <span className="schedule-row-latest">{latest ? <StatePill label={occurrenceLabel(latest.status, item.action.kind)} tone={OCCURRENCE_STATES[latest.status].tone} spinning={latest.status === 'running'} /> : <small>尚未触发</small>}</span>
     </button>
     <span className="schedule-row-switch">
-      {toggleable && <button type="button" role="switch" className="preference-switch" aria-checked={item.state === 'active'} aria-label={`${item.name} 启用`} title={item.state === 'active' ? '暂停安排' : '启用安排'} disabled={locked} onClick={onToggle}><span aria-hidden="true" /></button>}
+      {toggleable && <Tooltip content={item.state === 'active' ? '暂停安排' : '启用安排'}>
+        <button type="button" role="switch" className="preference-switch" aria-checked={item.state === 'active'} aria-label={`${item.name} 启用`} disabled={locked} onClick={onToggle}><span aria-hidden="true" /></button>
+      </Tooltip>}
     </span>
   </div>;
 }
@@ -144,10 +147,14 @@ export function ScheduleDetailView({ detail, locked, historyOffset, onHistory, o
 
     {live && <div className="schedule-detail-actions">
       {schedule.state !== 'completed' && <button type="button" className="secondary-button compact" disabled={locked} onClick={() => onControl(schedule.state === 'active' ? 'pause' : 'enable')}>{schedule.state === 'active' ? <><Pause aria-hidden="true" />暂停</> : <><Play aria-hidden="true" />启用</>}</button>}
-      <button type="button" className="secondary-button compact" disabled={locked} title="不改变原计划的下次时间" onClick={() => onControl('trigger')}><Zap aria-hidden="true" />立即执行一次</button>
+      <Tooltip content="不改变原计划的下次时间">
+        <button type="button" className="secondary-button compact" disabled={locked} onClick={() => onControl('trigger')}><Zap aria-hidden="true" />立即执行一次</button>
+      </Tooltip>
       {schedule.state !== 'completed' && <button type="button" className="secondary-button compact" disabled={locked} onClick={onEdit}><Pencil aria-hidden="true" />编辑</button>}
       {/* 删除不会替你停止执行：本轮未结束时先停止或等待结束。 */}
-      <button type="button" className="schedule-delete-button" disabled={locked || !!busy} title={busy ? `这一轮仍${busyLabel}，请先停止本次或等待结束` : undefined} onClick={() => onControl('delete')}><Trash2 aria-hidden="true" />删除</button>
+      <Tooltip content={busy ? `这一轮仍${busyLabel}，请先停止本次或等待结束` : undefined}>
+        <button type="button" className="schedule-delete-button" disabled={locked || !!busy} onClick={() => onControl('delete')}><Trash2 aria-hidden="true" />删除</button>
+      </Tooltip>
     </div>}
 
     <div className="schedule-detail-scroll">
@@ -192,8 +199,12 @@ export function ScheduleDetailView({ detail, locked, historyOffset, onHistory, o
           : <p className="schedule-muted">还没有触发过。</p>}
         {(historyOffset > 0 || history.nextOffset !== null) && <div className="schedule-pagination">
           {history.items.length > 0 && <small>第 {historyOffset + 1}–{historyOffset + history.items.length} / {history.total} 次</small>}
-          <button type="button" aria-label="较新记录" title="较新记录" disabled={!historyOffset} onClick={() => onHistory(Math.max(0, historyOffset - HISTORY_SIZE))}><ChevronLeft aria-hidden="true" /></button>
-          <button type="button" aria-label="更早记录" title="更早记录" disabled={history.nextOffset === null} onClick={() => onHistory(history.nextOffset!)}><ChevronRight aria-hidden="true" /></button>
+          <Tooltip content="较新记录">
+            <button type="button" aria-label="较新记录" disabled={!historyOffset} onClick={() => onHistory(Math.max(0, historyOffset - HISTORY_SIZE))}><ChevronLeft aria-hidden="true" /></button>
+          </Tooltip>
+          <Tooltip content="更早记录">
+            <button type="button" aria-label="更早记录" disabled={history.nextOffset === null} onClick={() => onHistory(history.nextOffset!)}><ChevronRight aria-hidden="true" /></button>
+          </Tooltip>
         </div>}
       </section>
     </div>

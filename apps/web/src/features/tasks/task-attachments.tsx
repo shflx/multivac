@@ -6,6 +6,7 @@ import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider
 import { useEffect, useRef, useState } from 'react';
 import type { TaskAttachment } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
+import { Tooltip } from '../../components/tooltip.js';
 
 const capability = { text: '可读取文本', image: '可读取图片（需模型支持）', download: '仅保存与下载' };
 const capabilityIcon = { text: FileText, image: Image, download: File };
@@ -101,7 +102,7 @@ export function TaskAttachments({ taskId, draftId, editable = false, disabled = 
             <span className="task-attachment-copy"><strong title={item.name}>{item.name}</strong><small>{formatBytes(item.bytes)} · {capability[item.capability]}</small></span>
             <span className="task-attachment-actions">
               {item.capability !== 'download' && <TaskIconButton label={open ? '收起预览' : '预览'} aria-expanded={open} onClick={() => setPreview(open ? null : item.id)}>{open ? <EyeOff /> : <Eye />}</TaskIconButton>}
-              <a className="icon-button" href={`${base}/${item.id}/content`} download={item.name} aria-label="下载" title="下载"><Download aria-hidden="true" /></a>
+              <Tooltip content="下载"><a className="icon-button" href={`${base}/${item.id}/content`} download={item.name} aria-label="下载"><Download aria-hidden="true" /></a></Tooltip>
               {editable && <TaskIconButton label="移除" className="danger" disabled={blocked} onClick={() => void remove(item.id)}>{removing === item.id ? <LoaderCircle className="spin" /> : <Trash2 />}</TaskIconButton>}
             </span>
           </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, MessageCircle, Trash2 } from 'lucide-react';
 import { dailyDate, type DailyConvert, type DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useTasks } from '../tasks/tasks-provider.js';
 import { convertDailyDevelopment } from './daily-api.js';
 import { DailyItemImages } from './daily-image-thumbnail.js';
@@ -153,19 +154,19 @@ function DevelopmentCard({ item, day, timeText, projectName, openingSession, mut
         <button type="button" className="daily-delete-cancel" disabled={busy} autoFocus onClick={() => cancelDelete(true)}>取消</button>
         <button type="button" className="daily-delete-submit" disabled={busy} onClick={() => void confirmDelete()}>{busy ? '删除中…' : '确认删除'}</button>
       </div> : <div className="daily-development-actions">
-        {onConvert && <button type="button" className="daily-development-convert" title="转成任务" disabled={busy} onClick={() => onConvert(item)}>转任务</button>}
-        <button type="button" className="daily-development-icon" title="完成事项" aria-label={`完成 ${item.title}`} disabled={busy} onClick={() => void complete()}>
+        {onConvert && <Tooltip content="转成任务"><button type="button" className="daily-development-convert" disabled={busy} onClick={() => onConvert(item)}>转任务</button></Tooltip>}
+        <Tooltip content="完成事项"><button type="button" className="daily-development-icon" aria-label={`完成 ${item.title}`} disabled={busy} onClick={() => void complete()}>
           <Check size={13} strokeWidth={2} aria-hidden="true" />
-        </button>
+        </button></Tooltip>
         {memo.button}
-        {onOpenSession && <button type="button" className={`daily-development-icon${item.sessionId ? ' linked' : ''}`} title={sessionLabel} aria-label={`${sessionLabel} ${item.title}`}
+        {onOpenSession && <Tooltip content={sessionLabel}><button type="button" className={`daily-development-icon${item.sessionId ? ' linked' : ''}`} aria-label={`${sessionLabel} ${item.title}`}
           disabled={openingSession || busy} onClick={() => onOpenSession(item)}>
           <MessageCircle size={13} strokeWidth={1.75} aria-hidden="true" />
-        </button>}
-        <button ref={deleteButton} type="button" className="daily-development-icon daily-row-delete" title="删除事项" aria-label={`删除事项 ${item.title}`}
+        </button></Tooltip>}
+        <Tooltip content="删除事项"><button ref={deleteButton} type="button" className="daily-development-icon daily-row-delete" aria-label={`删除事项 ${item.title}`}
           disabled={busy} onClick={() => setConfirmingDelete(true)}>
           <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </button></Tooltip>
       </div>}
     </div>
     {memo.editor}

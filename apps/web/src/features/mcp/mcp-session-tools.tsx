@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { CircleAlert, LoaderCircle, Plug, Settings2 } from 'lucide-react';
 import { GLOBAL_ASSISTANT_SESSION_ID, type McpScopeEntry } from '@multivac/contracts';
+import { Tooltip } from '../../components/tooltip.js';
 import { SessionAuthorizationsDialog } from '../authorizations/session-authorizations-dialog.js';
 import { usePageOpener } from '../assistant/object-links.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -213,10 +214,12 @@ export function McpSessionTools({ sessionId, disabled, open: controlledOpen, onO
   if (!entries.length && !loading && !error) return null;
   if (hideTrigger && !open && !showAuthorization) return null;
   return <div className="mcp-session-tools">
-    {!hideTrigger && <button type="button" className="mcp-session-trigger" aria-expanded={open} aria-controls={menuId} disabled={disabled}
-      title="本会话的 MCP 服务" onClick={() => setOpen(!open)}>
-      <Plug aria-hidden="true" /><span className="mcp-session-label">MCP</span>
-    </button>}
+    {!hideTrigger && <Tooltip content="本会话的 MCP 服务" side="top">
+      <button type="button" className="mcp-session-trigger" aria-expanded={open} aria-controls={menuId} disabled={disabled}
+        onClick={() => setOpen(!open)}>
+        <Plug aria-hidden="true" /><span className="mcp-session-label">MCP</span>
+      </button>
+    </Tooltip>}
     {open && <div ref={menu} className="mcp-session-menu" id={menuId} role="dialog" aria-label="本会话的 MCP 工具"
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); } }}>
       <div className="mcp-session-heading"><strong>MCP 服务</strong></div>

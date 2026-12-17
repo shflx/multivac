@@ -1,6 +1,7 @@
 import { ObjectLink } from './object-links.js';
 import { useState } from 'react';
 import { CircleAlert, Download, Eye, EyeOff, File, FileText, Image, LoaderCircle, RotateCcw, X } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import type { MessageAttachments } from '@multivac/contracts';
 import { TaskAttachmentPreview } from '../tasks/task-attachment-preview.js';
 import { sessionAttachmentBase, type useFileDraft } from './file-draft.js';
@@ -31,11 +32,11 @@ export function FileDraftPreview({ draft, disabled }: { draft: ReturnType<typeof
             {item.status === 'error' ? <small role="alert" title={item.error}>{item.error || '上传失败'}</small>
               : <small>{item.status === 'uploading' ? '上传中…' : formatBytes(item.bytes)}{item.status === 'ready' && <span className="sr-only">，已上传</span>}</small>}
           </span>
-          {item.status === 'error' && item.file && <button type="button" className="conversation-file-action" disabled={disabled} onClick={() => draft.retry(item.id)} aria-label="重试上传" title="重试上传"><RotateCcw aria-hidden="true" /></button>}
-          <button type="button" className="conversation-file-action" disabled={disabled || item.status === 'uploading'} onClick={() => void draft.remove(item.id)} aria-label={`移除附件 ${item.name}`} title="移除"><X aria-hidden="true" /></button>
+          {item.status === 'error' && item.file && <Tooltip content="重试上传" side="top"><button type="button" className="conversation-file-action" disabled={disabled} onClick={() => draft.retry(item.id)} aria-label="重试上传"><RotateCcw aria-hidden="true" /></button></Tooltip>}
+          <Tooltip content="移除" side="top"><button type="button" className="conversation-file-action" disabled={disabled || item.status === 'uploading'} onClick={() => void draft.remove(item.id)} aria-label={`移除附件 ${item.name}`}><X aria-hidden="true" /></button></Tooltip>
         </div>;
       })}
-      {draft.items.length > 1 && <button type="button" className="conversation-file-clear" disabled={disabled || uploading} title="从当前草稿移除全部文件，已发送消息中的原件保留" onClick={() => draft.discard()}>清空附件</button>}
+      {draft.items.length > 1 && <Tooltip content="从当前草稿移除全部文件，已发送消息中的原件保留" side="top"><button type="button" className="conversation-file-clear" disabled={disabled || uploading} onClick={() => draft.discard()}>清空附件</button></Tooltip>}
     </div>
     {draft.error && <p className="conversation-file-error" role="alert">{draft.error}</p>}
   </div>;
@@ -57,8 +58,8 @@ export function MessageFiles({ files, sessionId }: { files: MessageAttachments; 
           <span className={`conversation-file-icon ${item.capability}`}><Icon aria-hidden="true" /></span>
           <span className="conversation-file-copy"><strong title={item.name}>{item.name}</strong><small>{formatBytes(item.bytes)}</small></span>
           {!files.expired && <>
-            {item.capability !== 'download' && <button type="button" className="conversation-file-action" aria-expanded={open} onClick={() => setPreview(open ? null : item.id)} aria-label={open ? '收起预览' : '读取'} title={open ? '收起预览' : '预览'}>{open ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}</button>}
-            <a className="conversation-file-action" href={`${base}/${item.id}/content`} download={item.name} aria-label="下载" title="下载"><Download aria-hidden="true" /></a>
+            {item.capability !== 'download' && <Tooltip content={open ? '收起预览' : '预览'}><button type="button" className="conversation-file-action" aria-expanded={open} onClick={() => setPreview(open ? null : item.id)} aria-label={open ? '收起预览' : '读取'}>{open ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}</button></Tooltip>}
+            <Tooltip content="下载"><a className="conversation-file-action" href={`${base}/${item.id}/content`} download={item.name} aria-label="下载"><Download aria-hidden="true" /></a></Tooltip>
           </>}
           {open && <TaskAttachmentPreview attachment={item} url={`${base}/${item.id}/content`} />}
         </div>;

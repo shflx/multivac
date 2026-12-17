@@ -99,7 +99,7 @@ export function NoteAssistant({ bridge }: { bridge: NoteEditorBridge }) {
       </Tooltip>,
       bridge.companionToggleRoot,
     )}
-    {bridge.selection && bridge.selectionToolbarRoot && createPortal(<div className="note-selection-bar" role="toolbar" aria-label="笔记选区操作" onKeyDown={bridge.selectionToolbarKeyDown} onMouseDown={event => event.preventDefault()}><button type="button" aria-label="引用给助手" title="引用给梳理助手" disabled={busy || bridge.busy || !discussion} onClick={() => void referenceSelection()}><Quote size={13} aria-hidden="true" />引用</button></div>, bridge.selectionToolbarRoot)}
+    {bridge.selection && bridge.selectionToolbarRoot && createPortal(<div className="note-selection-bar" role="toolbar" aria-label="笔记选区操作" onKeyDown={bridge.selectionToolbarKeyDown} onMouseDown={event => event.preventDefault()}><Tooltip content="引用给梳理助手" side="top"><button type="button" aria-label="引用给助手" disabled={busy || bridge.busy || !discussion} onClick={() => void referenceSelection()}><Quote size={13} aria-hidden="true" />引用</button></Tooltip></div>, bridge.selectionToolbarRoot)}
     <aside id={`note-companion-${noteId}`} className="note-companion" aria-label="梳理助手" hidden={!open}>
       <header className="note-companion-header"><span className="note-companion-badge" aria-hidden="true"><Sparkles size={15} /></span><div><strong>梳理助手</strong><small>围绕当前笔记与选区对话</small></div></header>{protectedNote(noteId) && <p className="notes-hint">发送提问会将笔记正文及引用发送给当前所选模型。</p>}
       {error && <div role="alert" className="notes-error">{error}{!discussion && <button type="button" onClick={() => void load().catch(e => setError((e as Error).message))}>重新读取</button>}</div>}

@@ -14,6 +14,7 @@ import { useSessionResetAvailability } from '../features/workspace/session-reset
 import type { WorkspaceViewReport } from '../features/assistant/current-view.js';
 import { focusableWithin, wrapFocusIndex } from '../components/focus-trap.js';
 import { captureFocusReturn, restoreFocusReturn } from '../components/focus-return.js';
+import { Tooltip } from '../components/tooltip.js';
 import { type ManagementPageId } from './management-nav.js';
 import { type ShellPanel } from './shell-shortcuts.js';
 import { CommandPalette, PaletteFooter } from './command-palette.js';
@@ -208,16 +209,17 @@ function QuickPalette({ items, commands, recent, title, scope, error, onClose, t
     <div className="palette-search"><Search aria-hidden="true" /><input ref={inputRef} role="combobox" aria-label="搜索会话、终端或任务" aria-expanded="true" aria-controls={listId} aria-activedescendant={ids[index] ? `${listId}-${ids[index]}` : undefined} placeholder="搜索会话、终端或任务…" value={query} readOnly={submitting} onChange={(event) => changeQuery(event.target.value)} />
       {query && <button type="button" className="icon-button" aria-label="清空搜索" disabled={submitting} onClick={() => { changeQuery(''); inputRef.current?.focus(); }}><X /></button>}
       {canCreate && target ? (
-        <button
-          type="button"
-          className="palette-create-trigger"
-          disabled={submitting}
-          aria-label={target.project ? `新建会话（项目「${target.name}」）` : '新建会话（日常）'}
-          title={target.project ? `在项目「${target.name}」新建会话（⌘↵）` : '在日常（默认工作区）新建会话（⌘↵）'}
-          onClick={() => void create()}
-        >
-          {submitting ? '正在创建…' : '新会话'}
-        </button>
+        <Tooltip content={target.project ? `在项目「${target.name}」新建会话` : '在日常（默认工作区）新建会话'} shortcut="⌘↵">
+          <button
+            type="button"
+            className="palette-create-trigger"
+            disabled={submitting}
+            aria-label={target.project ? `新建会话（项目「${target.name}」）` : '新建会话（日常）'}
+            onClick={() => void create()}
+          >
+            {submitting ? '正在创建…' : '新会话'}
+          </button>
+        </Tooltip>
       ) : (
         <span className="palette-scope">{scope}</span>
       )}

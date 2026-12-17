@@ -3,15 +3,16 @@ import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
 import type { BookImage } from '@multivac/contracts';
 import type { ReadingImageFrame } from './reading-layout.js';
 import { ReadingImage } from './reading-images.js';
+import { Tooltip } from '../../components/tooltip.js';
 
 export function ReadingImageZoomControls({ zoom, disabled, change, label = '图片页' }: { zoom: number; disabled: boolean; change: (zoom: number) => void; label?: string }) {
   return <div className="reading-image-zoom-controls" role="group" aria-label={`${label}缩放`} onKeyDown={event => {
     if (event.key === 'Escape' && zoom > 1) { event.preventDefault(); event.stopPropagation(); change(1); }
   }}>
-    <button type="button" className="reading-icon" aria-label={`缩小${label}`} title={`缩小${label}`} disabled={disabled || zoom <= 1} onClick={() => change(Math.max(1, zoom - .5))}><ZoomOut size={16} /></button>
+    <Tooltip content={`缩小${label}`}><button type="button" className="reading-icon" aria-label={`缩小${label}`} disabled={disabled || zoom <= 1} onClick={() => change(Math.max(1, zoom - .5))}><ZoomOut size={16} /></button></Tooltip>
     <span aria-live="polite" aria-label={`${label}缩放比例`}>{Math.round(zoom * 100)}%</span>
-    <button type="button" className="reading-icon" aria-label={`放大${label}`} title={`放大${label}`} disabled={disabled || zoom >= 4} onClick={() => change(Math.min(4, zoom + .5))}><ZoomIn size={16} /></button>
-    <button type="button" className="reading-icon" aria-label={`适配${label}`} title={`适配${label}`} disabled={zoom === 1} onClick={() => change(1)}><Maximize size={16} /></button>
+    <Tooltip content={`放大${label}`}><button type="button" className="reading-icon" aria-label={`放大${label}`} disabled={disabled || zoom >= 4} onClick={() => change(Math.min(4, zoom + .5))}><ZoomIn size={16} /></button></Tooltip>
+    <Tooltip content={`适配${label}`}><button type="button" className="reading-icon" aria-label={`适配${label}`} disabled={zoom === 1} onClick={() => change(1)}><Maximize size={16} /></button></Tooltip>
   </div>;
 }
 

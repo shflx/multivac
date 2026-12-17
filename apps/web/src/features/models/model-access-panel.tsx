@@ -7,6 +7,7 @@ import {
   MODEL_ACCESS_MESSAGES, ModelAccessApiError, revokeModelApiKey, startModelCheck,
 } from '../../data/model-access-api.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import type { SavedFlash } from '../../components/saved-mark.js';
 import { ModelSection, type ModelSavedPart } from './model-section.js';
 
@@ -175,12 +176,16 @@ export function ModelAccessPanel({ profile, profileRevision, active, locked, edi
           placeholder={stored ? '输入新的 API Key 以更换' : '输入 API Key'}
           value={coherent ? apiKey : ''} disabled={disabled || !credential?.configurable} onChange={(event) => setApiKey(event.target.value)} />
         {/* 小节标题已写明 API Key，按钮只写动作；无障碍名称保留完整说法。 */}
-        <button type="submit" className="secondary-button" aria-label={stored ? '更换 API Key' : '配置 API Key'} aria-describedby={targetId} title={editing ? EDITING_HINT : undefined}
-          disabled={disabled || !credential?.configurable || !apiKey.trim()}>
-          <KeyRound aria-hidden="true" />{stored ? '更换' : '配置'}</button>
+        <Tooltip content={editing ? EDITING_HINT : undefined}>
+          <button type="submit" className="secondary-button" aria-label={stored ? '更换 API Key' : '配置 API Key'} aria-describedby={targetId}
+            disabled={disabled || !credential?.configurable || !apiKey.trim()}>
+            <KeyRound aria-hidden="true" />{stored ? '更换' : '配置'}</button>
+        </Tooltip>
         {/* 没有保存的 Key 时没有可撤销的，不显示“撤销”；撤销是破坏性操作，默认弱化，悬停时才显示危险色。 */}
-        {stored && <button type="button" className="secondary-button model-key-revoke" aria-label="撤销 API Key" title={editing ? EDITING_HINT : undefined} disabled={disabled} onClick={() => void revoke()}>
-          <Trash2 aria-hidden="true" />撤销</button>}
+        {stored && <Tooltip content={editing ? EDITING_HINT : undefined}>
+          <button type="button" className="secondary-button model-key-revoke" aria-label="撤销 API Key" disabled={disabled} onClick={() => void revoke()}>
+            <Trash2 aria-hidden="true" />撤销</button>
+        </Tooltip>}
       </form>
       {issue && <p role="alert" className="model-access-issue">{issue}</p>}
       {accessIssue && <div className="model-access-issue" role="alert">
@@ -204,13 +209,17 @@ export function ModelAccessPanel({ profile, profileRevision, active, locked, edi
           {check && CONCLUSIVE.has(check.status) && check.checkedAt && <time dateTime={check.checkedAt} title={check.expiresAt ? `结果有效至 ${shortTime(check.expiresAt)}` : undefined}>{shortTime(check.checkedAt)}</time>}
         </div>
         {/* 刷新只重新读取认证与检查状态，作为状态旁的轻量图标，不与“检查连接”并排混淆。 */}
-        <button type="button" className="icon-button model-check-refresh" aria-label="刷新认证与连接状态" title="刷新认证与连接状态" onClick={() => void refresh()}>
-          <RefreshCw aria-hidden="true" /></button>
+        <Tooltip content="刷新认证与连接状态">
+          <button type="button" className="icon-button model-check-refresh" aria-label="刷新认证与连接状态" onClick={() => void refresh()}>
+            <RefreshCw aria-hidden="true" /></button>
+        </Tooltip>
         <div className="model-check-actions">
           {/* 检查进行中时同一个按钮变为“取消检查”，不另加按钮。 */}
           {checking ? <button type="button" className="secondary-button" onClick={() => void cancel()}><X aria-hidden="true" />取消检查</button>
-            : <button type="button" className="secondary-button" title={editing ? EDITING_HINT : undefined} disabled={disabled || !availability?.authenticated}
-              onClick={() => void mutate('check')}><Cable aria-hidden="true" />检查连接</button>}
+            : <Tooltip content={editing ? EDITING_HINT : undefined}>
+              <button type="button" className="secondary-button" disabled={disabled || !availability?.authenticated}
+                onClick={() => void mutate('check')}><Cable aria-hidden="true" />检查连接</button>
+            </Tooltip>}
         </div>
       </div>
     </ModelSection>

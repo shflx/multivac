@@ -1,6 +1,7 @@
 import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../components/focus-return.js';
 import { useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Maximize2, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { compareInboxItems, type InboxItem } from '@multivac/contracts';
@@ -189,10 +190,10 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
           <header className="inbox-detail-header"><div className="inbox-detail-context">
             <span className={`inbox-type${item.blocksWork ? ' blocking' : ''}`}>{INBOX_LABELS[item.kind]}</span>
             {source.open && source.available(item)
-              ? <button type="button" className="inbox-detail-source-link" aria-label="返回来源会话" title={`返回来源会话：${sourceText(source.name(item))}`} onClick={() => source.open?.(item)}>
+              ? <Tooltip content={`返回来源会话：${sourceText(source.name(item))}`}><button type="button" className="inbox-detail-source-link" aria-label="返回来源会话" onClick={() => source.open?.(item)}>
                   <SourceLabel className="inbox-detail-source" name={source.name(item)} />
                   <ArrowUpRight aria-hidden="true" />
-                </button>
+                </button></Tooltip>
               : <SourceLabel className="inbox-detail-source" name={source.name(item)} />}
             {position >= 0 && list.length > 1 && <span className="inbox-detail-pager">
               <button type="button" className="icon-button" aria-label="上一条" disabled={position === 0} onClick={() => select(list[position - 1]!.id)}><ChevronLeft /></button>

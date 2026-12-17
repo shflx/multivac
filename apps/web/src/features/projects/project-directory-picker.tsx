@@ -3,6 +3,7 @@ import { Check, ChevronRight, File as FileIcon, Folder, FolderSearch, LoaderCirc
 import { TaskFilter } from '../tasks/task-filter.js';
 import type { Project, ProjectDirectoryEntry, ProjectDirectoryListing, ProjectResource } from '@multivac/contracts';
 import { ConfirmCard } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { browseProjectDirectory, createProjectResource } from '../../data/project-resources-api.js';
 
 function errorText(error: unknown, fallback: string): string {
@@ -116,7 +117,9 @@ export function ProjectDirectoryPicker({ project, resources, onAdded, onCancel }
 
         {!searching && (
           <nav className="directory-picker-crumbs" aria-label="当前位置">
-            <button type="button" title={root} aria-current={segments.length ? undefined : 'location'} onClick={() => setPath('')}>{directoryName(root)}</button>
+            <Tooltip content={root}>
+              <button type="button" aria-current={segments.length ? undefined : 'location'} onClick={() => setPath('')}>{directoryName(root)}</button>
+            </Tooltip>
             {segments.map((segment, index) => (
               <span key={index}>
                 <ChevronRight aria-hidden="true" />
@@ -130,7 +133,9 @@ export function ProjectDirectoryPicker({ project, resources, onAdded, onCancel }
           {loadError ? (
             <p className="directory-picker-empty" role="alert">
               {loadError}
-              <button type="button" className="icon-button" aria-label="重新读取目录" title="重试" onClick={() => setRetry((value) => value + 1)}><RefreshCw /></button>
+              <Tooltip content="重试">
+                <button type="button" className="icon-button" aria-label="重新读取目录" onClick={() => setRetry((value) => value + 1)}><RefreshCw /></button>
+              </Tooltip>
             </p>
           ) : !listing ? (
             <p className="directory-picker-empty loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" />{searching ? '正在搜索…' : '正在读取目录…'}</p>
@@ -152,11 +157,13 @@ export function ProjectDirectoryPicker({ project, resources, onAdded, onCancel }
                   const checked = selected.includes(target);
                   return (
                     <li key={entry.path}>
-                      <button type="button" aria-pressed={checked} disabled={exists} title={target} onClick={() => toggle(entry)}>
-                        {checked ? <Check className="directory-picker-check" aria-hidden="true" /> : <FileIcon aria-hidden="true" />}
-                        <span>{entry.name}{searching && <small>{entry.path}</small>}</span>
-                        {exists && <em>已添加</em>}
-                      </button>
+                      <Tooltip content={target}>
+                        <button type="button" aria-pressed={checked} disabled={exists} onClick={() => toggle(entry)}>
+                          {checked ? <Check className="directory-picker-check" aria-hidden="true" /> : <FileIcon aria-hidden="true" />}
+                          <span>{entry.name}{searching && <small>{entry.path}</small>}</span>
+                          {exists && <em>已添加</em>}
+                        </button>
+                      </Tooltip>
                     </li>
                   );
                 })}

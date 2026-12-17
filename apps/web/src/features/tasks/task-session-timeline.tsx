@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight, Info } from 'lucide-react';
 import type { HumanRequest } from '@multivac/contracts';
+import { Tooltip } from '../../components/tooltip.js';
 import type { AssistantGroupedTimelineItem } from '../assistant/tool-executions.js';
 import type { VisibleAssistantMessage } from '../assistant/streaming-messages.js';
 import './task-session-timeline.css';
@@ -42,10 +43,12 @@ export function TaskSystemCommand({ message, first, round, time }: { message: Vi
       data-entry-id={message.streamCursor === undefined ? message.runtimeEntryId : undefined}
       data-timeline-time={displayTime || undefined}
     >
-      <button type="button" aria-expanded={open} title="查看任务系统指令" onClick={() => setOpen(!open)}>
-        <span>{label}</span>
-        <ChevronRight className="task-system-chevron" aria-hidden="true" />
-      </button>
+      <Tooltip content="查看任务系统指令">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span>{label}</span>
+          <ChevronRight className="task-system-chevron" aria-hidden="true" />
+        </button>
+      </Tooltip>
       {open && <p>{message.text}</p>}
     </div>
   );

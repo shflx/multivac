@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Pencil, Plus, Star } from 'lucide-react';
 import { IMAGE_LIMITS, type DailyCommand, type DailyDraft, type DailyImage } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { ImagePreview } from '../assistant/image-gallery.js';
 import { uploadDailyImage, type DailyAnalysisInput } from './daily-api.js';
 import { DailyImageThumbnail } from './daily-image-thumbnail.js';
@@ -259,10 +260,10 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
           return <DailyImageThumbnail key={id} url={url} name={name} disabled={savingAnalysis}
             onPreview={() => setPreviewIndex(index)} onRemove={() => removeImage(id)} />;
         })}
-        {images.length < IMAGE_LIMITS.count && <button type="button" className="daily-entry-image-more" aria-label="继续添加图片" title="继续添加图片"
+        {images.length < IMAGE_LIMITS.count && <Tooltip content="继续添加图片"><button type="button" className="daily-entry-image-more" aria-label="继续添加图片"
           disabled={busy || savingAnalysis} onClick={() => imagePicker.current?.click()}>
           <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
-        </button>}
+        </button></Tooltip>}
       </div>}
       <div className="daily-entry-line">
         <input ref={imagePicker} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif"
@@ -270,8 +271,8 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
             addImages(Array.from(event.currentTarget.files ?? []));
             event.currentTarget.value = '';
           }} />
-        <button type="button" className="daily-entry-help-trigger daily-entry-image-add" aria-label="添加图片" title="添加图片"
-          disabled={busy || savingAnalysis} onClick={() => imagePicker.current?.click()}>＋</button>
+        <Tooltip content="添加图片"><button type="button" className="daily-entry-help-trigger daily-entry-image-add" aria-label="添加图片"
+          disabled={busy || savingAnalysis} onClick={() => imagePicker.current?.click()}>＋</button></Tooltip>
         <div className="daily-entry-text">
           {!multiline && <div ref={shadow} className="daily-entry-shadow" aria-hidden="true">
             {tokens.map(({ start, end, kind }, index) => <span key={start}>{renderPlainText(tokens[index - 1]?.end ?? 0, start)}
@@ -362,10 +363,10 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
         {project && <button type="button" className="daily-tag project" onClick={() => setEditTags(!editTags)}>{project.name}</button>}
         <span className="daily-recognition-actions">
           <span className="daily-recognition-help"><kbd>↵</kbd> 直接添加</span>
-          <button type="button" className="daily-recognition-edit" aria-label={editTags ? '收起属性编辑' : '修改识别属性'}
-            title={editTags ? '收起属性编辑' : '修改识别属性'} aria-expanded={editTags} onClick={() => setEditTags(!editTags)}>
+          <Tooltip content={editTags ? '收起属性编辑' : '修改识别属性'}><button type="button" className="daily-recognition-edit" aria-label={editTags ? '收起属性编辑' : '修改识别属性'}
+            aria-expanded={editTags} onClick={() => setEditTags(!editTags)}>
             <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </button></Tooltip>
         </span>
       </div>}
       {!!text && !multiline && editTags && <DailyFields item={item} projects={projects} today={today} kind onChange={changes => setPatch({ ...patch, ...changes })} />}

@@ -25,6 +25,7 @@ import { NativeSearchEvidenceView } from './native-search-evidence.js';
 import { ObjectRefLinks } from './object-links.js';
 import { ImageGallery, type ImageSource } from './image-gallery.js';
 import { MultivacIcon } from '../../components/multivac-icon.js';
+import { Tooltip } from '../../components/tooltip.js';
 
 interface ToolExecutionGroupProps {
   records: readonly ToolExecution[];
@@ -96,12 +97,20 @@ function skillLoadSummaryInfo(record: ToolExecution): { skillName: string | null
 function renderToolLabel(text: string, allowSplit: boolean) {
   // 只有服务端按“动作 + 关键参数”生成的 detail 才拆出动作词与目标；displayName（如“加载 Skill”“查询 Inbox”）保持整体。
   const parts = allowSplit ? splitToolLabel(text) : null;
-  if (!parts) return <span className="run-trace-tool-label" title={text}>{text}</span>;
+  if (!parts) {
+    return (
+      <Tooltip content={text} align="start">
+        <span className="run-trace-tool-label">{text}</span>
+      </Tooltip>
+    );
+  }
   return (
-    <span className="run-trace-tool-label" title={text}>
-      <strong className="run-trace-tool-action">{parts.action}</strong>{' '}
-      <bdi className={`run-trace-tool-target${parts.isCodeTarget ? ' mono' : ''}`}>{parts.target}</bdi>
-    </span>
+    <Tooltip content={text} align="start">
+      <span className="run-trace-tool-label">
+        <strong className="run-trace-tool-action">{parts.action}</strong>{' '}
+        <bdi className={`run-trace-tool-target${parts.isCodeTarget ? ' mono' : ''}`}>{parts.target}</bdi>
+      </span>
+    </Tooltip>
   );
 }
 
@@ -222,25 +231,28 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
         key={`tool:${toolCallId}`}
         aria-label={link.label}
         aria-haspopup="dialog"
-        title={link.title ?? link.text}
         onClick={link.open}
       >
         <LinkIcon className={link.state === 'running' ? 'status-spinner' : ''} aria-hidden="true" />
-        <span className="run-trace-tool-label run-trace-link-label" title={link.title ?? link.text}>
-          {(link.action || link.actor) && (
-            <bdi className="run-trace-link-prefix">
-              {link.action && <strong className="run-trace-tool-action">{link.action}</strong>}
-              {link.action && link.actor && <bdi className="run-trace-link-sep" aria-hidden="true">·</bdi>}
-              {link.actor && <strong className="run-trace-tool-actor" title={link.actor}>{link.actor}</strong>}
-            </bdi>
-          )}
-          <bdi className="run-trace-tool-target">{link.text}</bdi>
-        </span>
-        <em className="run-trace-link-status" title={statusTitle}>
-          {link.status && <bdi className="run-trace-link-primary">{link.status}</bdi>}
-          {link.status && link.meta && <bdi className="run-trace-link-sep" aria-hidden="true">·</bdi>}
-          {link.meta && <small className="run-trace-link-meta">{link.meta}</small>}
-        </em>
+        <Tooltip content={link.title ?? link.text} align="start">
+          <span className="run-trace-tool-label run-trace-link-label">
+            {(link.action || link.actor) && (
+              <bdi className="run-trace-link-prefix">
+                {link.action && <strong className="run-trace-tool-action">{link.action}</strong>}
+                {link.action && link.actor && <bdi className="run-trace-link-sep" aria-hidden="true">·</bdi>}
+                {link.actor && <strong className="run-trace-tool-actor">{link.actor}</strong>}
+              </bdi>
+            )}
+            <bdi className="run-trace-tool-target">{link.text}</bdi>
+          </span>
+        </Tooltip>
+        <Tooltip content={statusTitle} align="end">
+          <em className="run-trace-link-status">
+            {link.status && <bdi className="run-trace-link-primary">{link.status}</bdi>}
+            {link.status && link.meta && <bdi className="run-trace-link-sep" aria-hidden="true">·</bdi>}
+            {link.meta && <small className="run-trace-link-meta">{link.meta}</small>}
+          </em>
+        </Tooltip>
       </button>
     );
   }
@@ -288,25 +300,32 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
       >
         <Icon className={className === 'running' ? 'status-spinner' : ''} aria-hidden="true" />
         {skillLoad.skillName ? (
-          <span className="run-trace-tool-label" title={`${record.displayName} ${skillLoad.skillName}`}>
-            <strong className="run-trace-tool-action">{record.displayName}</strong>{' '}
-            <bdi className="run-trace-tool-target">{skillLoad.skillName}</bdi>
-          </span>
+          <Tooltip content={`${record.displayName} ${skillLoad.skillName}`} align="start">
+            <span className="run-trace-tool-label">
+              <strong className="run-trace-tool-action">{record.displayName}</strong>{' '}
+              <bdi className="run-trace-tool-target">{skillLoad.skillName}</bdi>
+            </span>
+          </Tooltip>
         ) : renderToolLabel(record.detail ?? record.displayName, Boolean(record.detail))}
-        <em title={[
-          stateLabel,
-          ...(duration ? [duration] : []),
-          ...(approval ? [approvalLabel(approval)] : []),
-          ...(review ? [reviewSummary(review)] : []),
-          ...(resultSummary ? [resultSummary] : []),
-        ].join(' · ')}>
-          {liveClock ? <ToolElapsedClock startedAt={record.startedAt} fallback={stateLabel} /> : (duration ?? stateLabel)}
-          {approval && <small className="run-trace-approval"> · {approvalLabel(approval)}</small>}
-          {/* 内部工具的结果摘要（如“共 2 个工作区”），来自服务端公开的结果，不含工具原始输出。 */}
-          {resultSummary && (
-            <small className="run-trace-result"> · {resultSummary}</small>
-          )}
-        </em>
+        <Tooltip
+          content={[
+            stateLabel,
+            ...(duration ? [duration] : []),
+            ...(approval ? [approvalLabel(approval)] : []),
+            ...(review ? [reviewSummary(review)] : []),
+            ...(resultSummary ? [resultSummary] : []),
+          ].join(' · ')}
+          align="end"
+        >
+          <em>
+            {liveClock ? <ToolElapsedClock startedAt={record.startedAt} fallback={stateLabel} /> : (duration ?? stateLabel)}
+            {approval && <small className="run-trace-approval"> · {approvalLabel(approval)}</small>}
+            {/* 内部工具的结果摘要（如“共 2 个工作区”），来自服务端公开的结果，不含工具原始输出。 */}
+            {resultSummary && (
+              <small className="run-trace-result"> · {resultSummary}</small>
+            )}
+          </em>
+        </Tooltip>
         {/* 结果涉及的会话与项目：可以点开（会话在工作区打开，项目打开设置 · 项目）。 */}
         {record.status === 'succeeded' && record.result && <ObjectRefLinks refs={record.result.refs} />}
       </div>
@@ -373,35 +392,36 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
             const toggleThought = () => setExpandedThoughts((current) => ({ ...current, [thoughtKey]: !current[thoughtKey] }));
             if (!expanded) {
               return (
-                <button
-                  type="button"
-                  key={thoughtKey}
-                  className="run-trace-thought-inline"
-                  aria-expanded={false}
-                  aria-label="展开完整思考"
-                  title="展开思考"
-                  onClick={toggleThought}
-                >
-                  <span className="run-trace-thought run-trace-thought-3line">{text}</span>
-                  <span className="run-trace-thought-more" aria-hidden="true">
-                    <span className="run-trace-thought-pill"><MoreHorizontal size={12} /></span>
-                  </span>
-                </button>
+                <Tooltip key={thoughtKey} content="展开思考">
+                  <button
+                    type="button"
+                    className="run-trace-thought-inline"
+                    aria-expanded={false}
+                    aria-label="展开完整思考"
+                    onClick={toggleThought}
+                  >
+                    <span className="run-trace-thought run-trace-thought-3line">{text}</span>
+                    <span className="run-trace-thought-more" aria-hidden="true">
+                      <span className="run-trace-thought-pill"><MoreHorizontal size={12} /></span>
+                    </span>
+                  </button>
+                </Tooltip>
               );
             }
             return (
               <p className="run-trace-thought" key={thoughtKey}>
                 {text}
-                <button
-                  type="button"
-                  className="run-trace-thought-pill collapse-btn"
-                  aria-expanded={true}
-                  aria-label="收起思考"
-                  title="收起思考"
-                  onClick={toggleThought}
-                >
-                  <ChevronUp size={11.5} aria-hidden="true" />
-                </button>
+                <Tooltip content="收起思考">
+                  <button
+                    type="button"
+                    className="run-trace-thought-pill collapse-btn"
+                    aria-expanded={true}
+                    aria-label="收起思考"
+                    onClick={toggleThought}
+                  >
+                    <ChevronUp size={11.5} aria-hidden="true" />
+                  </button>
+                </Tooltip>
               </p>
             );
           }

@@ -4,6 +4,7 @@ import { Check } from 'typebox/value';
 import { Bell, Bot, Clock, Folder, FolderOpen, Globe, LoaderCircle, Timer, UserCog, X } from 'lucide-react';
 import { ScheduleDraftSchema, previewSchedule, scheduleLocalInstants, validateScheduleRule, type Schedule, type ScheduleDraft } from '@multivac/contracts';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
 import type { getScheduleContext } from '../../data/schedules-api.js';
 import { useAgents } from '../agents/use-agents.js';
@@ -199,7 +200,7 @@ export function ScheduleEditor({ schedule, context, disabled, onSave, onClose }:
           </div>}
           {form.ruleKind === 'once' && candidates.length > 1 && <div className="schedule-field"><span>重复的当地时刻</span>
             <div className="segmented" role="radiogroup" aria-label="重复的当地时刻">
-              {candidates.map((at, index) => <button key={at} type="button" role="radio" aria-checked={form.instant === at} className={form.instant === at ? 'active' : ''} title={at} onClick={() => set({ instant: at })}>{index === 0 ? '较早一次' : '较晚一次'}</button>)}
+              {candidates.map((at, index) => <Tooltip key={at} content={at}><button type="button" role="radio" aria-checked={form.instant === at} className={form.instant === at ? 'active' : ''} onClick={() => set({ instant: at })}>{index === 0 ? '较早一次' : '较晚一次'}</button></Tooltip>)}
             </div>
             <small>夏令时切换使这个时刻出现两次，请选择其中一次。</small>
           </div>}

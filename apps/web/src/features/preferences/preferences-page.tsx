@@ -17,6 +17,7 @@ import { useAgentList } from '../agents/use-agents.js';
 import { buildDefaultTaskAgentView } from './default-task-agent.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
 import { SettingsCard, SettingsRow } from '../../components/settings-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { NotePasswordCard } from '../notes/note-password-card.js';
 import { getModelSettings } from '../../data/model-settings-api.js';
 import { getPreferences, getTempDirectoryUsage, updatePreferences } from '../../data/preferences-api.js';
@@ -388,16 +389,17 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
               </strong>
             ) : null}
           </span>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="重新统计临时目录占用"
-            title="重新统计"
-            disabled={usageState === 'measuring'}
-            onClick={() => void measure()}
-          >
-            <RefreshCw aria-hidden="true" />
-          </button>
+          <Tooltip content="重新统计">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="重新统计临时目录占用"
+              disabled={usageState === 'measuring'}
+              onClick={() => void measure()}
+            >
+              <RefreshCw aria-hidden="true" />
+            </button>
+          </Tooltip>
         </SettingsRow>
       </SettingsCard>
       <SettingsCard

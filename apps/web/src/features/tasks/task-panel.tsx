@@ -3,6 +3,7 @@ import { UserRound, Search, Plus, Pause, Play, CircleX, Trash2, ChevronDown, Che
 import { type Task, type TaskDetail, type TaskControl, type HumanRequest, type RunSnapshot } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { agentName, useAgents } from '../agents/use-agents.js';
@@ -373,7 +374,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     {(pendingHumanResume(task) || ['queued', 'running', 'waiting'].includes(task.status)) && <button type="button" disabled={busy === task.taskId} onClick={() => void act(task, 'pause')}><Pause />暂停任务</button>}
     {!['done', 'cancelled'].includes(task.status) && <button type="button" className="task-cancel-action" aria-label={`取消任务：${task.title}`} disabled={busy === task.taskId} onClick={() => void act(task, 'cancel')}><CircleX />取消任务</button>}
     {detail?.task.taskId === task.taskId && detail.task.revision === task.revision && detail.forceCancelScope && <button type="button" className="task-cancel-action" aria-label={`强制取消：${task.title}`} disabled={busy === task.taskId} onClick={() => void forceCancel(task)}><CircleAlert />强制取消</button>}
-    <button type="button" className="task-cancel-action" title={['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status) ? '删除任务' : '请先取消任务并等待执行停止'} aria-label={`删除任务：${task.title}`} disabled={busy === task.taskId || !['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status)} onClick={() => void removeTask(task)}><Trash2 />删除任务</button>
+    <Tooltip content={['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status) ? '删除任务' : '请先取消任务并等待执行停止'}><button type="button" className="task-cancel-action" aria-label={`删除任务：${task.title}`} disabled={busy === task.taskId || !['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status)} onClick={() => void removeTask(task)}><Trash2 />删除任务</button></Tooltip>
   </>;
   const status = (task: Task) => {
     const label = taskLabel(task, requests);
@@ -387,10 +388,10 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     const detailText = run?.reason || (task ? summary(task) : '');
     const openable = run ? run.taskAvailable : true;
     return <article key={id} className={`task-run-row ${run?.anomaly ? 'stalled' : ''} ${selected === id ? 'selected' : ''}`} data-task-id={id}>
-      <button type="button" className="task-run-open" aria-label={`查看任务：${title}`} aria-pressed={selected === id} disabled={!openable} title={openable ? undefined : '任务已不可用'} onClick={(event) => openTaskRow(id, event.currentTarget)}>
+      <Tooltip content={openable ? undefined : '任务已不可用'}><button type="button" className="task-run-open" aria-label={`查看任务：${title}`} aria-pressed={selected === id} disabled={!openable} onClick={(event) => openTaskRow(id, event.currentTarget)}>
         <strong title={title}>{title}{task?.humanOnly && <small>我来处理</small>}</strong>
         {detailText && <span title={detailText}>{detailText}</span>}
-      </button>
+      </button></Tooltip>
       {run && !task?.forceCancellation ? <RunStateBadge item={run} /> : task && status(task)}
       <dl className="task-run-facts">
         {run && runs.data && (run.elapsedMs !== null || run.startedAt) && <div><dt>已用时</dt><dd>{runElapsed(run, runs.data.observedAt, now)}</dd></div>}
@@ -439,7 +440,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
           <TaskFilter label="处理方式" name="任务处理方式" icon={UserRound} value={handling} onChange={setHandling} options={[{ id: 'all', label: '全部任务' }, { id: 'human', label: '我来处理' }, { id: 'agent', label: 'Agent 处理' }]} />
         </div>
         <div className="task-panel-tools">
-          <button type="button" className="secondary" disabled={!schedules.context || schedules.locked} title={schedules.context ? undefined : '正在读取安排配置'} onClick={() => schedules.openEditor(null)}><CalendarPlus />新建定时</button>
+          <Tooltip content={schedules.context ? undefined : '正在读取安排配置'}><button type="button" className="secondary" disabled={!schedules.context || schedules.locked} onClick={() => schedules.openEditor(null)}><CalendarPlus />新建定时</button></Tooltip>
           <button type="button" className="primary" onClick={() => { setCreatingParent(null); setCreating(true); }}><Plus />新建任务</button>
         </div>
       </div>

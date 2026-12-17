@@ -3,6 +3,7 @@ import type { Task } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { Plus } from 'lucide-react';
 import { AssistantApiError } from '../../data/assistant-api.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { useTasks } from './tasks-provider.js';
 import { TaskRelationContext } from './task-relation-queries.js';
 import { useRelationQuery } from './task-picker.js';
@@ -94,7 +95,7 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
       <h3>{single ?? '任务关系'}{single === '前置任务' && dependencySummary}</h3>
       {!editing && <div className="task-section-actions">
         <button type="button" className="inline-link task-section-action" onClick={onCreateChild}><Plus aria-hidden="true" />创建子任务</button>
-        <button ref={editButton} type="button" className="inline-link task-section-action" title={facts?.editReason ?? undefined} disabled={!ready || !!facts?.editReason} onClick={begin}>编辑关系</button>
+        <Tooltip content={facts?.editReason ?? undefined}><button ref={editButton} type="button" className="inline-link task-section-action" disabled={!ready || !!facts?.editReason} onClick={begin}>编辑关系</button></Tooltip>
       </div>}
     </div>
     {editing ? <div className="task-relation-editor" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape' && !busy) { event.preventDefault(); end(); } }}>

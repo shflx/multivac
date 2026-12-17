@@ -1,5 +1,6 @@
 import { ChevronDown, FolderOpen } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { Tooltip } from '../../components/tooltip.js';
 import { DIRECTORY_NAME_MAX_LENGTH, truncateMiddle, workingDirectoryName } from '../workspace/working-directory.js';
 
 const KIND_LABEL = '不受管控';
@@ -36,20 +37,21 @@ export function TerminalDirectory({ path }: { path: string }) {
         triggerRef.current?.focus();
       }}
     >
-      <button
-        type="button"
-        ref={triggerRef}
-        className="session-directory-trigger"
-        aria-expanded={open}
-        aria-controls={open ? detailId : undefined}
-        aria-label={`终端目录：${KIND_LABEL} ${path}`}
-        title={open ? undefined : `${KIND_LABEL} ${path}\n${RULE}`}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <FolderOpen aria-hidden="true" />
-        <span className="session-directory-name">{truncateMiddle(workingDirectoryName(path), DIRECTORY_NAME_MAX_LENGTH)}</span>
-        <ChevronDown aria-hidden="true" />
-      </button>
+      <Tooltip content={open ? undefined : `${KIND_LABEL} ${path}\n${RULE}`}>
+        <button
+          type="button"
+          ref={triggerRef}
+          className="session-directory-trigger"
+          aria-expanded={open}
+          aria-controls={open ? detailId : undefined}
+          aria-label={`终端目录：${KIND_LABEL} ${path}`}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <FolderOpen aria-hidden="true" />
+          <span className="session-directory-name">{truncateMiddle(workingDirectoryName(path), DIRECTORY_NAME_MAX_LENGTH)}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      </Tooltip>
       {open && (
         <div id={detailId} className="session-directory-detail" role="dialog" aria-label="终端目录" tabIndex={-1}>
           <span className="directory-rule">

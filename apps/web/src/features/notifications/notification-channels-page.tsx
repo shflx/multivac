@@ -4,6 +4,7 @@ import type { NotificationChannel, NotificationDelivery, NotificationDeliverySta
 import { newCommandId } from '../../data/command-id.js';
 import { SettingsCard, SettingsRow } from '../../components/settings-card.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
 import { AssistantApiError } from '../../data/assistant-api.js';
 import * as api from '../../data/notification-channels-api.js';
@@ -135,7 +136,9 @@ function ChannelSettings({ channel, active, reload }: { channel: NotificationCha
 
   const testControls = <>
     <div className="notification-step-actions">
-      <button className="secondary-button" disabled={disabled || channel.enabled || !initialized} title={channel.enabled ? '先暂停正式通知，再发送新的测试消息。' : undefined} onClick={sendTest}>发送新编号测试</button>
+      <Tooltip content={channel.enabled ? '先暂停正式通知，再发送新的测试消息。' : undefined}>
+        <button className="secondary-button" disabled={disabled || channel.enabled || !initialized} onClick={sendTest}>发送新编号测试</button>
+      </Tooltip>
       {test && <span className="notification-test-state" data-state={test.state}>{labels[test.state]}</span>}
     </div>
     {test && <small>编号：<code>{test.localMessageId}</code></small>}

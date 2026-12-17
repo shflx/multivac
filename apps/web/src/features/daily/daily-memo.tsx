@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Plus, StickyNote, X } from 'lucide-react';
 import type { DailyCommand, DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { dailyCommand, DailyConflict } from './daily-api.js';
 import {
   memoPreview,
@@ -28,12 +29,12 @@ export function useDailyMemo({ item, panel, setPanel, onChange, className = '', 
   }
 
   return {
-    button: <button type="button" ref={button} className={`${className}${item.memo ? ' has-memo' : ''}`}
-      title={item.memo ? memoPreview(item.memo) : '添加便签'} aria-label={`便签 ${item.title}`}
+    button: <Tooltip content={item.memo ? memoPreview(item.memo) : '添加便签'}><button type="button" ref={button} className={`${className}${item.memo ? ' has-memo' : ''}`}
+      aria-label={`便签 ${item.title}`}
       aria-description={item.memo ? '已有便签' : undefined} aria-expanded={!!panel}
       disabled={disabled || saving} onClick={() => panel ? close() : setPanel('memo')}>
       <StickyNote aria-hidden="true" />
-    </button>,
+    </button></Tooltip>,
     editor: panel && <DailyMemo item={item} {...(projectName ? { projectName } : {})} saving={saving}
       onSaving={value => setPanel(value ? 'saving' : 'memo')}
       onClose={close} onChange={onChange} />,

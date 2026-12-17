@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Blocks, X } from 'lucide-react';
+import { Tooltip } from '../../components/tooltip.js';
 import './composer-add-menu.css';
 import './composer-capabilities-panel.css';
 
@@ -53,18 +54,19 @@ export function ComposerCapabilitiesMenu({
   const title = attention ? '能力（有 MCP 状态提醒）' : '能力：智能体、Skill、MCP';
 
   return <div className="composer-add" ref={rootRef}>
-    <button
-      type="button"
-      className="icon-button composer-capabilities-trigger"
-      title={title}
-      aria-label={title}
-      aria-expanded={open}
-      aria-controls={panelId}
-      onClick={onToggle}
-    >
-      <Blocks aria-hidden="true" />
-      {attention && <span className="composer-add-attention" aria-hidden="true" />}
-    </button>
+    <Tooltip content={title} side="top">
+      <button
+        type="button"
+        className="icon-button composer-capabilities-trigger"
+        aria-label={title}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={onToggle}
+      >
+        <Blocks aria-hidden="true" />
+        {attention && <span className="composer-add-attention" aria-hidden="true" />}
+      </button>
+    </Tooltip>
     {open && <div
       ref={panelRef}
       id={panelId}

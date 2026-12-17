@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { terminalWorkspaceId, type ProjectTerminal, type TerminalPreset, type Workspace } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { ConfirmCard } from '../../components/confirm-card.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { createTerminal, listTerminals, terminalAvailable } from '../../data/terminal-api.js';
 import { updatePreferences } from '../../data/preferences-api.js';
 import { usePreferences } from '../preferences/use-preferences.js';
@@ -208,7 +209,7 @@ function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCr
         {kind === 'custom' && <div><dt>命令</dt><dd>
           <input aria-label="终端命令" autoFocus value={command} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="例如 npm run dev" onChange={event => setCommand(event.target.value)} />
           {saved.length > 0 && <div className="terminal-saved" aria-label="已保存的命令">
-            {saved.map(item => <button type="button" key={item.presetId} title={joinCommandLine([item.command.executable, ...item.command.argv])} onClick={() => setCommand(joinCommandLine([item.command.executable, ...item.command.argv]))}>{item.title}</button>)}
+            {saved.map(item => <Tooltip key={item.presetId} content={joinCommandLine([item.command.executable, ...item.command.argv])}><button type="button" onClick={() => setCommand(joinCommandLine([item.command.executable, ...item.command.argv]))}>{item.title}</button></Tooltip>)}
           </div>}
           <label className="terminal-save"><input type="checkbox" checked={savePreset} onChange={event => setSavePreset(event.target.checked)} />保存为常用命令</label>
         </dd></div>}

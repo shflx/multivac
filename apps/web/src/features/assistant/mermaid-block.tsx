@@ -1,5 +1,6 @@
 import { CodeXml, Workflow } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Tooltip } from '../../components/tooltip.js';
 import { CodeBlock } from './code-block.js';
 import { MAX_MERMAID_SOURCE, type MermaidImage } from './mermaid-types.js';
 
@@ -24,9 +25,11 @@ export function MermaidBlock({ code, children }: { code: string; children: React
 
   const toggleLabel = showSource ? '查看图表' : '查看源码';
   return <CodeBlock code={code} language="mermaid" showCode={!image || showSource} toolbarAction={image &&
-    <button type="button" aria-label={toggleLabel} title={toggleLabel} onClick={() => setShowSource(current => !current)}>
-      {showSource ? <Workflow aria-hidden="true" /> : <CodeXml aria-hidden="true" />}
-    </button>
+    <Tooltip content={toggleLabel}>
+      <button type="button" aria-label={toggleLabel} onClick={() => setShowSource(current => !current)}>
+        {showSource ? <Workflow aria-hidden="true" /> : <CodeXml aria-hidden="true" />}
+      </button>
+    </Tooltip>
   } preview={
     notice ? <div className="markdown-mermaid-notice" role="status">{notice}</div>
       : image && !showSource && <div className="markdown-mermaid-scroll" tabIndex={0} role="region" aria-label="Mermaid 图表">

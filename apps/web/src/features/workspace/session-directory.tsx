@@ -1,6 +1,7 @@
 import { ChevronDown, FolderOpen } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { WorkingDirectory } from '@multivac/contracts';
+import { Tooltip } from '../../components/tooltip.js';
 import { SessionGrantsDisclosure } from '../authorizations/grant-list.js';
 import {
   DIRECTORY_NAME_MAX_LENGTH,
@@ -48,20 +49,21 @@ export function SessionDirectory({ sessionId, directory }: { sessionId: string; 
         triggerRef.current?.focus();
       }}
     >
-      <button
-        type="button"
-        ref={triggerRef}
-        className="session-directory-trigger"
-        aria-expanded={open}
-        aria-controls={open ? detailId : undefined}
-        aria-label={`工作目录：${kind.label} ${directory.path}`}
-        title={open ? undefined : `${kind.label} ${directory.path}\n${rule}`}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <FolderOpen aria-hidden="true" />
-        <span className="session-directory-name">{truncateMiddle(workingDirectoryName(directory.path), DIRECTORY_NAME_MAX_LENGTH)}</span>
-        <ChevronDown aria-hidden="true" />
-      </button>
+      <Tooltip content={open ? undefined : `${kind.label} ${directory.path}\n${rule}`}>
+        <button
+          type="button"
+          ref={triggerRef}
+          className="session-directory-trigger"
+          aria-expanded={open}
+          aria-controls={open ? detailId : undefined}
+          aria-label={`工作目录：${kind.label} ${directory.path}`}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <FolderOpen aria-hidden="true" />
+          <span className="session-directory-name">{truncateMiddle(workingDirectoryName(directory.path), DIRECTORY_NAME_MAX_LENGTH)}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      </Tooltip>
       {open && (
         <div
           id={detailId}
