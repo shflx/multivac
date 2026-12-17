@@ -13,9 +13,18 @@ test('空查询保序，全词项不区分大小写，标题前缀、包含、�
   assert.deepEqual(searchJumpItems(items, '不存在'), []);
 });
 
-test('最近五项按活动时间排序，排除无效/未来时间，等时间保序且不修改原列表', () => {
-  const items = [{ id: 'a', activity: 1 }, { id: 'b', activity: 9 }, { id: 'c', activity: 3 }, { id: 'd', activity: 8 }, { id: 'e', activity: 8 }, { id: 'f', activity: 5 }, { id: 'g', activity: 4 }, { id: 'future', activity: 20 }, { id: 'invalid', activity: NaN }, { id: 'page' }];
-  assert.deepEqual(recentJumpItems(items, 10).map((item) => item.id), ['b', 'd', 'e', 'f', 'g']);
+test('最近十项按活动时间排序，排除无效/未来时间，等时间保序且不修改原列表', () => {
+  const items = [
+    { id: 'a', activity: 1 }, { id: 'b', activity: 12 }, { id: 'c', activity: 3 },
+    { id: 'd', activity: 10 }, { id: 'e', activity: 10 }, { id: 'f', activity: 8 },
+    { id: 'g', activity: 7 }, { id: 'h', activity: 6 }, { id: 'i', activity: 5 },
+    { id: 'j', activity: 4 }, { id: 'k', activity: 9 }, { id: 'l', activity: 2 },
+    { id: 'future', activity: 20 }, { id: 'invalid', activity: NaN }, { id: 'page' },
+  ];
+  assert.deepEqual(
+    recentJumpItems(items, 15).map((item) => item.id),
+    ['b', 'd', 'e', 'k', 'f', 'g', 'h', 'i', 'j', 'c'],
+  );
   assert.equal(items[0]?.id, 'a');
-  assert.deepEqual(recentJumpItems([], 10), []);
+  assert.deepEqual(recentJumpItems([], 15), []);
 });

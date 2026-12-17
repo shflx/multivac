@@ -64,14 +64,14 @@ test('面板跳转沿注册页面导航，未保存修改先确认', async ({ pa
   await expect(page.getByRole('heading', { name: '偏好', level: 1 })).toBeVisible();
 });
 
-test('侧栏收起时顶部展示最近五个真实会话，按活动排序并去重，键盘可直接跳转', async ({ page, request }, testInfo) => {
+test('侧栏收起时顶部展示最近十个真实会话，按活动排序并去重，键盘可直接跳转', async ({ page, request }, testInfo) => {
   const project = await (await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '跳转项目' } })).json();
-  for (let index = 0; index < 7; index += 1) {
+  for (let index = 0; index < 12; index += 1) {
     const response = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: `recent-jump-${index}`, title: `最近跳转 ${index}`, ...(index % 2 ? { workspaceId: project.workspace.workspaceId } : {}) } });
     expect(response.ok()).toBeTruthy();
   }
-  expect((await request.post(`${fakeApiRoot}/api/sessions/recent-jump-6/archive`)).ok()).toBeTruthy();
-  // 侧栏“最近”的天数偏好不影响快速跳转的最近五项。
+  expect((await request.post(`${fakeApiRoot}/api/sessions/recent-jump-11/archive`)).ok()).toBeTruthy();
+  // 侧栏“最近”的天数偏好不影响快速跳转的最近十项。
   expect((await request.patch(`${fakeApiRoot}/api/preferences`, { data: { recentDays: 0 } })).ok()).toBeTruthy();
   await openHome(page);
   await openPanel(page, 'workspace');
@@ -91,15 +91,18 @@ test('侧栏收起时顶部展示最近五个真实会话，按活动排序并�
   if (await rail.isVisible()) await page.keyboard.press('ControlOrMeta+B');
   await expect(rail).toBeHidden();
   await page.keyboard.press('ControlOrMeta+K');
-  await expect(palette.locator('.palette-title')).toHaveCount(6);
+  await expect(palette.locator('.palette-title')).toHaveCount(11);
   await expect(palette.locator('.palette-group').first()).toHaveText('最近会话');
   const titles = palette.locator('.palette-title').locator('strong');
-  await expect(titles).toHaveText(['最近跳转 0', '最近跳转 5', '最近跳转 4', '最近跳转 3', '最近跳转 2', '最近跳转 1']);
-  await expect(palette.getByRole('option').filter({ hasText: '最近跳转 5' })).toContainText('跳转项目');
-  await expect(palette).not.toContainText('最近跳转 6');
-  await page.screenshot({ path: testInfo.outputPath('recent-five.png') });
+  await expect(titles).toHaveText([
+    '最近跳转 0', '最近跳转 10', '最近跳转 9', '最近跳转 8', '最近跳转 7',
+    '最近跳转 6', '最近跳转 5', '最近跳转 4', '最近跳转 3', '最近跳转 2', '最近跳转 1',
+  ]);
+  await expect(palette.getByRole('option').filter({ hasText: '最近跳转 9' })).toContainText('跳转项目');
+  await expect(palette).not.toContainText('最近跳转 11');
+  await page.screenshot({ path: testInfo.outputPath('recent-ten.png') });
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
-  await expect(page.locator('.conversation-panel.active h2')).toHaveText('最近跳转 5');
+  await expect(page.locator('.conversation-panel.active h2')).toHaveText('最近跳转 10');
   await expect(rail).toBeHidden();
   await page.keyboard.press('ControlOrMeta+K');
   await palette.getByRole('combobox').fill('最近跳转 0');
