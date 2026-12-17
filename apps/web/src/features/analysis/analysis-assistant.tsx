@@ -9,6 +9,7 @@ import {
   type Note,
 } from '@multivac/contracts';
 import { MultivacIcon } from '../../components/multivac-icon.js';
+import { ScrollArea } from '../../components/scroll-area.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { MessageActions } from '../assistant/message-copy.js';
 import { ToolExecutionGroup } from '../assistant/tool-execution.js';
@@ -292,9 +293,10 @@ export function AnalysisAssistant({ book, active, selected, bridge, draft, setDr
     </div>
     <div className="assistant-page conversation-body">
       <section className="assistant-conversation" aria-label="分析助手对话">
-        <div
+        <ScrollArea
           className="message-scroll"
-          ref={stream}
+          viewportRef={stream}
+          fade
           onClick={evidenceClick}
           onScroll={event => {
             const el = event.currentTarget;
@@ -380,7 +382,7 @@ export function AnalysisAssistant({ book, active, selected, bridge, draft, setDr
             </div>;
           })}
         </div>
-      </div>
+      </ScrollArea>
 
         <div className="assistant-composer-dock">
           {error && <p className="an-error" role="alert">{error}</p>}

@@ -1,0 +1,262 @@
+/* 边缘渐隐长度声明为可动画长度属性，接近首尾时平滑收缩至 0。 */
+@property --sa-y-start { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --sa-y-end { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --sa-x-start { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --sa-x-end { syntax: "<length>"; inherits: true; initial-value: 0px; }
+
+/*
+ * 浮层滚动容器（ScrollArea）
+ *
+ * 保留浏览器原生滚动手感，仅隐藏系统粗滚动条并在容器边缘覆盖细滑块；
+ * 边缘渐隐遮罩只作用于内层视口，不会裁掉浮在上方的滑块。
+ */
+.scroll-area {
+  --sa-thumb: rgb(27 32 35 / 18%);
+  --sa-thumb-hover: rgb(27 32 35 / 32%);
+  --sa-thumb-active: rgb(27 32 35 / 46%);
+  --sa-size: 6px;
+  --sa-size-hover: 8px;
+  --sa-inset: 3px;
+  --sa-fade: 24px;
+  --sa-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.scroll-area-viewport {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scroll-area-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.scroll-area[data-orientation="vertical"] > .scroll-area-viewport {
+  overflow-y: auto;
+}
+
+.scroll-area[data-orientation="horizontal"] > .scroll-area-viewport {
+  overflow-x: auto;
+}
+
+.scroll-area[data-orientation="both"] > .scroll-area-viewport {
+  overflow: auto;
+}
+
+.scroll-area-viewport:focus {
+  outline: none;
+}
+
+.scroll-area-viewport:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: -2px;
+}
+
+.scroll-area-content {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.scroll-area:not([data-orientation="vertical"]) .scroll-area-content {
+  min-width: fit-content;
+}
+
+/* 边缘渐隐：使用遮罩实现，适配任意背景色且不裁切外层浮层滚动条。 */
+.scroll-area[data-fade][data-scroll-y] > .scroll-area-viewport {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--sa-y-start),
+    #000 calc(100% - var(--sa-y-end)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--sa-y-start),
+    #000 calc(100% - var(--sa-y-end)),
+    transparent
+  );
+}
+
+.scroll-area[data-fade][data-scroll-x]:not([data-scroll-y]) > .scroll-area-viewport {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--sa-x-start),
+    #000 calc(100% - var(--sa-x-end)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--sa-x-start),
+    #000 calc(100% - var(--sa-x-end)),
+    transparent
+  );
+}
+
+.scroll-area[data-fade] {
+  transition:
+    --sa-y-start 160ms ease,
+    --sa-y-end 160ms ease,
+    --sa-x-start 160ms ease,
+    --sa-x-end 160ms ease;
+}
+
+/* 浮层滚动轨道：平时隐身并透传指针事件，滚动或悬停时显现。 */
+.scroll-area-bar {
+  position: absolute;
+  z-index: 2;
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  transition: opacity 280ms var(--sa-ease);
+}
+
+.scroll-area-bar[data-axis="y"] {
+  top: var(--sa-inset);
+  bottom: var(--sa-inset);
+  inset-inline-end: 0;
+  width: 12px;
+}
+
+.scroll-area-bar[data-axis="x"] {
+  left: var(--sa-inset);
+  right: var(--sa-inset);
+  bottom: 0;
+  height: 12px;
+}
+
+.scroll-area[data-scroll-y][data-scroll-x] > .scroll-area-bar[data-axis="y"] {
+  bottom: 12px;
+}
+
+.scroll-area[data-scroll-y][data-scroll-x] > .scroll-area-bar[data-axis="x"] {
+  inset-inline-end: 12px;
+}
+
+.scroll-area[data-scroll-y] > .scroll-area-bar[data-axis="y"],
+.scroll-area[data-scroll-x] > .scroll-area-bar[data-axis="x"] {
+  display: block;
+}
+
+.scroll-area-thumb {
+  position: absolute;
+  border-radius: 999px;
+  background: var(--sa-thumb);
+  cursor: default;
+  will-change: transform;
+  transition:
+    background-color 150ms ease,
+    width 150ms var(--sa-ease),
+    height 150ms var(--sa-ease);
+}
+
+/* 扩大隐形抓握热区，保持视觉纤细的同时易于拖拽。 */
+.scroll-area-thumb::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.scroll-area-bar[data-axis="y"] > .scroll-area-thumb {
+  top: 0;
+  inset-inline-end: var(--sa-inset);
+  width: var(--sa-size);
+}
+
+.scroll-area-bar[data-axis="x"] > .scroll-area-thumb {
+  inset-inline-start: 0;
+  bottom: var(--sa-inset);
+  height: var(--sa-size);
+}
+
+.scroll-area-bar[data-axis="y"]:hover > .scroll-area-thumb,
+.scroll-area[data-dragging] > .scroll-area-bar[data-axis="y"] > .scroll-area-thumb {
+  width: var(--sa-size-hover);
+}
+
+.scroll-area-bar[data-axis="x"]:hover > .scroll-area-thumb,
+.scroll-area[data-dragging] > .scroll-area-bar[data-axis="x"] > .scroll-area-thumb {
+  height: var(--sa-size-hover);
+}
+
+.scroll-area-bar:hover > .scroll-area-thumb {
+  background: var(--sa-thumb-hover);
+}
+
+.scroll-area[data-dragging] .scroll-area-thumb {
+  background: var(--sa-thumb-active);
+}
+
+.scroll-area[data-dragging] {
+  user-select: none;
+}
+
+.scroll-area[data-type="always"] > .scroll-area-bar,
+.scroll-area[data-scrolling] > .scroll-area-bar,
+.scroll-area[data-dragging] > .scroll-area-bar {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: 120ms;
+}
+
+@media (hover: hover) {
+  .scroll-area[data-type="hover"]:hover > .scroll-area-bar,
+  .scroll-area[data-type="scroll"] > .scroll-area-bar:hover {
+    opacity: 1;
+    pointer-events: auto;
+    transition-duration: 120ms;
+  }
+}
+
+/* 触屏设备：手指直接滑动内容，滑块仅作为 4px 轻量位置指示。 */
+@media (pointer: coarse) {
+  .scroll-area {
+    --sa-size: 4px;
+    --sa-size-hover: 4px;
+  }
+
+  .scroll-area > .scroll-area-bar {
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-area-bar,
+  .scroll-area-thumb,
+  .scroll-area[data-fade] {
+    transition-duration: 1ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .scroll-area-thumb {
+    background: CanvasText;
+  }
+}
+
+:where(.dark, [data-theme="dark"]) .scroll-area {
+  --sa-thumb: rgb(255 255 255 / 22%);
+  --sa-thumb-hover: rgb(255 255 255 / 36%);
+  --sa-thumb-active: rgb(255 255 255 / 50%);
+}

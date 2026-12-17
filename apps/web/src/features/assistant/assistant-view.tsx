@@ -1,3 +1,4 @@
+import { ScrollArea } from '../../components/scroll-area.js';
 import { SpeechInputButton } from '../speech/speech-input-button.js';
 import { collaboration, roundKey, selectRound, selectTaskRound, subagentToolLink } from '../subagents/collaboration.js';
 import { CollaborationBar } from '../subagents/collaboration-view.js';
@@ -1049,10 +1050,11 @@ function AssistantSessionView({
 
       {status === 'ready' && (
         <section className="assistant-conversation" aria-label="Multivac 会话">
-          <div
+          <ScrollArea
             className="message-scroll"
-            ref={scrollRef}
-            tabIndex={0}
+            viewportRef={scrollRef}
+            viewportTabIndex={0}
+            fade
             onScroll={(event) => {
               const container = event.currentTarget;
               const distance = container.scrollHeight - container.clientHeight - container.scrollTop;
@@ -1258,7 +1260,7 @@ function AssistantSessionView({
                 </div>
               )}
             </div>
-          </div>
+          </ScrollArea>
 
           {showJump && (
             <button type="button" className="jump-to-latest" onClick={() => jumpToLatest('bottom')}>

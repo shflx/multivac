@@ -77,7 +77,6 @@
   .conversation-body:has(> .collaboration-panel) .message-scroll {
     --gutter: calc((100cqi - var(--collaboration-width) - 100%) / 2);
     margin-inline: calc(-1 * var(--gutter));
-    padding-inline: var(--gutter);
   }
 }
 .collaboration-panel {

@@ -138,6 +138,7 @@
 .an-assistant-header { flex: 0 0 auto; }
 .an-assistant .assistant-page { overflow: hidden; }
 .an-assistant .assistant-conversation { width: 100%; }
+.an-assistant .message-scroll > .scroll-area-viewport { padding-inline: 0; }
 .an-assistant .message-stream { padding: 16px 14px 12px; }
 .an-assistant .chat-row { gap: 0; margin-bottom: 0; }
 .an-assistant .chat-row.user { margin-bottom: 8px; }

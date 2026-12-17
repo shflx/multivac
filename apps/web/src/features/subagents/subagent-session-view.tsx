@@ -6,6 +6,7 @@ import { ToolExecutionGroup } from '../assistant/tool-execution.js';
 import { fetchJson } from '../../data/assistant-api.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
+import { ScrollArea } from '../../components/scroll-area.js';
 import { useNarrowViewport } from '../../app/narrow-viewport.js';
 import { SUBAGENT_STATES } from './subagent-labels.js';
 import { delegationMarkdown, subagentOutcome, subagentTimeline } from './subagent-timeline.js';
@@ -127,7 +128,7 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
       </header>
 
       <section className="assistant-conversation" aria-label="子智能体过程">
-        <div className="message-scroll" ref={scrollRef} tabIndex={0} onScroll={event => {
+        <ScrollArea className="message-scroll" viewportRef={scrollRef} viewportTabIndex={0} fade onScroll={event => {
           const scroll = event.currentTarget;
           followRef.current = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= FOLLOW_THRESHOLD_PX;
         }}>
@@ -141,7 +142,7 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
             {outcome && <p className={`subagent-outcome ${item.status}`} role="status"><CircleAlert aria-hidden="true" />{outcome}</p>}
             {page?.nextOffset !== null && page?.nextOffset !== undefined && <button type="button" className="load-earlier" onClick={() => setLoaded(loaded + 100)}>读取后续过程</button>}
           </div>
-        </div>
+        </ScrollArea>
 
         <div className="assistant-composer task-readonly">
           <p className="task-session-notice">

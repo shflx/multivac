@@ -1372,27 +1372,22 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .jump-to-latest svg { flex-shrink: 0; width: 13px; height: 13px; }
 
 .message-scroll {
-  position: relative;
   min-height: 0;
-  overflow: auto;
-  overflow-anchor: none;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
   /*
-   * 滚动区向两侧铺满整个会话栏，再用等量内边距抵回原消息列宽度：
-   * 滚动条贴栏右缘，而不是浮在窗口中间的消息列旁；两侧空白处也能滚动。
-   * 会话列已占满整栏时两者均为 0。
+   * 滚动区向两侧铺满整个会话栏，浮层滚动条贴栏右缘，两侧空白处也能滚动；
+   * 会话列已占满整栏时 margin-inline 为 0。
    */
   margin-inline: calc((100% - 100cqi) / 2);
-  padding-inline: calc((100cqi - 100%) / 2);
-  /* 滚动容器不使用渐隐遮罩，避免连原生滚动条一起裁掉。 */
 }
 
-/* 滚动区贴满会话栏，外侧焦点环会被栏边界和顶栏遮住，改为向内绘制。 */
-.message-scroll:focus-visible { outline-offset: -2px; }
+.message-scroll > .scroll-area-viewport {
+  overflow-anchor: none;
+  padding-inline: 24px;
+}
 
 .message-stream {
   width: min(760px, 100%);
+  flex: 1 0 auto;
   min-height: 100%;
   padding: 34px 8px 24px;
   margin: 0 auto;
@@ -3533,6 +3528,10 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   min-width: 0;
 }
 
+.multivac-panel .message-scroll > .scroll-area-viewport {
+  padding-inline: 0;
+}
+
 .multivac-panel .chat-row p,
 .multivac-panel .markdown-body {
   font-size: var(--t-sm);
@@ -4803,6 +4802,10 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 @media (max-width: 640px) {
   .assistant-conversation {
     width: 100%;
+  }
+
+  .message-scroll > .scroll-area-viewport {
+    padding-inline: 0;
   }
 
   .message-stream {
@@ -6144,6 +6147,10 @@ button.tool-review-status:hover {
 
 .conversation-body .assistant-conversation {
   width: min(820px, calc(100% - 24px));
+}
+
+.conversation-body .message-scroll > .scroll-area-viewport {
+  padding-inline: 12px;
 }
 
 .conversation-body .message-stream {
