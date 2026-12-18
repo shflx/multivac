@@ -5500,35 +5500,52 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .browser-toast[data-error] { border-color: var(--danger-line); color: var(--danger); }
 .browser-toast .icon-button { width: 22px; height: 22px; flex-shrink: 0; }
 @keyframes browser-toast-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translateX(-50%); } }
-.browser-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); min-width: 0; }
-.browser-toolbar strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
-.browser-toolbar { flex-wrap: wrap; }
-.browser-toolbar strong { flex-basis: 60px; }
-.browser-chooser h3 { margin: 0; padding: 14px 18px 2px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; }
+/* 外层顶栏与左侧会话标题栏（38px / --bg）严格齐平，避免并排时顶线错位。 */
+.browser-toolbar { display: flex; align-items: center; flex: none; gap: 6px; min-height: 38px; padding: 4px 10px; border-bottom: 1px solid var(--line); background: var(--bg); min-width: 0; }
+.browser-toolbar .icon-button { width: 28px; height: 28px; border-radius: 7px; }
+.browser-toolbar .icon-button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.browser-toolbar .file-action-target { flex: 1; min-width: 0; }
+.browser-root-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); font-weight: 600; color: var(--ink); }
+.browser-toolbar-group { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.browser-toolbar-divider { width: 1px; height: 14px; margin: 0 2px; background: var(--line); flex: none; }
+/* 内层文件栏：34px 轻薄面包屑条，与外层主栏拉开主次层次。 */
+.file-reader-bar { display: flex; align-items: center; flex: none; gap: 8px; min-height: 34px; padding: 3px 10px 3px 14px; border-bottom: 1px solid var(--line-subtle); background: var(--surface); min-width: 0; }
+.file-reader-bar .file-action-target { flex: 1; min-width: 0; }
+.file-reader-breadcrumb { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; overflow: hidden; font-size: var(--t-xs); line-height: 1.5; }
+.file-reader-parent { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
+.file-reader-sep { flex: none; margin: 0 4px; color: var(--n-300); }
+.file-reader-name { flex: none; white-space: nowrap; color: var(--ink); font-weight: 550; }
+.file-reader-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.file-reader-actions .icon-button { width: 26px; height: 26px; border-radius: 6px; }
+.file-reader-actions svg { width: 14px; height: 14px; }
+.browser-chooser-scroll { flex: 1; min-height: 0; }
+.browser-chooser h3 { margin: 0; padding: 14px 16px 4px; color: var(--faint); font-size: var(--t-xs); font-weight: 600; }
 .discussion-references { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .discussion-references button { display: flex; align-items: center; gap: 6px; max-width: 100%; border: 0; background: transparent; color: var(--accent); padding: 4px 0; font-size: var(--t-sm); text-align: left; }
 .discussion-references button span { overflow-wrap: anywhere; min-width: 0; }
 .discussion-references svg { width: 14px; height: 14px; flex-shrink: 0; }
 .file-reference-link { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; overflow-wrap: anywhere; user-select: text; }
-.file-browser svg { width: 16px; height: 16px; flex-shrink: 0; }
+.file-browser svg { width: 15px; height: 15px; flex-shrink: 0; }
 .browser-body { display: flex; flex: 1; min-height: 0; min-width: 0; position: relative; }
-.browser-directory { flex: 0 0 240px; width: 240px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.browser-directory { flex: 0 0 236px; width: 236px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--surface-subtle); }
 .browser-directory[hidden] { display: none; }
-.browser-directory.overlay { position: absolute; inset: 0 auto 0 0; z-index: 2; background: var(--surface); box-shadow: var(--shadow-float); max-width: 100%; }
-.browser-search { display: flex; align-items: center; gap: 6px; padding: 10px; border-bottom: 1px solid var(--line); }
-.browser-search input { min-width: 0; width: 100%; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--t-sm); }
-.browser-directory-scroll { overflow: auto; flex: 1; min-height: 0; }
-/* 文件树：紧凑行高，整行悬停与选中，图标统一尺寸，子级按 16px 缩进。 */
-.browser-tree { list-style: none; padding: 4px 6px; margin: 0; }
-.browser-tree .browser-tree { padding: 0 0 0 16px; }
-.browser-tree .file-action-target { border-radius: var(--r-sm); }
-.browser-tree .file-action-target:hover, .browser-tree .file-action-target:focus-within { background: var(--surface-subtle); }
+.browser-directory.overlay { position: absolute; inset: 0 auto 0 0; z-index: 2; background: var(--surface-subtle); box-shadow: var(--shadow-float); max-width: 100%; }
+.browser-search { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--line); color: var(--faint); }
+.browser-search input { min-width: 0; width: 100%; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--t-xs); }
+.browser-search input::placeholder { color: var(--faint); }
+.browser-directory-scroll { flex: 1; min-height: 0; }
+/* 文件树：紧凑行高、1px 缩进引导线，选中分支引导线略加深。 */
+.browser-tree { list-style: none; padding: 5px 6px; margin: 0; }
+.browser-tree .browser-tree { margin-left: 11px; padding: 1px 0 1px 8px; border-left: 1px solid var(--line); }
+.browser-tree .browser-tree:has(button[aria-current="true"]) { border-left-color: var(--accent-line); }
+.browser-tree .file-action-target { border-radius: 6px; transition: background-color 120ms ease; }
+.browser-tree .file-action-target:hover, .browser-tree .file-action-target:focus-within { background: var(--surface-strong); }
 .browser-tree .file-action-target:has(> button[aria-current="true"]) { background: var(--accent-soft); }
-.browser-tree .file-action-target:has(> button[aria-current="true"]) > button:first-child { color: var(--accent); font-weight: 500; }
-.browser-tree button { display: flex; align-items: center; width: 100%; gap: 6px; min-height: 28px; padding: 4px 6px; text-align: left; background: transparent; border: 0; border-radius: var(--r-sm); color: var(--ink); font-size: var(--t-sm); cursor: pointer; }
-.browser-tree button > svg { flex-shrink: 0; width: 15px; height: 15px; color: var(--muted); }
-.browser-tree button > svg:first-child:is(.lucide-chevron-right, .lucide-chevron-down) { width: 14px; height: 14px; color: var(--faint); }
-.browser-tree-spacer { flex: 0 0 14px; }
+.browser-tree .file-action-target:has(> button[aria-current="true"]) > button:first-child { color: var(--accent); font-weight: 550; }
+.browser-tree button { display: flex; align-items: center; width: 100%; gap: 6px; min-height: 27px; padding: 3px 6px; text-align: left; background: transparent; border: 0; border-radius: 6px; color: var(--ink); font-size: var(--t-xs); cursor: pointer; }
+.browser-tree button > svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--muted); }
+.browser-tree button > svg:first-child:is(.lucide-chevron-right, .lucide-chevron-down) { width: 13px; height: 13px; color: var(--faint); }
+.browser-tree-spacer { flex: 0 0 13px; }
 .browser-tree button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 行操作只在悬停、聚焦或菜单打开时出现，避免每行一个“…”。 */
 .browser-tree .file-action-trigger { opacity: 0; }
@@ -5536,23 +5553,26 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .browser-tree .file-action-trigger[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .browser-tree .file-action-trigger { opacity: .7; } }
 /* 树内说明：读取中、空目录、失败和上限，占一行并与子项文字对齐。 */
-.browser-tree-note { display: flex; align-items: center; gap: 6px; min-height: 26px; margin: 0; padding: 2px 6px 2px 32px; color: var(--faint); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.browser-tree-note { display: flex; align-items: center; gap: 6px; min-height: 26px; margin: 0; padding: 2px 6px 2px 26px; color: var(--faint); font-size: var(--t-xs); overflow-wrap: anywhere; }
 .browser-tree-note svg { width: 13px; height: 13px; flex-shrink: 0; }
-.browser-tree > li > .browser-tree-note { padding-left: 42px; }
+.browser-tree > li > .browser-tree-note { padding-left: 34px; }
 .browser-tree-note.error { color: var(--danger); }
 .browser-tree-note .icon-button { width: 22px; height: 22px; padding: 3px; }
-.browser-tree small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-xs); color: var(--muted); }
-.browser-reader { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.browser-tree small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--faint); }
+.browser-reader { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .browser-empty { padding: 16px; color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
-.file-reader { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-.discussion-content { flex: 1; overflow: auto; min-height: 0; padding: 24px; font-size: var(--t-md); }
-.discussion-content.code-content { padding-left: 0; padding-right: 12px; }
+.file-reader { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.discussion-content-scroll { flex: 1; min-height: 0; }
+.discussion-content { padding: 20px 24px 28px; font-size: var(--t-md); outline: none; }
+.discussion-content.code-content { padding: 12px 16px 20px 0; }
 .discussion-html { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--surface); }
 .discussion-code { width: max-content; min-width: 100%; font-size: var(--t-sm); }
-.content-line { display: flex; min-height: 20px; white-space: pre; }
+.content-line { display: flex; min-height: 22px; line-height: 22px; white-space: pre; }
 .content-line.location-line { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
-.content-line-number { flex: 0 0 calc(var(--reader-line-digits, 2) * 1ch + 16px); padding: 0 8px; text-align: right; font-variant-numeric: tabular-nums; color: var(--faint); user-select: none; }
-.content-find-bar span { font-size: var(--t-xs); white-space: nowrap; }
+.content-line-number { flex: 0 0 calc(var(--reader-line-digits, 2) * 1ch + 20px); padding: 0 12px 0 8px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--faint); user-select: none; }
+.content-find-bar { background: var(--surface-subtle); }
+.content-find-bar .icon-button { width: 24px; height: 24px; border-radius: 6px; }
+.content-find-bar span { font-size: var(--t-xs); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
 ::highlight(file-matches) { background: var(--warn-soft); color: var(--ink); }
 ::highlight(file-current) { background: var(--warn-line); color: var(--ink); }
 .conversation-panel {

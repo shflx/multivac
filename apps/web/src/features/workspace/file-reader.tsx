@@ -1,6 +1,7 @@
-import { ArrowDown, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Search, X } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Tooltip } from '../../components/tooltip.js';
+import { ScrollArea } from '../../components/scroll-area.js';
+import { Tooltip, modShortcut } from '../../components/tooltip.js';
 import type { SessionFileContent } from '@multivac/contracts';
 import { readSessionFile } from '../../data/session-files-api.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
@@ -29,13 +30,17 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
   const [match, setMatch] = useState(0);
   const [count, setCount] = useState(0);
   const [frameVersion, setFrameVersion] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef(0);
   const article = useRef<HTMLElement>(null);
+  const scrollViewport = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const report = useRef({ position, onPosition, visible, onSelection, onReadingFocus });
   report.current = { position, onPosition, visible, onSelection, onReadingFocus };
   const restored = useRef(false);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   useEffect(() => {
     const abort = new AbortController();
     setContent(null); setError(''); setLocationError(''); setMatch(0); restored.current = false;
@@ -60,7 +65,7 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
       restored.current = false;
       return;
     }
-    const scroll = htmlPreview ? host.ownerDocument.scrollingElement : host;
+    const scroll = htmlPreview ? host.ownerDocument.scrollingElement : scrollViewport.current;
     if (!scroll) return;
     if (position.positioned) { scroll.scrollTop = position.scrollTop; scroll.scrollLeft = position.scrollLeft; }
     else target?.scrollIntoView({ block: 'start' });
@@ -69,8 +74,9 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
   useEffect(() => {
     const host = htmlPreview ? frame.current?.contentDocument?.body : article.current;
     if (!host) return;
-    const scroll = htmlPreview ? host.ownerDocument.scrollingElement : host;
-    const target = htmlPreview ? host.ownerDocument : host;
+    const scroll = htmlPreview ? host.ownerDocument.scrollingElement : scrollViewport.current;
+    const target = htmlPreview ? host.ownerDocument : scroll;
+    if (!target) return;
     const save = () => { if (report.current.visible && restored.current && scroll) { report.current.onSelection(null); report.current.onPosition({ scrollTop: scroll.scrollTop, scrollLeft: scroll.scrollLeft, positioned: true }); } };
     target.addEventListener('scroll', save);
     return () => target.removeEventListener('scroll', save);
@@ -111,29 +117,89 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
     return () => { view.CSS.highlights.delete('file-matches'); view.CSS.highlights.delete('file-current'); };
   }, [query, match, findOpen, content, frameVersion, visible, htmlPreview]);
   const closeFind = () => { setFindOpen(false); trigger.current?.focus(); };
+  const stepMatch = (delta: number) => {
+    if (!count) return;
+    findChanged.current = true;
+    setMatch((current) => ((current + delta) % count + count) % count);
+  };
+  const copyFileContent = async () => {
+    if (!content) return;
+    try {
+      await navigator.clipboard.writeText(content.text);
+      setCopied(true);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      onNotice('复制失败，请检查剪贴板权限。', true);
+    }
+  };
+  const slashIndex = path.lastIndexOf('/');
+  const parentPath = slashIndex >= 0 ? path.slice(0, slashIndex) : '';
+  const fileName = slashIndex >= 0 ? path.slice(slashIndex + 1) : path;
+
   return <div className="file-reader" onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'f') { event.preventDefault(); event.stopPropagation(); openFind(); } }}>
-    <header className="browser-toolbar"><FileActions sessionId={sessionId} root={root} path={path} kind="file" onNotice={onNotice}><strong title={`${root}/${path}`}>{path}</strong></FileActions><Tooltip content="查找原文"><button ref={trigger} className="icon-button" aria-label="查找原文" disabled={!content} onClick={openFind}><Search /></button></Tooltip></header>
-    {findOpen && <div className="browser-search content-find-bar"><Search /><input ref={input} aria-label="原文内查找" value={query} onChange={(event) => { findChanged.current = true; setQuery(event.target.value); setMatch(0); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); findChanged.current = true; setMatch(match + 1); } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeFind(); } }} /><span>{query ? `${count ? match % count + 1 : 0}/${count}${count === 5000 ? '+' : ''}` : ''}</span><Tooltip content="查找下一个"><button className="icon-button" aria-label="查找下一个" disabled={!count} onClick={() => { findChanged.current = true; setMatch(match + 1); }}><ArrowDown /></button></Tooltip><Tooltip content="收起原文查找"><button className="icon-button" aria-label="收起原文查找" onClick={closeFind}><X /></button></Tooltip></div>}
+    <header className="file-reader-bar">
+      <FileActions sessionId={sessionId} root={root} path={path} kind="file" onNotice={onNotice}>
+        <Tooltip content={`${root}/${path}`} align="start">
+          <span className="file-reader-breadcrumb">
+            {parentPath && <><span className="file-reader-parent">{parentPath}</span><span className="file-reader-sep" aria-hidden="true">/</span></>}
+            <strong className="file-reader-name">{fileName}</strong>
+          </span>
+        </Tooltip>
+      </FileActions>
+      <div className="file-reader-actions">
+        <Tooltip content={copied ? '已复制文件内容' : '复制文件内容'}>
+          <button type="button" className="icon-button" aria-label="复制文件内容" disabled={!content} onClick={() => void copyFileContent()}>
+            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          </button>
+        </Tooltip>
+        <Tooltip content="查找原文" shortcut={modShortcut('F')}>
+          <button ref={trigger} type="button" className="icon-button" aria-label="查找原文" disabled={!content} onClick={openFind}><Search /></button>
+        </Tooltip>
+      </div>
+    </header>
+    {findOpen && (
+      <div className="browser-search content-find-bar">
+        <Search />
+        <input
+          ref={input}
+          aria-label="原文内查找"
+          placeholder="在文件中查找…"
+          value={query}
+          onChange={(event) => { findChanged.current = true; setQuery(event.target.value); setMatch(0); }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') { event.preventDefault(); stepMatch(event.shiftKey ? -1 : 1); }
+            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeFind(); }
+          }}
+        />
+        <span>{query ? `${count ? (match % count) + 1 : 0}/${count}${count === 5000 ? '+' : ''}` : ''}</span>
+        <Tooltip content="查找上一个" shortcut="⇧↵"><button type="button" className="icon-button" aria-label="查找上一个" disabled={!count} onClick={() => stepMatch(-1)}><ArrowUp /></button></Tooltip>
+        <Tooltip content="查找下一个" shortcut="↵"><button type="button" className="icon-button" aria-label="查找下一个" disabled={!count} onClick={() => stepMatch(1)}><ArrowDown /></button></Tooltip>
+        <Tooltip content="收起原文查找" shortcut="Esc"><button type="button" className="icon-button" aria-label="收起原文查找" onClick={closeFind}><X /></button></Tooltip>
+      </div>
+    )}
     {locationError && <p className="browser-empty" role="alert">{locationError}</p>}
     {error ? <p className="browser-empty" role="alert">{error}</p> : !content ? <p className="browser-empty loading-reveal" role="status">正在读取文件…</p> : htmlPreview ?
       <iframe ref={frame} title={`预览 ${path}`} className="discussion-html" sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={html} onLoad={() => setFrameVersion((value) => value + 1)} /> :
-      <article ref={article} className={`discussion-content${markdownPreview ? '' : ' code-content'}`} tabIndex={0} aria-label={`预览 ${path}`}>
-        {markdownPreview ? <MarkdownBody text={content.text} identity={`file-${sessionId}-${path}`} sourceLines /> : (
-          <div className="discussion-code" style={lineStyle}>
-            {textLines.map((line, index) => (
-              <div className={`content-line${!rangeError && position.line !== undefined && index + 1 >= position.line && index + 1 <= (position.endLine ?? position.line) ? ' location-line' : ''}`} data-line={index + 1} key={index}>
-                <span className="content-line-number" aria-hidden="true">{index + 1}</span>
-                <code>{highlighted ? highlighted[index]?.map((part, partIndex) => (
-                  <Fragment key={partIndex}>
-                    {part.scopes.reduceRight<ReactNode>((child, className, scopeIndex) => (
-                      <span className={className} key={scopeIndex}>{child}</span>
-                    ), part.text)}
-                  </Fragment>
-                )) : line || ' '}</code>
-              </div>
-            ))}
-          </div>
-        )}
-      </article>}
+      <ScrollArea className="discussion-content-scroll" viewportRef={scrollViewport} orientation={markdownPreview ? 'vertical' : 'both'} fade>
+        <article ref={article} className={`discussion-content${markdownPreview ? '' : ' code-content'}`} tabIndex={0} aria-label={`预览 ${path}`}>
+          {markdownPreview ? <MarkdownBody text={content.text} identity={`file-${sessionId}-${path}`} sourceLines /> : (
+            <div className="discussion-code" style={lineStyle}>
+              {textLines.map((line, index) => (
+                <div className={`content-line${!rangeError && position.line !== undefined && index + 1 >= position.line && index + 1 <= (position.endLine ?? position.line) ? ' location-line' : ''}`} data-line={index + 1} key={index}>
+                  <span className="content-line-number" aria-hidden="true">{index + 1}</span>
+                  <code>{highlighted ? highlighted[index]?.map((part, partIndex) => (
+                    <Fragment key={partIndex}>
+                      {part.scopes.reduceRight<ReactNode>((child, className, scopeIndex) => (
+                        <span className={className} key={scopeIndex}>{child}</span>
+                      ), part.text)}
+                    </Fragment>
+                  )) : line || ' '}</code>
+                </div>
+              ))}
+            </div>
+          )}
+        </article>
+      </ScrollArea>}
   </div>;
 }
