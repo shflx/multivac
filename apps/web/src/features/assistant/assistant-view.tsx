@@ -194,7 +194,8 @@ const MOBILE_TASK_PROMPTS = [
 ] as const;
 
 function rootClassName(variant: NonNullable<AssistantViewProps['variant']>): string {
-  if (variant === 'sidebar') return 'assistant-page multivac-panel sidebar';
+  // 不附加裸 `.sidebar` 类名，避免与 pdfjs-dist/web/pdf_viewer.css 的全局 `.sidebar` 样式冲突。
+  if (variant === 'sidebar') return 'assistant-page multivac-panel';
   if (variant === 'panel') return 'assistant-page conversation-body';
   return 'assistant-page';
 }
