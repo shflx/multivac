@@ -6,6 +6,7 @@ import {
   CircleSlash,
   CircleStop,
   LoaderCircle,
+  Shield,
   ShieldCheck,
   ShieldX,
   TimerOff,
@@ -108,6 +109,49 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
   const OutcomeIcon = pending ? null : OUTCOME_ICONS[request.status as keyof typeof OUTCOME_ICONS];
   const remember = request.remember;
   const bash = request.bash;
+  const operationSummary = bash
+    ? bash.command.split('\n')[0]?.trim() || request.targetPath
+    : `${action} ${request.targetPath}`;
+
+  if (!pending) {
+    return (
+      <section
+        className={`authorization-card resolved ${request.status}`}
+        role="region"
+        aria-label={bash ? `工具授权：在 ${request.targetPath} 执行命令` : `工具授权：${action} ${request.targetPath}`}
+        data-request-id={request.requestId}
+        data-tool-call-id={request.toolCallId}
+      >
+        <div className="authorization-resolved">
+          {OutcomeIcon && <OutcomeIcon className="authorization-outcome-icon" aria-hidden="true" />}
+          <span className="authorization-outcome-text">{outcome}</span>
+          <span className="authorization-resolved-sep" aria-hidden="true">·</span>
+          <span className="authorization-resolved-target" title={bash ? bash.command : request.targetPath}>
+            {operationSummary}
+          </span>
+          {!remote && (
+            <ObjectLink target={{ kind: 'inbox', id: `authorization:${request.requestId}` }}>
+              查看原请求
+            </ObjectLink>
+          )}
+        </div>
+        {(request.status === 'expired' || request.status === 'invalidated' || decision?.error || request.review) && (
+          <div className="authorization-resolved-extra">
+            <ReviewOpinion review={request.review} />
+            {(request.status === 'expired' || request.status === 'invalidated') && (
+              <p className="authorization-remember">原调用未执行。请返回来源会话核对当前上下文，再明确要求重新发起；旧请求不能再次批准。</p>
+            )}
+            {decision?.error && (
+              <p className="authorization-error" role="alert">
+                <CircleAlert aria-hidden="true" />
+                <span>{decision.error}</span>
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section
@@ -118,8 +162,9 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
       data-tool-call-id={request.toolCallId}
     >
       <div className="authorization-card-head">
-        <span className="request-type">工具授权</span>
+        <Shield className="authorization-head-icon" aria-hidden="true" />
         <strong>{bash ? '允许执行涉及范围外目录的命令？' : `允许${action}工作目录外的文件？`}</strong>
+        <span className="request-type">{bash ? 'Shell 命令' : '工具授权'}</span>
         {(deadline || !remote) && (
           <div className="authorization-card-head-meta">
             {deadline && <span>{deadline}</span>}
@@ -127,78 +172,87 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
           </div>
         )}
       </div>
-      {bash ? <>
-        <pre className="authorization-command"><code>{bash.command}</code></pre>
-        <p className="authorization-operation">启动目录 <code>{request.targetPath}</code></p>
-        {bash.targets.length > 0 && (
-          <p className="authorization-operation">
-            声明的范围外路径 {bash.targets.map((target, index) => <span key={target}>{index > 0 && '、'}<code>{target}</code></span>)}
+
+      <div className="authorization-card-body">
+        {bash ? (
+          <pre className="authorization-command"><code>{bash.command}</code></pre>
+        ) : (
+          <div
+            className="authorization-command authorization-operation"
+            title={request.requestedPath === request.targetPath ? undefined : `Agent 给出的路径：${request.requestedPath}`}
+          >
+            <span className="authorization-action-verb">{action}</span>{' '}
+            <code>{request.targetPath}</code>
+          </div>
+        )}
+
+        <dl className="authorization-facts">
+          {bash && (
+            <>
+              <dt>启动目录</dt>
+              <dd className="authorization-operation"><code>{request.targetPath}</code></dd>
+              {bash.targets.length > 0 && (
+                <>
+                  <dt>范围外路径</dt>
+                  <dd className="authorization-operation">
+                    {bash.targets.map((target, index) => <span key={target}>{index > 0 && '、'}<code>{target}</code></span>)}
+                  </dd>
+                </>
+              )}
+            </>
+          )}
+          <dt>工作目录</dt>
+          <dd className="dir-rule">
+            本会话的工作目录是{directory.label} <code>{request.workingDirectory.path}</code>：
+            {directory.rule}{bash
+              ? '这条命令的启动目录或声明路径超出会话目录与当前项目目录，需要你确认。命令不在沙箱中运行，请核对全文。'
+              : `这次${action}的路径在目录之外，需要你确认。`}
+          </dd>
+          <dt>授权范围</dt>
+          <dd className="authorization-remember">
+            {bash ? (
+              '批准只对这一条命令的这一次执行有效，不会记住，也不授予后续文件或命令访问。'
+            ) : remember ? (
+              <>
+                选择记住时，之后{rememberedScopeText(request.toolName, remember.directory)}（含子目录）不再确认：
+                “本会话内允许”只作用于这个会话
+                {remember.projectId && <>，“本项目内始终允许”作用于项目{projectName ? `「${projectName}」` : ''}中的全部会话</>}
+                。
+                {remember.projectId
+                  ? `本会话内的可在${GRANT_REVOKE_PLACES.session}中撤销，本项目内的在${GRANT_REVOKE_PLACES.project}中撤销。`
+                  : `可在${GRANT_REVOKE_PLACES.session}中撤销。`}
+              </>
+            ) : (
+              request.sessionId === GLOBAL_ASSISTANT_SESSION_ID
+                ? 'Multivac 的对话不记住授权决定，只能单次批准。'
+                : '目标所在的目录范围过大（或涉及 Multivac 自身的目录），不能记住，只能单次批准。'
+            )}
+          </dd>
+        </dl>
+
+        <ReviewOpinion review={request.review} />
+        {decision?.error && (
+          <p className="authorization-error" role="alert">
+            <CircleAlert aria-hidden="true" />
+            <span>{decision.error}</span>
           </p>
         )}
-      </> : (
-        <p className="authorization-operation" title={request.requestedPath === request.targetPath
-          ? undefined : `Agent 给出的路径：${request.requestedPath}`}>
-          {action} <code>{request.targetPath}</code>
-        </p>
-      )}
-      {pending && (
-        <p className="dir-rule">
-          本会话的工作目录是{directory.label} <code>{request.workingDirectory.path}</code>：
-          {directory.rule}{bash
-            ? '这条命令的启动目录或声明路径超出会话目录与当前项目目录，需要你确认。命令不在沙箱中运行，请核对全文。'
-            : `这次${action}的路径在目录之外，需要你确认。`}
-        </p>
-      )}
-      {pending && (bash ? (
-        <p className="authorization-remember">批准只对这一条命令的这一次执行有效，不会记住，也不授予后续文件或命令访问。</p>
-      ) : remember ? (
-        <p className="authorization-remember">
-          选择记住时，之后{rememberedScopeText(request.toolName, remember.directory)}（含子目录）不再确认：
-          “本会话内允许”只作用于这个会话
-          {remember.projectId && <>，“本项目内始终允许”作用于项目{projectName ? `「${projectName}」` : ''}中的全部会话</>}
-          。
-          {remember.projectId
-            ? `本会话内的可在${GRANT_REVOKE_PLACES.session}中撤销，本项目内的在${GRANT_REVOKE_PLACES.project}中撤销。`
-            : `可在${GRANT_REVOKE_PLACES.session}中撤销。`}
-        </p>
-      ) : (
-        <p className="authorization-remember">
-          {request.sessionId === GLOBAL_ASSISTANT_SESSION_ID
-            ? 'Multivac 的对话不记住授权决定，只能单次批准。'
-            : '目标所在的目录范围过大（或涉及 Multivac 自身的目录），不能记住，只能单次批准。'}
-        </p>
-      ))}
-      <ReviewOpinion review={request.review} />
-      {(request.status === 'expired' || request.status === 'invalidated') && (
-        <p className="authorization-remember">原调用未执行。请返回来源会话核对当前上下文，再明确要求重新发起；旧请求不能再次批准。</p>
-      )}
-      {decision?.error && (
-        <p className="authorization-error" role="alert">
-          <CircleAlert aria-hidden="true" />
-          <span>{decision.error}</span>
-        </p>
-      )}
-      {pending ? (
-        <div className="authorization-actions">
-          {decisionOptions(request).map((option) => (
-            <button
-              key={option.decision}
-              type="button"
-              className={option.className}
-              disabled={submitting !== null}
-              onClick={() => onDecide(option.decision)}
-            >
-              {submitting === option.decision && <LoaderCircle className="spin" aria-hidden="true" />}
-              {option.label}
-            </button>
-          ))}
-        </div>
-      ) : outcome && OutcomeIcon && (
-        <p className="authorization-outcome">
-          <OutcomeIcon aria-hidden="true" />
-          <span>{outcome}</span>
-        </p>
-      )}
+      </div>
+
+      <div className="authorization-actions">
+        {decisionOptions(request).map((option) => (
+          <button
+            key={option.decision}
+            type="button"
+            className={option.className}
+            disabled={submitting !== null}
+            onClick={() => onDecide(option.decision)}
+          >
+            {submitting === option.decision && <LoaderCircle className="spin" aria-hidden="true" />}
+            {option.label}
+          </button>
+        ))}
+      </div>
     </section>
   );
 }

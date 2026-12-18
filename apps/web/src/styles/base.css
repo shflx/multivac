@@ -2102,20 +2102,26 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .object-link.archived { color: var(--muted); }
 .object-link-mark { margin-left: 4px; color: var(--faint); font-size: var(--t-xs); text-decoration: none; display: inline-block; }
 
-/* 就地授权卡：跟在所属一轮的运行轨迹之后，与轨迹同一缩进；决定之后只保留结果。 */
+/* 就地授权卡：对齐原型三段式结构（浅灰顶栏 / 白底正文与事实表 / 浅灰操作底栏）；决定后原地折叠为一行简洁回执。 */
 .authorization-card {
-  max-width: calc(100% - 84px);
-  padding: 10px 12px;
-  margin: -10px 0 22px 41px;
+  max-width: calc(100% - 48px);
+  margin: 0 0 18px 41px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
   background: var(--surface);
+  box-shadow: 0 1px 2px rgb(27 32 35 / 4%);
+  overflow: hidden;
 }
 .run-trace + .authorization-card { margin-top: 8px; }
 
 .authorization-card.pending {
-  border-color: var(--warn-line);
-  animation: message-rise 180ms ease-out;
+  animation: message-rise 180ms var(--ease-out);
+}
+
+.authorization-card.resolved {
+  border-color: var(--line);
+  background: var(--surface-subtle);
+  box-shadow: none;
 }
 
 .authorization-card-head {
@@ -2124,13 +2130,23 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   align-items: center;
   min-width: 0;
   gap: 6px 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-subtle);
+}
+
+.authorization-head-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--warn);
 }
 
 .authorization-card-head strong {
   min-width: 0;
   overflow: hidden;
   font-size: var(--t-sm);
-  font-weight: 620;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2141,18 +2157,22 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   flex: 0 0 auto;
   gap: 8px;
   margin-left: auto;
-  color: var(--muted);
+  color: var(--faint);
   font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
 }
 
-.authorization-card-head-meta .object-link {
+.authorization-card-head-meta .object-link,
+.authorization-resolved .object-link {
   color: var(--muted);
   font-size: var(--t-xs);
   text-decoration: none;
   white-space: nowrap;
+  flex: none;
 }
 
-.authorization-card-head-meta .object-link:hover {
+.authorization-card-head-meta .object-link:hover,
+.authorization-resolved .object-link:hover {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -2162,61 +2182,108 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  height: 21px;
-  padding: 0 6px;
+  height: 20px;
+  padding: 0 7px;
   border-radius: var(--r-sm);
   background: var(--warn-soft);
   color: var(--warn);
   font-size: var(--t-xs);
-  font-weight: 650;
+  font-weight: 560;
   white-space: nowrap;
 }
 
-.authorization-card:not(.pending) .request-type {
-  background: var(--surface-strong);
-  color: var(--muted);
-}
-
-.authorization-operation,
-.dir-rule,
-.authorization-remember,
-.authorization-outcome,
-.authorization-error {
-  margin: 6px 0 0;
-  overflow-wrap: anywhere;
-}
-
-.authorization-operation {
-  color: var(--ink);
-  font-size: var(--t-sm);
-}
-
-.authorization-card code {
-  padding: 1px 4px;
-  border-radius: var(--r-sm);
-  background: var(--surface-subtle);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--t-xs);
+.authorization-card-body {
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px;
+  background: var(--surface);
 }
 
 .authorization-command {
   max-height: 160px;
-  margin: 6px 0 0;
-  padding: 6px 8px;
+  margin: 0;
+  padding: 7px 10px;
   overflow: auto;
-  border-radius: var(--r-sm);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
   background: var(--surface-subtle);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--t-xs);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.dir-rule,
-.authorization-remember {
-  color: var(--muted);
+.authorization-command.authorization-operation {
+  font-family: inherit;
+  font-size: var(--t-xs);
+  white-space: normal;
+}
+
+.authorization-action-verb {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.authorization-command code {
+  padding: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.authorization-facts {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 5px 10px;
+  margin: 0;
   font-size: var(--t-xs);
   line-height: 1.6;
+}
+
+.authorization-facts dt {
+  color: var(--faint);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.authorization-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.authorization-facts code {
+  padding: 1px 4px;
+  border-radius: var(--r-sm);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.authorization-card-body .review-opinion {
+  margin: 0;
+}
+
+.authorization-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--t-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.authorization-error svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin-top: 2px;
 }
 
 /* 转人工时附带的只读审核意见：授权卡与 Inbox 详情共用，降权呈现，不抢决定按钮的视线。 */
@@ -2263,13 +2330,21 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  margin-top: 9px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface-subtle);
 }
 
 .authorization-actions .primary-button,
 .authorization-actions .secondary-button {
-  min-height: 30px;
+  min-height: 28px;
   padding: 0 10px;
+  border-radius: var(--r-md);
+  font-size: var(--t-xs);
+}
+
+.authorization-actions .secondary-button.danger {
+  margin-right: auto;
 }
 
 .secondary-button.danger {
@@ -2281,29 +2356,72 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   background: var(--danger-soft);
 }
 
-.authorization-outcome,
-.authorization-error {
+/* 已决定态：原地收起为一行柔和回执，大幅降低历史对话中的视觉噪音。 */
+.authorization-resolved {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px 12px;
   color: var(--muted);
   font-size: var(--t-xs);
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
-.authorization-outcome svg,
-.authorization-error svg {
+.authorization-outcome-icon {
   width: 14px;
   height: 14px;
-  flex: 0 0 auto;
-  margin-top: 2px;
+  flex: none;
 }
 
-.authorization-card.approved .authorization-outcome { color: var(--success); }
-.authorization-card.denied .authorization-outcome svg { color: var(--danger); }
-.authorization-card.expired .authorization-outcome,
-.authorization-card.invalidated .authorization-outcome { color: var(--warn); }
-.authorization-error { color: var(--danger); }
+.authorization-card.approved .authorization-outcome-icon { color: var(--success); }
+.authorization-card.denied .authorization-outcome-icon { color: var(--danger); }
+.authorization-card.expired .authorization-outcome-icon,
+.authorization-card.invalidated .authorization-outcome-icon { color: var(--warn); }
+
+.authorization-outcome-text {
+  flex: none;
+  color: var(--ink);
+  font-weight: 500;
+}
+.authorization-card.approved .authorization-outcome-text { color: var(--success); }
+.authorization-card.expired .authorization-outcome-text,
+.authorization-card.invalidated .authorization-outcome-text { color: var(--warn); }
+
+.authorization-resolved-sep {
+  flex: none;
+  color: var(--n-400);
+}
+
+.authorization-resolved-target {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.authorization-resolved-extra {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface);
+}
+
+.authorization-resolved-extra .authorization-remember {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  line-height: 1.55;
+}
+
+.authorization-resolved-extra .review-opinion {
+  margin: 0;
+}
 
 /*
  * 对话内的确认卡（Multivac 的提议）：按原型 TaskReceipt / ProjectCard 的确认卡写法，跟在提出它的那一轮之后，
@@ -3560,7 +3678,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 
 .multivac-panel .authorization-card,
 .multivac-panel .task-receipt {
-  max-width: none;
+  max-width: calc(100% - 32px);
   margin-left: 32px;
 }
 
