@@ -1492,8 +1492,8 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   display: none;
 }
 
-/* 连续同一发言人：收紧间距并省去重复头像，读起来是同一段发言。 */
-.chat-row.continued {
+/* 连续同一发言人：仅在紧邻上一条消息时收紧间距，避免紧跟运行轨迹时向上覆盖用时摘要。 */
+.chat-row + .chat-row.continued {
   margin-top: -12px;
 }
 
@@ -1697,7 +1697,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   transition: transform 200ms var(--ease-out);
 }
 .run-trace[open] > summary > .disclosure-chevron { transform: rotate(90deg); }
-.run-trace.empty { margin-bottom: 4px; }
+.run-trace.empty { margin-bottom: 6px; }
 .run-trace.empty > summary { min-height: 18px; margin-left: 0; padding: 0; color: var(--n-400); cursor: default; }
 .run-trace.empty > summary:hover { background: transparent; color: var(--n-400); }
 .run-trace.running > summary { color: var(--accent); }
@@ -3502,7 +3502,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   justify-self: end;
 }
 
-.multivac-panel .chat-row.continued {
+.multivac-panel .chat-row + .chat-row.continued {
   margin-top: -8px;
 }
 

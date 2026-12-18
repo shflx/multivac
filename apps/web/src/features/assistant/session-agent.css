@@ -71,6 +71,10 @@
 .agent-invoke-keys { gap: 8px; }
 .agent-invoke-keys kbd { font: inherit; font-size: 10px; }
 @media (hover: none) { .agent-invoke-keys { display: none; } }
-.assistant-executor { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 8px; color: var(--ink); font-size: var(--t-sm); }
+.assistant-executor { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 6px; color: var(--ink); font-size: var(--t-sm); }
+/* 紧邻本轮运行轨迹时收紧与用时摘要的间距，让发言人与用时形成整体头部。 */
+.assistant-executor:has(+ .run-trace) { margin-bottom: 0; }
+.assistant-executor + .run-trace { margin-top: -2px; }
 .assistant-executor strong { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.multivac-panel .assistant-executor { gap: 8px; }
 .agent-invoke-button:focus-visible, .agent-invoke-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
