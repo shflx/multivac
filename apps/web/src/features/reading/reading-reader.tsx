@@ -1,6 +1,6 @@
 import { positionRank, validBookReference, blockPosition, indexedPosition, type ReadingBook } from './reading-book.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react';
-import { ArrowLeft, ArrowRight, List, Bookmark, Highlighter, X, MessageSquare, Pencil, Library, MoreHorizontal, Plus } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronLeft, ChevronRight, Highlighter, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Plus, X } from 'lucide-react';
 import { bookLocation, readingNoteLocation, assistantQuoteWithinLimit, type ReadingNoteDraft, type AssistantBookQuote, type BookReference, type Book, type BookPosition } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { captureBookSelection, createPositionRanker, measureReadingPages, pageForPosition, type ReadingPage } from './reading-layout.js';
@@ -21,6 +21,7 @@ import { getCachedBookWindow } from './reading-window-cache.js';
 import { ReadingParagraphContent } from './reading-images.js';
 import { captureReadingImageZoomView, ReadingImageZoom, ReadingImageZoomControls, type ReadingImageZoomView } from './reading-image-zoom.js';
 import { ReadingPdfPage, type PdfPageState } from './reading-pdf-page.js';
+import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 
 export function ReadingReader({ book, shelf, shelfActions, active, loadingContent, loadPosition, discussionRequest, positionRequest, onHandover, onReport, onManageModels }: { book: ReadingBook; loadingContent: boolean; loadPosition: (position: BookPosition) => Promise<boolean>; shelf: ReactNode; shelfActions: ReactNode; active: boolean; discussionRequest?: { id: number; sessionId: string } | null; positionRequest?: { id: number; position: BookPosition; version: string } | null; onHandover: (quote: AssistantBookQuote) => void; onManageModels: () => void; onReport: (report: { title: string; reference: BookReference; discussionId: string | null } | null) => void }) {
@@ -92,8 +93,11 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
     const observer = new ResizeObserver(([entry]) => { if (entry?.contentRect.width) setWidth(entry.contentRect.width); });
     observer.observe(root.current); return () => observer.disconnect();
   }, [active]);
-  function navigation(tab: 'shelf' | 'toc' | 'bookmarks') {
-    setScene(s => { const open = !(layout.left && s.navigationTab === tab); return { ...s, navigation: open, navigationTab: tab, lastSide: 'left', pane: open ? 'navigation' : 'reader' }; });
+  function toggleNavigation() {
+    setScene(s => { const open = !layout.left; return { ...s, navigation: open, lastSide: 'left', pane: open ? 'navigation' : 'reader' }; });
+  }
+  function stepFontSize(delta: number) {
+    setScene(s => ({ ...s, fontSize: Math.min(32, Math.max(14, s.fontSize + delta)) }));
   }
   function returnReader(side: 'left' | 'right') {
     setScene(s => ({ ...s, pane: 'reader', ...(layout.compact ? {} : side === 'left' ? { navigation: false } : { right: { ...s.right, open: false } }) }));
@@ -345,6 +349,8 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
     }
   }
   function locateReference(reference: BookReference) { if (validBookReference(book, reference)) { void move(reference.start, true, reference.imageIds?.[0]); setLocated(reference); } else setError('原位置已失效，摘录仍保留。'); }
+  const currentChapterTitle = isPdf ? '' : book.chapters.find(c => c.id === page?.start.chapterId)?.title ?? '';
+  const progressPercent = totalPages > 0 && pageNumber > 0 ? Math.min(100, Math.max(0, Math.round((pageNumber / totalPages) * 100))) : 0;
   return <section ref={root} className="reading-reader" data-compact={layout.compact} onKeyDown={event => {
     if (event.key === 'Escape' && fontOpen) { event.preventDefault(); event.stopPropagation(); setFontOpen(false); fontButton.current?.focus(); return; }
     if (event.key === 'Escape' && moreAnchor) { event.preventDefault(); event.stopPropagation(); setMoreAnchor(null); moreAnchor.focus(); return; }
@@ -358,39 +364,58 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
   }}>
     <header className="reading-toolbar">
       <div className="reading-book-heading">
-        <Tooltip content="书架"><button ref={navigationButton} className="reading-tool reading-shelf-button" aria-label="书架" aria-expanded={layout.left && scene.navigationTab === 'shelf'} onClick={() => navigation('shelf')}><Library size={15} /><span>书架</span></button></Tooltip>
-        <h2 title={book.title}>《{book.title}》</h2>
+        <Tooltip content={layout.left ? '收起阅读导航' : '展开阅读导航'}><button ref={navigationButton} className="reading-icon" aria-label="阅读导航" aria-expanded={layout.left} aria-pressed={layout.left} onClick={toggleNavigation}><PanelLeft size={15} strokeWidth={1.75} /></button></Tooltip>
+        <h2 title={book.title}>{book.title}</h2>
+        {currentChapterTitle && !layout.compact && <>
+          <span className="reading-heading-sep" aria-hidden="true">/</span>
+          <span className="reading-heading-chapter" title={currentChapterTitle}>{currentChapterTitle}</span>
+        </>}
       </div>
-      <nav className="reading-location-tools" aria-label="书籍导航">
-        <Tooltip content="目录"><button className="reading-tool" aria-label="目录" aria-expanded={layout.left && scene.navigationTab === 'toc'} onClick={() => navigation('toc')}><List size={15} /><span>目录</span></button></Tooltip>
-        <Tooltip content="书签"><button className="reading-tool" aria-label="书签导航" aria-expanded={layout.left && scene.navigationTab === 'bookmarks'} onClick={() => navigation('bookmarks')}><Bookmark size={15} /><span>书签</span></button></Tooltip>
-      </nav>
       <div className="reading-tools">
+        {imageZoomKey && <ReadingImageZoomControls zoom={imageZoom} disabled={!canZoom} change={changeImageZoom} />}
+        {isPdf && <ReadingImageZoomControls label="PDF 原页" zoom={scene.pdfZoom} disabled={!pdfCurrent?.painted} change={changePdfZoom} />}
         {!isPdf && <Tooltip content="阅读字号"><button ref={fontButton} className="reading-tool reading-font-button" aria-label="字号" aria-expanded={fontOpen} aria-haspopup="dialog" onClick={() => { setFontOpen(v => !v); setCardOpen(false); clearSelection(); }}>Aa</button></Tooltip>}
+        <Tooltip content={bookmarked ? '取消当前页书签' : '添加当前页书签'}><button className={`reading-icon${bookmarked ? ' bookmarked' : ''}`} aria-label="当前页书签" aria-pressed={Boolean(bookmarked)} disabled={!pageReady || !page || disabled} onClick={toggleBookmark}><Bookmark size={15} strokeWidth={1.75} fill={bookmarked ? 'currentColor' : 'none'} /></button></Tooltip>
+        <Tooltip content={notes.draft ? '继续阅读笔记草稿' : '为当前页写笔记'}><button className="reading-icon" aria-label="为当前页写笔记" disabled={!pageReady || !page || !notes.loaded || notes.busy} onClick={() => notes.draft ? void editNote(notes.draft) : newNote()}><Pencil size={15} strokeWidth={1.75} />{notes.draft && <i className="reading-draft-dot" />}</button></Tooltip>
+        <span className="reading-tools-sep" aria-hidden="true" />
         <div className="reading-panel-switch" role="group" aria-label="阅读辅助面板">
-          <button ref={rightButton} className="reading-tool" aria-label="书伴" aria-expanded={layout.right && companionOpen} onClick={() => layout.right && companionOpen ? setCompanionOpen(false) : void openCompanion()}><MessageSquare size={15} /><span>书伴</span></button>
-          <Tooltip content={notes.draft ? '阅读笔记，有未保存草稿' : '阅读笔记'}><button className="reading-tool" aria-label="阅读笔记" aria-expanded={layout.right && notesOpen} onClick={() => { setNotesOpen(!(layout.right && notesOpen)); setCompanionOpen(false); clearSelection(); setCardOpen(false); }}><Pencil size={15} /><span>笔记</span>{notes.draft && <i className="reading-draft-dot" />}</button></Tooltip>
+          <button ref={rightButton} className="reading-tool" aria-label="书伴" aria-expanded={layout.right && companionOpen} onClick={() => layout.right && companionOpen ? setCompanionOpen(false) : void openCompanion()}><MessageSquare size={14} strokeWidth={1.75} /><span>书伴</span></button>
+          <Tooltip content={notes.draft ? '阅读笔记，有未保存草稿' : '阅读笔记'}><button className="reading-tool" aria-label="阅读笔记" aria-expanded={layout.right && notesOpen} onClick={() => { setNotesOpen(!(layout.right && notesOpen)); setCompanionOpen(false); clearSelection(); setCardOpen(false); }}><Pencil size={14} strokeWidth={1.75} /><span>笔记</span>{notes.draft && <i className="reading-draft-dot" />}</button></Tooltip>
         </div>
       </div>
-      {fontOpen && !isPdf && <div {...fontFloating} className="reading-font-popover" role="dialog" aria-label="字号设置"><label>字号 <input autoFocus type="range" min={14} max={32} step={2} value={scene.fontSize} onChange={event => setScene(s => ({ ...s, fontSize: Number(event.target.value) }))} /></label><Tooltip content="关闭字号设置"><button className="reading-icon" aria-label="关闭字号设置" onClick={() => { setFontOpen(false); fontButton.current?.focus(); }}><X size={16} /></button></Tooltip></div>}
+      {fontOpen && !isPdf && <div {...fontFloating} className="reading-font-popover" role="dialog" aria-label="字号设置">
+        <div className="reading-font-popover-head">
+          <span>正文字号</span>
+          <strong>{scene.fontSize}px</strong>
+          <Tooltip content="关闭字号设置"><button className="reading-icon" aria-label="关闭字号设置" onClick={() => { setFontOpen(false); fontButton.current?.focus(); }}><X size={14} /></button></Tooltip>
+        </div>
+        <div className="reading-font-popover-controls">
+          <button type="button" className="reading-font-step" aria-label="减小字号" disabled={scene.fontSize <= 14} onClick={() => stepFontSize(-2)}>A-</button>
+          <input autoFocus aria-label="字号" type="range" min={14} max={32} step={2} value={scene.fontSize} onChange={event => setScene(s => ({ ...s, fontSize: Number(event.target.value) }))} />
+          <button type="button" className="reading-font-step" aria-label="增大字号" disabled={scene.fontSize >= 32} onClick={() => stepFontSize(2)}>A+</button>
+        </div>
+      </div>}
     </header>
     {discussionPending && <button className="reading-retry" onClick={() => void deepen(discussionPending)}>重试创建原讨论</button>}
     <div className="reading-reader-body">
       <aside className="reading-left-pane" hidden={!layout.left} aria-label="阅读导航">
-        <header><strong>{scene.navigationTab === 'shelf' ? '书架' : '阅读导航'}</strong><div className="reading-pane-actions">{scene.navigationTab === 'shelf' && shelfActions}{layout.compact && <Tooltip content="返回正文"><button className="reading-icon" aria-label="返回正文" onClick={() => returnReader('left')}><ArrowLeft size={16} /></button></Tooltip>}</div></header>
-        {scene.navigationTab !== 'shelf' && <ReadingTabs label="导航视图" value={scene.navigationTab} tabs={[{ id: 'toc', label: '目录' }, { id: 'bookmarks', label: '书签' }]} change={navigationTab => setScene(s => ({ ...s, navigationTab, lastSide: 'left' }))} />}
+        <header className="reading-left-head">
+          <ReadingTabs label="导航视图" value={scene.navigationTab} tabs={[{ id: 'shelf', label: '书架' }, { id: 'toc', label: '目录' }, { id: 'bookmarks', label: '书签' }]} change={navigationTab => setScene(s => ({ ...s, navigationTab, lastSide: 'left' }))} />
+          {(scene.navigationTab === 'shelf' || layout.compact) && <div className="reading-pane-actions">{scene.navigationTab === 'shelf' && shelfActions}{layout.compact && <Tooltip content="返回正文"><button className="reading-icon" aria-label="返回正文" onClick={() => returnReader('left')}><ArrowLeft size={16} /></button></Tooltip>}</div>}
+        </header>
         <div className="reading-library reading-navigation-shelf" hidden={scene.navigationTab !== 'shelf'}>{shelf}</div>
-        <nav className="reading-toc" hidden={scene.navigationTab !== 'toc'} aria-label="目录"><ReadingToc book={book} position={scene.position} locate={position => { setCardOpen(false); locate(position); }} /></nav>
-        <div hidden={scene.navigationTab !== 'bookmarks'} className="reading-navigation-records"><ReadingAnnotations mode="bookmark" book={book} records={annotations.records} disabled={disabled} execute={c => void annotations.execute(c)} locate={locateReference} /></div>
+        <ScrollArea className="reading-toc-scroll" hidden={scene.navigationTab !== 'toc'} fade>
+          <nav className="reading-toc" aria-label="目录"><ReadingToc book={book} position={scene.position} locate={position => { setCardOpen(false); locate(position); }} /></nav>
+        </ScrollArea>
+        <ScrollArea hidden={scene.navigationTab !== 'bookmarks'} className="reading-navigation-records" fade>
+          <ReadingAnnotations mode="bookmark" book={book} records={annotations.records} disabled={disabled} execute={c => void annotations.execute(c)} locate={locateReference} />
+        </ScrollArea>
       </aside>
       <div className="reading-page-main" hidden={!layout.reader}>
-        <div className="reading-chapter-title"><span>{isPdf ? `原始第 ${pdfNumber} 页` : book.chapters.find(c => c.id === page?.start.chapterId)?.title}</span><div className="reading-page-actions">
-          {imageZoomKey && <ReadingImageZoomControls zoom={imageZoom} disabled={!canZoom} change={changeImageZoom} />}
-          {isPdf && <ReadingImageZoomControls label="PDF 原页" zoom={scene.pdfZoom} disabled={!pdfCurrent?.painted} change={changePdfZoom} />}
-          {scene.returnPosition && <><button className="reading-tool" aria-label="返回阅读处" onClick={() => void returnToReading()}><ArrowLeft size={15} /><span>返回阅读处</span></button><Tooltip content="关闭返回提示"><button className="reading-icon" aria-label="关闭返回提示" onClick={() => { setScene(s => ({ ...s, returnPosition: null, returnImageId: null, pdfReturn: null })); setPdfLocatedPosition(null); setLocated(null); }}><X size={15} /></button></Tooltip></>}
-          <Tooltip content={bookmarked ? '取消当前页书签' : '添加当前页书签'}><button className="reading-icon" aria-label="当前页书签" aria-pressed={Boolean(bookmarked)} disabled={!pageReady || !page || disabled} onClick={toggleBookmark}><Bookmark size={16} fill={bookmarked ? 'currentColor' : 'none'} /></button></Tooltip>
-          <Tooltip content={notes.draft ? '继续阅读笔记草稿' : '为当前页写笔记'}><button className="reading-icon" aria-label="为当前页写笔记" disabled={!pageReady || !page || !notes.loaded || notes.busy} onClick={() => notes.draft ? void editNote(notes.draft) : newNote()}><Pencil size={16} />{notes.draft && <i className="reading-draft-dot" />}</button></Tooltip>
-        </div></div>
+        {scene.returnPosition && <div className="reading-return-bar">
+          <button className="reading-tool" aria-label="返回阅读处" onClick={() => void returnToReading()}><ArrowLeft size={14} strokeWidth={1.75} /><span>返回阅读处</span></button>
+          <Tooltip content="关闭返回提示"><button className="reading-icon" aria-label="关闭返回提示" onClick={() => { setScene(s => ({ ...s, returnPosition: null, returnImageId: null, pdfReturn: null })); setPdfLocatedPosition(null); setLocated(null); }}><X size={14} /></button></Tooltip>
+        </div>}
         {isPdf ? <ReadingPdfPage book={book} number={pdfNumber} zoom={scene.pdfZoom} active={active} records={annotations.records} notes={notes.state.notes} located={located} locatePosition={pdfLocatedPosition} scroll={scene.pdfScroll} onScroll={pdfScroll => setScene(s => ({ ...s, pdfScroll }))} onState={setPdfState} onSelection={setSelection} onZoom={changePdfZoom} onNote={id => { const note = notes.state.notes.find(n => n.id === id); if (note) void editNote(noteDraft(note)); }} /> : <div ref={viewport} className="reading-page-viewport" tabIndex={0} aria-label="书籍正文" onPointerDown={() => { setSelection(null); setMoreAnchor(null); }}>
           <div ref={flow} className="reading-flow" aria-hidden={zoomed || undefined} inert={zoomed} style={{ fontSize: scene.fontSize, visibility: zoomed ? 'hidden' : undefined, transform: `translateX(-${(flowPage?.column ?? pageIndex) * (viewport.current?.clientWidth ?? 0)}px)` }}>
             {book.chapters.filter(c => c.paragraphs.length).map(c => <section className="reading-flow-chapter" key={c.id}>{c.paragraphs.map(p => {
@@ -410,18 +435,18 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
           {zoomed && flowPage && <ReadingImageZoom key={imageZoomKey} stage={imageZoomStage} initialView={imageZoomView.current} bookId={book.id} frames={flowPage.imageFrames} images={images} width={viewport.current?.clientWidth ?? 0} height={viewport.current?.clientHeight ?? 0} zoom={imageZoom} reset={() => changeImageZoom(1)} />}
         </div>}
         <footer className="reading-pagination">
-          <button className="reading-command" aria-label="上一页" disabled={isPdf ? pdfNumber <= 1 : !pageReady || pageIndex === 0 && !(book.block ?? 0)} onClick={() => turn(pageIndex - 1)}><ArrowLeft size={15} /><span>上一页</span></button>
-          {pagination.ready ? <form onSubmit={event => { event.preventDefault(); jump(); }}><label>第 <input aria-label="页码" inputMode="numeric" value={input || String(pageNumber)} disabled={!isPdf && !pageReady} onChange={event => setInput(event.target.value)} onFocus={event => event.target.select()} /></label><span> / {totalPages || '…'} 页</span><button className="reading-tool" aria-label="跳转" disabled={!isPdf && !pageReady}>跳转</button></form> : <span className="reading-pagination-loading" role="status">{pagination.error ? '分页未完成' : `正在排版… ${pagination.progress}%`}</span>}
-          <button className="reading-command" aria-label="下一页" disabled={isPdf ? pdfNumber >= totalPages : !pageReady || pageIndex === pages.length - 1 && (book.block ?? 0) >= (book.index?.blockCount ?? 1) - 1} onClick={() => turn(pageIndex + 1)}><span>下一页</span><ArrowRight size={15} /></button>
-
+          <div className="reading-progress-track" aria-hidden="true"><div className="reading-progress-fill" style={{ width: `${progressPercent}%` }} /></div>
+          <button className="reading-tool reading-page-turn" aria-label="上一页" disabled={isPdf ? pdfNumber <= 1 : !pageReady || pageIndex === 0 && !(book.block ?? 0)} onClick={() => turn(pageIndex - 1)}><ChevronLeft size={15} strokeWidth={1.75} /><span>上一页</span></button>
+          {pagination.ready ? <form onSubmit={event => { event.preventDefault(); jump(); }}><input aria-label="页码" inputMode="numeric" style={{ width: `${Math.max(2, String(input || pageNumber).length + 1)}ch` }} value={input || String(pageNumber)} disabled={!isPdf && !pageReady} onChange={event => setInput(event.target.value)} onFocus={event => event.target.select()} onBlur={() => { if (input && input !== String(pageNumber)) jump(); else setInput(''); }} /><span>/ {totalPages || '…'}</span></form> : <span className="reading-pagination-loading" role="status">{pagination.error ? '分页未完成' : `正在排版… ${pagination.progress}%`}</span>}
+          <button className="reading-tool reading-page-turn" aria-label="下一页" disabled={isPdf ? pdfNumber >= totalPages : !pageReady || pageIndex === pages.length - 1 && (book.block ?? 0) >= (book.index?.blockCount ?? 1) - 1} onClick={() => turn(pageIndex + 1)}><span>下一页</span><ChevronRight size={15} strokeWidth={1.75} /></button>
         </footer>
       </div>
       <aside className="reading-right-pane" hidden={!layout.right} aria-label="阅读辅助面板">
-        <header><h3>{scene.right.tab === 'companion' ? <MessageSquare size={15} /> : <Pencil size={15} />}{scene.right.tab === 'companion' ? '书伴' : '阅读笔记'}</h3><Tooltip content={layout.compact ? '返回正文' : '收起辅助面板'}><button className="reading-icon" aria-label={layout.compact ? '返回正文' : '收起辅助面板'} onClick={() => returnReader('right')}>{layout.compact ? <ArrowLeft size={16} /> : <X size={16} />}</button></Tooltip></header>
+        <header><h3>{scene.right.tab === 'companion' ? <MessageSquare size={14} strokeWidth={1.75} /> : <Pencil size={14} strokeWidth={1.75} />}{scene.right.tab === 'companion' ? '书伴' : '阅读笔记'}</h3><Tooltip content={layout.compact ? '返回正文' : '收起辅助面板'}><button className="reading-icon" aria-label={layout.compact ? '返回正文' : '收起辅助面板'} onClick={() => returnReader('right')}>{layout.compact ? <ArrowLeft size={15} /> : <X size={15} />}</button></Tooltip></header>
         <div className="reading-right-view" hidden={scene.right.tab !== 'notes'}>
           <div className="reading-records-toolbar"><ReadingTabs label="记录类型" value={scene.notesSection} tabs={[{ id: 'notes', label: `笔记 ${notes.state.notes.length}` }, { id: 'highlights', label: `划线 ${annotations.records.filter(r => r.kind === 'highlight').length}` }]} change={notesSection => setScene(s => ({ ...s, notesSection }))} />{scene.notesSection === 'notes' && <Tooltip content="新建阅读笔记"><button className="reading-icon" aria-label="新建阅读笔记" disabled={!pageReady || !page || !notes.loaded || notes.busy} onClick={() => newNote()}><Plus size={15} /></button></Tooltip>}</div>
-          <div hidden={scene.notesSection !== 'notes'} className="reading-record-view"><ReadingNotesPanel book={book} pageReference={currentPageReference} notes={notes} locate={locateNote} edit={candidate => void editNote(candidate)} /></div>
-          <div hidden={scene.notesSection !== 'highlights'} className="reading-record-view"><ReadingAnnotations mode="highlight" book={book} pageReference={currentPageReference} records={annotations.records} disabled={disabled} noteDisabled={!pageReady || !notes.loaded || notes.busy} execute={c => void annotations.execute(c)} locate={locateReference} onNote={newNote} removedHighlight={annotations.removedHighlight} onUndo={annotations.undoRemove} onDismissUndo={annotations.dismissUndo} /></div>
+          <ScrollArea hidden={scene.notesSection !== 'notes'} className="reading-record-view" fade><ReadingNotesPanel book={book} pageReference={currentPageReference} notes={notes} locate={locateNote} edit={candidate => void editNote(candidate)} /></ScrollArea>
+          <ScrollArea hidden={scene.notesSection !== 'highlights'} className="reading-record-view" fade><ReadingAnnotations mode="highlight" book={book} pageReference={currentPageReference} records={annotations.records} disabled={disabled} noteDisabled={!pageReady || !notes.loaded || notes.busy} execute={c => void annotations.execute(c)} locate={locateReference} onNote={newNote} removedHighlight={annotations.removedHighlight} onUndo={annotations.undoRemove} onDismissUndo={annotations.dismissUndo} /></ScrollArea>
         </div>
         {companionId && <div className="reading-companion-container" hidden={scene.right.tab !== 'companion'}><ReadingCompanion adjacentPages={{ previous: adjacentPage(-1), next: adjacentPage(1) }} onManageModels={narrow ? undefined : onManageModels} key={companionId} visible={active && layout.right && companionOpen} referenceKind={companionQuote ? scene.companionSource ? 'follow-up' : 'selection' : discussion?.reference ? 'discussion' : 'current-page'} book={book} sessionId={companionId} discussion={discussion} discussions={discussions} messageFocus={messageFocus?.sessionId === companionId ? messageFocus : null} reference={companionQuote ?? discussion?.reference ?? currentPageReference} pageReference={currentPageReference} sourceMessage={scene.companionSource} onActivate={activateDiscussion} onClearQuote={() => setScene(s => ({ ...s, companionQuote: null, companionSource: null }))} onLocate={locateReference} /></div>}
       </aside>
@@ -429,7 +454,14 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
     <div className="reading-status" role="status" aria-live="polite">{error || notes.error || annotations.error || (loadingContent ? <span className="loading-reveal">正在读取正文…</span> : '')}</div>
     {pagination.error && <div className="reading-pagination-error" role="alert">{pagination.error}<button className="reading-command" onClick={pagination.retry}>重试排版</button></div>}
     {annotations.pending && annotations.error && <button className="reading-retry" onClick={() => void annotations.execute(annotations.pending!)}>重试原标注命令</button>}
-    {selection && <div {...selectionFloating} className="reading-selection-toolbar" role="toolbar" aria-label="选区操作" onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }}><span title={selection.reference.text}>「{selection.reference.text.slice(0,36)}」</span><div><button className="reading-command" aria-label="问书伴" onClick={() => { setCompanionQuote(selection.reference); clearSelection(); void openCompanion(); }}><MessageSquare size={15} />问书伴</button><button className="reading-command" aria-label="划线" disabled={disabled} onClick={() => { void annotations.execute({ commandId: newCommandId(), id: newCommandId(), expectedRevision: 0, action: 'save', kind: 'highlight', reference: selection.reference }); clearSelection(); }}><Highlighter size={15} />划线</button><button className="reading-command" aria-label="写笔记" disabled={!notes.loaded || notes.busy} onClick={() => { newNote(selection.reference); clearSelection(); }}><Pencil size={15} />写笔记</button><Tooltip content="更多选区操作"><button className="reading-icon" aria-label="更多选区操作" aria-haspopup="menu" aria-expanded={Boolean(moreAnchor)} onClick={event => setMoreAnchor(event.currentTarget)}><MoreHorizontal size={15} /></button></Tooltip><Tooltip content="清除选区"><button className="reading-icon" aria-label="清除选区" onClick={clearSelection}><X size={15} /></button></Tooltip></div></div>}
+    {selection && <div {...selectionFloating} className="reading-selection-toolbar" role="toolbar" aria-label="选区操作" onPointerDown={event => { if (event.pointerType === 'mouse') event.preventDefault(); }}>
+      <button className="reading-sel-action" aria-label="问书伴" onClick={() => { setCompanionQuote(selection.reference); clearSelection(); void openCompanion(); }}><MessageSquare size={14} strokeWidth={1.75} />问书伴</button>
+      <button className="reading-sel-action" aria-label="划线" disabled={disabled} onClick={() => { void annotations.execute({ commandId: newCommandId(), id: newCommandId(), expectedRevision: 0, action: 'save', kind: 'highlight', reference: selection.reference }); clearSelection(); }}><Highlighter size={14} strokeWidth={1.75} />划线</button>
+      <button className="reading-sel-action" aria-label="写笔记" disabled={!notes.loaded || notes.busy} onClick={() => { newNote(selection.reference); clearSelection(); }}><Pencil size={14} strokeWidth={1.75} />写笔记</button>
+      <span className="reading-sel-divider" aria-hidden="true" />
+      <Tooltip content="更多选区操作"><button className="reading-icon" aria-label="更多选区操作" aria-haspopup="menu" aria-expanded={Boolean(moreAnchor)} onClick={event => setMoreAnchor(event.currentTarget)}><MoreHorizontal size={14} strokeWidth={1.75} /></button></Tooltip>
+      <Tooltip content="清除选区"><button className="reading-icon" aria-label="清除选区" onClick={clearSelection}><X size={14} strokeWidth={1.75} /></button></Tooltip>
+    </div>}
     {selection && moreAnchor && <ReadingActionsMenu root={root} anchor={moreAnchor} close={() => setMoreAnchor(null)} label="选区更多操作" actions={[
       { label: '单独讨论选区', run: () => { void deepenSelection(selection.reference).catch(e => setError((e as Error).message)); clearSelection(); } },
       { label: '交给 Multivac', run: () => { handover({ sourceKind: 'book', sourceBook: selection.reference, text: selection.reference.text, sourceTitle: book.title }); clearSelection(); } },

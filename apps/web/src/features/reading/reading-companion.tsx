@@ -7,6 +7,7 @@ import type { VisibleAssistantMessage } from '../assistant/streaming-messages.js
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { SessionModelContext } from '../assistant/session-model.js';
 import { ModelSelector } from '../assistant/model-selector.js';
+import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 
 export function ReadingCompanion({ adjacentPages, visible, referenceKind, book, sessionId, reference, pageReference, sourceMessage, discussion, discussions, messageFocus, onActivate, onClearQuote, onLocate, onManageModels }: { adjacentPages: ReadingAdjacentPages; visible: boolean; referenceKind: ReadingReferenceKind; book: ReadingBook; sessionId: string; reference: BookReference | null; pageReference: BookReference | null; sourceMessage: ReadingMessageSource | null; discussion: ReadingDiscussion | null; discussions: ReadingDiscussion[]; messageFocus: { id: number; runtimeEntryId: string } | null; onActivate: (d: ReadingDiscussion) => void; onClearQuote: () => void; onLocate: (r: BookReference) => void; onManageModels?: (() => void) | undefined }) {
@@ -90,7 +91,7 @@ export function ReadingCompanion({ adjacentPages, visible, referenceKind, book, 
     {path.length > 1 && <nav className="reading-discussion-path" aria-label="讨论路径">{path.map((d, i) => <Tooltip key={d.sessionId} content={d.title}><button aria-current={d.sessionId === sessionId ? 'true' : undefined} onClick={() => onActivate(d)}>{i > 0 && ' / '}{d.title}</button></Tooltip>)}</nav>}
     {error && <div role="alert">{error}</div>}
     {session?.initialError && <div className="reading-companion-error" role="alert"><p>{session.initialError}</p><div><button className="reading-command" onClick={session.reload}>重试读取</button>{onManageModels && <button className="reading-command" onClick={onManageModels}>管理模型配置</button>}</div></div>}
-    <div ref={messages} className="reading-messages" onScroll={event => {
+    <ScrollArea viewportRef={messages} className="reading-messages" fade onScroll={event => {
       if (!visible || !session) return;
       const element = event.currentTarget;
       following.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
@@ -112,7 +113,7 @@ export function ReadingCompanion({ adjacentPages, visible, referenceKind, book, 
           </article>;
         })}
       </div>
-    </div>
+    </ScrollArea>
     {runError && !failed.some(item => item.error === session?.sendError) && <p role="alert">{runError}</p>}
     <div className="reading-persistent-context"><span>{discussion?.reference ? '单独讨论 · 固定主题' : '围绕当前页'}</span>{discussion?.reference && <Tooltip content={discussion.reference.text}><button className="reading-tool" onClick={() => onLocate(discussion.reference!)}>定位主题原文</button></Tooltip>}</div>
     <form className="reading-composer" onSubmit={event => { event.preventDefault(); send(); }}>

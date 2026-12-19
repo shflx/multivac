@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Upload, BookOpen, Trash2 } from 'lucide-react';
 import { useConfirm } from '../../components/confirm-card.js';
 import { PageSkeleton } from '../../components/page-skeleton.js';
+import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { BOOK_SOURCE_LIMIT_BYTES, type AssistantBookQuote, type BookReference, type BookPosition, type BookSummary, type BookUpload, type ImportBook } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
@@ -155,12 +156,12 @@ export function ReadingApp({ active, request: navigationRequest, onHandover, onR
     <Tooltip content="导入书籍"><button className="reading-icon" aria-label="导入书籍" onClick={openImport}><Upload size={16} /></button></Tooltip>
     {selectedBook && <Tooltip content={`删除「${selectedBook.title}」`}><button className="reading-icon reading-shelf-delete" aria-label="删除书籍" onClick={event => { event.currentTarget.focus({ preventScroll: true }); void remove(selectedBook); }}><Trash2 size={16} /></button></Tooltip>}
   </div>;
-  const shelf = <nav aria-label="书架">
+  const shelf = <ScrollArea className="reading-shelf-scroll" fade><nav aria-label="书架">
     {!books.length && <p className="reading-shelf-empty">书架为空</p>}
     {books.map(item => <div className="reading-shelf-item" key={item.id}>
-      <button className="reading-shelf-select" aria-current={item.id === shelfSelection ? 'true' : undefined} onClick={() => void select(item.id)}><BookOpen size={18} /><span><strong>{item.title}</strong><small>{item.author || '作者未注明'} · {item.format.toUpperCase()}</small></span></button>
+      <button className="reading-shelf-select" aria-current={item.id === shelfSelection ? 'true' : undefined} onClick={() => void select(item.id)}><BookOpen size={16} strokeWidth={1.75} /><span><strong>{item.title}</strong><small>{item.author || '作者未注明'} · {item.format.toUpperCase()}</small></span></button>
     </div>)}
-  </nav>;
+  </nav></ScrollArea>;
   return <section className="reading-app" ref={appRef}>
     {!book && <header className="reading-shelf-heading"><h2>书架</h2>{shelfActions}</header>}
     {error && <p className={book ? 'reading-load-error' : undefined} role="alert">{error}</p>}

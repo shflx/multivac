@@ -9,10 +9,10 @@ export function ReadingImageZoomControls({ zoom, disabled, change, label = '图�
   return <div className="reading-image-zoom-controls" role="group" aria-label={`${label}缩放`} onKeyDown={event => {
     if (event.key === 'Escape' && zoom > 1) { event.preventDefault(); event.stopPropagation(); change(1); }
   }}>
-    <Tooltip content={`缩小${label}`}><button type="button" className="reading-icon" aria-label={`缩小${label}`} disabled={disabled || zoom <= 1} onClick={() => change(Math.max(1, zoom - .5))}><ZoomOut size={16} /></button></Tooltip>
-    <span aria-live="polite" aria-label={`${label}缩放比例`}>{Math.round(zoom * 100)}%</span>
-    <Tooltip content={`放大${label}`}><button type="button" className="reading-icon" aria-label={`放大${label}`} disabled={disabled || zoom >= 4} onClick={() => change(Math.min(4, zoom + .5))}><ZoomIn size={16} /></button></Tooltip>
-    <Tooltip content={`适配${label}`}><button type="button" className="reading-icon" aria-label={`适配${label}`} disabled={zoom === 1} onClick={() => change(1)}><Maximize size={16} /></button></Tooltip>
+    <Tooltip content={`缩小${label}`}><button type="button" className="reading-icon" aria-label={`缩小${label}`} disabled={disabled || zoom <= 1} onClick={() => change(Math.max(1, zoom - .5))}><ZoomOut size={15} strokeWidth={1.75} /></button></Tooltip>
+    <Tooltip content={zoom > 1 ? `点击适配${label}` : `${label}缩放比例`}><button type="button" className="reading-zoom-value" aria-live="polite" aria-label={`${label}缩放比例 ${Math.round(zoom * 100)}%`} disabled={zoom === 1} onClick={() => change(1)}>{Math.round(zoom * 100)}%</button></Tooltip>
+    <Tooltip content={`放大${label}`}><button type="button" className="reading-icon" aria-label={`放大${label}`} disabled={disabled || zoom >= 4} onClick={() => change(Math.min(4, zoom + .5))}><ZoomIn size={15} strokeWidth={1.75} /></button></Tooltip>
+    {zoom > 1 && <Tooltip content={`适配${label}`}><button type="button" className="reading-icon" aria-label={`适配${label}`} onClick={() => change(1)}><Maximize size={14} strokeWidth={1.75} /></button></Tooltip>}
   </div>;
 }
 
