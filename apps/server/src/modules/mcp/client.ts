@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { McpCatalog, McpErrorCode, McpJson, McpResource, McpResourceTemplate, McpTool } from '@multivac/contracts';
 import { checkSchema as Check } from '../validation.js';
-import { McpFactSchemas } from '@multivac/contracts';
+import { isMcpHeaderValue, McpFactSchemas } from '@multivac/contracts';
 import { McpError, mcpCanonical, mcpFingerprint, mcpToolId } from './mcp.js';
 
 export type McpMessage = { jsonrpc: '2.0'; id?: string | number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } };
@@ -89,7 +89,7 @@ export class McpHttpWire implements McpWire {
       const credentials = await this.policy.credentials();
       const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' });
       for (const [name, value] of Object.entries(credentials)) {
-        if (name.toLowerCase() !== 'authorization') throw new McpError('invalid-config', 'MCP 认证头不受支持。');
+        if (!isMcpHeaderValue(name, value)) throw new McpError('invalid-config', 'MCP 请求头不受支持。');
         headers.set(name, value);
       }
       if (this.sessionId) headers.set('Mcp-Session-Id', this.sessionId);
@@ -160,7 +160,11 @@ export class McpHttpWire implements McpWire {
     try {
       if (this.sessionId) {
         await this.policy.authorize(this.url);
-        const headers = new Headers(await this.policy.credentials());
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(await this.policy.credentials())) {
+          if (!isMcpHeaderValue(name, value)) throw new McpError('invalid-config', 'MCP 请求头不受支持。');
+          headers.set(name, value);
+        }
         headers.set('Mcp-Session-Id', this.sessionId);
         if (this.protocol) headers.set('MCP-Protocol-Version', this.protocol);
         this.policy.assertCurrent?.(this.url);

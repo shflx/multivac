@@ -53,7 +53,7 @@ test('MCP 预览不执行，登记保持停用且版本冲突保留新配置', a
     await f.management.state('enable', saved.body.serviceId, 1, 'enable');
     await assert.rejects(f.management.confirm('stale-confirm', edit[0]!.previewId), /版本已变化/u);
     assert.equal(f.repository.get('service', saved.body.serviceId)?.enabled, true);
-    for (const raw of [{ command: '/fixture', env: { PATH: 'secret-never-public' } }, { url: 'https://fixture.test/mcp', headers: { 'X-API-Key': 'secret-never-public' } }, { command: '/fixture', args: ['--token', 'secret-never-public'] }]) {
+    for (const raw of [{ command: '/fixture', env: { PATH: 'secret-never-public' } }, { url: 'https://fixture.test/mcp', headers: { Host: 'secret-never-public' } }, { command: '/fixture', args: ['--token', 'secret-never-public'] }]) {
       const rejected = await f.request('/preview', { commandId: 'private-preview', source: '用户粘贴', config: JSON.stringify({ mcpServers: { demo: raw } }) });
       assert.equal(rejected.status, 400); assert.equal(rejected.raw.includes('secret-never-public'), false);
     }
@@ -83,7 +83,7 @@ test('远程空 headers 与省略字段产生相同的公开预览', async () =>
       assert.deepEqual(result.body[0]?.transport, { kind: 'streamable-http', url: remote.url });
       assert.equal(result.body[0]?.configVersion, omitted.body[0]?.configVersion);
     }
-    for (const headers of [null, [], '', { 'X-API-Key': 'synthetic-private' }]) {
+    for (const headers of [null, [], '', { Host: 'synthetic-private' }]) {
       const rejected = await preview('invalid', '用户粘贴', { ...remote, headers });
       assert.equal(rejected.status, 400);
       assert.match(rejected.raw, /headers/u);
@@ -222,7 +222,24 @@ test('导入的 HTTP Bearer 只在版本核对和账号确认后发送，空 hea
     }
     assert.equal(publicLists, 4);
 
-    for (const headers of [{ authorization: `Basic ${token}` }, { Authorization: `Bearer ${token}\n` }, { Authorization: `Bearer ${token}`, authorization: `Bearer ${replacement}` }]) {
+    // 任意自定义请求头（如 X-Goog-Api-Key + X-Tenant-Id）分离为私有凭据并按原样发送。
+    const apiKey = 'synthetic-api-key-private-7781', tenant = 'tenant-alpha';
+    const customRaw = JSON.stringify({ mcpServers: { stitch: { url: `${origin}/custom`, headers: { 'X-Goog-Api-Key': apiKey, 'X-Tenant-Id': tenant } } } });
+    const customDraft = splitMcpClientConfig(customRaw);
+    assert.equal(customDraft.publicConfig.includes(apiKey), false);
+    assert.deepEqual(customDraft.credentials.get('stitch'), { bearer: null, headers: { 'X-Goog-Api-Key': apiKey, 'X-Tenant-Id': tenant }, environment: {} });
+    const customPreview = await f.request<McpImportPreview[]>('/preview', { commandId: 'custom-preview', config: customDraft.publicConfig, source: '用户粘贴' });
+    assert.equal(customPreview.status, 200);
+    const customService = await register('custom-register', customPreview.body[0]!.previewId);
+    const customAccount = f.accounts.create('custom-account', customService.serviceId, customService.revision, '自定义请求头账号', 'bearer');
+    const customConfigured = await f.request<McpAccount>('/account-configure', {
+      commandId: 'custom-configure', accountId: customAccount.accountId, revision: customAccount.revision, serviceRevision: customService.revision,
+      ...customDraft.credentials.get('stitch'),
+    });
+    assert.equal(customConfigured.status, 200);
+    assert.deepEqual((await f.accounts.credentials(customAccount.accountId, customConfigured.body.revision)).headers, { 'X-Goog-Api-Key': apiKey, 'X-Tenant-Id': tenant });
+
+    for (const headers of [{ Host: 'evil.example' }, { 'Bad Header': token }, { Authorization: `Bearer ${token}\n` }, { Authorization: `Bearer ${token}`, authorization: `Bearer ${replacement}` }]) {
       const invalid = await preview('unsupported-headers', { ...entry, headers });
       assert.equal(invalid.status, 400);
       assert.match(invalid.raw, /headers/u);

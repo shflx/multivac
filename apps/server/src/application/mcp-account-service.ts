@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { isMcpEnvironmentValue, type McpAccount, type McpService, type McpStaticCredentials } from '@multivac/contracts';
+import { isMcpEnvironmentValue, isMcpHeaderValue, type McpAccount, type McpService, type McpStaticCredentials } from '@multivac/contracts';
 import type { McpCredentialVault, McpOAuthConfig, McpOAuthHttp, McpPrivateCredentials } from '../modules/mcp/credentials.js';
 import { McpError, mcpFingerprint, type McpRepository } from '../modules/mcp/mcp.js';
 
@@ -30,7 +30,7 @@ export class McpAccountService {
     const pending: McpAccount = { ...account, revision: revision + 1, credentialRef: ref, state: 'unconfigured', updatedAt: this.at() };
     this.repository.commit(`credential:${commandId}`, fingerprint, this.at(), tx => tx.put('account', pending, revision));
     const value: McpPrivateCredentials = { instanceId: this.vault.instanceId, serviceId: service.serviceId, accountId, configVersion: service.configVersion,
-      accountRevision: pending.revision + 1, state: 'ready', bearer: secret.bearer, environment: { ...secret.environment }, oauth: null };
+      accountRevision: pending.revision + 1, state: 'ready', bearer: secret.bearer, headers: { ...(secret.headers ?? {}) }, environment: { ...secret.environment }, oauth: null };
     await this.vault.modify(ref, async current => {
       if (current) throw new McpError('conflict', 'MCP 凭据意图已存在；请只读对账。');
       this.assertBinding(pending, service);
@@ -203,7 +203,7 @@ export class McpAccountService {
     });
     const cancelled = this.account(accountId);
     if (cancelled.revision === revision + 1 && cancelled.state === 'unconfigured' && cancelled.credentialRef)
-      await this.vault.modify(cancelled.credentialRef, async current => current ? { ...current, state: 'revoked', bearer: null, environment: {}, oauth: null } : undefined);
+      await this.vault.modify(cancelled.credentialRef, async current => current ? { ...current, state: 'revoked', bearer: null, headers: {}, environment: {}, oauth: null } : undefined);
     return cancelled;
   }
   async revoke(commandId: string, accountId: string, revision: number): Promise<McpAccount> {
@@ -215,7 +215,7 @@ export class McpAccountService {
     });
     const account = this.account(accountId);
     if (account.revision === revision + 1 && account.state === 'revoked' && account.credentialRef)
-      await this.vault.modify(account.credentialRef, async current => current ? { ...current, state: 'revoked', bearer: null, environment: {}, oauth: null } : undefined);
+      await this.vault.modify(account.credentialRef, async current => current ? { ...current, state: 'revoked', bearer: null, headers: {}, environment: {}, oauth: null } : undefined);
     return account;
   }
   async status(accountId: string): Promise<{ account: McpAccount; phase: string; expiresAt: number | null }> {
@@ -235,9 +235,11 @@ export class McpAccountService {
     this.assertBinding(account, service);
     if (!value || value.instanceId !== this.vault.instanceId || value.accountId !== accountId || value.serviceId !== service.serviceId
       || value.configVersion !== service.configVersion || value.accountRevision !== revision || value.state !== 'ready') throw new McpError('credential-unavailable', 'MCP 凭据身份不可用。');
+    const headers: Record<string, string> = { ...(value.headers ?? {}) };
     const token = value.oauth?.accessToken ?? value.bearer;
     if (value.oauth && (!token || !value.oauth.tokenExpiresAt || value.oauth.tokenExpiresAt <= this.now() + 30000)) throw new McpError('credential-unavailable', 'OAuth 已过期；请刷新账号后重新验证连接。');
-    return { headers: token ? { Authorization: `Bearer ${token}` } : {}, environment: { ...value.environment } };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return { headers, environment: { ...value.environment } };
   }
   assertCurrent(serviceId: string, serviceRevision: number, accountId: string, accountRevision: number): void {
     const service = this.service(serviceId), account = this.account(accountId);
@@ -252,6 +254,20 @@ export class McpAccountService {
   private at(): string { return new Date(this.now()).toISOString(); }
   private checkSecret(service: McpService, secret: McpStaticCredentials): void {
     if (secret.bearer !== null && (typeof secret.bearer !== 'string' || !secret.bearer || secret.bearer.length > 16000 || /[\r\n\0]/u.test(secret.bearer))) throw new McpError('invalid-config', 'MCP 凭据格式无效。');
+    const headers = secret.headers ?? {};
+    const headerEntries = Object.entries(headers);
+    if (headerEntries.length) {
+      if (service.transport.kind !== 'streamable-http') throw new McpError('invalid-config', 'MCP 自定义请求头仅支持远程 Streamable HTTP。');
+      if (headerEntries.length > 64) throw new McpError('invalid-config', 'MCP 自定义请求头数量超过上限。');
+      const seen = new Set<string>();
+      for (const [key, value] of headerEntries) {
+        if (!isMcpHeaderValue(key, value)) throw new McpError('invalid-config', 'MCP 自定义请求头包含保留头、无效名称或值。');
+        const lower = key.toLowerCase();
+        if (seen.has(lower)) throw new McpError('invalid-config', 'MCP 自定义请求头包含重复名称。');
+        if (lower === 'authorization' && secret.bearer !== null) throw new McpError('invalid-config', 'Authorization 请求头与 Bearer 令牌不能同时配置。');
+        seen.add(lower);
+      }
+    }
     const allowed = service.transport.kind === 'stdio' ? service.transport.environmentKeys : [];
     if (Object.keys(secret.environment).some(key => !allowed.includes(key) || !isMcpEnvironmentValue(key, secret.environment[key]))
       || (service.transport.kind === 'stdio' && secret.bearer !== null)) throw new McpError('invalid-config', 'MCP 私有环境变量不适用。');

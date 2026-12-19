@@ -9,6 +9,7 @@ export interface McpPrivateCredentials {
   accountRevision: number;
   state: 'pending' | 'exchanging' | 'ready' | 'refreshing' | 'revoked' | 'unknown';
   bearer: string | null;
+  headers?: Record<string, string>;
   environment: Record<string, string>;
   oauth: {
     issuer: string;

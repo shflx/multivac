@@ -1,6 +1,28 @@
 export interface McpStaticCredentials {
   bearer: string | null;
+  headers?: Record<string, string>;
   environment: Record<string, string>;
+}
+
+const RESERVED_MCP_HEADERS = new Set([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'content-type',
+  'accept',
+  'mcp-session-id',
+  'mcp-protocol-version',
+]);
+
+/** 合法的 HTTP 请求头名称（RFC 7230 token），且不能覆盖传输与 MCP 协议保留头。 */
+export function isMcpHeaderName(name: string): boolean {
+  return /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/u.test(name) && !RESERVED_MCP_HEADERS.has(name.toLowerCase());
+}
+
+/** 合法的 HTTP 请求头值：禁止换行或空字符，长度有界。 */
+export function isMcpHeaderValue(name: string, value: unknown): value is string {
+  return isMcpHeaderName(name) && typeof value === 'string' && value.length <= 16000 && !/[\r\n\0]/u.test(value);
 }
 
 export function isMcpEnvironmentKey(key: string): boolean {
@@ -26,12 +48,18 @@ export function splitMcpClientConfig(config: string): { publicConfig: string; cr
       if (item.url === undefined || !isObject(item.headers)) throw new Error('headers 必须是远程 MCP 配置中的对象。');
       const headers = Object.entries(item.headers);
       if (headers.length) {
-        const [key, value] = headers[0]!;
-        if (headers.length !== 1 || key.toLowerCase() !== 'authorization') throw new Error('headers 仅支持一个 Authorization 请求头。');
-        if (item.type === 'sse') throw new Error('headers.Authorization 仅支持远程 Streamable HTTP。');
-        const bearer = typeof value === 'string' && !/[\r\n]/u.test(value) ? /^Bearer +([A-Za-z0-9._~+/-]+=*)$/iu.exec(value)?.[1] : undefined;
-        if (!bearer || bearer.length > 16000) throw new Error('headers.Authorization 需要有效的 Bearer 令牌。');
-        credentials.set(name, { bearer, environment: {} });
+        if (item.type === 'sse') throw new Error('headers 仅支持远程 Streamable HTTP。');
+        if (headers.length > 64) throw new Error('headers 数量超过上限（最多 64 个）。');
+        const seen = new Set<string>();
+        const privateHeaders: [string, string][] = [];
+        for (const [key, value] of headers) {
+          if (!isMcpHeaderValue(key, value)) throw new Error('headers 包含保留的请求头、无效的请求头名或值。');
+          const lower = key.toLowerCase();
+          if (seen.has(lower)) throw new Error('headers 包含重复的请求头名。');
+          seen.add(lower);
+          if (value !== '') privateHeaders.push([key, value]);
+        }
+        if (privateHeaders.length) credentials.set(name, { bearer: null, headers: Object.fromEntries(privateHeaders), environment: {} });
       }
       delete item.headers;
     }

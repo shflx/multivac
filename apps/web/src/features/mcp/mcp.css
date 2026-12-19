@@ -485,6 +485,10 @@
 .mcp-scope label:has(> input[type='checkbox']),
 .mcp-account label:has(> input[type='checkbox']) { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: var(--t-sm); font-weight: 400; }
 .mcp-account input:not([type='checkbox']) { box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 0 30px 0 10px; border-color: var(--line); border-radius: var(--r-md); }
+.mcp-headers-editor { display: grid; gap: 8px; }
+.mcp-headers-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; }
+.mcp-header-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(140px, 1.4fr) auto; align-items: center; gap: 8px; }
+.mcp-header-row input { padding-inline: 10px; }
 .mcp-page .mcp-scope .compact-select .task-filter-trigger { height: 36px; }
 .mcp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
 .mcp-actions .secondary-button,
