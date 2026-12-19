@@ -146,6 +146,12 @@ export function reviewModelText(review: ToolAuthorizationReview): string {
   return 'provider' in review.model ? `${review.model.provider} / ${review.model.modelId}` : review.model.profileId;
 }
 
+/** 审核模型简称：只展示模型名，省略供应商前缀。 */
+export function reviewModelName(review: ToolAuthorizationReview): string {
+  if (review.state === 'reviewing') return review.profileId;
+  return 'modelId' in review.model ? review.model.modelId : review.model.profileId;
+}
+
 /** 一行审核摘要：“模型 · 结论 · 耗时 · 理由”，缺失的部分省略。 */
 export function reviewSummary(review: ToolAuthorizationReview): string {
   const parts = [`审核模型 ${reviewModelText(review)}`, REVIEW_STATE_LABELS[review.state]];

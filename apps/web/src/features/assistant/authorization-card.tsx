@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import { ObjectLink } from './object-links.js';
 import { useRemoteConversation } from './remote-context.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
 import {
+  ChevronRight,
   CircleAlert,
   CircleSlash,
   CircleStop,
   LoaderCircle,
+  ScanEye,
   Shield,
   ShieldCheck,
   ShieldX,
@@ -26,7 +29,7 @@ import {
   rememberedScopeText,
 } from './tool-authorizations.js';
 import { WORKING_DIRECTORY_KINDS } from '../workspace/working-directory.js';
-import { ReviewOpinion } from '../authorizations/review-opinion.js';
+import { ReviewOpinion, hasReviewOpinion } from '../authorizations/review-opinion.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 
 interface AuthorizationCardProps {
@@ -109,11 +112,14 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
   const OutcomeIcon = pending ? null : OUTCOME_ICONS[request.status as keyof typeof OUTCOME_ICONS];
   const remember = request.remember;
   const bash = request.bash;
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const showReviewToggle = hasReviewOpinion(request.review);
   const operationSummary = bash
     ? bash.command.split('\n')[0]?.trim() || request.targetPath
     : `${action} ${request.targetPath}`;
 
   if (!pending) {
+    const hasExtraNotes = request.status === 'expired' || request.status === 'invalidated' || Boolean(decision?.error);
     return (
       <section
         className={`authorization-card resolved ${request.status}`}
@@ -129,15 +135,22 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
           <span className="authorization-resolved-target" title={bash ? bash.command : request.targetPath}>
             {operationSummary}
           </span>
-          {!remote && (
-            <ObjectLink target={{ kind: 'inbox', id: `authorization:${request.requestId}` }}>
-              查看原请求
-            </ObjectLink>
+          {showReviewToggle && (
+            <button
+              type="button"
+              className={`authorization-review-toggle${reviewOpen ? ' open' : ''}`}
+              aria-expanded={reviewOpen}
+              onClick={() => setReviewOpen((value) => !value)}
+            >
+              <ScanEye aria-hidden="true" />
+              <span>审核意见</span>
+              <ChevronRight className="authorization-review-chevron" aria-hidden="true" />
+            </button>
           )}
         </div>
-        {(request.status === 'expired' || request.status === 'invalidated' || decision?.error || request.review) && (
+        {reviewOpen && showReviewToggle && <ReviewOpinion review={request.review} variant="inline" />}
+        {hasExtraNotes && (
           <div className="authorization-resolved-extra">
-            <ReviewOpinion review={request.review} />
             {(request.status === 'expired' || request.status === 'invalidated') && (
               <p className="authorization-remember">原调用未执行。请返回来源会话核对当前上下文，再明确要求重新发起；旧请求不能再次批准。</p>
             )}
