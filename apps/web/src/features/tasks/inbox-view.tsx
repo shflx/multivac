@@ -1,6 +1,7 @@
 import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../components/focus-return.js';
 import { useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
+import { PageSkeleton } from '../../components/page-skeleton.js';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
@@ -215,7 +216,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
       </header>
     )}
     {state.inboxError && <div role="alert" className="inbox-error">{state.inboxError}<button className="inline-link" onClick={() => void state.store?.refreshInbox().catch(() => undefined)}>重新读取</button></div>}
-    {!state.loaded && !state.inboxError && <p className="inbox-loading loading-reveal" role="status">正在读取 Inbox…</p>}
+    {!state.loaded && !state.inboxError ? <PageSkeleton variant={compact ? 'list' : 'split'} label="正在读取 Inbox…" /> : <>
     {mobile && <div role="status" className={receipt ? 'mobile-inbox-receipt' : 'sr-only'}>{receipt}</div>}
     <div className="inbox-layout">
       <section className="inbox-list" aria-label="待处理事项" hidden={compact && detailOpen}>
@@ -285,6 +286,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
         {!mobile && <div role="status" className="sr-only">{receipt}</div>}
       </section>
     </div>
+    </>}
   </div>;
 }
 

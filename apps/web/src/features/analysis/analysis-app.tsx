@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { PageSkeleton } from '../../components/page-skeleton.js';
 import type { NoteEditorBridge } from '../notes/note-editor.js';
 import { AnalysisAssistant, loadAnalysisDraft, saveAnalysisDraft } from './analysis-assistant.js';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -77,7 +78,7 @@ export function AnalysisApp({ active }: { active: boolean }) {
 
   return <div className="analysis-app">
     {error && !dialog && <div className="an-error" role="alert">{error}</div>}
-    {!ready ? !error && <p className="an-hint">正在读取分析本…</p> : !book ? <section className="an-home"><div>
+    {!ready ? !error && <PageSkeleton variant="split" label="正在读取分析本…" /> : !book ? <section className="an-home"><div>
       <h2>新建分析本</h2>
       <p>把需求资料和相关项目放在一起，助手结合两边回答，结论整理成笔记。</p>
       <div className="an-steps">{steps.map(([title, description]) => <div key={title}><b>{title}</b>{description}</div>)}</div>

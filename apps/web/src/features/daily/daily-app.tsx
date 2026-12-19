@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { dailyDate, type DailyItem, type DailyView, type WorkspaceSession } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useNarrowViewport } from '../../app/narrow-viewport.js';
+import { PageSkeleton } from '../../components/page-skeleton.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { projectsOf } from '../projects/project-directories.js';
 import { useOptionalWorkspaces } from '../workspace/workspace-sessions-provider.js';
@@ -220,7 +221,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
           }}>重试</button>
         </div>}
         {error && <p className="daily-feedback" role="alert">{error}</p>}
-        {!loadError && (!loaded || view === 'done' && !done) && <p className="daily-status" role="status">正在读取事项…</p>}
+        {!loadError && (!loaded || view === 'done' && !done) && <PageSkeleton variant="list" label="正在读取事项…" />}
         <div hidden={view === 'done'}>
           <DailyEntry today={today} date={view === 'today' ? today : null} zone={zone} active={active} projects={projects} mutate={mutate} />
         </div>

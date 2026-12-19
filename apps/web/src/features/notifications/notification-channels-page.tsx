@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check } from 'lucide-react';
 import type { NotificationChannel, NotificationDelivery, NotificationDeliveryState, WechatNotificationStatus } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
+import { PageSkeleton } from '../../components/page-skeleton.js';
 import { SettingsCard, SettingsRow } from '../../components/settings-card.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { Tooltip } from '../../components/tooltip.js';
@@ -43,7 +44,7 @@ export function NotificationChannelsPage({ active }: { active: boolean }) {
   return <div className="notification-channels-page" data-management-page="notifications">
     <p>提醒到期时，除了 Inbox，还可以把提醒文本同步发到已启用的渠道。</p>
     {error && <p role="alert" className="form-error">{error}<button className="secondary-button" onClick={() => void load()}>刷新渠道</button></p>}
-    {!channels && !error && <p role="status" className="loading-reveal">正在读取通知渠道…</p>}
+    {!channels && !error && <PageSkeleton variant="cards" label="正在读取通知渠道…" />}
     {channels?.map(channel => <ChannelSettings key={channel.id} channel={channel} active={active} reload={load} />)}
   </div>;
 }

@@ -1,0 +1,155 @@
+/*
+ * 通用页面加载骨架（PageSkeleton）
+ *
+ * 采用短延迟渐入避免快速加载时闪烁，所有骨架块共享克制的微光扫过动效；
+ * 遵循 prefers-reduced-motion，在减弱动态效果下保持静态灰块。
+ */
+.page-skeleton {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  animation: page-skeleton-reveal 180ms ease-out 220ms backwards;
+}
+
+@keyframes page-skeleton-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.sk-bar {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-strong) 0%,
+    var(--surface-subtle) 45%,
+    var(--surface-strong) 90%
+  );
+  background-size: 220% 100%;
+  animation: sk-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes sk-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* 1. 居中画布态（白板、仪表板等全屏区域） */
+.page-skeleton.canvas {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 260px;
+  height: 100%;
+  padding: 32px;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+.page-skeleton-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgb(27 32 35 / 5%);
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 500;
+}
+
+.page-skeleton-pill svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+/* 2. 双栏列表 + 详情态（Inbox、分析本等） */
+.page-skeleton.split {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  height: 100%;
+}
+
+.page-skeleton-pane-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 14px;
+  border-right: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+
+.page-skeleton-pane-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 28px 32px;
+  max-width: 720px;
+}
+
+.page-skeleton-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-subtle);
+}
+
+/* 3. 设置卡片堆叠态（通知渠道、偏好、网页配置等） */
+.page-skeleton.cards {
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 0;
+  max-width: 760px;
+}
+
+.page-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+/* 4. 紧凑行列表态（日常事项等） */
+.page-skeleton.list {
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.page-skeleton-list-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+@media (max-width: 720px) {
+  .page-skeleton.split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-skeleton-pane-right {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-skeleton,
+  .sk-bar {
+    animation: none;
+  }
+}

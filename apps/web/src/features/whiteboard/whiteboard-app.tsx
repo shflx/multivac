@@ -1,4 +1,5 @@
 import { type ComponentProps, lazy, Suspense, useEffect, useReducer, useState } from 'react';
+import { PageSkeleton } from '../../components/page-skeleton.js';
 import { loadEditor } from './load-editor.js';
 import { openBoard, type SaveController } from './save-controller.js';
 
@@ -41,5 +42,9 @@ export default function WhiteboardApp({ active, onShortcut }: {
   }, [board, active]);
   if (error) return <p role="alert">白板读取失败：{error} <button onClick={() => setError('')}>重试</button></p>;
   if (!active) return null;
-  return <Suspense fallback="正在打开白板…">{board ? <Editor key={board.generation} board={board} onShortcut={onShortcut}/> : '正在读取白板…'}</Suspense>;
+  return (
+    <Suspense fallback={<PageSkeleton variant="canvas" label="正在打开白板…" />}>
+      {board ? <Editor key={board.generation} board={board} onShortcut={onShortcut} /> : <PageSkeleton variant="canvas" label="正在读取白板…" />}
+    </Suspense>
+  );
 }
