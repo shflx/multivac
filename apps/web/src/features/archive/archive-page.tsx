@@ -151,7 +151,7 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
         </label>
         {options && (
           <div className="archive-filters">
-            <TaskFilter label="项目" name="按项目筛选" icon={FolderKanban} value={filter.workspaceId}
+            <TaskFilter label="项目" name="按项目筛选" icon={FolderKanban} floating portal value={filter.workspaceId}
               options={options.map((option) => ({ id: option.value, label: option.label }))}
               onChange={(workspaceId) => setFilter({ ...filter, workspaceId })} />
           </div>

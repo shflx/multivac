@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 export type TaskFilterOption = { id: string; label: string; description?: string; disabled?: boolean; icon?: LucideIcon; divider?: boolean; tone?: string; count?: number | undefined };
 
 /** 全站自绘下拉（筛选与表单字段共用，代替原生 select），支持方向键、首尾跳转与输入定位。 */
-export function TaskFilter({ label, name, icon: Icon, value, options, onChange, appearance = 'filter', disabled = false, floating = appearance === 'field', portal = false, className, describedBy, invalid }: {
+export function TaskFilter({ label, name, icon: Icon, value, options, onChange, appearance = 'filter', disabled = false, portal = false, floating = appearance === 'field' || portal, className, describedBy, invalid }: {
   label: string; name: string; icon: LucideIcon; value: string;
   options: TaskFilterOption[]; onChange: (id: string) => void;
   appearance?: 'filter' | 'field'; disabled?: boolean; floating?: boolean;
@@ -73,7 +73,7 @@ export function TaskFilter({ label, name, icon: Icon, value, options, onChange, 
   useEffect(() => {
     if (!open) return;
     optionRefs.current[activeIndex]?.focus({ preventScroll: true });
-    optionRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
+    optionRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [open, activeIndex]);
 
   function show(index = options.findIndex((option) => option.id === value)) {
