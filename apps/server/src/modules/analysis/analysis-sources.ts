@@ -126,7 +126,7 @@ export class AnalysisSources {
     const mediaType = images[ext];
     if (mediaType) {
       validateImage(bytes, mediaType);
-      return this.save(bookId, { ...base, kind: 'image', name, mediaType, description: '交给模型识别' }, bytes);
+      return this.save(bookId, { ...base, kind: 'image', name, mediaType, description: '' }, bytes);
     }
     let text: string;
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }

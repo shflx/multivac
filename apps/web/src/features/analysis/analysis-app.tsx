@@ -1,9 +1,11 @@
 import { createPortal } from 'react-dom';
 import { PageSkeleton } from '../../components/page-skeleton.js';
+import { ScrollArea } from '../../components/scroll-area.js';
+import { Tooltip } from '../../components/tooltip.js';
 import type { NoteEditorBridge } from '../notes/note-editor.js';
 import { AnalysisAssistant, loadAnalysisDraft, saveAnalysisDraft } from './analysis-assistant.js';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronDown, Plus } from 'lucide-react';
+import { Check, ChevronDown, PanelLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisSummary } from '@multivac/contracts';
 import { analysisRequest } from './analysis-api.js';
 import { AnalysisSourcesPanel } from './analysis-sources.js';
@@ -27,7 +29,25 @@ export function AnalysisApp({ active }: { active: boolean }) {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [menu, setMenu] = useState(false);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [dialog, setDialog] = useState<'rename' | 'remove'>();
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    function dismiss(event: Event) {
+      if (!pickerRef.current?.contains(event.target as Node)) setMenu(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenu(false);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
 
   useEffect(() => {
     if (!active || ready) return;
@@ -87,28 +107,36 @@ export function AnalysisApp({ active }: { active: boolean }) {
         <button className="an-btn primary" disabled={busy || !name.trim()}><Plus />创建</button>
       </form>
       {items.length > 0 && <div className="an-recent"><h3>最近的分析本</h3>{items.map(item => <button key={item.id} disabled={busy} onClick={() => select(item.id)}><span>{item.name}</span><small>{item.sourceCount} 份资料 · {item.projectCount} 个项目 · {dateLabel(item.updatedAt)}</small></button>)}</div>}
-    </div></section> : <div className="an-workspace">
-      <aside className="an-sources">
-        <div className="an-picker">
-          <div><strong title={book.name}>{book.name}</strong><small>更新于 {dateLabel(book.updatedAt)}</small></div>
-          <button className="an-icon" aria-label="切换分析本" aria-expanded={menu} onClick={() => setMenu(!menu)}><ChevronDown /></button>
-          {menu && <div className="an-menu">
-            {items.map(item => <button key={item.id} aria-current={item.id === book.id} disabled={busy} onClick={() => select(item.id)}>{item.name}</button>)}
+    </div></section> : <div className="an-workspace" data-left-collapsed={leftCollapsed || undefined}>
+      {!leftCollapsed && <aside className="an-sources">
+        <div className="an-picker" ref={pickerRef}>
+          <button type="button" className="an-picker-trigger" aria-label="切换分析本" aria-expanded={menu} title={`${book.name} · 更新于 ${dateLabel(book.updatedAt)}`} onClick={() => setMenu(v => !v)}>
+            <strong>{book.name}</strong>
+            <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <Tooltip content="收起资料栏">
+            <button type="button" className="an-icon" aria-label="收起资料栏" onClick={() => { setMenu(false); setLeftCollapsed(true); }}>
+              <PanelLeft size={15} strokeWidth={1.75} />
+            </button>
+          </Tooltip>
+          {menu && <div className="an-menu" role="menu">
+            <small>切换分析本</small>
+            {items.map(item => <button type="button" role="menuitemradio" key={item.id} aria-checked={item.id === book.id} aria-current={item.id === book.id || undefined} disabled={busy} onClick={() => select(item.id)}><span>{item.name}</span>{item.id === book.id && <Check size={14} strokeWidth={2} className="an-menu-check" aria-hidden="true" />}</button>)}
             <hr />
-            <button onClick={() => open()}>新建分析本</button>
-            <button onClick={() => { setMenu(false); setName(book.name); setDialog('rename'); }}>重命名</button>
-            <button onClick={() => { setMenu(false); setDialog('remove'); }}>删除分析本</button>
+            <button type="button" role="menuitem" onClick={() => open()}><Plus size={14} strokeWidth={1.75} aria-hidden="true" />新建分析本</button>
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); setName(book.name); setDialog('rename'); }}><Pencil size={14} strokeWidth={1.75} aria-hidden="true" />重命名</button>
+            <button type="button" role="menuitem" className="danger" onClick={() => { setMenu(false); setDialog('remove'); }}><Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />删除分析本</button>
           </div>}
         </div>
-        <div className="an-scroll">
+        <ScrollArea className="an-scroll" fade>
           <AnalysisSourcesPanel key={book.id} book={book} onChange={changeBook} />
           <hr />
           <AnalysisProjectPanel key={book.id} book={book} onChange={changeBook} />
-        </div>
-      </aside>
-      <AnalysisWorkspaceNotes key={book.id} book={book} active={active} onChange={changeBook} selected={selected} onSelect={setSelected} />
+        </ScrollArea>
+      </aside>}
+      <AnalysisWorkspaceNotes key={book.id} book={book} active={active} onChange={changeBook} selected={selected} onSelect={setSelected} leftCollapsed={leftCollapsed} onExpandLeft={() => setLeftCollapsed(false)} />
     </div>}
-    {dialog && book && <div className="an-scrim"><form className="an-dialog" role="dialog" aria-modal="true" aria-labelledby="analysis-dialog-title" onSubmit={event => {
+    {dialog && book && createPortal(<div className="an-scrim" onClick={event => { if (event.target === event.currentTarget && !busy) { setError(''); setDialog(undefined); } }}><form className="an-dialog" role="dialog" aria-modal="true" aria-labelledby="analysis-dialog-title" onSubmit={event => {
       event.preventDefault();
       if (dialog === 'rename') save();
       else run(async () => {
@@ -119,10 +147,10 @@ export function AnalysisApp({ active }: { active: boolean }) {
         setDialog(undefined);
       });
     }}>
-      <header id="analysis-dialog-title">{dialog === 'rename' ? '重命名分析本' : '删除分析本'}</header>
+      <header id="analysis-dialog-title"><span>{dialog === 'rename' ? '重命名分析本' : '删除分析本'}</span></header>
       <div className="an-dialog-body">{dialog === 'rename' ? <input autoFocus aria-label="分析本名称" required value={name} maxLength={200} onChange={event => setName(event.target.value)} /> : <p>删除「{book.name}」？资料文件将一并删除，不能恢复。</p>}{error && <p className="an-error" role="alert">{error}</p>}</div>
       <footer><button type="button" className="an-btn" disabled={busy} onClick={() => { setError(''); setDialog(undefined); }}>取消</button><button className="an-btn primary" disabled={busy}>{dialog === 'rename' ? '保存' : '删除'}</button></footer>
-    </form></div>}
+    </form></div>, document.body)}
   </div>;
 }
 
@@ -130,9 +158,10 @@ function dateLabel(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
 }
 
-function AnalysisWorkspaceNotes({ book, active, onChange, selected, onSelect }: {
+function AnalysisWorkspaceNotes({ book, active, onChange, selected, onSelect, leftCollapsed, onExpandLeft }: {
   book: AnalysisNotebook; active: boolean; onChange(book: AnalysisNotebook): void;
   selected: string | undefined; onSelect(id: string | undefined): void;
+  leftCollapsed: boolean; onExpandLeft(): void;
 }) {
   const bridge = useRef<NoteEditorBridge>(null);
   const [draft, setDraft] = useState(() => loadAnalysisDraft(book.id));
@@ -143,7 +172,7 @@ function AnalysisWorkspaceNotes({ book, active, onChange, selected, onSelect }: 
     catch { setStorageError('浏览器未能保存分析助手草稿，请保留此页面。'); }
   }
   return <>
-    <AnalysisNotesPanel book={book} active={active} onChange={onChange} selected={selected} onSelect={onSelect}
+    <AnalysisNotesPanel book={book} active={active} onChange={onChange} selected={selected} onSelect={onSelect} leftCollapsed={leftCollapsed} onExpandLeft={onExpandLeft}
       bridge={value => <AnalysisEditorBridge value={value} bridge={bridge} onQuote={() => {
         const selection = value.selection;
         if (!selection) return;

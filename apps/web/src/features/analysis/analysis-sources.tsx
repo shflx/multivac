@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Ellipsis, Plus, Upload, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Ellipsis, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import type { AnalysisNotebook, AnalysisSource } from '@multivac/contracts';
+import { useConfirm } from '../../components/confirm-card.js';
 import { InfoTip } from '../../components/info-tip.js';
+import { Tooltip } from '../../components/tooltip.js';
 import { analysisRequest } from './analysis-api.js';
 
 const tabs = [['upload', '上传文件'], ['paste', '粘贴文本'], ['web', '网页链接'], ['project', '从项目资料选择']] as const;
@@ -23,6 +26,7 @@ function fileData(file: File): Promise<string> {
 }
 
 export function AnalysisSourcesPanel({ book, onChange }: { book: AnalysisNotebook; onChange(book: AnalysisNotebook): void }) {
+  const confirm = useConfirm();
   const [add, setAdd] = useState(false);
   const [mode, setMode] = useState<(typeof tabs)[number][0]>('upload');
   const [file, setFile] = useState<File>();
@@ -34,8 +38,41 @@ export function AnalysisSourcesPanel({ book, onChange }: { book: AnalysisNoteboo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [edit, setEdit] = useState<AnalysisSource>();
+  const [menuId, setMenuId] = useState<string>();
+  const menuRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<{ id: string; page: number }>();
   const base = `/${book.id}/sources`;
+
+  useEffect(() => {
+    if (!menuId) return;
+    function dismiss(event: Event) {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuId(undefined);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuId(undefined);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuId]);
+
+  function removeSource(target: AnalysisSource) {
+    setMenuId(undefined);
+    void confirm({
+      title: '删除资料',
+      description: `删除「${target.name}」及其文件？删除后无法恢复。`,
+      icon: Trash2,
+      tone: 'danger',
+      confirmLabel: '删除',
+      action: async () => {
+        const next = await analysisRequest<AnalysisNotebook>(`${base}/${target.id}`, 'DELETE');
+        onChange(next);
+      },
+    });
+  }
 
   function run(operation: () => Promise<AnalysisNotebook>, done?: () => void) {
     setError('');
@@ -57,18 +94,37 @@ export function AnalysisSourcesPanel({ book, onChange }: { book: AnalysisNoteboo
   const ref = options?.projects.find(item => `${item.projectId}/${item.resourceId}` === project);
   const canAdd = mode === 'upload' ? Boolean(file) : mode === 'paste' ? Boolean(name.trim() && text.trim()) : mode === 'web' ? Boolean(options?.web && url.trim()) : Boolean(ref);
   return <>
-    <div className="an-section"><b>资料</b><span>{book.sourceCount}</span><InfoTip label="资料参考说明">勾选的资料作为本轮参考，助手按需读取。</InfoTip><button className="an-btn" disabled={busy} onClick={openAdd}><Plus />添加</button></div>
-    {book.sources.map(source => <div className={`an-source${source.checked ? '' : ' off'}`} key={source.id}>
-      <input type="checkbox" aria-label={`参考 ${source.name}`} checked={source.checked} disabled={busy} onChange={event => run(() => analysisRequest(`${base}/${source.id}`, 'PUT', { checked: event.target.checked }))} />
-      <span className={`an-type ${source.kind}`}>{labels[source.kind]}</span>
-      <button className="an-source-name" onClick={() => setPreview({ id: source.id, page: 1 })} title={source.name}>
-        <b>{source.name}</b><small>{source.description}</small>
-        {Boolean(source.emptyPages?.length) && <small className="warn">第 {pageRanges(source.emptyPages!)} 页没有可提取的文字</small>}
-      </button>
-      <button className="an-icon" aria-label={`管理 ${source.name}`} disabled={busy} onClick={() => { setError(''); setName(source.name); setEdit(source); }}><Ellipsis /></button>
-    </div>)}
+    <div className="an-section"><b>资料</b><span className="an-count">{book.sourceCount}</span><InfoTip label="资料参考说明">勾选的资料作为本轮参考，助手按需读取。</InfoTip><button type="button" className="an-section-add" disabled={busy} onClick={openAdd}><Plus size={13} strokeWidth={1.75} />添加</button></div>
+    {book.sources.length === 0 && <p className="an-empty-mini">还没有资料，点击右上角添加 PDF、截图、文本或网页。</p>}
+    {book.sources.map(source => {
+      const open = menuId === source.id;
+      return <div className={`an-source${source.checked ? '' : ' off'}${open ? ' menu-open' : ''}`} key={source.id}>
+        <input type="checkbox" aria-label={`参考 ${source.name}`} checked={source.checked} disabled={busy} onChange={event => run(() => analysisRequest(`${base}/${source.id}`, 'PUT', { checked: event.target.checked }))} />
+        <span className={`an-type ${source.kind}`}>{labels[source.kind]}</span>
+        <button type="button" className="an-source-name" onClick={() => setPreview({ id: source.id, page: 1 })} title={source.name}>
+          <b>{source.name}</b>{source.description && !(source.kind === 'image' && source.description === '交给模型识别') && <small>{source.description}</small>}
+          {Boolean(source.emptyPages?.length) && <small className="warn">第 {pageRanges(source.emptyPages!)} 页没有可提取的文字</small>}
+        </button>
+        <div className="an-source-actions" ref={open ? menuRef : undefined}>
+          <Tooltip content={`管理 ${source.name}`}>
+            <button type="button" className="an-icon an-source-more" aria-label={`管理 ${source.name}`} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setMenuId(open ? undefined : source.id)}><Ellipsis size={15} strokeWidth={1.75} /></button>
+          </Tooltip>
+          {open && (
+            <div className="an-menu an-source-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setMenuId(undefined); setError(''); setName(source.name); setEdit(source); }}>
+                <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />重命名
+              </button>
+              <hr />
+              <button type="button" role="menuitem" className="danger" onClick={() => removeSource(source)}>
+                <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />删除资料
+              </button>
+            </div>
+          )}
+        </div>
+      </div>;
+    })}
     {error && !add && !edit && <p role="alert" className="an-error">{error}</p>}
-    {add && <div className="an-scrim"><form className="an-dialog" role="dialog" aria-modal="true" aria-label="添加资料" onSubmit={event => {
+    {add && createPortal(<div className="an-scrim" onClick={event => { if (event.target === event.currentTarget && !busy) setAdd(false); }}><form className="an-dialog" role="dialog" aria-modal="true" aria-label="添加资料" onSubmit={event => {
       event.preventDefault();
       if (!canAdd || busy) return;
       run(async () => {
@@ -78,7 +134,7 @@ export function AnalysisSourcesPanel({ book, onChange }: { book: AnalysisNoteboo
         return analysisRequest(base, 'POST', input);
       }, () => setAdd(false));
     }}>
-      <header>添加资料<button type="button" className="an-icon" aria-label="关闭" disabled={busy} onClick={() => setAdd(false)}><X /></button></header>
+      <header><span>添加资料</span><button type="button" className="an-icon" aria-label="关闭" disabled={busy} onClick={() => setAdd(false)}><X /></button></header>
       <div className="an-dialog-tabs" role="tablist">{tabs.map(([key, label]) => <button type="button" role="tab" aria-selected={mode === key} disabled={busy} key={key} onClick={() => { setError(''); setMode(key); }}>{label}</button>)}</div>
       <div className="an-dialog-body an-source-form">
         {mode === 'upload' && <>
@@ -96,12 +152,12 @@ export function AnalysisSourcesPanel({ book, onChange }: { book: AnalysisNoteboo
         {error && <p role="alert" className="an-error">{error}</p>}
       </div>
       <footer><small>添加后默认勾选为本轮参考</small><button type="button" className="an-btn" disabled={busy} onClick={() => setAdd(false)}>取消</button><button className="an-btn primary" disabled={!canAdd || busy}>{busy ? '添加中…' : '添加'}</button></footer>
-    </form></div>}
-    {edit && <div className="an-scrim"><form className="an-dialog" role="dialog" aria-modal="true" aria-label="管理资料" onSubmit={event => { event.preventDefault(); run(() => analysisRequest(`${base}/${edit.id}`, 'PUT', { name }), () => setEdit(undefined)); }}>
-      <header>管理资料</header>
+    </form></div>, document.body)}
+    {edit && createPortal(<div className="an-scrim" onClick={event => { if (event.target === event.currentTarget && !busy) { setEdit(undefined); setError(''); } }}><form className="an-dialog" role="dialog" aria-modal="true" aria-label="重命名资料" onSubmit={event => { event.preventDefault(); run(() => analysisRequest(`${base}/${edit.id}`, 'PUT', { name }), () => setEdit(undefined)); }}>
+      <header><span>重命名资料</span><button type="button" className="an-icon" aria-label="关闭" disabled={busy} onClick={() => { setEdit(undefined); setError(''); }}><X size={15} /></button></header>
       <div className="an-dialog-body"><input aria-label="资料名称" autoFocus required value={name} maxLength={200} onChange={event => setName(event.target.value)} />{error && <p className="an-error" role="alert">{error}</p>}</div>
-      <footer><button type="button" className="an-btn" disabled={busy} onClick={() => { if (window.confirm(`删除「${edit.name}」及其文件？`)) run(() => analysisRequest(`${base}/${edit.id}`, 'DELETE'), () => setEdit(undefined)); }}>删除资料</button><button type="button" className="an-btn" disabled={busy} onClick={() => { setEdit(undefined); setError(''); }}>取消</button><button className="an-btn primary" disabled={busy}>保存</button></footer>
-    </form></div>}
+      <footer><button type="button" className="an-btn" disabled={busy} onClick={() => { setEdit(undefined); setError(''); }}>取消</button><button className="an-btn primary" disabled={busy || !name.trim()}>保存</button></footer>
+    </form></div>, document.body)}
     {preview && <AnalysisSourcePreview key={`${preview.id}:${preview.page}`} bookId={book.id} sourceId={preview.id} page={preview.page} onClose={() => setPreview(undefined)} />}
   </>;
 }
@@ -115,13 +171,21 @@ export function AnalysisSourcePreview({ bookId, sourceId, page, onClose }: { boo
     void analysisRequest<NonNullable<typeof content>>(`${base}/content?page=${page}`).then(value => { if (live) setContent(value); }, reason => { if (live) setError(reason.message); });
     return () => { live = false; };
   }, [base, page]);
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') { event.preventDefault(); onClose(); }
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const file = `/api/analysis${base}/file`;
-  return <div className="an-scrim"><section className="an-dialog an-preview" role="dialog" aria-modal="true" aria-label="资料预览">
-    <header>{content ? `${content.name} · p${page}` : '资料预览'}<button className="an-icon" aria-label="关闭" onClick={onClose}><X /></button></header>
-    <div className="an-dialog-body">{error ? <p role="alert" className="an-error">{error}</p> : !content ? '正在读取…' : content.kind === 'pdf'
+  const heading = !content ? '资料预览' : content.kind === 'pdf' ? `${content.name} · 第 ${page} 页` : content.name;
+  return createPortal(<div className="an-scrim" onClick={event => { if (event.target === event.currentTarget) onClose(); }}><section className="an-dialog an-preview" role="dialog" aria-modal="true" aria-label="资料预览">
+    <header><span title={heading}>{heading}</span><button type="button" className="an-icon" aria-label="关闭" onClick={onClose}><X size={15} /></button></header>
+    <div className="an-dialog-body an-preview-body">{error ? <p role="alert" className="an-error">{error}</p> : !content ? <p className="an-preview-loading">正在读取…</p> : content.kind === 'pdf'
       ? <iframe title={`${content.name} 第 ${page} 页`} src={`${file}#page=${page}`} />
-      : content.kind === 'image' ? <img src={file} alt={content.name} /> : <><pre>{content.text}</pre>{content.truncated && <p>正文预览已截断。</p>}</>}</div>
-  </section></div>;
+      : content.kind === 'image' ? <div className="an-preview-image-stage"><img src={file} alt={content.name} /></div> : <div className="an-preview-text"><pre>{content.text}</pre>{content.truncated && <p className="an-preview-truncated">正文预览已截断，完整内容仍可供分析助手读取。</p>}</div>}</div>
+  </section></div>, document.body);
 }
 
 function pageRanges(pages: number[]) {
