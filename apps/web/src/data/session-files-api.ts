@@ -16,6 +16,11 @@ export function revealSessionFile(sessionId: string, path: string, root: string,
   return fetchJson(`/api/sessions/${encodeURIComponent(sessionId)}/files/reveal?${params}`, { method: 'POST', body: '{}' }, SessionFileRevealResultSchema);
 }
 
+export function openSessionFile(sessionId: string, path: string, root: string): Promise<{ message: string }> {
+  const params = new URLSearchParams({ path, root });
+  return fetchJson(`/api/sessions/${encodeURIComponent(sessionId)}/files/open?${params}`, { method: 'POST', body: '{}' }, SessionFileRevealResultSchema);
+}
+
 export function readSessionFile(sessionId: string, path: string, root: string, signal?: AbortSignal): Promise<SessionFileContent> {
   const params = new URLSearchParams({ path, root });
   return fetchJson(`/api/sessions/${encodeURIComponent(sessionId)}/files/content?${params}`, signal ? { signal } : undefined, SessionFileContentSchema);

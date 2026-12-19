@@ -1,8 +1,8 @@
-import { Copy, FolderOpen, MoreHorizontal, Quote, TextCursorInput } from 'lucide-react';
+import { Copy, ExternalLink, FolderOpen, MoreHorizontal, Quote, TextCursorInput } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { AssistantFileQuote, SessionFileEntry } from '@multivac/contracts';
-import { getSessionFileTarget, revealSessionFile } from '../../data/session-files-api.js';
+import { getSessionFileTarget, openSessionFile, revealSessionFile } from '../../data/session-files-api.js';
 import { Tooltip } from '../../components/tooltip.js';
 import './file-actions.css';
 
@@ -67,6 +67,17 @@ export function FileActions({ sessionId, root, path, kind, onNotice, children }:
     } catch (reason) { if (alive.current) onNotice(reason instanceof Error ? reason.message : '系统定位结果无法确认，请查看本机 Finder。', true); }
     finally { revealing.current = false; }
   };
+  const openWithDefaultApp = async (event: MouseEvent<HTMLButtonElement>) => {
+    if (!event.isTrusted || !navigator.userActivation?.isActive) { onNotice('请在本机点击文件菜单用默认程序打开。', true); return; }
+    if (revealing.current) return;
+    revealing.current = true;
+    close();
+    try {
+      const result = await openSessionFile(sessionId, path, root);
+      if (alive.current) onNotice(result.message, false);
+    } catch (reason) { if (alive.current) onNotice(reason instanceof Error ? reason.message : '用系统默认程序打开失败。', true); }
+    finally { revealing.current = false; }
+  };
   return <div className="file-action-target" ref={host} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setAnchor({ left: event.clientX, top: event.clientY }); }} onKeyDown={event => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); event.stopPropagation(); const rect = trigger.current!.getBoundingClientRect(); setAnchor({ left: rect.left, top: rect.bottom }); }
   }}>
@@ -90,6 +101,7 @@ export function FileActions({ sessionId, root, path, kind, onNotice, children }:
       <button type="button" role="menuitem" onClick={() => void copy('absolute')}><Copy aria-hidden="true" />复制绝对路径</button>
       <button type="button" role="menuitem" onClick={() => void copy('name')}><TextCursorInput aria-hidden="true" />复制{kind === 'file' ? '文件' : '目录'}名</button>
       <div className="file-action-separator" role="separator" />
+      {kind === 'file' && <button type="button" role="menuitem" onClick={event => void openWithDefaultApp(event)}><ExternalLink aria-hidden="true" />用默认程序打开</button>}
       <button type="button" role="menuitem" onClick={event => void reveal(event)}><FolderOpen aria-hidden="true" />在文件管理器中显示</button>
     </div>, document.body)}
   </div>;

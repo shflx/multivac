@@ -3,7 +3,7 @@ import { IMAGE_LIMITS } from '@multivac/contracts';
 import { constants } from 'node:fs';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { assistantQuoteWithinLimit, SESSION_FILE_LIMITS, type AssistantFileQuote, type CoordinatorFileQuote, type SessionFileContent, type SessionFileEntry, type SessionFileList, type SessionFileTarget, type WorkspaceSession } from '@multivac/contracts';
-import { finderArguments, runRevealCommand, type RevealCommand } from './system-file-reveal.js';
+import { fileExtension, finderArguments, LAUNCHING_EXTENSIONS, runRevealCommand, type RevealCommand } from './system-file-reveal.js';
 import { isPathWithin } from '../modules/sessions/working-directory.js';
 
 export class SessionFilesError extends Error {
@@ -70,6 +70,24 @@ export class SessionFilesService {
     try { await (this.system.run ?? runRevealCommand)('/usr/bin/open', finderArguments(checked.absolute, kind)); }
     catch { throw new SessionFilesError(502, '系统定位请求失败或超时，无法确认 Finder 是否显示。'); }
     return { message: 'Finder 定位命令已退出；请在本机查看显示结果。' };
+  }
+
+  /** 仅由本机用户 HTTP 入口调用，用系统默认程序打开普通文件，不向模型或内部工具暴露。 */
+  async open(id: string, path: string, expectedRoot: string): Promise<{ message: string }> {
+    if ((this.system.platform ?? process.platform) !== 'darwin') throw new SessionFilesError(400, '用系统默认程序打开仅支持本机 macOS，当前平台不支持。');
+    const target = await this.target(id, path, expectedRoot, 'file');
+    if (LAUNCHING_EXTENSIONS.has(fileExtension(target.name))) {
+      throw new SessionFilesError(400, '这类文件打开时会直接运行或安装，请在文件管理器中显示后自行处理。');
+    }
+    const before = await lstat(target.absolute);
+    const checked = await this.target(id, path, expectedRoot, 'file');
+    const current = await lstat(checked.absolute);
+    if (checked.absolute !== target.absolute || current.ino !== before.ino || current.dev !== before.dev) throw new SessionFilesError(409, '目标已变化，请重新打开菜单。');
+    if (this.sessions.get(id).workingDirectory?.path !== expectedRoot || this.sessions.get(id).archivedAt) throw new SessionFilesError(409, '会话工作目录已变化，请重新打开文件。');
+    // 路径已规范为绝对路径，不会被当作命令选项。
+    try { await (this.system.run ?? runRevealCommand)('/usr/bin/open', [checked.absolute]); }
+    catch { throw new SessionFilesError(502, '用系统默认程序打开失败或超时。'); }
+    return { message: '已交给系统默认程序打开。' };
   }
 
   async list(id: string, path = '', query = '', expectedRoot?: string): Promise<SessionFileList> {

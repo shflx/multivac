@@ -14,3 +14,15 @@ export function finderArguments(absolute: string, kind: 'file' | 'directory'): s
   // 目录指定 Finder，避免把 .app 等目录当作应用启动；绝对路径不能成为命令选项。
   return kind === 'file' ? ['-R', absolute] : ['-a', '/System/Library/CoreServices/Finder.app', absolute];
 }
+
+/** 用系统默认程序打开时会直接运行或安装的扩展名，需由用户在文件管理器中自行处理。 */
+export const LAUNCHING_EXTENSIONS = new Set([
+  'app', 'command', 'tool', 'terminal', 'workflow', 'action',
+  'scpt', 'scptd', 'applescript', 'pkg', 'mpkg', 'jar',
+  'webloc', 'inetloc', 'fileloc',
+]);
+
+export function fileExtension(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : '';
+}
