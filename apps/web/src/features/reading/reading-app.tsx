@@ -4,6 +4,7 @@ import { indexedPosition, type ReadingBook } from './reading-book.js';
 import { useEffect, useRef, useState } from 'react';
 import { Upload, BookOpen, Trash2 } from 'lucide-react';
 import { useConfirm } from '../../components/confirm-card.js';
+import { PageSkeleton } from '../../components/page-skeleton.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { BOOK_SOURCE_LIMIT_BYTES, type AssistantBookQuote, type BookReference, type BookPosition, type BookSummary, type BookUpload, type ImportBook } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
@@ -19,6 +20,7 @@ export function ReadingApp({ active, request: navigationRequest, onHandover, onR
   const shelfRequest = useRef(0);
   const shelfBooks = useRef<BookSummary[]>([]);
   const [books, setBooks] = useState<BookSummary[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [book, setBook] = useState<ReadingBook | null>(null);
   const [shelfSelection, setShelfSelection] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -60,6 +62,7 @@ export function ReadingApp({ active, request: navigationRequest, onHandover, onR
     return listBooks().then(value => {
       if (token !== shelfRequest.current) return;
       reconcileBooks(value.books);
+      setLoaded(true);
       if (!restored.current && !navigationRequest) {
         restored.current = true;
         try { const id = localStorage.getItem('multivac.reading.active'); if (id && value.books.some(b => b.id === id)) void select(id); }
@@ -67,7 +70,7 @@ export function ReadingApp({ active, request: navigationRequest, onHandover, onR
       }
     });
   };
-  useEffect(() => { if (active) void refresh().catch(e => setError((e as Error).message)); }, [active]);
+  useEffect(() => { if (active) void refresh().catch(e => { setLoaded(true); setError((e as Error).message); }); }, [active]);
   useWorkbenchEvents(event => { if (event.type === 'workbench.connected' || event.type === 'reading.changed' && event.bookId) void refresh().catch(e => setError((e as Error).message)); });
   useEffect(() => { if (navigationRequest) { restored.current = true; void select(navigationRequest.bookId); } }, [navigationRequest?.id]);
   async function select(id: string) {
@@ -152,9 +155,12 @@ export function ReadingApp({ active, request: navigationRequest, onHandover, onR
     <Tooltip content="导入书籍"><button className="reading-icon" aria-label="导入书籍" onClick={openImport}><Upload size={16} /></button></Tooltip>
     {selectedBook && <Tooltip content={`删除「${selectedBook.title}」`}><button className="reading-icon reading-shelf-delete" aria-label="删除书籍" onClick={event => { event.currentTarget.focus({ preventScroll: true }); void remove(selectedBook); }}><Trash2 size={16} /></button></Tooltip>}
   </div>;
-  const shelf = <nav aria-label="书架">{!books.length && <p>书架为空</p>}{books.map(item => <div className="reading-shelf-item" key={item.id}>
-    <button className="reading-shelf-select" aria-current={item.id === shelfSelection ? 'true' : undefined} onClick={() => void select(item.id)}><BookOpen size={18} /><span><strong>{item.title}</strong><small>{item.author || '作者未注明'} · {item.format.toUpperCase()}</small></span></button>
-  </div>)}</nav>;
+  const shelf = <nav aria-label="书架">
+    {!books.length && <p className="reading-shelf-empty">书架为空</p>}
+    {books.map(item => <div className="reading-shelf-item" key={item.id}>
+      <button className="reading-shelf-select" aria-current={item.id === shelfSelection ? 'true' : undefined} onClick={() => void select(item.id)}><BookOpen size={18} /><span><strong>{item.title}</strong><small>{item.author || '作者未注明'} · {item.format.toUpperCase()}</small></span></button>
+    </div>)}
+  </nav>;
   return <section className="reading-app" ref={appRef}>
     {!book && <header className="reading-shelf-heading"><h2>书架</h2>{shelfActions}</header>}
     {error && <p className={book ? 'reading-load-error' : undefined} role="alert">{error}</p>}
@@ -168,11 +174,15 @@ export function ReadingApp({ active, request: navigationRequest, onHandover, onR
       onAuthor={value => { setAuthor(value); pending.current = null; pendingUpload.current = null; }}
       onSubmit={() => void submit()} onCancel={() => { if (busy) uploadController.current?.abort(); else setImportOpen(false); }} />}
 
-    <div className="reading-content">{book ? <ReadingReader onManageModels={onManageModels} key={book.id} book={book} loadingContent={loadingContent} loadPosition={loadPosition} shelf={shelf} shelfActions={shelfActions} active={active} onHandover={onHandover} onReport={onReport} discussionRequest={navigationRequest?.bookId === book.id && navigationRequest.sessionId ? { id: navigationRequest.id, sessionId: navigationRequest.sessionId } : null} positionRequest={navigationRequest?.bookId === book.id && navigationRequest.position ? { id: navigationRequest.id, position: navigationRequest.position, version: navigationRequest.version ?? '' } : null} /> : <div className="reading-library">{shelf}<div className="reading-library-hint">
-      <BookOpen size={28} aria-hidden="true" />
-      <strong>{books.length ? '选一本书开始阅读' : '导入第一本书'}</strong>
-      <p>{books.length ? '从左侧书架打开，会回到上次读到的位置。' : '支持 TXT、Markdown、PDF 和 EPUB 文件。'}</p>
-      {!books.length && <button type="button" className="secondary-button" onClick={openImport}><Upload size={15} aria-hidden="true" />选择文件</button>}
-    </div></div>}</div>
+    <div className="reading-content">{book ? <ReadingReader onManageModels={onManageModels} key={book.id} book={book} loadingContent={loadingContent} loadPosition={loadPosition} shelf={shelf} shelfActions={shelfActions} active={active} onHandover={onHandover} onReport={onReport} discussionRequest={navigationRequest?.bookId === book.id && navigationRequest.sessionId ? { id: navigationRequest.id, sessionId: navigationRequest.sessionId } : null} positionRequest={navigationRequest?.bookId === book.id && navigationRequest.position ? { id: navigationRequest.id, position: navigationRequest.position, version: navigationRequest.version ?? '' } : null} /> : !loaded ? <PageSkeleton variant="split" label="正在加载书架" /> : books.length ? <div className="reading-library">{shelf}<div className="reading-library-hint">
+      <span className="reading-library-hint-icon" aria-hidden="true"><BookOpen size={20} strokeWidth={1.75} /></span>
+      <strong>选一本书开始阅读</strong>
+      <p>从左侧书架打开，会回到上次读到的位置。</p>
+    </div></div> : <div className="reading-library-empty">
+      <span className="reading-library-hint-icon" aria-hidden="true"><BookOpen size={20} strokeWidth={1.75} /></span>
+      <strong>导入第一本书</strong>
+      <p>支持 TXT、Markdown、PDF 和 EPUB 文件。</p>
+      <button type="button" className="secondary-button" onClick={openImport}><Upload size={15} aria-hidden="true" />选择文件</button>
+    </div>}</div>
   </section>;
 }
