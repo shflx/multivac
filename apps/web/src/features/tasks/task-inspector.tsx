@@ -110,8 +110,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
 
   const state = <div className={`task-state-control ${tone}`}><span className={`task-status ${tone}`}><StatusIcon aria-hidden="true" />{taskLabel(task, requests)}</span></div>;
   const projectLabel = <span className="task-inspector-project" title={project}><Folder aria-hidden="true" /><span>{project}</span></span>;
-  const controls = <>
-    {actions}
+  const iconControls = <>
     {task.sessionId && <TaskIconButton label="打开任务会话" aria-label={`打开任务会话：${task.title}`} onClick={() => onOpenSession(task.sessionId!)}><MessageSquare /></TaskIconButton>}
     {!page && <TaskIconButton label="展开完整详情" onClick={onExpand}><Maximize2 /></TaskIconButton>}
     <button ref={trigger} type="button" className="icon-button" aria-label="更多任务操作" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><MoreHorizontal /></button>
@@ -127,6 +126,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
       onClick={(event) => { if ((event.target as HTMLElement).closest('button:not(:disabled)')) { trigger.current?.focus(); setMenuOpen(false); } }}
     >{management}</div>}
   </>;
+  const controls = <>{actions}{iconControls}</>;
 
   // 待处理请求（授权除外）在任务中只记录并引导到 Inbox；有请求时它就是当前情况，不再重复通用的等待原因。
   const notices = pending.filter((request) => request.kind !== 'authorization');
@@ -272,14 +272,18 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   </>;
 
   return <>
-    {/* 头部吸顶：第一层为项目、状态胶囊与操作按钮组成的顶栏，第二层为独占整行的任务标题。 */}
+    {/* 头部吸顶：顶栏只保留项目名与图标操作避免窄栏挤压，状态胶囊与主动作放在标题下方。 */}
     <header className="task-inspector-heading">
       {back}
       <div className="task-inspector-toolbar">
-        <div className="task-inspector-meta-bar">{projectLabel}{state}</div>
-        <div className="task-inspector-controls">{controls}</div>
+        <div className="task-inspector-meta-bar">{projectLabel}</div>
+        <div className="task-inspector-controls">{iconControls}</div>
       </div>
       <h2 className="task-inspector-title">{task.title}</h2>
+      <div className="task-inspector-status-bar">
+        {state}
+        {actions}
+      </div>
     </header>
     {current}
     {goal}

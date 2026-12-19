@@ -3,6 +3,8 @@ import { UserRound, Search, Plus, Pause, Play, CircleX, Trash2, ChevronDown, Che
 import { type Task, type TaskDetail, type TaskControl, type HumanRequest, type RunSnapshot } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useConfirm } from '../../components/confirm-card.js';
+import { PageSkeleton } from '../../components/page-skeleton.js';
+import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { ManagementPageActions } from '../../app/management-layout.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
@@ -26,7 +28,6 @@ import { RADAR_GROUPS, radarGroup, taskColumn, taskLabel, matchesTask, type Rada
 /** 卡片上待你处理的请求直接说明要做什么，不再另用状态标签和摘要重复表达。 */
 const PENDING_ACTIONS: Record<HumanRequest['kind'], string> = { review: '验收成果', clarification: '回答问题', recovery: '确认恢复', authorization: '处理授权' };
 const GROUP_ICONS = { attention: CircleAlert, running: LoaderCircle, upcoming: CircleDashed, done: CheckCircle2 } satisfies Record<RadarGroup, unknown>;
-const GROUP_EMPTY: Record<RadarGroup, string> = { attention: '没有需要你处理的任务', running: '没有执行中的任务', upcoming: '没有待开始的任务', done: '没有已完成的任务' };
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const abnormalTask = (task: Task) => ['failed', 'recovery'].includes(task.status);
 /** 人工回应待继续时仍可保持暂停，不把慢准入当成已开始执行。 */
@@ -420,8 +421,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   const emptyLine = (id: RadarGroup) => {
     // 首次运行快照返回前不能把未知状态说成“没有执行中的任务”。
     if (id === 'running' && !runs.data) return runs.error ? null : <p className="task-group-empty loading-reveal" role="status">正在读取运行状态…</p>;
-    if (!tasksReady) return <p className="task-group-empty loading-reveal">正在读取任务…</p>;
-    return <p className="task-group-empty">{GROUP_EMPTY[id]}</p>;
+    return null;
   };
 
   if (!store) return null;
@@ -451,55 +451,76 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
       {requestError && <button type="button" className="inline-link" onClick={() => void requestStore?.refresh().catch(() => undefined)}>重试读取请求</button>}
     </div>}
     <div className={`task-panel-layout ${rail.kind !== 'overview' ? 'inspecting' : ''}`}>
-      <div className="task-panel-main" aria-busy={loading}>
-        {filtered && !loading && !matching.length && !running.length && <p className="task-empty"><Search />没有符合筛选条件的任务</p>}
-        {RADAR_GROUPS.map(({ id, label }) => {
-          const Icon = GROUP_ICONS[id];
-          const collapsible = id === 'done';
-          const open = !collapsible || doneOpen;
-          return <section key={id} className={`task-group ${id}`} aria-label={label} data-group={id} tabIndex={-1} {...(id === 'running' ? { 'aria-busy': runs.loading } : {})}>
-            <h2 className="task-group-heading">
-              {collapsible ? <button type="button" className="task-group-toggle" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>
-                {doneOpen ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}<Icon aria-hidden="true" />{label}<span className="task-group-count">{groupCount[id]}</span>
-              </button> : <><Icon aria-hidden="true" className={id === 'running' && running.length ? 'spin' : undefined} />{label}<span className="task-group-count">{groupCount[id]}</span></>}
-            </h2>
-            {id === 'running' && runs.error && <p className="task-group-alert" role="alert">{runs.error}<button type="button" className="inline-link" onClick={() => void runs.store.refresh()}>重试读取运行状态</button></p>}
-            {open && (groupBody[id] ?? emptyLine(id))}
-          </section>;
-        })}
-        {/* 列表末尾：仅在还有未加载分页时展示加载更多，任务总数保留给辅助技术。 */}
-        <footer className="task-list-footer">
-          {nextOffset !== null && <div className="task-list-footer-actions">
-            <button type="button" className="secondary-button compact" disabled={loading} onClick={() => void loadMore()}>{loading && <LoaderCircle className="spin" aria-hidden="true" />}加载更多任务</button>
-          </div>}
-          <p className="sr-only"><span aria-label="任务数量">当前显示 {matching.length} / {total} 个任务</span>{nextOffset !== null && total > nextOffset && <span>，还有 {total - nextOffset} 个未加载</span>}</p>
-        </footer>
-      </div>
+      <ScrollArea className="task-panel-main" fade aria-busy={loading}>
+        {!tasksReady ? <PageSkeleton variant="list" label="正在读取任务…" /> : <>
+          {filtered && !loading && !matching.length && !running.length && <p className="task-empty"><Search />没有符合筛选条件的任务</p>}
+          {!filtered && !loading && !matching.length && !running.length && !runs.error && (
+            <div className="task-empty-state">
+              <span className="task-empty-state-icon" aria-hidden="true"><CheckCircle2 size={20} strokeWidth={1.75} /></span>
+              <strong>还没有任务</strong>
+              <p>把需要持续推进的工作记在这里，交给 Agent 或自己逐步完成。</p>
+              <button type="button" className="secondary-button" onClick={() => { setCreatingParent(null); setCreating(true); }}><Plus size={15} aria-hidden="true" />新建任务</button>
+            </div>
+          )}
+          {RADAR_GROUPS.map(({ id, label }) => {
+            const Icon = GROUP_ICONS[id];
+            const collapsible = id === 'done';
+            const open = !collapsible || doneOpen;
+            const body = groupBody[id];
+            const runningPending = id === 'running' && !runs.data;
+            const runningError = id === 'running' && Boolean(runs.error);
+            if (!body && !runningPending && !runningError) return null;
+            return <section key={id} className={`task-group ${id}`} aria-label={label} data-group={id} tabIndex={-1} {...(id === 'running' ? { 'aria-busy': runs.loading } : {})}>
+              <h2 className="task-group-heading">
+                {collapsible ? <button type="button" className="task-group-toggle" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>
+                  <Icon aria-hidden="true" />{label}<span className="task-group-count">{groupCount[id]}</span>
+                  {doneOpen ? <ChevronDown className="task-group-chevron" aria-hidden="true" /> : <ChevronRight className="task-group-chevron" aria-hidden="true" />}
+                </button> : <><Icon aria-hidden="true" className={id === 'running' && running.length ? 'spin' : undefined} />{label}<span className="task-group-count">{groupCount[id]}</span></>}
+              </h2>
+              {runningError && <p className="task-group-alert" role="alert">{runs.error}<button type="button" className="inline-link" onClick={() => void runs.store.refresh()}>重试读取运行状态</button></p>}
+              {open && (body ?? (runningPending ? emptyLine(id) : null))}
+            </section>;
+          })}
+          {/* 列表末尾：仅在还有未加载分页时展示加载更多，任务总数保留给辅助技术。 */}
+          <footer className="task-list-footer">
+            {nextOffset !== null && <div className="task-list-footer-actions">
+              <button type="button" className="secondary-button compact" disabled={loading} onClick={() => void loadMore()}>{loading && <LoaderCircle className="spin" aria-hidden="true" />}加载更多任务</button>
+            </div>}
+            <p className="sr-only"><span aria-label="任务数量">当前显示 {matching.length} / {total} 个任务</span>{nextOffset !== null && total > nextOffset && <span>，还有 {total - nextOffset} 个未加载</span>}</p>
+          </footer>
+        </>}
+      </ScrollArea>
       <section ref={railRef} className={`task-rail ${rail.kind}`} aria-label="运行与定时">
-        {rail.kind === 'overview' && <>
+        {rail.kind === 'overview' && <ScrollArea className="task-rail-overview" fade>
           <ProcessRailList stop={processStop} onOpen={(id, trigger) => openLocal({ kind: 'process', id }, trigger)} onOpenTask={(id, trigger) => openTaskRow(id, trigger)} onOpenSession={onOpenSession} />
           <ScheduleRailList model={schedules} searching={!!query.trim()} onOpen={(id, trigger) => openLocal({ kind: 'schedule', id }, trigger)} onCreate={() => schedules.openEditor(null)} />
-        </>}
+        </ScrollArea>}
         {rail.kind === 'process' && <div ref={railDetailRef} tabIndex={-1} className="task-rail-detail">
-          <ProcessRailDetail processId={rail.id} stop={processStop} onClose={closeRail} onOpenTask={(id, trigger) => openTaskRow(id, trigger)} onOpenSession={onOpenSession} />
+          <ScrollArea className="task-rail-detail-scroll" fade>
+            <ProcessRailDetail processId={rail.id} stop={processStop} onClose={closeRail} onOpenTask={(id, trigger) => openTaskRow(id, trigger)} onOpenSession={onOpenSession} />
+          </ScrollArea>
         </div>}
         {rail.kind === 'schedule' && <div ref={railDetailRef} tabIndex={-1} className="task-rail-detail">
-          <ScheduleRailDetail model={schedules} onClose={closeRail} onSession={onOpenSession} onInbox={onInbox} />
+          <ScrollArea className="task-rail-detail-scroll" fade>
+            <ScheduleRailDetail model={schedules} onClose={closeRail} onSession={onOpenSession} onInbox={onInbox} />
+          </ScrollArea>
         </div>}
         {/* 完整详情覆盖整个任务区域，Esc 或“返回任务”一步关闭；左侧分组在下方保持挂载。 */}
-        {chosen && <aside ref={inspectorRef} tabIndex={-1} className={`task-inspector ${expanded ? 'task-detail-page' : ''}`} aria-label="任务详情">
-          <TaskInspectorContent key={chosen.taskId} layout={expanded ? 'page' : 'peek'} task={chosen} detail={detail?.task.taskId === chosen.taskId ? detail : null} requests={requests} project={projectName(chosen)} agent={agentName(agents, chosen.agentId)}
-            back={sources.length > 0 && <button type="button" className="task-relation-back" onClick={() => void navigateTask(sources[sources.length - 1]!, true)}><ArrowLeft aria-hidden="true" />返回「{taskById.get(sources[sources.length - 1]!)?.title ?? '来源任务'}」</button>}
-            navigation={<TaskIconButton label="关闭任务详情" onClick={closeRail}><X /></TaskIconButton>}
-            actions={actions(chosen)} hint={resumeHint(chosen)} management={management(chosen)}
-            parent={chosen.parentTaskId && <button type="button" className="task-page-parent" onClick={() => void navigateTask(chosen.parentTaskId!)}>{taskById.get(chosen.parentTaskId)?.title ?? relations[chosen.taskId]?.parent?.title ?? '查看父任务'}</button>}
-            onExpand={() => setExpanded(true)}
-            onClose={closeRail}
-            relationOverview={<TaskRelationOverview task={chosen} onOpen={(id) => void navigateTask(id)} onExpand={() => setExpanded(true)} />}
-            relations={<TaskRelations key={chosen.taskId} task={chosen} onOpen={(id) => void navigateTask(id)} onCreateChild={() => { setCreatingParent(chosen); setCreating(true); }} />}
-            error={detailError} retry={() => setDetailAttempt((attempt) => attempt + 1)} earlier={() => void earlierProgress()} loadingEarlier={progressLoading === chosen.taskId}
-            onAttachmentsBlocked={attachmentStatus} humanOnlyBusy={busy === chosen.taskId} onHumanOnly={(humanOnly) => void updateHumanOnly(chosen, humanOnly)} onToolAutoReview={(enabled) => void updateToolAutoReview(chosen, enabled)} onOpenSession={onOpenSession} onPriority={(priority) => void store.update(chosen, { priority }).catch((failure) => setNotice(failure.message))} />
-        </aside>}
+        {chosen && <ScrollArea className={expanded ? 'task-inspector-scroll task-detail-page-scroll' : 'task-inspector-scroll'} fade>
+          <aside ref={inspectorRef} tabIndex={-1} className={`task-inspector ${expanded ? 'task-detail-page' : ''}`} aria-label="任务详情">
+            <TaskInspectorContent key={chosen.taskId} layout={expanded ? 'page' : 'peek'} task={chosen} detail={detail?.task.taskId === chosen.taskId ? detail : null} requests={requests} project={projectName(chosen)} agent={agentName(agents, chosen.agentId)}
+              back={sources.length > 0 && <button type="button" className="task-relation-back" onClick={() => void navigateTask(sources[sources.length - 1]!, true)}><ArrowLeft aria-hidden="true" />返回「{taskById.get(sources[sources.length - 1]!)?.title ?? '来源任务'}」</button>}
+              navigation={<TaskIconButton label="关闭任务详情" onClick={closeRail}><X /></TaskIconButton>}
+              actions={actions(chosen)} hint={resumeHint(chosen)} management={management(chosen)}
+              parent={chosen.parentTaskId && <button type="button" className="task-page-parent" onClick={() => void navigateTask(chosen.parentTaskId!)}>{taskById.get(chosen.parentTaskId)?.title ?? relations[chosen.taskId]?.parent?.title ?? '查看父任务'}</button>}
+              onExpand={() => setExpanded(true)}
+              onClose={closeRail}
+              relationOverview={<TaskRelationOverview task={chosen} onOpen={(id) => void navigateTask(id)} onExpand={() => setExpanded(true)} />}
+              relations={<TaskRelations key={chosen.taskId} task={chosen} onOpen={(id) => void navigateTask(id)} onCreateChild={() => { setCreatingParent(chosen); setCreating(true); }} />}
+              error={detailError} retry={() => setDetailAttempt((attempt) => attempt + 1)} earlier={() => void earlierProgress()} loadingEarlier={progressLoading === chosen.taskId}
+              onAttachmentsBlocked={attachmentStatus} humanOnlyBusy={busy === chosen.taskId} onHumanOnly={(humanOnly) => void updateHumanOnly(chosen, humanOnly)} onToolAutoReview={(enabled) => void updateToolAutoReview(chosen, enabled)} onOpenSession={onOpenSession} onPriority={(priority) => void store.update(chosen, { priority }).catch((failure) => setNotice(failure.message))} />
+          </aside>
+        </ScrollArea>}
       </section>
     </div>
     {creating && <NewTaskDialog {...(creatingParent ? { parentTask: creatingParent } : {})} initialProjectId={project} projects={workspaces?.filter((workspace) => workspace.project).map((workspace) => ({ id: workspace.project!.projectId, name: workspace.name })) ?? []} onClose={() => { setCreating(false); setCreatingParent(null); }} onCreated={(task) => { setCreating(false); setCreatingParent(null); void navigateTask(task.taskId); }} />}

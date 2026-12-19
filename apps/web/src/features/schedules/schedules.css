@@ -11,39 +11,36 @@
 .schedule-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .schedule-notice .inline-link { font-size: var(--t-sm); }
 
-/* 任务页侧栏中的安排列表：随侧栏整体滚动，组头不再吸顶。 */
-.schedule-list { min-width: 0; }
+/* 任务页侧栏中的安排列表：随侧栏整体滚动，白底轻卡片呈现。 */
+.schedule-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 
-/* 分组：启用中、已暂停、已结束、已删除；组头可折叠，显示数量。 */
-.schedule-group + .schedule-group { border-top: 1px solid var(--line); }
-.schedule-group-header { display: flex; align-items: center; gap: 6px; width: 100%; height: 36px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: var(--t-xs); font-weight: 650; text-align: left; cursor: pointer; }
-.schedule-group-header:hover { color: var(--ink); }
+/* 历史分组：已结束、已删除；组头可折叠，箭头贴右端与左侧任务列表一致。 */
+.schedule-group { margin-top: 4px; }
+.schedule-group-header { display: flex; align-items: center; gap: 7px; width: 100%; height: 32px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--t-xs); font-weight: 550; text-align: left; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
+.schedule-group-header:hover { background: var(--surface-strong); color: var(--ink); }
 .schedule-group-header:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.schedule-group-header svg { width: 14px; height: 14px; transition: transform 150ms; }
-.schedule-group-header[aria-expanded="true"] svg { transform: rotate(90deg); }
-.schedule-group-header[aria-expanded="false"] { border-bottom-color: transparent; }
-.schedule-group-count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; }
-.schedule-group-more { margin: 0; padding: 10px 16px; color: var(--faint); font-size: var(--t-xs); }
+.schedule-group-chevron { margin-left: auto; width: 14px; height: 14px; color: var(--faint); transition: transform 150ms; }
+.schedule-group-header[aria-expanded="true"] .schedule-group-chevron { transform: rotate(90deg); }
+.schedule-group-count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; }
+.schedule-group-items { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.schedule-group-more { margin: 0; padding: 6px 8px; color: var(--faint); font-size: var(--t-xs); }
 
-/* 一行：类型图标 | 名称与规则 | 下次时间 | 启停开关；侧栏较窄，最近一轮的结果留在详情。 */
-.schedule-row { display: flex; align-items: center; border-bottom: 1px solid var(--line); background: transparent; }
-.schedule-group > .schedule-row:last-of-type { border-bottom: 0; }
-.schedule-row:hover { background: var(--surface); }
-.schedule-row-main { display: grid; flex: 1; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 10px 4px 10px 12px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+/* 单条安排卡片：白底细边框 + 轻阴影，主标题突出、规则与下次时间合入副标题，右侧精致开关。 */
+.schedule-row { display: flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: 0 1px 2px rgb(27 32 35 / 4%); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.schedule-row:hover { border-color: var(--line-strong); box-shadow: 0 2px 6px rgb(27 32 35 / 6%); }
+.schedule-row-main { display: grid; flex: 1; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; padding: 10px 8px 10px 12px; border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .schedule-row-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.schedule-row:is(.paused, .completed, .deleted) :is(.schedule-row-name, .schedule-row-next) { opacity: .7; }
-.schedule-kind { display: grid; flex: 0 0 auto; place-items: center; width: 28px; height: 28px; border-radius: var(--r-lg); background: var(--surface-strong); color: var(--muted); }
+.schedule-row:is(.paused, .completed, .deleted) .schedule-row-name { opacity: .68; }
+.schedule-kind { display: grid; flex: 0 0 auto; place-items: center; width: 28px; height: 28px; border-radius: var(--r-md); background: var(--surface-strong); color: var(--muted); }
 .schedule-kind.agent { background: var(--info-soft); color: var(--info); }
-.schedule-kind svg { width: 16px; height: 16px; }
-.schedule-row-name { display: grid; gap: 3px; min-width: 0; }
-.schedule-row-name strong { overflow: hidden; font-size: var(--t-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.schedule-row-name small, .schedule-row-next small, .schedule-row-latest small { overflow: hidden; color: var(--muted); font-size: var(--t-xs); text-overflow: ellipsis; white-space: nowrap; }
-.schedule-row-next { display: grid; gap: 3px; min-width: 0; justify-items: end; text-align: right; }
-.schedule-row-next time { font-size: var(--t-sm); font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.schedule-row-next time + small { color: var(--faint); }
-.schedule-row-latest { display: none; }
-.schedule-row-latest small { color: var(--faint); }
-.schedule-row-switch { display: flex; flex: 0 0 52px; justify-content: center; }
+.schedule-kind svg { width: 15px; height: 15px; }
+.schedule-row-name { display: grid; gap: 2px; min-width: 0; }
+.schedule-row-name strong { overflow: hidden; font-size: var(--t-sm); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-row-name small { overflow: hidden; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-row-switch { display: flex; flex: none; padding: 0 10px 0 4px; }
+.schedule-row-switch .preference-switch { width: 32px; height: 18px; padding: 2px; }
+.schedule-row-switch .preference-switch > span { width: 14px; height: 14px; }
+.schedule-row-switch .preference-switch[aria-checked="true"] > span { transform: translateX(14px); }
 
 /* 状态标签：安排状态与触发状态共用一套色调。 */
 .schedule-pill { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-size: var(--t-xs); font-weight: 600; line-height: 1.6; white-space: nowrap; }

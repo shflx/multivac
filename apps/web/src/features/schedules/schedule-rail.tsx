@@ -58,12 +58,13 @@ export function ScheduleRailList({ model, searching, onOpen, onCreate }: {
           const list = groups[group.id];
           return <section key={group.id} className={`schedule-group ${group.id}`} aria-label={group.label}>
             <button type="button" className="schedule-group-header" aria-expanded={open[group.id]} onClick={() => setOpen((current) => ({ ...current, [group.id]: !current[group.id] }))}>
-              <ChevronRight aria-hidden="true" /><span>{group.label}</span><span className="schedule-group-count">{list.total}</span>
+              <span>{group.label}</span><span className="schedule-group-count">{list.total}</span>
+              <ChevronRight className="schedule-group-chevron" aria-hidden="true" />
             </button>
-            {open[group.id] && <>
+            {open[group.id] && <div className="schedule-group-items">
               {list.items.map(row)}
               {list.total > list.items.length && <p className="schedule-group-more">仅显示前 {list.items.length} 项，可用搜索缩小范围。</p>}
-            </>}
+            </div>}
           </section>;
         })}
       </>}
@@ -101,20 +102,22 @@ function StatePill({ label, tone, spinning = false }: { label: string; tone: Ton
 
 /** 一行一个安排：名称与规则、下次时间、最近一轮结果，行尾直接启停。 */
 function ScheduleRow({ item, locked, onSelect, onToggle }: { item: ListItem; locked: boolean; onSelect: (trigger: HTMLElement) => void; onToggle: () => void }) {
-  const latest = item.latest;
   const toggleable = item.state === 'active' || item.state === 'paused';
+  const sub = item.nextAt
+    ? `${describeRule(item.rule)} · 下次 ${formatAt(item.nextAt, item.timeZone)}`
+    : item.state === 'paused'
+      ? `${describeRule(item.rule)} · 暂停中`
+      : describeRule(item.rule);
   return <div className={`schedule-row ${item.state}`} data-schedule-id={item.scheduleId}>
     <button type="button" className="schedule-row-main" aria-label={`查看安排：${item.name}`} onClick={(event) => onSelect(event.currentTarget)}>
       <span className={`schedule-kind ${item.action.kind}`}><ActionIcon kind={item.action.kind} /></span>
-      <span className="schedule-row-name"><strong title={item.name}>{item.name}</strong><small>{describeRule(item.rule)}</small></span>
-      <span className="schedule-row-next">{item.nextAt ? <><time dateTime={item.nextAt}>{formatAt(item.nextAt, item.timeZone)}</time><small>下次触发</small></> : <small>{item.state === 'paused' ? '暂停中不触发' : '不再触发'}</small>}</span>
-      <span className="schedule-row-latest">{latest ? <StatePill label={occurrenceLabel(latest.status, item.action.kind)} tone={OCCURRENCE_STATES[latest.status].tone} spinning={latest.status === 'running'} /> : <small>尚未触发</small>}</span>
+      <span className="schedule-row-name"><strong title={item.name}>{item.name}</strong><small title={sub}>{sub}</small></span>
     </button>
-    <span className="schedule-row-switch">
-      {toggleable && <Tooltip content={item.state === 'active' ? '暂停安排' : '启用安排'}>
+    {toggleable && <span className="schedule-row-switch">
+      <Tooltip content={item.state === 'active' ? '暂停安排' : '启用安排'}>
         <button type="button" role="switch" className="preference-switch" aria-checked={item.state === 'active'} aria-label={`${item.name} 启用`} disabled={locked} onClick={onToggle}><span aria-hidden="true" /></button>
-      </Tooltip>}
-    </span>
+      </Tooltip>
+    </span>}
   </div>;
 }
 

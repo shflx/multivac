@@ -245,11 +245,13 @@ body > .task-filter-menu { z-index: 1000; }
   .task-panel-search { min-width: 120px; }
 }
 .task-panel-layout { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; container-type: inline-size; container-name: task-panel; overflow: hidden; }
-.task-panel-main { flex: 1; min-width: 0; overflow: auto; padding: 18px 20px 24px; }
-.task-panel-list section + section { margin-top: 20px; }
-.task-panel-list section > h3 { display: flex; align-items: center; gap: 7px; padding: 0 12px; font-size: var(--t-xs); color: var(--muted); margin: 0 0 6px; font-weight: 600; }
-.task-panel-list section > h3 svg { width: 14px; height: 14px; color: var(--faint); }
-.task-list-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 68px; align-items: center; gap: 16px; padding: 0 14px; border-radius: var(--r-md); border-bottom: 1px solid var(--n-100); transition: background-color 120ms ease; }
+.task-panel-main { flex: 1; min-width: 0; min-height: 0; }
+.task-panel-main > .scroll-area-viewport { padding: 18px 20px 24px; }
+.task-panel-list section + section { margin-top: 14px; }
+.task-panel-list section > h3 { display: flex; align-items: center; gap: 6px; padding: 4px 10px 2px; font-size: var(--t-xs); color: var(--faint); margin: 0 0 2px; font-weight: 500; }
+.task-panel-list section > h3 svg { width: 13px; height: 13px; color: var(--faint); }
+.task-tree-entry + .task-tree-entry { margin-top: 2px; }
+.task-list-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 68px; align-items: center; gap: 16px; padding: 0 10px; border-radius: var(--r-md); transition: background-color 120ms ease; }
 .task-list-row:hover { background: var(--surface-subtle); }
 .task-list-row.selected,
 .task-list-row.selected:hover { background: var(--surface-strong); }
@@ -285,21 +287,31 @@ body > .task-filter-menu { z-index: 1000; }
 .task-child-progress svg { width: 12px; height: 12px; }
 .task-child-progress.done { color: var(--success); }
 .task-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 40px 20px; color: var(--muted); font-size: var(--t-sm); }
+.task-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 320px; padding: 32px 20px; color: var(--muted); text-align: center; }
+.task-empty-state-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 4px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-subtle); color: var(--muted); }
+.task-empty-state strong { color: var(--ink); font-size: 15px; font-weight: 600; }
+.task-empty-state p { max-width: 320px; margin: 0 0 8px; font-size: 13px; line-height: 1.6; }
+.task-empty-state button { display: inline-flex; align-items: center; gap: 6px; }
 /* 任务详情在右侧栏原位展开，与安排、进程详情共用同一栏位，不遮挡左侧分组。 */
-.task-inspector { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 18px 22px; background: var(--surface); }
+.task-inspector-scroll { flex: 1; min-width: 0; min-height: 0; background: var(--surface); }
+.task-inspector-scroll.task-detail-page-scroll { position: absolute; inset: 0; z-index: 5; }
+.task-inspector { position: relative; min-width: 0; padding: 18px 22px; background: var(--surface); }
 
 /* 左侧行动优先分组：需要你处理 / 执行中 / 待开始 / 已完成。 */
 .task-group { scroll-margin-top: 12px; }
-.task-group + .task-group { margin-top: 22px; }
+.task-group + .task-group { margin-top: 28px; }
 .task-group:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--r-md); }
-.task-group-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 12px 8px; border-bottom: 1px solid var(--line); font-size: var(--t-sm); font-weight: 650; }
+.task-group-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 0 8px 4px; font-size: 14px; font-weight: 650; }
+.task-group > .task-panel-list,
+.task-group > .task-run-list { padding-left: 21px; }
 .task-group-heading svg { width: 15px; height: 15px; color: var(--muted); }
 .task-group-heading .spin { animation-duration: 2s; }
 .task-group.attention .task-group-heading > svg { color: var(--warn); }
 .task-group.running .task-group-heading > svg { color: var(--success); }
-.task-group.done .task-group-heading svg:not(:first-child) { color: var(--success); }
+.task-group.done .task-group-heading .task-group-toggle > svg:first-child { color: var(--success); }
 .task-group-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-size: var(--t-xs); font-weight: 500; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
-.task-group-toggle { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.task-group-toggle { display: flex; flex: 1; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.task-group-chevron { margin-left: auto; color: var(--faint); }
 .task-group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--r-sm); }
 .task-group-empty { margin: 0; padding: 6px 12px 2px; color: var(--faint); font-size: var(--t-sm); }
 .task-group-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; padding: 0 12px; color: var(--danger); font-size: var(--t-sm); }
@@ -307,7 +319,8 @@ body > .task-filter-menu { z-index: 1000; }
 .task-group.done .task-list-row > button strong { color: var(--muted); }
 
 /* 执行中一行：标题与说明 | 运行状态 | 已用时与最近工具 | 暂停与进入现场。 */
-.task-run-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, max-content) auto; align-items: center; gap: 16px; padding: 0 14px; border-bottom: 1px solid var(--n-100); border-radius: var(--r-md); }
+.task-run-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, max-content) auto; align-items: center; gap: 16px; padding: 0 12px; border-radius: var(--r-md); transition: background-color 120ms ease; }
+.task-run-row + .task-run-row { margin-top: 2px; }
 .task-run-row:hover { background: var(--surface-subtle); }
 .task-run-row.selected, .task-run-row.selected:hover { background: var(--surface-strong); }
 .task-run-row.stalled { box-shadow: inset 2px 0 var(--warn-line); }
@@ -328,19 +341,21 @@ body > .task-filter-menu { z-index: 1000; }
 .task-run-actions .secondary-button svg { width: 14px; height: 14px; }
 
 /* 右侧栏：低对比底色常驻进程与定时安排；打开详情时原位替换为详情并改用正文底色。 */
-.task-rail { display: flex; flex: 0 0 clamp(320px, 30%, 440px); flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); background: var(--n-50); }
-.task-rail:not(.overview) { overflow: hidden; background: var(--surface); }
+.task-rail { display: flex; flex: 0 0 clamp(320px, 30%, 440px); flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-left: 1px solid var(--line); background: var(--n-50); }
+.task-rail:not(.overview) { background: var(--surface); }
+.task-rail-overview, .task-rail-detail-scroll { flex: 1; min-height: 0; }
 .task-rail-section { padding: 14px 16px 16px; }
 .task-rail-section:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .task-rail-section + .task-rail-section { border-top: 1px solid var(--line); }
 .task-rail-heading { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .task-rail-heading h2 { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; margin: 0; font-size: var(--t-sm); font-weight: 650; }
 .task-rail-heading h2 svg { width: 15px; height: 15px; color: var(--muted); }
-.task-rail-count { color: var(--muted); font-size: var(--t-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
+.task-rail-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-size: var(--t-xs); font-weight: 500; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .task-rail-muted { margin: 0; color: var(--faint); font-size: var(--t-xs); }
+.task-rail-heading .task-rail-muted { margin-left: auto; }
 .task-rail-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; color: var(--danger); font-size: var(--t-sm); }
 .task-rail .schedule-notice { margin-bottom: 8px; }
-.task-rail-detail { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
+.task-rail-detail { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
 .task-rail-detail:focus { outline: none; }
 /* 没有进程时只留一行标题与“暂无”，把空间让给定时安排。 */
 .process-rail:not(:has(.process-rail-list, [role="alert"], aside)) .task-rail-heading { margin-bottom: 0; }
@@ -380,13 +395,14 @@ body > .task-filter-menu { z-index: 1000; }
 /* 管理页可用宽度不足时侧栏堆叠到主区下方，整体纵向滚动，不再并排挤压。 */
 @container (max-width: 1100px) {
   .task-panel-layout { flex-direction: column; overflow-y: auto; }
-  .task-panel-main { flex: none; overflow: visible; }
+  .task-panel-main { flex: none; }
+  .task-panel-main > .scroll-area-viewport { overflow: visible; }
   .task-rail, .task-rail:not(.overview) { flex: none; overflow: visible; border-top: 1px solid var(--line); border-left: 0; }
-  .task-inspector { overflow: visible; }
+  .task-rail-overview > .scroll-area-viewport, .task-rail-detail-scroll > .scroll-area-viewport, .task-inspector-scroll > .scroll-area-viewport { overflow: visible; }
   /* 堆叠时完整详情改为随文档排布，隐藏主区，避免绝对定位落在滚动内容之外。 */
   .task-panel-layout:has(.task-detail-page) > .task-panel-main { display: none; }
   .task-rail:has(.task-detail-page) { border-top: 0; }
-  .task-rail > .task-inspector.task-detail-page { position: static; overflow: visible; }
+  .task-rail > .task-inspector-scroll.task-detail-page-scroll { position: static; }
 }
 @container task-panel (max-width: 760px) {
   .task-run-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
@@ -8587,7 +8603,10 @@ html { overscroll-behavior-x: none; }
 /* 详情头部：顶栏（项目、状态胶囊 | 主动作、会话、更多、关闭）在上，标题独占整行在下，一起吸顶。 */
 .task-inspector > header.task-inspector-heading { display: block; padding: 12px 0 14px; }
 .task-inspector-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; margin-bottom: 10px; }
-.task-inspector-meta-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.task-inspector-meta-bar { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.task-inspector-status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.task-inspector-status-bar > :is(.primary-button, .secondary-button).compact { gap: 5px; min-height: 0; height: 28px; padding: 0 11px; border-radius: var(--r-md); font-size: var(--t-xs); font-weight: 600; white-space: nowrap; }
+.task-inspector-status-bar > :is(.primary-button, .secondary-button).compact svg { width: 12px; height: 12px; }
 /* 项目用文件夹图标标明身份，不做胶囊，避免与状态胶囊并列冲突。 */
 .task-inspector-project { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--n-700); font-size: var(--t-xs); font-weight: 550; line-height: 18px; white-space: nowrap; }
 .task-inspector-project > svg { flex: 0 0 13px; width: 13px; height: 13px; color: var(--muted); }
@@ -9001,8 +9020,8 @@ html { overscroll-behavior-x: none; }
 .task-overview-state.warn { color: var(--warn); font-weight: 600; }
 
 /* 完整详情：覆盖整个待办区域，内容居中限宽，左栏主内容、右栏参考信息。 */
-.task-inspector.task-detail-page { position: absolute; inset: 0; z-index: 5; flex: none; width: auto; padding: 0; border-left: 0; box-shadow: none; }
-.task-detail-page > header.task-page-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 52px; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--surface-glass); }
+.task-inspector.task-detail-page { width: auto; padding: 0; border-left: 0; box-shadow: none; }
+.task-detail-page > header.task-page-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 44px; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--surface-glass); }
 .task-page-crumbs { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
 .task-page-back { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; padding: 0 12px 0 0; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: var(--t-xs); font-weight: 600; cursor: pointer; }
 .task-page-back:hover { color: var(--accent); }
