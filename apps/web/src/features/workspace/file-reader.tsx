@@ -1,20 +1,21 @@
-import { ArrowDown, ArrowUp, Check, Copy, Search, X } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Search, X } from 'lucide-react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { ScrollArea } from '../../components/scroll-area.js';
-import { Tooltip, modShortcut } from '../../components/tooltip.js';
+import { Tooltip } from '../../components/tooltip.js';
 import type { SessionFileContent } from '@multivac/contracts';
 import { readSessionFile } from '../../data/session-files-api.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { fileLineRangeError, fileLocationElement, findTextRanges, isolatedHtml } from './file-preview.js';
 import type { ReadingPosition } from './reading-scene.js';
 import { captureFileSelection, type FileSelection } from './file-selection.js';
-import { FileActions } from './file-actions.js';
 import { highlightFileLines } from './file-syntax.js';
 
-export function FileReader({ sessionId, root, path, position, onPosition, visible, onSelection, onReadingFocus, onNotice }: {
+export function FileReader({ sessionId, root, path, position, onPosition, visible, onSelection, onReadingFocus, onNotice, copyRef, onReadyChange }: {
   sessionId: string; root: string; path: string; position: ReadingPosition; onPosition: (change: Partial<ReadingPosition>) => void; visible: boolean;
   onNotice: (message: string, error: boolean) => void;
   onSelection: (selection: FileSelection | null) => void; onReadingFocus: () => void;
+  copyRef?: MutableRefObject<(() => Promise<boolean>) | null>;
+  onReadyChange?: (ready: boolean) => void;
 }) {
   const [content, setContent] = useState<SessionFileContent | null>(null);
   const [error, setError] = useState('');
@@ -30,17 +31,30 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
   const [match, setMatch] = useState(0);
   const [count, setCount] = useState(0);
   const [frameVersion, setFrameVersion] = useState(0);
-  const [copied, setCopied] = useState(false);
-  const copyTimer = useRef(0);
   const article = useRef<HTMLElement>(null);
   const scrollViewport = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const report = useRef({ position, onPosition, visible, onSelection, onReadingFocus });
   report.current = { position, onPosition, visible, onSelection, onReadingFocus };
   const restored = useRef(false);
-  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  useEffect(() => {
+    onReadyChange?.(Boolean(content));
+    if (!copyRef) return;
+    copyRef.current = content ? async () => {
+      try {
+        await navigator.clipboard.writeText(content.text);
+        return true;
+      } catch {
+        onNotice('复制失败，请检查剪贴板权限。', true);
+        return false;
+      }
+    } : null;
+    return () => { if (copyRef) copyRef.current = null; };
+  }, [content, copyRef, onNotice, onReadyChange]);
+  useEffect(() => {
+    if (findOpen) requestAnimationFrame(() => input.current?.focus());
+  }, [findOpen]);
   useEffect(() => {
     const abort = new AbortController();
     setContent(null); setError(''); setLocationError(''); setMatch(0); restored.current = false;
@@ -116,48 +130,14 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
     findChanged.current = false;
     return () => { view.CSS.highlights.delete('file-matches'); view.CSS.highlights.delete('file-current'); };
   }, [query, match, findOpen, content, frameVersion, visible, htmlPreview]);
-  const closeFind = () => { setFindOpen(false); trigger.current?.focus(); };
+  const closeFind = () => setFindOpen(false);
   const stepMatch = (delta: number) => {
     if (!count) return;
     findChanged.current = true;
     setMatch((current) => ((current + delta) % count + count) % count);
   };
-  const copyFileContent = async () => {
-    if (!content) return;
-    try {
-      await navigator.clipboard.writeText(content.text);
-      setCopied(true);
-      window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      onNotice('复制失败，请检查剪贴板权限。', true);
-    }
-  };
-  const slashIndex = path.lastIndexOf('/');
-  const parentPath = slashIndex >= 0 ? path.slice(0, slashIndex) : '';
-  const fileName = slashIndex >= 0 ? path.slice(slashIndex + 1) : path;
 
   return <div className="file-reader" onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'f') { event.preventDefault(); event.stopPropagation(); openFind(); } }}>
-    <header className="file-reader-bar">
-      <FileActions sessionId={sessionId} root={root} path={path} kind="file" onNotice={onNotice}>
-        <Tooltip content={`${root}/${path}`} align="start">
-          <span className="file-reader-breadcrumb">
-            {parentPath && <><span className="file-reader-parent">{parentPath}</span><span className="file-reader-sep" aria-hidden="true">/</span></>}
-            <strong className="file-reader-name">{fileName}</strong>
-          </span>
-        </Tooltip>
-      </FileActions>
-      <div className="file-reader-actions">
-        <Tooltip content={copied ? '已复制文件内容' : '复制文件内容'}>
-          <button type="button" className="icon-button" aria-label="复制文件内容" disabled={!content} onClick={() => void copyFileContent()}>
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          </button>
-        </Tooltip>
-        <Tooltip content="查找原文" shortcut={modShortcut('F')}>
-          <button ref={trigger} type="button" className="icon-button" aria-label="查找原文" disabled={!content} onClick={openFind}><Search /></button>
-        </Tooltip>
-      </div>
-    </header>
     {findOpen && (
       <div className="browser-search content-find-bar">
         <Search />

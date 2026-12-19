@@ -185,6 +185,8 @@ export function ConversationPanel({
       onPointerDownCapture={(event) => { if (activates(event)) onActivate(); reportReading(event.target instanceof Element && event.target.closest('.conversation-original') ? 'file' : 'discussion'); }}
       onFocusCapture={(event) => { if (activates(event)) onActivate(); reportReading(event.target instanceof Element && event.target.closest('.conversation-original') ? 'file' : 'discussion'); }}
     >
+      <div className={`discussion-surface ${browserVisible && readingView !== 'discussion' && !discussionHidden ? 'has-reading' : ''}`}>
+      <div className="conversation-discussion" hidden={discussionHidden}>
       <header
         className="conversation-header"
         onDoubleClick={onHeaderDoubleClick}
@@ -270,8 +272,6 @@ export function ConversationPanel({
           </Tooltip>
         </div>
       )}
-      <div className={`discussion-surface ${browserVisible && readingView !== 'discussion' && !discussionHidden ? 'has-reading' : ''}`}>
-      <div className="conversation-discussion" hidden={discussionHidden}>
       <AssistantView
         allowAgentSelection={!taskView}
         allowSpeechInput={!taskView}

@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, FolderOpen, MoreHorizontal, Quote, TextCursorInput } from 'lucide-react';
+import { ChevronDown, Copy, ExternalLink, FolderOpen, MoreHorizontal, Quote, TextCursorInput } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { AssistantFileQuote, SessionFileEntry } from '@multivac/contracts';
@@ -12,10 +12,14 @@ export const FileSourceQuote = createContext<((quote: AssistantFileQuote) => voi
 export interface FileActionProps {
   sessionId: string; root: string; path: string; kind: SessionFileEntry['kind'];
   onNotice: (message: string, error: boolean) => void;
+  /** inline 模式下由主内容本身作为菜单触发器，不再额外渲染右侧的“…”按钮。 */
+  triggerMode?: 'button' | 'inline';
+  /** inline 模式下给触发按钮附带的悬停提示文案。 */
+  tooltip?: string;
 }
 
 /** 每个入口持有自己的目标，不读取当前选中项或工作区焦点。 */
-export function FileActions({ sessionId, root, path, kind, onNotice, children }: FileActionProps & { children: ReactNode }) {
+export function FileActions({ sessionId, root, path, kind, onNotice, triggerMode = 'button', tooltip, children }: FileActionProps & { children: ReactNode }) {
   const active = useContext(FileActionsActive);
   const onQuote = useContext(FileSourceQuote);
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
@@ -78,11 +82,34 @@ export function FileActions({ sessionId, root, path, kind, onNotice, children }:
     } catch (reason) { if (alive.current) onNotice(reason instanceof Error ? reason.message : '用系统默认程序打开失败。', true); }
     finally { revealing.current = false; }
   };
-  return <div className="file-action-target" ref={host} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setAnchor({ left: event.clientX, top: event.clientY }); }} onKeyDown={event => {
+  const toggleMenu = () => {
+    const rect = trigger.current!.getBoundingClientRect();
+    setAnchor(anchor ? null : { left: rect.left, top: rect.bottom + 4 });
+  };
+  return <div className={`file-action-target${triggerMode === 'inline' ? ' inline-trigger' : ''}`} ref={host} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setAnchor({ left: event.clientX, top: event.clientY }); }} onKeyDown={event => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); event.stopPropagation(); const rect = trigger.current!.getBoundingClientRect(); setAnchor({ left: rect.left, top: rect.bottom }); }
   }}>
-    {children}
-    <Tooltip content="文件操作"><button ref={trigger} type="button" className="icon-button file-action-trigger" aria-label={`「${path || root}」的文件操作`} aria-haspopup="menu" aria-expanded={Boolean(anchor)} onClick={() => { const rect = trigger.current!.getBoundingClientRect(); setAnchor(anchor ? null : { left: rect.left, top: rect.bottom }); }}><MoreHorizontal aria-hidden="true" /></button></Tooltip>
+    {triggerMode === 'inline' ? (
+      <Tooltip content={tooltip ?? (path ? `${root}/${path}` : root)} align="start">
+        <button
+          ref={trigger}
+          type="button"
+          className="file-action-inline-button"
+          aria-label={`「${path || root}」的文件操作`}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(anchor)}
+          onClick={toggleMenu}
+        >
+          {children}
+          <ChevronDown className="file-action-caret" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    ) : (
+      <>
+        {children}
+        <Tooltip content="文件操作"><button ref={trigger} type="button" className="icon-button file-action-trigger" aria-label={`「${path || root}」的文件操作`} aria-haspopup="menu" aria-expanded={Boolean(anchor)} onClick={toggleMenu}><MoreHorizontal aria-hidden="true" /></button></Tooltip>
+      </>
+    )}
     {active && anchor && createPortal(<div ref={menu} className="file-action-menu" role="menu" aria-label={`「${path || root}」的文件操作`} style={{ left: anchor.left, top: anchor.top }} onContextMenu={event => event.preventDefault()} onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Escape') { event.preventDefault(); close(); }
