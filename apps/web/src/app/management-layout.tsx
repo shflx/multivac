@@ -1,3 +1,4 @@
+import { ScrollArea } from '../components/scroll-area.js';
 import { useTaskRequests } from '../features/tasks/task-requests-provider.js';
 import { createContext, useContext, useState, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
@@ -14,35 +15,37 @@ export function ManagementNav({
   const { pendingCount } = useTaskRequests();
   return (
     <aside className="management-sidebar" aria-label="管理导航">
-      <nav>
-        {MANAGEMENT_NAV.map((group) => (
-          <div
-            key={group.id}
-            className="management-nav-group"
-            data-group={group.id}
-            role="group"
-            aria-labelledby={`management-nav-${group.id}`}
-          >
-            <span id={`management-nav-${group.id}`} className="management-nav-label">{group.label}</span>
-            {group.pages.map((page) => {
-              const Icon = page.icon;
-              const active = page.id === current;
-              return (
-                <button
-                  key={page.id}
-                  type="button"
-                  className={active ? 'active' : ''}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => onNavigate(page.id)}
-                >
-                  <Icon aria-hidden="true" />
-                  <span>{page.label}</span>{page.id === 'inbox' && pendingCount > 0 && <span className="inbox-count">{pendingCount}</span>}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
+      <ScrollArea className="management-sidebar-scroll" fade>
+        <nav>
+          {MANAGEMENT_NAV.map((group) => (
+            <div
+              key={group.id}
+              className="management-nav-group"
+              data-group={group.id}
+              role="group"
+              aria-labelledby={`management-nav-${group.id}`}
+            >
+              <span id={`management-nav-${group.id}`} className="management-nav-label">{group.label}</span>
+              {group.pages.map((page) => {
+                const Icon = page.icon;
+                const active = page.id === current;
+                return (
+                  <button
+                    key={page.id}
+                    type="button"
+                    className={active ? 'active' : ''}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => onNavigate(page.id)}
+                  >
+                    <Icon strokeWidth={1.75} aria-hidden="true" />
+                    <span>{page.label}</span>{page.id === 'inbox' && pendingCount > 0 && <span className="inbox-count">{pendingCount}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+      </ScrollArea>
     </aside>
   );
 }

@@ -4,7 +4,7 @@
 .shell-inbox > svg { width: 16px; height: 16px; }
 .inbox-count { font-variant-numeric: tabular-nums; }
 .shell-inbox .inbox-count { position: absolute; top: -1px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-lg); background: var(--danger-bright); color: var(--n-0); font-size: var(--t-xs); line-height: 16px; text-align: center; }
-.management-sidebar .inbox-count { min-width: 19px; height: 19px; padding: 0 5px; margin-left: auto; border-radius: var(--r-lg); background: var(--danger-bright); color: var(--n-0); font-size: var(--t-xs); line-height: 19px; text-align: center; }
+.management-sidebar .inbox-count { min-width: 20px; height: 18px; padding: 0 6px; margin-left: auto; border-radius: 999px; background: var(--danger-soft); color: var(--danger); font-size: var(--t-xs); font-weight: 600; line-height: 18px; text-align: center; }
 .inbox-drawer { position: fixed; inset: 0 0 0 auto; width: min(460px, calc(100vw - 48px)); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--line); background: var(--surface); color: var(--ink); box-shadow: -12px 0 48px rgb(27 32 35 / 10%); overflow: hidden; }
 .inbox-drawer[open] { animation: inbox-enter 200ms ease-out; }
 .inbox-drawer::backdrop { background: rgb(27 32 35 / 28%); }

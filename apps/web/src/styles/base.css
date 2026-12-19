@@ -1029,7 +1029,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   min-height: 0;
   height: 100%;
   border-right: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--surface-subtle);
 }
 
 .management-sidebar-wrap > .management-sidebar {
@@ -1148,7 +1148,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 }
 
 .management-sidebar-pin:hover {
-  background: var(--surface-subtle);
+  background: var(--surface-strong);
   color: var(--ink);
 }
 
@@ -1159,76 +1159,87 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 
 /* 矮屏或分屏窗口放不下全部导航项时，侧栏自身滚动，保证每一项都可达。 */
 .management-sidebar {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 12px 10px;
   border-right: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--surface-subtle);
 }
 
-/* 管理导航：按“工作 / 应用 / 设置”分组，组名只作轻标注，组与组之间一条细线；有其他分组时设置组沉到底部。 */
+.management-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+/* 管理导航：按“工作 / 应用 / 设置”自然流式分组，用留白替代硬分割线。 */
 .management-sidebar nav {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
-  gap: 1px;
+  gap: 16px;
+  padding: 12px 10px 8px;
 }
 
 .management-nav-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-}
-
-.management-nav-group + .management-nav-group {
-  padding-top: 10px;
-  margin-top: 8px;
-  border-top: 1px solid var(--line);
-}
-
-.management-nav-group + .management-nav-group[data-group="settings"] {
-  margin-top: auto;
+  gap: 2px;
 }
 
 .management-nav-label {
-  padding: 0 11px 4px;
+  padding: 0 10px 4px;
   color: var(--faint);
   font-size: var(--t-xs);
+  font-weight: 550;
+  letter-spacing: 0.01em;
 }
 
 .management-sidebar nav button {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 38px;
-  gap: 11px;
+  height: 32px;
+  gap: 9px;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 450;
   text-align: left;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 100ms ease;
 }
 
 .management-sidebar nav button:hover {
-  background: var(--n-200);
+  background: var(--surface-strong);
   color: var(--ink);
 }
 
-/* 选中项：浅强调底色，左侧一条深色竖条。 */
+.management-sidebar nav button:active {
+  transform: scale(0.985);
+}
+
+/* 选中项：浅灰侧栏上的纯白微浮胶囊，与笔记库、Inbox、文件树保持同一选中语法。 */
 .management-sidebar nav button.active {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
-  color: var(--a-700);
-  font-weight: 620;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(27 32 35 / 6%), inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .management-sidebar nav button svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--muted);
+  transition: color 120ms ease;
+}
+
+.management-sidebar nav button:hover svg,
+.management-sidebar nav button.active svg {
+  color: var(--ink);
 }
 
 .shell-content,
