@@ -83,18 +83,18 @@
   --on-accent: var(--n-0);
   --quote-ink: var(--n-700);
 
-  /* 字号阶梯：11 微标签 / 13 次级 / 15 正文 / 18 区块标题 / 22 页面标题 / 28 大标题 */
-  --t-xs: 11px;
+  /* 字号阶梯：12 次级与标签 / 13 正文控件 / 15 段落正文 / 18 区块标题 / 22 页面标题 / 28 大标题 */
+  --t-xs: 12px;
   --t-sm: 13px;
   --t-md: 15px;
   --t-lg: 18px;
   --t-xl: 22px;
   --t-2xl: 28px;
 
-  /* 圆角阶梯：4 小控件 / 6 卡片 / 8 菜单项 / 14 浮层（菜单项 + 6px 内边距）。 */
-  --r-sm: 4px;
-  --r-md: 6px;
-  --r-lg: 8px;
+  /* 圆角阶梯：6 小控件 / 8 按钮与列表项 / 10 卡片与浮层 / 14 模态框与大面板。 */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
   --r-xl: 14px;
 
   /* 阴影与聚焦光晕：透明度叠加色取中性阶最深档 --n-900 的 RGB */
@@ -153,30 +153,31 @@
   overflow: hidden;
   background: var(--surface);
 }
-.task-panel-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; flex: 1; min-width: 0; }
+.task-panel-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }
 .task-panel-search {
-  display: flex; align-items: center; gap: 8px; flex: 1; max-width: 240px; min-width: 160px;
-  height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-md);
-  background: var(--surface-subtle); transition: border-color 150ms, background 150ms, box-shadow 150ms;
+  display: flex; align-items: center; gap: 7px; flex: 1; max-width: 240px; min-width: 160px;
+  height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface-subtle); transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
-.task-panel-search > svg { flex: 0 0 16px; width: 16px; height: 16px; color: var(--muted); }
+.task-panel-search > svg { flex: 0 0 14px; width: 14px; height: 14px; color: var(--faint); }
 .task-panel-search input { padding: 0; border: 0; background: transparent; min-width: 0; width: 100%; font-size: var(--t-sm); color: var(--ink); outline: none; }
-.task-panel-search input::placeholder { color: var(--muted); }
-.task-panel-search:hover { border-color: var(--n-400); }
-.task-panel-search:focus-within { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.task-panel-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.task-panel-search input::placeholder { color: var(--faint); }
+.task-panel-search:hover { border-color: var(--line-strong); }
+.task-panel-search:focus-within { background: var(--surface); border-color: var(--accent-line); box-shadow: var(--focus-halo); }
+.task-panel-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .task-panel-filter { position: relative; min-width: 0; max-width: 100%; }
 .task-filter-trigger {
-  display: flex; align-items: center; gap: 7px; width: 100%; height: 38px; padding: 0 11px;
+  display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; padding: 0 10px;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
-  font: inherit; font-size: var(--t-sm); text-align: left;
-  transition: border-color 150ms, background 150ms, box-shadow 150ms;
+  box-shadow: 0 1px 2px rgb(27 32 35 / 4%);
+  font: inherit; font-size: var(--t-sm); font-weight: 450; text-align: left;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
-.task-filter-trigger > svg { flex: 0 0 15px; width: 15px; height: 15px; color: var(--muted); }
+.task-filter-trigger > svg { flex: 0 0 14px; width: 14px; height: 14px; color: var(--muted); }
 .task-filter-label { color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
-.task-filter-value { flex: 1; min-width: 72px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 3px; }
-.task-filter-trigger .task-filter-chevron { width: 13px; height: 13px; flex-basis: 13px; transition: transform 150ms; }
-.task-filter-trigger:hover:not(:disabled) { border-color: var(--n-400); background: var(--surface-subtle); }
+.task-filter-value { flex: 1; min-width: 72px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 2px; }
+.task-filter-trigger .task-filter-chevron { width: 13px; height: 13px; flex-basis: 13px; color: var(--faint); transition: transform 140ms ease; }
+.task-filter-trigger:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-subtle); }
 .task-panel-filter.active .task-filter-trigger { border-color: var(--accent-muted); background: var(--accent-soft); }
 .task-panel-filter.active .task-filter-value, .task-panel-filter.active .task-filter-trigger > svg { color: var(--accent); }
 /* 展开时深色边框加浅色光晕；键盘焦点沿用全局按钮的 2px 描边，与边框隔开，浅色背景下也看得清。 */
@@ -433,12 +434,12 @@ body > .task-filter-menu { z-index: 1000; }
 .task-list-row > button { color: var(--ink); }
 .task-output-link { color: var(--ink); }
 .task-output-link > span { overflow-wrap: anywhere; }
-.task-panel-toolbar .primary { height: 38px; border: 1px solid var(--accent); border-radius: var(--r-md); color: var(--on-accent); background: var(--accent); padding: 0 12px; font-size: var(--t-sm); line-height: 1.5; display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }
-.task-panel-toolbar .primary svg { width: 16px; height: 16px; }
+.task-panel-toolbar .primary { height: 32px; border: 1px solid var(--accent); border-radius: var(--r-md); color: var(--on-accent); background: var(--accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 2px rgb(27 32 35 / 14%); padding: 0 12px; font-size: var(--t-sm); font-weight: 550; line-height: 1.5; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.task-panel-toolbar .primary svg { width: 14px; height: 14px; }
 /* 工具栏经 ManagementPageActions 渲染在页头，不在 .task-panel 内，次要按钮需单独按主按钮尺寸定义。 */
-.task-panel-toolbar .secondary { height: 38px; border: 1px solid var(--line-strong); border-radius: var(--r-md); color: var(--ink); background: var(--surface); padding: 0 12px; font-size: var(--t-sm); line-height: 1.5; display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }
-.task-panel-toolbar .secondary svg { width: 16px; height: 16px; }
-.task-panel-toolbar .secondary:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--n-400); }
+.task-panel-toolbar .secondary { height: 32px; border: 1px solid var(--line); border-radius: var(--r-md); color: var(--ink); background: var(--surface); box-shadow: 0 1px 2px rgb(27 32 35 / 4%); padding: 0 11px; font-size: var(--t-sm); font-weight: 500; line-height: 1.5; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.task-panel-toolbar .secondary svg { width: 14px; height: 14px; color: var(--muted); }
+.task-panel-toolbar .secondary:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--line-strong); }
 
 /* 管理待办创建弹窗：按原型布局，正文滚动时保留标题和操作区。 */
 .task-create-dialog { width: min(540px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); margin: auto; padding: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); box-shadow: 0 16px 40px rgb(27 32 35 / 12%); }
@@ -3799,18 +3800,18 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   }
 }
 
-/* 页头操作位的按钮按原型 .page-actions：36px、正文字号、图标 17px。 */
+/* 页头操作位的按钮与侧栏 32px 节奏对齐。 */
 .management-page-actions .primary-button,
 .management-page-actions .secondary-button {
-  min-height: 36px;
-  gap: 8px;
-  font-size: var(--t-md);
+  min-height: 32px;
+  gap: 6px;
+  font-size: var(--t-sm);
 }
 
 .management-page-actions .primary-button svg,
 .management-page-actions .secondary-button svg {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
 }
 
 /*
@@ -3929,8 +3930,9 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
  */
 .settings-card {
   border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border-radius: 12px;
   background: var(--surface);
+  box-shadow: 0 1px 2px rgb(27 32 35 / 3%);
 }
 
 .settings-card + .settings-card {
@@ -3939,13 +3941,14 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 
 .settings-card > header {
   padding: 14px 18px 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-subtle);
 }
 
 .settings-card > header h2 {
   margin: 0;
-  font-size: var(--t-md);
-  font-weight: 700;
+  font-size: 14.5px;
+  font-weight: 620;
+  letter-spacing: -0.012em;
 }
 
 /* 标题与说明气泡同一行。 */
@@ -5035,47 +5038,60 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 
 /* ---------- 工作区 ---------- */
 
-/* 通用按钮：主要操作用强调色，次要操作用描边。 */
+/* 通用按钮：主要操作用强调色 + 极轻顶部高光，次要操作用柔和边框 + 微底影。 */
 .primary-button,
 .secondary-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
-  gap: 7px;
-  padding: 0 13px;
-  border: 1px solid var(--line-strong);
+  min-height: 32px;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface);
+  box-shadow: 0 1px 2px rgb(27 32 35 / 4%);
   color: var(--ink);
   font-size: var(--t-sm);
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
 }
 
 .primary-button {
   border-color: var(--accent);
   background: var(--accent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 2px rgb(27 32 35 / 14%);
   color: var(--on-accent);
+  font-weight: 550;
 }
 
 .primary-button:hover:not(:disabled) {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .secondary-button:hover:not(:disabled) {
   background: var(--surface-subtle);
+  border-color: var(--line-strong);
+}
+
+.primary-button:active:not(:disabled),
+.secondary-button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .primary-button:disabled,
 .secondary-button:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.5;
+  box-shadow: none;
 }
 
 .primary-button svg,
 .secondary-button svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .icon-button {
@@ -5091,6 +5107,11 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, transform 100ms ease;
+}
+
+.icon-button:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .icon-button:hover:not(:disabled) {
@@ -7352,8 +7373,8 @@ button.tool-review-status:hover {
 
 .management-page[data-page="projects"] .projects-layout .project-list button.selected,
 .management-page[data-page="agents"] .projects-layout .project-list button.selected {
-  background: var(--surface-strong);
-  box-shadow: none;
+  background: var(--surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .management-page[data-page="projects"] .projects-layout .project-list .session-list-copy strong,
@@ -7442,7 +7463,8 @@ button.tool-review-status:hover {
 }
 
 .management-page[data-page="models"] .model-list-items > button.selected {
-  background: var(--surface-strong);
+  background: var(--surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--line);
   box-shadow: none;
 }
 
