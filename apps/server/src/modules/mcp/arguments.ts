@@ -4,8 +4,28 @@ import { McpError, mcpCanonical } from './mcp.js';
 const numericBounds = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'] as const;
 const supported = new Set([
   'type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'minLength', 'maxLength',
-  ...numericBounds, 'minItems', 'maxItems', 'anyOf', 'oneOf', 'description', 'title', 'default', 'examples', '$schema', 'pattern', 'format',
+  ...numericBounds, 'minItems', 'maxItems', 'anyOf', 'oneOf', 'allOf', '$defs', 'definitions', '$ref',
+  'description', 'title', 'default', 'examples', '$schema', '$id', '$comment', 'deprecated', 'readOnly', 'writeOnly',
+  'pattern', 'format',
 ]);
+
+/** 放行白名单关键字与标准厂商扩展注解（x-*），拒绝未实现的校验约束。 */
+function isSupportedKeyword(key: string): boolean {
+  return supported.has(key) || key.startsWith('x-');
+}
+
+/** 仅解析根 Schema 内部的 JSON Pointer（#/...），拒绝外部 URI 与原型链访问。 */
+function resolveLocalRef(root: Record<string, unknown>, ref: unknown): Record<string, unknown> {
+  if (typeof ref !== 'string' || !ref.startsWith('#/') || ref.length > 512) invalid();
+  const segments = ref.slice(2).split('/').map(segment => segment.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let current: unknown = root;
+  for (const segment of segments) {
+    if (!current || typeof current !== 'object' || Array.isArray(current) || !Object.hasOwn(current, segment)) invalid();
+    current = (current as Record<string, unknown>)[segment];
+  }
+  if (!current || typeof current !== 'object' || Array.isArray(current)) invalid();
+  return current as Record<string, unknown>;
+}
 
 /** 只允许单字符匹配项，且最多一处可变重复，避免多处重复组合回溯。无界重复须从字符串开头匹配。 */
 function compilePattern(pattern: unknown): RegExp {
@@ -39,23 +59,43 @@ function compilePattern(pattern: unknown): RegExp {
 }
 
 /** 有界 JSON Schema 子集。未实现的约束拒绝，不能把忽略约束当作参数通过。 */
-export function validateMcpArguments(schema: Record<string, unknown>, value: unknown): void {
-  if (Buffer.byteLength(mcpCanonical(value)) > 64000 || Buffer.byteLength(mcpCanonical(schema)) > 64000) invalid();
+export function validateMcpArguments(
+  schema: Record<string, unknown>,
+  value: unknown,
+  options?: { maxValueBytes?: number; maxSchemaBytes?: number },
+): void {
+  const maxValueBytes = options?.maxValueBytes ?? 64000;
+  const maxSchemaBytes = options?.maxSchemaBytes ?? 64000;
+  if (Buffer.byteLength(mcpCanonical(value)) > maxValueBytes || Buffer.byteLength(mcpCanonical(schema)) > maxSchemaBytes) invalid();
   let schemas = 0;
   const patterns = new WeakMap<object, RegExp>();
+  const refs = new WeakMap<object, Record<string, unknown>>();
+  const inspected = new WeakSet<object>();
   function inspect(rule: unknown, depth: number): void {
-    if (++schemas > 256 || depth > 16 || !rule || typeof rule !== 'object' || Array.isArray(rule)) invalid();
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) invalid();
+    if (inspected.has(rule)) return;
+    if (++schemas > 1024 || depth > 24) invalid();
+    inspected.add(rule);
     const s = rule as Record<string, unknown>;
-    if (Object.keys(s).some(key => !supported.has(key))) invalid();
+    if (Object.keys(s).some(key => !isSupportedKeyword(key))) invalid();
     for (const key of ['minLength', 'maxLength', 'minItems', 'maxItems', ...numericBounds])
       if (s[key] !== undefined && (typeof s[key] !== 'number' || !Number.isFinite(s[key]))) invalid();
     if (s.pattern !== undefined) patterns.set(s, compilePattern(s.pattern));
     if (s.format !== undefined && typeof s.format !== 'string') invalid();
+    for (const key of ['$defs', 'definitions']) if (s[key] !== undefined) {
+      if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) invalid();
+      for (const def of Object.values(s[key] as Record<string, unknown>)) inspect(def, depth + 1);
+    }
+    if (s.$ref !== undefined) {
+      const target = resolveLocalRef(schema, s.$ref);
+      refs.set(s, target);
+      inspect(target, depth + 1);
+    }
     if (s.properties !== undefined) {
       if (!s.properties || typeof s.properties !== 'object' || Array.isArray(s.properties)) invalid();
       for (const field of Object.values(s.properties)) inspect(field, depth + 1);
     }
-    for (const key of ['anyOf', 'oneOf']) if (s[key] !== undefined) {
+    for (const key of ['anyOf', 'oneOf', 'allOf']) if (s[key] !== undefined) {
       if (!Array.isArray(s[key]) || !(s[key] as unknown[]).length) invalid();
       for (const alternative of s[key] as unknown[]) inspect(alternative, depth + 1);
     }
@@ -65,9 +105,12 @@ export function validateMcpArguments(schema: Record<string, unknown>, value: unk
   inspect(schema, 0);
   let visited = 0;
   function check(rule: unknown, input: unknown, depth: number): boolean {
-    if (++visited > 1024 || depth > 16 || !rule || typeof rule !== 'object' || Array.isArray(rule)) invalid();
+    if (++visited > 4096 || depth > 24 || !rule || typeof rule !== 'object' || Array.isArray(rule)) invalid();
     const s = rule as Record<string, unknown>;
-    if (Object.keys(s).some(key => !supported.has(key))) invalid();
+    if (Object.keys(s).some(key => !isSupportedKeyword(key))) invalid();
+    const refTarget = refs.get(s);
+    if (refTarget && !check(refTarget, input, depth + 1)) return false;
+    if (s.allOf !== undefined) { if (!Array.isArray(s.allOf) || !s.allOf.every(item => check(item, input, depth + 1))) return false; }
     if (s.anyOf !== undefined) { if (!Array.isArray(s.anyOf) || !s.anyOf.some(item => check(item, input, depth + 1))) return false; }
     if (s.oneOf !== undefined) { if (!Array.isArray(s.oneOf) || s.oneOf.filter(item => check(item, input, depth + 1)).length !== 1) return false; }
     if (s.enum !== undefined && (!Array.isArray(s.enum) || !s.enum.some(item => mcpCanonical(item) === mcpCanonical(input)))) return false;

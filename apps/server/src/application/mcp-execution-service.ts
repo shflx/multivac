@@ -277,7 +277,7 @@ export class McpExecutionService implements McpOperationPolicy {
     const result = value as Record<string, unknown>;
     if (!Array.isArray(result.content)) throw new McpError('unsupported-protocol', 'MCP 已返回，但缺少 content；不要自动重试。');
     if (tool.outputSchema && !result.isError) {
-      try { validateMcpArguments(tool.outputSchema, result.structuredContent); }
+      try { validateMcpArguments(tool.outputSchema, result.structuredContent, { maxValueBytes: 256000, maxSchemaBytes: 256000 }); }
       catch { throw new McpError('unsupported-protocol', 'MCP 响应不符合当前输出 Schema。'); }
     }
     let unsupported = false;

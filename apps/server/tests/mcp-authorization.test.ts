@@ -105,6 +105,28 @@ test('MCP 参数 Schema 有界校验，不忽略不支持的引用或正则约�
   assert.throws(() => validateMcpArguments(schema, { action: 'read', added: true }), /不符合/);
   assert.throws(() => validateMcpArguments({ type: 'object', properties: { ignored: { pattern: '(a+)+' } } }, {}), /支持范围/);
   assert.throws(() => validateMcpArguments({ $ref: 'https://external.test/schema' }, {}), /支持范围/);
+  assert.throws(() => validateMcpArguments({ $ref: '#/constructor' }, {}), /支持范围/);
+
+  // 局部 $defs/$ref（含递归引用）、allOf 及标准/厂商扩展注解可正常校验。
+  const richSchema = {
+    type: 'object',
+    $defs: {
+      Node: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', deprecated: true, 'x-google-identifier': true },
+          child: { $ref: '#/$defs/Node', readOnly: true },
+        },
+        required: ['name'],
+      },
+    },
+    properties: {
+      root: { allOf: [{ $ref: '#/$defs/Node' }] },
+    },
+    required: ['root'],
+  };
+  validateMcpArguments(richSchema, { root: { name: 'a', child: { name: 'b' } } });
+  assert.throws(() => validateMcpArguments(richSchema, { root: { name: 'a', child: {} } }), /不符合/);
 });
 
 test('Inbox 记住工具或服务策略，下次直接执行并保留其他工具覆盖', async () => {
