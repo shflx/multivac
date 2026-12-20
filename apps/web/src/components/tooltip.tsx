@@ -22,7 +22,7 @@ export interface TooltipProps {
   /** 提示文案；为空时直接渲染子元素。 */
   content: ReactNode;
   /** 可选快捷键标签，如 "⌘B" 或 "⌘S"。 */
-  shortcut?: string;
+  shortcut?: string | undefined;
   /** 单个可接收 ref 与焦点的触发元素。 */
   children: ReactElement;
   /** 首选弹出方向，空间不足时自动翻转。 */

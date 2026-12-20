@@ -327,7 +327,7 @@ export function NoteFormatDrawer({ editor, disabled = false }: { editor: Editor 
     { label: '引用段落', icon: BlockquoteIcon, active: state?.quote, run: () => editor?.chain().focus().toggleBlockquote().run() },
   ];
 
-  const renderButton = (button: { label: string; shortcut?: string; icon: typeof BoldIcon; active?: boolean; run(): void }) => (
+  const renderButton = (button: { label: string; shortcut?: string; icon: typeof BoldIcon; active: boolean | undefined; run(): void }) => (
     <Tooltip key={button.label} content={button.label} shortcut={button.shortcut}>
       <button
         type="button"
