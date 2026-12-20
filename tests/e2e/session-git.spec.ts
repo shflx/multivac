@@ -69,6 +69,13 @@ test('普通工作会话只读浏览工作树、历史与原文，刷新保持�
   await browser.getByRole('button', { name: /调整汇总币种/ }).click();
   await expect(browser.getByRole('heading', { name: '调整汇总币种' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('remote.png') });
+  await browser.getByLabel('恢复并排').click();
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(browser.getByText('远程跟踪分支 · 非当前分支')).toBeVisible();
+  await picker.click(); await option(task).click();
+  await expect(browser.getByText('本地分支 · 非当前分支')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await browser.getByLabel('展开改动').click();
   await picker.click(); await option('origin/main').click();
   await expect(browser.getByRole('button', { name: '查看完整历史' })).toBeVisible();
   await picker.click(); await option(task).click(); await expect(code).toContainText('CAD');

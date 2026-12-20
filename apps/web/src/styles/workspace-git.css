@@ -95,7 +95,7 @@
 .git-ref-empty { display: grid; justify-items: center; gap: 8px; padding: 15%; color: var(--muted); }
 .git-ref-empty button { color: var(--accent); }
 @container (max-width: 660px) {
-  .git-ref-trigger small, .git-ref-context > div > small { display: none; }
+  .git-ref-trigger small { display: none; }
   .git-ref-context > div { flex-wrap: wrap; }
   .git-ref-context > div > .git-ref-name { max-width: 83%; }
 }
