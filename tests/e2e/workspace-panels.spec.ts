@@ -31,7 +31,7 @@ test('并排两个会话各自发送、补充指令与停止，互不影响', as
   const first = panel(page, '会话乙');
   const second = panel(page, '会话甲');
 
-  // 甲、乙先后开始运行；Fake 在释放前让两轮都保持运行。
+  // 乙等待释放，甲使用会实际交付补充指令的 Fake 场景。
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBe(true);
   await first.getByLabel('Multivac 草稿').fill('乙的长任务');
   await first.getByLabel('Multivac 草稿').press('Enter');
@@ -39,14 +39,13 @@ test('并排两个会话各自发送、补充指令与停止，互不影响', as
 
   await second.getByRole('button', { name: '在「会话甲」中继续' }).click();
   await expect(second.getByLabel('Multivac 草稿')).toBeFocused();
-  await second.getByLabel('Multivac 草稿').fill('甲的长任务');
+  await second.getByLabel('Multivac 草稿').fill('运行中调整场景：甲的长任务');
   await second.getByLabel('Multivac 草稿').press('Enter');
   await expect(second.getByRole('button', { name: '取消当前处理' })).toBeVisible();
 
   // 运行中补充指令只进入甲。
-  await second.getByRole('button', { name: '立即调整' }).click();
   await second.getByLabel('Multivac 草稿').fill('甲的补充指令');
-  await second.getByLabel('发送消息').click();
+  await second.getByLabel('Multivac 草稿').press('ControlOrMeta+Enter');
   await expect(second.locator('article.chat-row.user').filter({ hasText: '甲的补充指令' })).toHaveCount(1);
   await expect(first.locator('article.chat-row.user').filter({ hasText: '甲的补充指令' })).toHaveCount(0);
 
@@ -114,10 +113,10 @@ test('非当前会话输入区折叠，有草稿时保持展开；并排与聚�
   await expect(other.getByLabel('Multivac 草稿')).toHaveValue('甲的草稿');
 
   // 聚焦模式只展示当前会话，返回并排后草稿仍在。
-  await current.getByRole('button', { name: '放大「折叠乙」' }).click();
+  await current.locator('h2').dblclick();
   await expect(page.locator('.conversation-panel')).toHaveCount(1);
   await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '返回并排' }).click();
+  await setWorkspaceMode(page, 'parallel');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   await expect(panel(page, '折叠甲').getByLabel('Multivac 草稿')).toHaveValue('甲的草稿');
 });
@@ -133,7 +132,8 @@ for (const entry of ['标题', '折叠入口', '消息正文'] as const) {
       delta: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 段会话内容。`).join('\n\n'),
     } })).ok()).toBe(true);
     await expect(other.locator('.markdown-body p')).toHaveCount(45);
-    const scroll = other.locator('.message-scroll');
+    const scroll = other.locator('.message-scroll > .scroll-area-viewport');
+    await expect(other.locator('.markdown-body p').last()).toBeInViewport({ ratio: 1 });
     const bottomGap = () => scroll.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
     await expect.poll(bottomGap).toBeLessThanOrEqual(2);
     if (entry === '标题') await other.locator('h2').click();
@@ -202,7 +202,7 @@ test('并排数可设为 3 / 4：各栏之间都可调整列宽，放不下时�
   const widths = await page.locator('.workspace-slot').evaluateAll((slots) => slots.map((slot) => slot.getBoundingClientRect().width));
   expect(widths.every((width) => width >= 319.5)).toBe(true);
   expect(await page.locator('.workspace-panels').evaluate((grid) => grid.scrollWidth > grid.clientWidth)).toBe(true);
-  expect(Math.round((await page.locator('.multivac-sidebar').boundingBox())!.width)).toBe(420);
+  expect(Math.round((await page.locator('.multivac-sidebar').boundingBox())!.width)).toBe(440);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
 
   // 当前会话在第 4 栏时调小为 2：它保留在最后一栏，其余会话退出显示但不关闭。

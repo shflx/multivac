@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { SessionFileReference } from '@multivac/contracts';
+import { fileReferenceTitle } from '../src/features/assistant/file-reference-positions.js';
 import { MarkdownBody } from '../src/features/assistant/markdown-body.js';
 import { messageFileReferences } from '../../server/src/application/message-file-sources.js';
 
@@ -10,10 +11,13 @@ const render = (text: string, references: SessionFileReference[] = messageFileRe
 );
 
 test('真实Markdown渲染保留原文、行内code样式和唯一入口，使用完整路径与范围提示', () => {
-  const html = render('src/path.ts:24–27 和 `:205–218`，`src/next.ts:4-6`。');
+  const text = 'src/path.ts:24–27 和 `:205–218`，`src/next.ts:4-6`。';
+  const references = messageFileReferences(text, '/workspace');
+  const html = render(text, references);
   assert.equal((html.match(/<button /g) ?? []).length, 3);
-  assert.ok(html.includes('title="/workspace/src/path.ts:24–27"'));
-  assert.ok(html.includes('title="/workspace/src/path.ts:205–218"'));
+  assert.deepEqual(references.map(fileReferenceTitle), ['/workspace/src/path.ts:24–27', '/workspace/src/path.ts:205–218', '/workspace/src/next.ts:4–6']);
+  assert.ok(html.includes('aria-label="打开原文 src/path.ts:24–27"'));
+  assert.ok(html.includes('aria-label="打开原文 src/path.ts:205–218"'));
   assert.match(html, /<code><button[^>]*>:205–218<\/button><\/code>/);
   assert.ok(html.includes('>src/path.ts:24–27</button>'));
   assert.ok(!html.includes('<em>'));
@@ -23,9 +27,9 @@ test('重复Markdown标签与相同href按区间定位，兼容旧冻结链接�
   const text = '[源码](a.ts:2–4) [源码](b.ts#L8-L9) [章节](docs/a.md#阅读现场)';
   const html = render(text);
   assert.equal((html.match(/<button /g) ?? []).length, 3);
-  for (const target of ['/workspace/a.ts:2–4', '/workspace/b.ts:8–9', '/workspace/docs/a.md#阅读现场']) assert.ok(html.includes(`title="${target}"`));
+  for (const target of ['a.ts:2–4', 'b.ts:8–9', 'docs/a.md#阅读现场']) assert.ok(html.includes(`aria-label="打开原文 ${target}"`));
   const old: SessionFileReference = { root: '/old', path: 'a.ts', href: 'a.ts#L2', line: 2 };
-  assert.ok(render('[旧链接](a.ts#L2)', [old]).includes('title="/old/a.ts:2"'));
+  assert.ok(render('[旧链接](a.ts#L2)', [old]).includes('aria-label="打开原文 a.ts:2"'));
   assert.equal((render('a.ts:2 a.ts:2').match(/<button /g) ?? []).length, 2);
 });
 
