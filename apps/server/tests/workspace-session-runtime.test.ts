@@ -7,9 +7,11 @@ import { join } from 'node:path';
 import test from 'node:test';
 import {
   GLOBAL_ASSISTANT_SESSION_ID,
+  WorkspaceSessionListResponseSchema,
   type CoordinatorThinkingLevel,
   type WorkspaceSession,
 } from '@multivac/contracts';
+import { checkSchema } from '../src/modules/validation.js';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
 import { isPathWithin } from '../src/modules/sessions/working-directory.js';
@@ -90,6 +92,10 @@ test('两个工作会话可同时运行，事件按会话隔离，取消其中�
       ['work-a', 'work-b'],
     );
 
+    const running = (await httpJson(port, '/api/sessions')).body;
+    assert.ok(checkSchema(WorkspaceSessionListResponseSchema, running));
+    assert.deepEqual(running.sessions.map(item => item.navigationRun?.processing), [true, true]);
+
     // 运行中的会话不能归档；命令对账只在所属会话可见。
     const archiveRunning = await httpJson(port, '/api/sessions/work-b/archive', 'POST');
     assert.equal(archiveRunning.status, 422);
@@ -132,6 +138,13 @@ test('两个工作会话可同时运行，事件按会话隔离，取消其中�
     assert.ok(eventsA.some((event) => event.type === 'assistant.run.cancelled'));
     assert.ok(eventsB.some((event) => event.type === 'assistant.run.succeeded'));
     assert.equal(eventsB.some((event) => event.type === 'assistant.run.cancelled'), false);
+
+    const ended = (await httpJson(port, '/api/sessions')).body;
+    assert.ok(checkSchema(WorkspaceSessionListResponseSchema, ended));
+    for (const item of ended.sessions) {
+      const terminal = eventsOf(item.sessionId).find(event => ['assistant.run.cancelled', 'assistant.run.succeeded'].includes(event.type));
+      assert.deepEqual(item.navigationRun, { processing: false, cursor: Number(terminal?.cursor) });
+    }
 
     // 各自的历史只含本会话消息；全局会话历史不受影响。
     const historyB = await httpJson(port, '/api/sessions/work-b/session');
@@ -342,6 +355,7 @@ test('HTTP 归档后恢复：历史、工作目录与栈式关系不变，恢复
     assert.ok(Date.parse(restored.body.session.lastActivityAt) >= Date.parse(parent.createdAt));
     parent.lastActivityAt = restored.body.session.lastActivityAt;
     // 归档前已完成一轮，恢复后保留这轮的进展提示。
+    parent.navigationRun = { processing: false, cursor: Number(parentPage.body.runTraces.at(-1).cursor) };
     parent.progressHint = '顶栏只保留两个入口吗';
     assert.deepEqual(restored.body, { session: parent, trashedDirectory: null });
     assert.deepEqual((await httpJson(port, '/api/sessions/rs-parent/restore', 'POST')).body.session, parent);
@@ -457,6 +471,7 @@ test('重启后按会话中断上一进程遗留的回执，不影响其他会�
     commandId: 'orphan-a', assistantSessionId: 'restart-a', kind: 'send',
     payloadFingerprint: 'fingerprint', runtimeSessionId: 'pi-fake-restart-a',
   });
+  setup.commands.markHandedToPi('orphan-a', 'prompt');
   setup.close();
 
   const app = createMultivacApplication(testApplicationEnvironment(root));
@@ -467,6 +482,7 @@ test('重启后按会话中断上一进程遗留的回执，不影响其他会�
   try {
     // 工作会话按需恢复：首次访问前遗留回执保持原样，全局会话照常可用。
     assert.equal((await httpJson(address.port, '/api/assistant/session')).status, 200);
+    assert.equal((await httpJson(address.port, '/api/sessions')).body.sessions[0].navigationRun, undefined);
     const inspection = new SqliteAssistantStore(paths.databasePath);
     assert.equal(inspection.commands.listNonTerminal('restart-a').length, 1);
     inspection.close();
@@ -476,6 +492,7 @@ test('重启后按会话中断上一进程遗留的回执，不影响其他会�
     const orphan = await httpJson(address.port, '/api/sessions/restart-a/commands/orphan-a');
     assert.equal(orphan.body.status, 'terminal');
     assert.equal(orphan.body.receipt.error.code, 'COMMAND_INTERRUPTED');
+    assert.equal((await httpJson(address.port, '/api/sessions')).body.sessions[0].navigationRun.processing, false);
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
     app.close();

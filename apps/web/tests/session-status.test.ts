@@ -72,3 +72,12 @@ test('本机存储不可用时保留当前窗口的阅读状态', () => {
   state.mark('a', NaN);
   assert.equal(state.get('a'), 20);
 });
+
+test('导航缺少就绪宿主时使用列表轮次，已有就绪宿主时以控制器为准', () => {
+  const running = { processing: true, cursor: 12 };
+  const ended = { processing: false, cursor: 18 };
+  assert.equal(sessionStatus(undefined, 99, running)?.kind, 'processing');
+  assert.equal(sessionStatus(session({ status: 'error' }), 17, ended)?.kind, 'unread');
+  assert.equal(sessionStatus(undefined, 18, ended)?.kind, 'viewed');
+  assert.equal(sessionStatus(session(), 0, running)?.kind, 'viewed');
+});

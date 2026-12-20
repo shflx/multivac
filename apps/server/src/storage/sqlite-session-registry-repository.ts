@@ -28,6 +28,8 @@ interface SessionRow {
   working_directory_path: string | null;
   runtime_session_ref: string | null;
   last_activity_at?: string;
+  prompt_cursor: number | null;
+  ended_cursor: number | null;
   progress_hint?: string | null;
 }
 
@@ -52,12 +54,17 @@ export const SESSION_RESET_MIGRATION = `
   ) STRICT;`;
 
 // SQLite 的表达式索引没有列亲和性，用一元 + 消除右侧 TEXT 亲和性，避免按每个会话扫描事项表。
+// 只查派发与终态索引，不读取事件正文。与 runTraceProjections 一致，正常终态先于对账，重启中断则以对账收尾。
 const SESSION_SELECT = `
   SELECT r.session_id, r.title, r.kind, r.workspace_id, r.created_at, r.archived_at,
          r.tool_auto_review_enabled, r.tool_auto_review_revision,
          r.parent_session_id, r.origin_json, r.initial_model_json, r.working_directory_kind, r.working_directory_path,
          EXISTS(SELECT 1 FROM app_daily_item WHERE json_extract(data, '$.sessionId') = +r.session_id) AS daily_bound,
          b.runtime_session_ref AS runtime_session_ref,
+         prompt.cursor AS prompt_cursor,
+         (SELECT MIN(e.cursor) FROM assistant_event_projection e INDEXED BY assistant_event_projection_type_idx
+          WHERE e.assistant_id = r.session_id AND e.command_id = prompt.command_id
+            AND e.event_type IN ('assistant.run.succeeded', 'assistant.run.failed', 'assistant.run.cancelled', 'assistant.command.reconciled')) AS ended_cursor,
          CASE WHEN nd.note_id IS NULL AND d.book_id IS NULL THEN p.hint END AS progress_hint,
          nd.note_id AS host_note_id, json_extract(n.record_json, '$.title') AS host_note_title,
          d.book_id AS host_book_id, json_extract(book.record_json, '$.title') AS host_book_title,
@@ -71,6 +78,13 @@ const SESSION_SELECT = `
   LEFT JOIN reading_book book ON book.book_id = d.book_id
   LEFT JOIN app_note_discussion nd ON nd.session_id = r.session_id
   LEFT JOIN app_note n ON n.id = nd.note_id
+  LEFT JOIN assistant_event_projection prompt ON prompt.cursor = (
+    SELECT MAX(h.cursor) FROM assistant_event_projection h INDEXED BY assistant_event_projection_type_idx
+    JOIN assistant_command_receipt c ON c.command_id = h.command_id
+    WHERE r.kind = 'work' AND nd.note_id IS NULL AND d.book_id IS NULL
+      AND r.working_directory_kind NOT IN ('task-isolated', 'worktree')
+      AND h.assistant_id = r.session_id AND h.event_type = 'assistant.command.handed_to_pi' AND c.dispatch_mode = 'prompt'
+  )
 `;
 
 /**
@@ -140,6 +154,9 @@ function sessionFromRow(row: SessionRow): SessionRecord {
     workspaceId: row.workspace_id,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at ?? row.created_at,
+    ...(row.prompt_cursor ? { navigationRun: {
+      processing: row.ended_cursor === null, cursor: row.ended_cursor ?? row.prompt_cursor,
+    } } : {}),
     ...(progressHint ? { progressHint } : {}),
     archivedAt: row.archived_at,
     parentSessionId: row.parent_session_id,

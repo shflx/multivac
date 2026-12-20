@@ -167,11 +167,6 @@ function requireWorkingDirectory(record: SessionRecord): WorkingDirectory {
   return record.workingDirectory;
 }
 
-function publicSession(record: SessionRecord): WorkspaceSession {
-  const { runtimeSessionRef: _piSessionPath, origin: _origin, initialModel: _initialModel, workingDirectory: _workingDirectory, ...session } = record;
-  return { ...session, workingDirectory: requireWorkingDirectory(record) };
-}
-
 /**
  * 工作区会话的生命周期：新建（含独立 Pi session）、列出、改名、归档与恢复、归入项目，以及各工作区的现场。
  * 会话属于且只属于一个工作区，记录在会话上；归档与恢复都不改变它，只有归入项目会改变它（连同工作目录）。
@@ -192,10 +187,12 @@ export class WorkspaceSessionService {
     this.tempRetentionDays = options.tempRetentionDays ?? (() => DEFAULT_PREFERENCES.tempRetentionDays);
   }
 
-  private publicSession(record: SessionRecord): WorkspaceSession {
-    const session = publicSession(record);
-    const taskId = this.options.taskForSession?.(record.sessionId);
-    return taskId ? { ...session, taskId } : session;
+  private publicSession(record: SessionRecord, tasks?: ReadonlyMap<string, string>): WorkspaceSession {
+    const { runtimeSessionRef: _piSessionPath, origin: _origin, initialModel: _initialModel, workingDirectory: _workingDirectory, ...session } = record;
+    const taskId = tasks ? tasks.get(record.sessionId) : this.options.taskForSession?.(record.sessionId);
+    // 重启后遗留的派发要等首次访问才对账，不能把没有运行时的旧回执显示为正在执行。
+    if (session.navigationRun?.processing && !this.options.runtimes.get(record.sessionId)) delete session.navigationRun;
+    return { ...session, workingDirectory: requireWorkingDirectory(record), ...(taskId ? { taskId } : {}) };
   }
 
   /**
@@ -206,21 +203,8 @@ export class WorkspaceSessionService {
     const workspaceId = options.workspaceId === undefined ? this.workspaceId : options.workspaceId;
     if (workspaceId !== null) this.requireWorkspace(workspaceId);
     const records = this.options.repository.list(workspaceId, 'work', { includeArchived: options.includeArchived ?? false });
-    if (this.options.tasksForSessions && records.length > 0) {
-      const taskMap = this.options.tasksForSessions(records.map(record => record.sessionId));
-      return {
-        workspaceId,
-        sessions: records.map(record => {
-          const session = publicSession(record);
-          const taskId = taskMap.get(record.sessionId);
-          return taskId ? { ...session, taskId } : session;
-        }),
-      };
-    }
-    return {
-      workspaceId,
-      sessions: records.map(record => this.publicSession(record)),
-    };
+    const tasks = records.length ? this.options.tasksForSessions?.(records.map(record => record.sessionId)) : undefined;
+    return { workspaceId, sessions: records.map(record => this.publicSession(record, tasks)) };
   }
 
   /**

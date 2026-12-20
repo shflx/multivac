@@ -27,7 +27,7 @@ import { recentJumpItems, searchJumpItems } from './jump-search.js';
  */
 interface JumpItem {
   id: string; label: string; hint: string; detail: string; group: string; groupId: string; current: boolean; activity?: number;
-  progressHint?: string; icon?: LucideIcon; keywords?: readonly string[]; sessionId?: string; terminal?: ProjectTerminal; run: () => void;
+  progressHint?: string; icon?: LucideIcon; keywords?: readonly string[]; session?: WorkspaceSession; terminal?: ProjectTerminal; run: () => void;
   /** 命令不可用的原因：条目置灰并写明原因，回车不执行。 */
   disabledReason?: string;
 }
@@ -54,7 +54,7 @@ export function QuickSwitcher({ panel, page, view, onSession, onTerminal, onClos
   // 任务会话与侧栏一致不单独列出，经任务条目进入任务详情再打开。
   const items: JumpItem[] = groups.flatMap((group) => (sessions ?? []).filter((session) => session.workspaceId === group.workspaceId && session.archivedAt === null && !session.taskId).slice().reverse().map((session) => {
     return {
-      id: session.sessionId, sessionId: session.sessionId, label: session.title, hint: group.name,
+      id: session.sessionId, session, label: session.title, hint: group.name,
       detail: '', group: group.name, groupId: group.workspaceId,
       ...(session.progressHint ? { progressHint: session.progressHint } : {}),
       activity: Date.parse(session.lastActivityAt ?? session.createdAt),
@@ -250,7 +250,7 @@ function QuickPalette({ items, commands, recent, title, scope, error, onClose, t
               {note && <small className="palette-progress" title={note}>{note}</small>}
             </span>
             <span className="palette-meta">
-              {item.sessionId && <span className="palette-status-slot"><SessionStatusBadge sessionId={item.sessionId} /></span>}
+              {item.session && <span className="palette-status-slot"><SessionStatusBadge session={item.session} /></span>}
               {item.terminal && <>
                 <TerminalBadge preset={item.terminal.preset} />
                 {railStatus(item.terminal) && <span className="rail-terminal-alert" title={railStatus(item.terminal)} aria-label={railStatus(item.terminal)} role="img" />}

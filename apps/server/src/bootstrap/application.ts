@@ -1175,9 +1175,11 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     }
   })().catch(() => {});
   const unsubscribeActivity = eventStream.subscribe((event) => {
-    if (!['assistant.command.handed_to_pi', 'assistant.turn.started', 'assistant.turn.ended', 'assistant.tool.ended'].includes(event.type)) return;
+    const terminal = ['assistant.run.succeeded', 'assistant.run.failed', 'assistant.run.cancelled', 'assistant.command.reconciled'].includes(event.type);
+    if (!terminal && !['assistant.command.handed_to_pi', 'assistant.turn.started', 'assistant.turn.ended', 'assistant.tool.ended'].includes(event.type)) return;
     const record = sessionRegistry.get(event.assistantSessionId);
     if (!record || record.kind !== 'work' || !record.workingDirectory) return;
+    if (terminal && record.navigationRun?.cursor !== Number(event.cursor)) return;
     if (record.host?.kind === 'note') { notesService.changed(record.host.noteId); return; }
     if (record.host?.kind === 'reading') { workbenchEvents.publish({ type: 'reading.changed', bookId: record.host.bookId }); return; }
     workspaceSessionService.publishActivity(record);

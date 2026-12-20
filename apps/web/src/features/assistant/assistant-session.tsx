@@ -24,6 +24,7 @@ import {
   type AssistantStreamingBehavior,
   type ToolAuthorizationDecision,
   type ToolAuthorizationRequest,
+  type WorkspaceSession,
 } from '@multivac/contracts';
 import { useGlobalEvents } from '../events/global-events-provider.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
@@ -403,11 +404,11 @@ export function useAssistantSession(
   return useSyncExternalStore(store.subscribe, () => store.get(sessionId));
 }
 
-/** 导航只观察已有宿主的快照，不打开会话，也不延长其生命周期。 */
-export function useNavigationSessionStatus(sessionId: string, readCursor: number): SessionStatus | null {
+/** 导航只观察列表和已有宿主的快照，不打开会话，也不延长其生命周期。 */
+export function useNavigationSessionStatus({ sessionId, navigationRun }: WorkspaceSession, readCursor: number): SessionStatus | null {
   const context = useContext(AssistantSessionsContext);
   if (!context) throw new Error('useNavigationSessionStatus 必须在 AssistantSessionsProvider 内使用。');
   const { store } = context;
   const session = useSyncExternalStore(store.subscribe, () => store.get(sessionId)?.session);
-  return sessionStatus(session, readCursor);
+  return sessionStatus(session, readCursor, navigationRun);
 }

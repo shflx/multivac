@@ -498,7 +498,8 @@ test('HTTP 归入项目：运行中返回 422，本轮结束后归入，继续�
     assert.equal(moved.status, 200, JSON.stringify(moved.body));
     assert.deepEqual(moved.body, {
       // 本轮结束后会保留简短进展提示，与活动时间一样随运行变化。
-      session: { ...session, lastActivityAt: moved.body.session.lastActivityAt, progressHint: '第一条消息', workspaceId: project.projectId, workingDirectory: { kind: 'project-managed', path: projectDir } },
+      session: { ...session, navigationRun: { processing: false, cursor: Number(before.body.runTraces.at(-1).cursor) },
+        lastActivityAt: moved.body.session.lastActivityAt, progressHint: '第一条消息', workspaceId: project.projectId, workingDirectory: { kind: 'project-managed', path: projectDir } },
       files: { moved: 1, skippedTotal: 0, skipped: [] },
       sourceRemoved: true,
       tempRetentionDays: 30,
@@ -524,6 +525,7 @@ test('HTTP 归入项目：运行中返回 422，本轮结束后归入，继续�
     const lastActivity = (await httpJson(port, `/api/sessions?workspace=${project.projectId}`)).body.sessions[0].lastActivityAt;
     assert.ok(Date.parse(lastActivity) >= Date.parse(moved.body.session.lastActivityAt));
     moved.body.session.lastActivityAt = lastActivity;
+    moved.body.session.navigationRun.cursor = Number(after.body.runTraces.at(-1).cursor);
     await server.close();
     const restarted = fakeAdapter();
     server = await startApplication(root, restarted);

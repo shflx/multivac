@@ -178,3 +178,21 @@ test('工具自动审核：保存后写回新设置，较慢到达的旧快照�
   assert.equal(listCalls(), 2);
   assert.deepEqual(store.snapshot()?.[0]?.toolAutoReview, { enabled: false, revision: 4 });
 });
+
+test('服务端快照不含 navigationRun 时清除旧的处理中状态', async () => {
+  const current = session('a', { navigationRun: { processing: true, cursor: 18 } });
+  const { api } = fakeApi([Promise.resolve([current])]);
+  const store = new WorkspaceSessions(api);
+  await store.ensureLoaded();
+  store.upsert(session('a'));
+  assert.deepEqual(store.snapshot(), [session('a')]);
+});
+
+test('迟到的改名响应不会把已结束的轮次改回处理中', async () => {
+  const ended = { processing: false, cursor: 23 };
+  const { api } = fakeApi([Promise.resolve([session('a', { navigationRun: ended })])]);
+  const store = new WorkspaceSessions(api);
+  await store.ensureLoaded();
+  store.upsert(session('a', { title: '新名称', navigationRun: { processing: true, cursor: 18 } }));
+  assert.deepEqual(store.snapshot()?.[0], session('a', { title: '新名称', navigationRun: ended }));
+});

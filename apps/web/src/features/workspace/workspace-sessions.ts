@@ -21,15 +21,17 @@ export interface WorkspaceSessionsApi {
 
 /**
  * 以服务端返回的会话替换列表中的同一会话（位置不变），新会话追加在末尾。
- * 工具自动审核设置自带版本：较慢到达的旧快照不覆盖已读到的较新设置。
+ * 迟到的快照不能回退轮次水位或工具自动审核设置版本；服务端省略 navigationRun 时清除旧轮次。
  */
 export function upsertSession(sessions: readonly WorkspaceSession[], session: WorkspaceSession): WorkspaceSession[] {
   return sessions.some((item) => item.sessionId === session.sessionId)
-    ? sessions.map((item) => item.sessionId === session.sessionId ? withNewerToolReview(session, item) : item)
+    ? sessions.map((item) => item.sessionId === session.sessionId ? withNewerState(session, item) : item)
     : [...sessions, session];
 }
 
-function withNewerToolReview(incoming: WorkspaceSession, current: WorkspaceSession): WorkspaceSession {
+function withNewerState(incoming: WorkspaceSession, current: WorkspaceSession): WorkspaceSession {
+  const run = current.navigationRun;
+  if (run && incoming.navigationRun && run.cursor > incoming.navigationRun.cursor) incoming = { ...incoming, navigationRun: run };
   const kept = current.toolAutoReview;
   return kept && incoming.toolAutoReview && incoming.toolAutoReview.revision < kept.revision
     ? { ...incoming, toolAutoReview: kept }
@@ -82,7 +84,10 @@ export class WorkspaceSessions {
 
   /** 写回会话快照：接口返回的结果（新建、改名、归档、恢复），或别处变化推送来的会话。 */
   upsert = (session: WorkspaceSession): void => {
-    for (const written of this.writtenDuringReads) written.set(session.sessionId, session);
+    for (const written of this.writtenDuringReads) {
+      const previous = written.get(session.sessionId);
+      written.set(session.sessionId, previous ? withNewerState(session, previous) : session);
+    }
     if (!this.sessions) return;
     this.sessions = upsertSession(this.sessions, session);
     this.publish();

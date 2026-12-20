@@ -24,6 +24,22 @@ test('侧栏和快速跳转不加载未打开的会话，选中后才加载', as
   await expect(option).toBeVisible();
   await expect(option.locator('.session-status-badge')).toHaveCount(0);
   expect(paths).toEqual([]);
+
+  expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBeTruthy();
+  const running = request.post(`${fakeApiRoot}/api/sessions/nav-0/turns`, {
+    data: { commandId: 'nav-turn', assistantSessionId: 'nav-0', text: '后台处理', contextRefs: [] },
+  });
+  try {
+    await expect(option.getByRole('img', { name: '会话状态：处理中' })).toBeVisible();
+    await expect(row.locator('[data-status="processing"]')).toHaveCount(1);
+  } finally {
+    await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
+    expect((await running).ok()).toBeTruthy();
+  }
+  await expect(option.getByRole('img', { name: '会话状态：未查看' })).toBeVisible();
+  await expect(row.locator('[data-status="unread"]')).toHaveCount(1);
+  await expect(panel).toHaveCount(0);
+  expect(paths).toEqual([]);
   await option.click();
   await expect(panel.getByLabel('Multivac 草稿')).toBeFocused();
   expect(paths).toContain('/api/sessions/nav-0/session');

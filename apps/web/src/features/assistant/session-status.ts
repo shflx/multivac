@@ -1,3 +1,4 @@
+import type { WorkspaceSession } from '@multivac/contracts';
 import type { AssistantSession } from './assistant-session.js';
 
 export type SessionStatusInput = Pick<AssistantSession, 'status' | 'runFeedback' | 'runFeedbackCommandId' | 'runFeedbackAfterCursor' | 'runBusy' | 'submitting' | 'cancelling' | 'runTraces'>;
@@ -9,14 +10,17 @@ export interface SessionStatus {
   endedCursor: number | null;
 }
 
+const processing = (detail: string): SessionStatus => ({ kind: 'processing', label: '处理中', detail, endedCursor: null });
+
 /** 会话只区分处理与阅读状态，不沿用任务的“完成”状态。 */
-export function sessionStatus(session: SessionStatusInput | undefined, readCursor = 0): SessionStatus | null {
-  // 数据尚未读到时不推断为已查看，也不伪装成模型正在处理。
-  if (!session || session.status !== 'ready') return null;
+export function sessionStatus(session: SessionStatusInput | undefined, readCursor = 0, navigationRun?: WorkspaceSession['navigationRun']): SessionStatus | null {
+  if (!session || session.status !== 'ready') {
+    if (!navigationRun) return null;
+    return navigationRun.processing ? processing('正在处理本轮消息') : readingStatus(navigationRun.cursor, readCursor);
+  }
   const latest = session.runTraces.at(-1);
   const owner = session.runFeedbackCommandId;
   const ownsLatest = owner !== null && (!latest || latest.commandId === owner || Number(latest.cursor) <= session.runFeedbackAfterCursor);
-  const processing = (detail: string): SessionStatus => ({ kind: 'processing', label: '处理中', detail, endedCursor: null });
   if (session.cancelling) return processing('正在等待本轮停止');
   if (session.runFeedback.phase === 'authorization') return processing('本轮尚未结束，等待你的授权');
 
@@ -30,6 +34,10 @@ export function sessionStatus(session: SessionStatusInput | undefined, readCurso
     return processing('正在处理本轮消息');
   }
 
+  return readingStatus(endedCursor, readCursor);
+}
+
+function readingStatus(endedCursor: number | null, readCursor: number): SessionStatus {
   if (endedCursor !== null && endedCursor > readCursor) {
     return { kind: 'unread', label: '未查看', detail: '本轮处理已结束，有尚未查看的回复或结果', endedCursor };
   }

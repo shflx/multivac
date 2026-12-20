@@ -85,7 +85,11 @@ export const WorkspaceSessionSchema = Type.Object(
     createdAt: Timestamp,
     /** 取自已持久化工作事件；旧记录缺省时按创建时间。 */
     lastActivityAt: Type.Optional(Timestamp),
-    /** 当前或最近一轮的提示。运行与查看状态由会话记录另行提供。 */
+    /** 最近一轮 prompt 的派发或首个终态水位；查看状态由客户端按终态水位判断。 */
+    navigationRun: Type.Optional(Type.Object({
+      processing: Type.Boolean(), cursor: Type.Integer({ minimum: 1 }),
+    }, { additionalProperties: false })),
+    /** 当前或最近一轮的提示，不代表运行状态。 */
     progressHint: Type.Optional(Type.String({ minLength: 1, maxLength: WORKSPACE_SESSION_PROGRESS_MAX_LENGTH })),
     archivedAt: Type.Union([Timestamp, Type.Null()]),
     /** 栈式深入的父会话；顶层会话为 null。 */
