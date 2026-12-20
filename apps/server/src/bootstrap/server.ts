@@ -79,6 +79,8 @@ import type { ProposalService } from '../application/proposals/proposal-service.
 import { createProposalRequestHandler } from '../adapters/http/proposal-routes.js';
 import { createEventStreamRequestHandler } from '../adapters/http/event-stream-routes.js';
 import type { HttpServerTestControls } from '../adapters/http/fake-assistant-test-routes.js';
+import type { SessionGit } from '@multivac/contracts';
+import { createSessionGitRequestHandler } from '../adapters/http/session-git-routes.js';
 import type { SessionFilesService } from '../application/session-files-service.js';
 import { createSessionFilesRequestHandler } from '../adapters/http/session-files-routes.js';
 import type { ProjectResourceService } from '../application/project-resource-service.js';
@@ -215,6 +217,7 @@ export interface MultivacHttpServerOptions {
   coordinatorProject?: AssistantRoutesOptions['coordinatorProject'];
   /** 工作区与项目接口；两者同时提供时开放。 */
   workspaceSessionService?: WorkspaceSessionService;
+  sessionGit?: SessionGit;
   sessionFiles?: SessionFilesService;
   /** 项目资料；未提供时不开放资料接口。 */
   projectResources?: ProjectResourceService;
@@ -360,6 +363,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
     wrap(taskAttachmentRoutes),
     wrap(toolAuthorizationRoutes),
     wrap(workspaceSessionRoutes),
+    wrapWithAccess(options.sessionGit ? createSessionGitRequestHandler(options.sessionGit) : undefined),
     wrapWithAccess(sessionFilesRoutes),
     wrap(imageRoutes),
   );

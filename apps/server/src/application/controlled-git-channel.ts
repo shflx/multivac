@@ -23,6 +23,10 @@ function parseGitIdentity(output: string): GitIdentityValues {
   return identity;
 }
 
+export type BrowserGit = (args: string[], allowMissing?: boolean) => Promise<{ code: number; stdout: Buffer }>;
+export class BrowserGitError extends Error {
+  constructor(readonly reason: 'BUSY' | 'TIMEOUT' | 'LIMIT' | 'UNSUPPORTED_PLATFORM' | 'READ_FAILED') { super(reason); }
+}
 interface GitOperationOptions {
   boundary: () => Promise<GitBoundary>;
   lease: (phase: 'starting' | 'settled', marker: string, bytes: number) => number;
@@ -82,6 +86,26 @@ export class ControlledGitChannel {
 
   async run<T>(sessionId: string, signal: AbortSignal, options: GitOperationOptions,
     action: (git: ControlledGit, boundary: GitBoundary, readGlobalIdentity: ReadGlobalGitIdentity) => Promise<T>): Promise<T> {
+    return this.operate(sessionId, signal, options, action);
+  }
+
+  async browse<T>(sessionId: string, signal: AbortSignal, boundary: GitOperationOptions['boundary'], source: 'work' | 'history',
+    action: (git: BrowserGit, boundary: GitBoundary, signal: AbortSignal) => Promise<T>): Promise<T> {
+    const deadline = AbortSignal.timeout(12000);
+    const combined = AbortSignal.any([signal, deadline]);
+    try {
+      return await this.operate(sessionId, combined, { boundary, readOnly: true, lease: () => 1024 * 1024, source },
+        (_, checked, __, git) => action(git, checked, combined));
+    } catch (error) {
+      if (deadline.aborted) throw new BrowserGitError('TIMEOUT');
+      throw error;
+    }
+  }
+
+  private async operate<T>(sessionId: string, signal: AbortSignal, options: GitOperationOptions & { source?: 'work' | 'history' },
+    action: (git: ControlledGit, boundary: GitBoundary, readIdentity: ReadGlobalGitIdentity, bytes: BrowserGit) => Promise<T>): Promise<T> {
+    const browser = options.source !== undefined;
+    let commands = 0;
     signal.throwIfAborted();
     if (this.disposed) fail('受控 Git 通道已停止。');
     let settled!: () => void;
@@ -93,9 +117,15 @@ export class ControlledGitChannel {
       const allowance = Math.min(1024 * 1024, options.lease('starting', marker, options.inputBytes ?? 0)); leased = true;
       const boundary = await options.boundary();
       if (!options.readOnly && !boundary.branch) fail('Git 写入必须绑定任务分支。');
-      if (this.busy.has(boundary.directory)) fail('当前目录正在执行 Git 操作，请等待结束后再试。');
+      if (this.busy.has(boundary.directory)) {
+        if (browser) throw new BrowserGitError('BUSY');
+        fail('当前目录正在执行 Git 操作，请等待结束后再试。');
+      }
       directory = boundary.directory; this.busy.add(directory);
-      const executable = await this.gitExecutable();
+      const executable = await this.gitExecutable().catch(error => {
+        if (browser) throw new BrowserGitError('UNSUPPORTED_PLATFORM');
+        throw error;
+      });
       const quote = (path: string) => JSON.stringify(path);
       const protectedRoots: string[] = [];
       for (const path of this.protectedPaths) {
@@ -103,7 +133,8 @@ export class ControlledGitChannel {
         try { protectedRoots.push(await realpath(path)); } catch { /* 缺失目录也按声明路径拒绝。 */ }
       }
       const runtimeReads = ['/usr', '/bin', '/System', '/Library/Apple/System', dirname(executable), join(dirname(dirname(executable)), 'lib')];
-      const reads = [...runtimeReads, boundary.directory, boundary.commonDirectory];
+      const history = options.source === 'history';
+      const reads = [...runtimeReads, ...(history ? [] : [boundary.directory]), boundary.commonDirectory];
       const protectedDenials = protectedRoots.map(path => `(deny file-read* file-write* (subpath ${quote(path)}))`).join(' ');
       const profile = `(version 1) (deny default) (allow process-exec) (deny process-fork)
         (allow file-read-metadata (vnode-type DIRECTORY))
@@ -114,10 +145,16 @@ export class ControlledGitChannel {
           (literal ${quote(join(boundary.commonDirectory, 'logs', boundary.branch!))}) (literal ${quote(join(boundary.commonDirectory, 'logs', `${boundary.branch}.lock`))})
           (literal "/dev/null"))`}
         ${protectedDenials}`;
-      const fixed = ['--no-optional-locks', '--no-replace-objects', '--literal-pathspecs', `--git-dir=${boundary.gitDirectory}`, `--work-tree=${boundary.directory}`,
+      const fixed = ['--no-optional-locks', '--no-replace-objects', '--literal-pathspecs', `--git-dir=${boundary.gitDirectory}`, ...(history ? [] : [`--work-tree=${boundary.directory}`]),
         '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.attributesFile=/dev/null', '-c', 'core.logAllRefUpdates=false',
         '-c', 'commit.gpgSign=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false'];
-      const execute = async (args: string[], allowMissing: boolean, sandbox: string, cwd: string, identity?: GitCommitIdentity): Promise<string> => {
+      if (browser) {
+        fixed.unshift('--no-pager');
+        for (const setting of ['protocol.allow=never', 'color.ui=false', 'core.untrackedCache=false', 'submodule.recurse=false',
+          'log.showSignature=false', 'diff.autoRefreshIndex=false', 'diff.suppressBlankEmpty=false']) fixed.push('-c', setting);
+      }
+      const execute = async (args: string[], allowMissing: boolean, sandbox: string, cwd: string, identity?: GitCommitIdentity) => {
+        if (browser && ++commands > 32) throw new BrowserGitError('LIMIT');
         signal.throwIfAborted();
         if (this.disposed) fail('受控 Git 通道已停止。');
         const checked = await options.boundary();
@@ -125,10 +162,12 @@ export class ControlledGitChannel {
         signal.throwIfAborted();
         // 边界读取会让出执行权；关闭后不能在这段等待结束时再启动新进程。
         if (this.disposed) fail('受控 Git 通道已停止。');
-        const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolveResult, reject) => {
+        let timedOut = false;
+        const result = await new Promise<{ code: number | null; stdout: Buffer; stderr: string }>((resolveResult, reject) => {
           const child = spawn('/usr/bin/sandbox-exec', ['-p', sandbox, executable, ...args], {
             cwd, env: { PATH: '/usr/bin:/bin', HOME: boundary.directory, TMPDIR: boundary.directory,
               LANG: 'en_US.UTF-8', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
+              ...(browser && { GIT_PAGER: 'cat', PAGER: 'cat', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' }),
               ...(identity && { GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email,
                 GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email }) },
             stdio: ['ignore', 'pipe', 'pipe'],
@@ -137,7 +176,7 @@ export class ControlledGitChannel {
           const stdout: Buffer[] = [], stderr: Buffer[] = [];
           let executionError: Error | undefined;
           const stop = () => { child.kill('SIGKILL'); };
-          const timer = setTimeout(stop, 30000);
+          const timer = setTimeout(() => { timedOut = true; stop(); }, browser ? 5000 : 30000);
           signal.addEventListener('abort', stop, { once: true });
           if (signal.aborted) stop();
           const receive = (chunks: Buffer[]) => (chunk: Buffer) => { outputBytes += chunk.length; if (outputBytes > allowance) stop(); else chunks.push(chunk); };
@@ -146,16 +185,23 @@ export class ControlledGitChannel {
           child.once('close', code => {
             clearTimeout(timer); signal.removeEventListener('abort', stop); this.children.delete(child);
             if (executionError) reject(executionError);
-            else resolveResult({ code, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8') });
+            else resolveResult({ code, stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr).toString('utf8') });
           });
         });
         signal.throwIfAborted();
+        if (browser && timedOut) throw new BrowserGitError('TIMEOUT');
+        if (browser && outputBytes > allowance) throw new BrowserGitError('LIMIT');
         if (outputBytes > allowance) fail('Git 操作输出超过当前额度，已停止。请缩小查看范围后重试。');
-        if (result.code !== 0 && !(allowMissing && result.code === 1)) fail(`Git 操作未成功：${(result.stderr || result.stdout).trim().slice(0, 2000) || '执行已停止，请先检查当前状态。'}`);
-        return result.stdout;
+        if (result.code !== 0 && !(allowMissing && result.code === 1)) {
+          if (browser) throw new BrowserGitError('READ_FAILED');
+          return fail(`Git 操作未成功：${(result.stderr || result.stdout.toString('utf8')).trim().slice(0, 2000) || '执行已停止，请先检查当前状态。'}`);
+        }
+        return { code: result.code, stdout: result.stdout };
       };
-      const git: ControlledGit = (args, allowMissing = false, identity) =>
-        execute([...fixed, ...args], allowMissing, profile, boundary.directory, identity);
+      const cwd = history ? boundary.gitDirectory : boundary.directory;
+      const bytes: BrowserGit = (args, allowMissing = false) => execute([...fixed, ...args], allowMissing, profile, cwd);
+      const git: ControlledGit = async (args, allowMissing = false, identity) =>
+        (await execute([...fixed, ...args], allowMissing, profile, cwd, identity)).stdout.toString('utf8');
       const readGlobalIdentity: ReadGlobalGitIdentity = async () => {
         const home = this.globalConfigEnvironment.HOME || homedir();
         const xdg = this.globalConfigEnvironment.XDG_CONFIG_HOME;
@@ -171,7 +217,7 @@ export class ControlledGitChannel {
             (allow file-read* (literal "/") (literal "/dev/null") (literal ${quote(config)})
               ${runtimeReads.map(path => `(subpath ${quote(path)})`).join(' ')})
             (allow file-write* (literal "/dev/null")) ${protectedDenials}`;
-          return parseGitIdentity(await execute(['config', '--file', config, '--no-includes', ...gitIdentityQuery], true, sandbox, '/'));
+          return parseGitIdentity((await execute(['config', '--file', config, '--no-includes', ...gitIdentityQuery], true, sandbox, '/')).stdout.toString('utf8'));
         };
         const user = await readIdentity(join(home, '.gitconfig'));
         if (user.name && user.email) return user;
@@ -184,7 +230,7 @@ export class ControlledGitChannel {
         if (!/^filter\.[^=\r\n]+\.(clean|process|required)$/u.test(key)) fail('仓库过滤器配置无效。');
         fixed.push('-c', `${key}=${key.endsWith('.required') ? 'false' : ''}`);
       }
-      return await action(git, boundary, readGlobalIdentity);
+      return await action(git, boundary, readGlobalIdentity, bytes);
     } finally {
       try { if (leased) options.lease('settled', marker, outputBytes); }
       finally { if (directory) this.busy.delete(directory); this.operations.delete(completion); settled(); }

@@ -61,6 +61,7 @@ import { NotesError } from '../modules/notes/note.js';
 import { NotesService } from '../application/notes-service.js';
 import type { BashExecutionPort } from '../runtime/executors/managed-bash-tool.js';
 import { READING_PAGE_TOOLS } from '../application/internal-tools/reading-page-tools.js';
+import { SessionGitService } from '../application/session-git-service.js';
 import { GitReadService, workingGitBoundary } from '../application/git-read-service.js';
 import { TaskGitService } from '../application/task-git-service.js';
 import { InboxService } from '../application/inbox-service.js';
@@ -1837,6 +1838,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     workspaceSessionService,
     projectService,
     resolveSession,
+    sessionGit: new SessionGitService({ channel: taskGit.channel, protectedPaths: taskProtectedPaths, files: sessionFiles,
+      session: id => workspaceSessionService.get(id), managed: id => webKind(id) !== 'session' }),
     sessionFiles,
     projectResources,
     workbenchEvents,

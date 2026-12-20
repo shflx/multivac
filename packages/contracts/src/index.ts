@@ -26,6 +26,7 @@ export * from './workspace-session.js';
 
 export * from './recent-sessions.js';
 export * from './session-files.js';
+export * from './session-git.js';
 export * from './task.js';
 export * from './human-request.js';
 export * from './artifact.js';
