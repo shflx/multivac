@@ -1,5 +1,5 @@
 import { Check } from 'typebox/value';
-import { GitPathSchema, type GitDetail, type GitFile, type GitHistory, type GitPage, type GitWork } from '@multivac/contracts';
+import { GitPathSchema, type GitDetail, type GitFile, type GitHistory, type GitPage, type GitPin, type GitWork } from '@multivac/contracts';
 import { BrowserGitError, type BrowserGit } from './controlled-git-channel.js';
 import { fail, parsePatch, utf8 } from './session-git-diff.js';
 
@@ -8,7 +8,7 @@ function fields(bytes: Buffer) {
   if (values.pop() !== '') fail();
   return values;
 }
-function oid(value: string) {
+export function oid(value: string) {
   return /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(value) ? value : fail();
 }
 export async function headOf(git: BrowserGit): Promise<GitWork['head']> {
@@ -33,29 +33,32 @@ async function log(git: BrowserGit, sha: string, offset: number, limit: number) 
   return rows;
 }
 export async function history(git: BrowserGit, head: GitWork['head'], page: GitPage): Promise<GitHistory> {
-  if (head.kind === 'unborn') return { kind: 'empty', head };
-  const query = page.query.toLowerCase(), commits = [];
-  let offset = page.offset;
+  const { root, query: search, limit, offset: start, ...pin } = page;
+  const range = pin.mode === 'new' ? `${pin.base}..${pin.tip}` : pin.tip;
+  const query = search.toLowerCase(), commits = [];
+  let offset = start;
   const end = Math.min(10000, offset + 200);
   while (offset < end) {
     const batch = Math.min(50, end - offset);
-    const rows = await log(git, head.sha, offset, batch + 1);
+    const rows = await log(git, range, offset, batch + 1);
     const available = offset + rows.length;
     for (const row of rows.slice(0, batch)) {
       offset++;
       if (row.matches(query)) commits.push(row.summary);
-      if (commits.length === page.limit) break;
+      if (commits.length === limit) break;
     }
-    if (offset === available) return { kind: 'page', head, commits, next: { kind: 'end' } };
-    if (commits.length === page.limit) break;
+    if (offset === available) return { kind: 'page', head, pin, commits, next: { kind: 'end' } };
+    if (commits.length === limit) break;
   }
-  return { kind: 'page', head, commits, next: offset >= 10000 ? { kind: 'limit' } : { kind: 'more', offset } };
+  return { kind: 'page', head, pin, commits, next: offset >= 10000 ? { kind: 'limit' } : { kind: 'more', offset } };
 }
 
-export async function describe(git: BrowserGit, head: string, sha: string) {
-  if (sha.length !== head.length || (await git(['merge-base', '--is-ancestor', oid(sha), head], true)).code) fail('STALE');
+export async function describe(git: BrowserGit, pin: GitPin, sha: string) {
+  if (sha.length !== pin.tip.length) fail('INVALID_REQUEST');
+  const ancestor = async (tip: string) => (await git(['merge-base', '--is-ancestor', oid(sha), tip], true)).code === 0;
+  if (!await ancestor(pin.tip) || (pin.mode === 'new' && await ancestor(pin.base))) fail('SELECTION_MISSING');
   const row = (await log(git, sha, 0, 1))[0];
-  if (!row || row.summary.sha !== sha) fail('STALE');
+  if (!row || row.summary.sha !== sha) fail('SELECTION_MISSING');
   const headers = utf8.decode((await git(['cat-file', 'commit', sha])).stdout).split('\n\n', 1)[0]!;
   const parents = headers.split('\n').filter(s => s.startsWith('parent ')).map(s => oid(s.slice(7)));
   const base: GitDetail['base'] = parents[0] ? { kind: parents.length > 1 ? 'firstParent' : 'parent', sha: parents[0] } : { kind: 'emptyTree' };

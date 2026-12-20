@@ -1,4 +1,4 @@
-import { GitWorkSchema, GitHistorySchema, GitDetailSchema, GitDiffSchema, SessionGitErrorSchema, type SessionGit } from '@multivac/contracts';
+import { GitBranchesSchema, GitWorkSchema, GitHistorySchema, GitDetailSchema, GitDiffSchema, SessionGitErrorSchema, type SessionGit } from '@multivac/contracts';
 import { Check } from 'typebox/value';
 import { requestJson, type JsonRequestErrors } from './http.js';
 
@@ -16,6 +16,7 @@ function url(id: string, action: keyof SessionGit, input: Record<string, string 
   return `/api/sessions/${encodeURIComponent(id)}/git/${action}?${params}`;
 }
 export const sessionGit: SessionGit = {
+  branches: (id, input, signal) => requestJson(url(id, 'branches', input), GitBranchesSchema, { signal }, errors),
   work: (id, input, signal) => requestJson(url(id, 'work', input), GitWorkSchema, { signal }, errors),
   history: (id, input, signal) => requestJson(url(id, 'history', input), GitHistorySchema, { signal }, errors),
   commit: (id, input, signal) => requestJson(url(id, 'commit', input), GitDetailSchema, { signal }, errors),

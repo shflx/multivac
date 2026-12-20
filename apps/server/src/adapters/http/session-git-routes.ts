@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Check } from 'typebox/value';
-import { GIT_ERRORS, GitCommitSchema, GitDetailSchema, GitDiffSchema, GitHistorySchema, GitPageSchema, GitRootSchema, GitSelectionSchema, GitWorkSchema, type SessionGit } from '@multivac/contracts';
+import { GIT_ERRORS, GitBranchesSchema, GitBranchQuerySchema, GitCommitSchema, GitDetailSchema, GitDiffSchema, GitHistorySchema, GitPageSchema, GitRootSchema, GitSelectionSchema, GitWorkSchema, type SessionGit } from '@multivac/contracts';
 import { BrowserGitError } from '../../application/controlled-git-channel.js';
 import { fail, GitQueryError } from '../../application/session-git-diff.js';
 import type { RequestAccess } from './remote-access.js';
@@ -8,7 +8,7 @@ import type { RequestAccess } from './remote-access.js';
 export function createSessionGitRequestHandler(service: SessionGit) {
   return async (request: IncomingMessage, response: ServerResponse, access?: RequestAccess): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
-    const match = /^\/api\/sessions\/([^/]+)\/git\/(work|history|commit|diff)$/u.exec(url.pathname);
+    const match = /^\/api\/sessions\/([^/]+)\/git\/(branches|work|history|commit|diff)$/u.exec(url.pathname);
     if (!match?.[1]) return false;
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -32,6 +32,7 @@ export function createSessionGitRequestHandler(service: SessionGit) {
       const { signal } = controller;
       const read = async () => {
         switch (match[2]) {
+          case 'branches': if (Check(GitBranchQuerySchema, input)) return [GitBranchesSchema, await service.branches(id, input, signal)] as const; break;
           case 'work': if (Check(GitRootSchema, input)) return [GitWorkSchema, await service.work(id, input, signal)] as const; break;
           case 'history': if (Check(GitPageSchema, input)) return [GitHistorySchema, await service.history(id, input, signal)] as const; break;
           case 'commit': if (Check(GitCommitSchema, input)) return [GitDetailSchema, await service.commit(id, input, signal)] as const; break;
