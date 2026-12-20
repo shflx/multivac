@@ -16,13 +16,18 @@
   font-size: var(--t-xs);
 }
 
-.composer-project-chip:hover,
-.composer-project-chip:has(> [aria-expanded='true']) {
+.composer-project-chip:has(button:not(:disabled)):hover,
+.composer-project-chip:has([aria-expanded='true']) {
   border-color: var(--line);
   background: var(--surface-subtle);
 }
 
-.composer-project-chip > button {
+/* 禁用态按钮会被 Tooltip 包裹在 .ui-tooltip-disabled-wrap 内，不能用子代选择器 > button。 */
+.composer-project-chip > .ui-tooltip-disabled-wrap {
+  height: 100%;
+}
+
+.composer-project-chip button {
   display: inline-flex;
   align-items: center;
   height: 100%;
@@ -33,8 +38,8 @@
   cursor: pointer;
 }
 
-.composer-project-chip > button:disabled { cursor: default; opacity: 0.6; }
-.composer-project-chip > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.composer-project-chip button:disabled { cursor: default; opacity: 0.55; }
+.composer-project-chip button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .composer-project-chip svg { flex: none; width: 13px; height: 13px; }
 
 .composer-project-chip-main {
