@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { switchBranch } from '../src/features/workspace/git-scene.js';
 import { emptyReading, navigateReading, openReading, readingStorageKey, restoreReading } from '../src/features/workspace/reading-scene.js';
 
 test('历史保存位置，导航不回滚最近文件、目录偏好；新打开清空前进', () => {
@@ -38,4 +39,25 @@ test('仅 v2 缺失时迁移旧文件槽，保留历史和隐藏状态，不接�
   assert.deepEqual(read(old).files, files);
   assert.deepEqual(read({ ...old, recent: ['../bad'] }), emptyReading('/root'));
   assert.deepEqual(restoreReading(JSON.stringify(old), '/root'), emptyReading('/root'));
+});
+
+test('旧 v2 恢复选择，分支切换保留最近 20 个非活动现场和只看新提交偏好', () => {
+  const scene = emptyReading('/root');
+  scene.slot = { kind: 'git', view: 'auto' };
+  const selected = { sha: 'a'.repeat(40), path: 'src/main.ts' };
+  scene.git.history.selected = selected;
+  const legacy = JSON.parse(JSON.stringify(scene));
+  for (const key of ['recent', 'ref', 'newOnly']) delete legacy.git.history[key];
+  assert.deepEqual(restoreReading(JSON.stringify(legacy), '/root'), scene);
+  legacy.git.history.ref = 'HEAD~1';
+  assert.deepEqual(restoreReading(JSON.stringify(legacy), '/root'), emptyReading('/root'));
+  let history = { ...scene.git.history, newOnly: true };
+  for (let n = 0; n < 20; n++) history = switchBranch(history, `refs/heads/b${n}`);
+  assert.equal(history.selected, null);
+  scene.git.history = switchBranch(history, null);
+  assert.deepEqual(scene.git.history.selected, selected);
+  assert.deepEqual(restoreReading(JSON.stringify(scene), '/root'), scene);
+  history = switchBranch(history, 'refs/remotes/origin/main');
+  assert.equal(history.recent.length, 20);
+  assert.equal(switchBranch(history, null).selected, null);
 });

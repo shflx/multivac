@@ -1,4 +1,4 @@
-import { GitSceneSchema, emptyGit } from './git-scene.js';
+import { GitSceneSchema, LegacyGitSceneSchema, emptyGit } from './git-scene.js';
 import { Type, type Static } from 'typebox';
 import { Check } from 'typebox/value';
 
@@ -20,7 +20,9 @@ const strict = { additionalProperties: false };
 const files = Type.Object(fileFields, strict);
 const legacy = Type.Object({ ...fileFields, version: Type.Literal(1), root: Type.String(), hidden: Type.Boolean(), view }, strict);
 const slot = Type.Union([Type.Object({ kind: Type.Literal('closed') }, strict), Type.Object({ kind: Type.Union([Type.Literal('files'), Type.Literal('git')]), view }, strict)]);
-const SceneSchema = Type.Object({ version: Type.Literal(2), root: Type.String(), slot, files, git: GitSceneSchema }, strict);
+const common = { version: Type.Literal(2), root: Type.String(), slot, files };
+const SceneSchema = Type.Object({ ...common, git: GitSceneSchema }, strict);
+const oldScene = Type.Object({ ...common, git: LegacyGitSceneSchema }, strict);
 export type ReadingScene = Static<typeof files>;
 export type SessionReading = Static<typeof SceneSchema>;
 
@@ -35,7 +37,10 @@ export function readingStorageKey(workspaceId: string, sessionId: string, versio
 export function restoreReading(raw: string | null, root: string, migrate = false): SessionReading {
   try {
     if (!raw || raw.length > 1024 * 1024) return emptyReading(root);
-    const value: unknown = JSON.parse(raw);
+    let value: unknown = JSON.parse(raw);
+    if (!migrate && Check(oldScene, value)) {
+      value = { ...value, git: { ...value.git, history: { ...emptyGit().history, ...value.git.history } } };
+    }
     if (migrate && Check(legacy, value) && value.root === root) {
       const { version, root: oldRoot, hidden, view, ...files } = value;
       return { ...emptyReading(root), files, slot: hidden ? { kind: 'closed' } : { kind: 'files', view } };
