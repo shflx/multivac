@@ -6,14 +6,14 @@ import { messageFileReferences } from '../../server/src/application/message-file
 
 test('解析的endLine贯穿打开、同文件多处、跨文件、历史与刷新恢复', () => {
   const refs = messageFileReferences('a.ts:24–27 和 `:205–218`\n\nb.ts:4-6', '/workspace');
-  let scene = emptyReading('/workspace');
+  let scene = emptyReading('/workspace').files;
   for (const ref of refs) {
     assert.equal(fileLineRangeError('line\n'.repeat(250), ref), null);
     scene = openReading(scene, ref.path, { line: ref.line, endLine: ref.endLine });
     scene = { ...scene, position: { ...scene.position, positioned: true, scrollTop: ref.line! * 20 } };
   }
   assert.equal(scene.position.path, 'b.ts');
-  scene = restoreReading(JSON.stringify(scene), '/workspace');
+  scene = restoreReading(JSON.stringify({ ...emptyReading('/workspace'), files: scene }), '/workspace').files;
   scene = navigateReading(scene, 'previous');
   assert.deepEqual([scene.position.path, scene.position.line, scene.position.endLine, scene.position.scrollTop], ['a.ts', 205, 218, 4100]);
   scene = navigateReading(scene, 'previous');
@@ -45,7 +45,7 @@ test('定位精确匹配行号，缺少目标行或章节时不回退', () => {
 });
 
 test('历史达到上限后，同文件新目标仍清除旧滚动状态并保留完整范围', () => {
-  let scene = emptyReading('/workspace');
+  let scene = emptyReading('/workspace').files;
   for (let line = 1; line <= 45; line++) {
     scene = openReading(scene, 'a.ts', { line, endLine: line + 2 });
     scene = { ...scene, position: { ...scene.position, positioned: true, scrollTop: 900 } };

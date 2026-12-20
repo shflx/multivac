@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ChevronDown, CircleAlert, FileText, FolderInput, Layers3, MoreHorizontal, RotateCcw, ShieldCheck, Quote, X } from 'lucide-react';
+import { Archive, ArrowLeft, ChevronDown, CircleAlert, FileText, GitCompare, FolderInput, Layers3, MoreHorizontal, RotateCcw, ShieldCheck, Quote, X } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { createPortal } from 'react-dom';
@@ -10,6 +10,7 @@ import { ObjectLink } from '../assistant/object-links.js';
 import { useMarkSessionViewed } from '../assistant/session-read.js';
 import { SessionAuthorizationsDialog } from '../authorizations/session-authorizations-dialog.js';
 import { SessionDirectory } from './session-directory.js';
+import { GitBrowser } from './git-browser.js';
 import { FileBrowser } from './file-browser.js';
 import { useReadingScene, type UpdateReading } from './use-reading-scene.js';
 import { openReading } from './reading-scene.js';
@@ -20,6 +21,7 @@ import type { FileSelection } from './file-selection.js';
 import { ToolReviewMenuItem, ToolReviewStatus, editableToolReview, type ToolReviewModelState } from './tool-auto-review.js';
 
 interface ConversationPanelProps {
+  allowGit?: boolean;
   sessionId: string;
   workspaceId: string;
   projectId?: string | null;
@@ -92,7 +94,7 @@ function activates(event: SyntheticEvent): boolean {
  * 消息、Markdown、运行轨迹、工具记录与输入区都复用 Multivac 首页的组件。
  */
 export function ConversationPanel({
-  sessionId, workspaceId, projectId = null, onReadingFocus, title, workingDirectory, workspaceDirectoryPath = null, visible, current, claimFocus = true, focusRequest, draftCursorAtEnd, focused, slotLabel = '', collapseComposer,
+  allowGit = false, sessionId, workspaceId, projectId = null, onReadingFocus, title, workingDirectory, workspaceDirectoryPath = null, visible, current, claimFocus = true, focusRequest, draftCursorAtEnd, focused, slotLabel = '', collapseComposer,
   onActivate, onFocusMode, onReturnToParallel, onManageModels, onHandToMultivac, onDrillDown,
   stackPath = [], originText = null, onBackToParent, onMoveToProject, onArchive, onReset, resetSession = null, taskId = null, toolReviewModel = null,
 }: ConversationPanelProps) {
@@ -107,10 +109,11 @@ export function ConversationPanel({
     if (focused) onReturnToParallel();
     else onFocusMode();
   };
-  const [reading, updateReading] = useReadingScene(workspaceId, sessionId, workingDirectory?.path ?? '');
-  const filesOpen = !reading.hidden;
-  const readingView = reading.view;
-  const setReadingView = (view: typeof readingView) => setReading((scene) => ({ ...scene, view }));
+  const [scene, updateReading] = useReadingScene(workspaceId, sessionId, workingDirectory?.path ?? '');
+  const { files: reading, slot, root } = scene;
+  const filesOpen = slot.kind === 'files';
+  const gitOpen = allowGit && slot.kind === 'git';
+  const readingView = slot.kind === 'closed' ? 'auto' : slot.view;
   const [canSplit, setCanSplit] = useState(false);
   const [fileOpenError, setFileOpenError] = useState('');
   const [fileSelection, setFileSelection] = useState<FileSelection | null>(null);
@@ -120,11 +123,21 @@ export function ConversationPanel({
   const incomingQuoteId = useRef(0);
   const fileOpenRequest = useRef(0);
   const fileOpenAbort = useRef<AbortController | null>(null);
+  const setReadingView = (view: typeof readingView) => {
+    fileOpenAbort.current?.abort();
+    updateReading(s => s.slot.kind === 'closed' ? s : { ...s, slot: { ...s.slot, view } });
+  };
   // 浏览导航是更新的用户意图；旧文件校验结束后不得再把现场切回去。
-  const setReading: UpdateReading = (change) => updateReading((scene) => {
-    const next = change(scene);
-    if (next.position.path !== scene.position.path || next.history !== scene.history || next.future !== scene.future || next.hidden !== scene.hidden || next.view !== scene.view || next.chooser !== scene.chooser) fileOpenAbort.current?.abort();
-    return next;
+  const switchSlot = (kind: 'files' | 'git' | 'closed') => {
+    fileOpenAbort.current?.abort(); ++fileOpenRequest.current;
+    fileSelectionRef.current?.clear(); setFileSelection(null); setFileOpenError('');
+    updateReading(s => ({ ...s, slot: kind === 'closed' ? { kind } : { kind, view: 'auto' } }));
+    if (kind !== 'closed') onFocusMode();
+  };
+  const setReading: UpdateReading = change => updateReading(s => {
+    const next = change(s.files);
+    if (next.position.path !== s.files.position.path || next.history !== s.files.history || next.future !== s.files.future || next.chooser !== s.files.chooser) fileOpenAbort.current?.abort();
+    return { ...s, files: next };
   });
   useEffect(() => () => { fileOpenAbort.current?.abort(); }, [sessionId, workingDirectory?.path, focused, visible]);
   useEffect(() => { setFileOpenError(''); }, [sessionId, workingDirectory?.path]);
@@ -140,14 +153,14 @@ export function ConversationPanel({
     observer.observe(panel);
     return () => observer.disconnect();
   }, []);
-  const browserVisible = filesOpen && focused;
+  const browserVisible = (filesOpen || gitOpen) && focused;
   const discussionHidden = browserVisible && readingView !== 'discussion' && (readingView === 'original' || !canSplit);
   useMarkSessionViewed(sessionId, visible && current && !discussionHidden, panelRef);
-  const reportReading = (focus: 'file' | 'discussion') => onReadingFocus(browserVisible && reading.position.path ? { sessionId, root: reading.root, path: reading.position.path, focus, ...(reading.position.line ? { line: reading.position.line } : {}), ...(reading.position.endLine ? { endLine: reading.position.endLine } : {}), ...(reading.position.section ? { section: reading.position.section } : {}) } : null);
-  useEffect(() => { if (current && visible) reportReading(browserVisible && readingView !== 'discussion' ? 'file' : 'discussion'); }, [current, visible, browserVisible, readingView, reading.position.path, reading.position.line, reading.position.endLine, reading.position.section]);
+  const reportReading = (focus: 'file' | 'discussion') => onReadingFocus(filesOpen && browserVisible && reading.position.path ? { sessionId, root, path: reading.position.path, focus, ...(reading.position.line ? { line: reading.position.line } : {}), ...(reading.position.endLine ? { endLine: reading.position.endLine } : {}), ...(reading.position.section ? { section: reading.position.section } : {}) } : null);
+  useEffect(() => { if (current && visible) reportReading(browserVisible && readingView !== 'discussion' ? 'file' : 'discussion'); }, [current, visible, filesOpen, browserVisible, readingView, reading.position.path, reading.position.line, reading.position.endLine, reading.position.section]);
   useEffect(() => {
     fileSelection?.clear(); setFileSelection(null);
-  }, [focused, reading.hidden, reading.view, reading.position.path, reading.chooser, reading.directoryOpen, reading.position.findOpen, canSplit, visible]);
+  }, [focused, slot.kind, readingView, reading.position.path, reading.chooser, reading.directoryOpen, reading.position.findOpen, canSplit, visible]);
   const useFileSelection = (action: 'quote' | 'drill' | 'hand') => {
     if (!fileSelection) return;
     if (!assistantQuoteWithinLimit(fileSelection.quote)) { setFileOpenError('引用超过 4 KiB UTF-8 上限，请缩短选区后重试。'); return; }
@@ -172,7 +185,7 @@ export function ConversationPanel({
       const locationError = fileLineRangeError(content.text, reference);
       if (locationError) throw new Error(locationError);
       if (abort.signal.aborted || request !== fileOpenRequest.current) return;
-      setReading((scene) => ({ ...openReading(scene, reference.path, { ...(reference.line !== undefined ? { line: reference.line } : {}), ...(reference.endLine !== undefined ? { endLine: reference.endLine } : {}), ...(reference.section ? { section: reference.section } : {}) }), view: 'auto' }));
+      updateReading(s => ({ ...s, slot: { kind: 'files', view: 'auto' }, files: openReading(s.files, reference.path, { ...(reference.line !== undefined ? { line: reference.line } : {}), ...(reference.endLine !== undefined ? { endLine: reference.endLine } : {}), ...(reference.section ? { section: reference.section } : {}) }) }));
       onFocusMode();
     } catch (reason) { if (!abort.signal.aborted && request === fileOpenRequest.current) setFileOpenError(reason instanceof Error ? reason.message : '无法打开原文。'); }
   };
@@ -235,12 +248,15 @@ export function ConversationPanel({
             <ToolReviewStatus session={reviewSession} modelConfigured={toolReviewModel} />
           )}
           {workingDirectory && (
-            <Tooltip content={browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'}>
-              <button type="button" className="icon-button" aria-label={browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'} onClick={() => { setReading((scene) => ({ ...scene, hidden: false, view: 'auto' })); onFocusMode(); }}>
+            <Tooltip content={filesOpen && browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'}>
+              <button type="button" className="icon-button" aria-label={filesOpen && browserVisible && readingView === 'discussion' ? '返回原文' : '查看文件'} onClick={() => switchSlot('files')}>
                 <FileText />
               </button>
             </Tooltip>
           )}
+          {allowGit && workingDirectory && <Tooltip content={gitOpen ? '返回改动' : '查看改动'}>
+            <button type="button" className="icon-button" aria-label={gitOpen ? '返回改动' : '查看改动'} onClick={() => switchSlot('git')}><GitCompare /></button>
+          </Tooltip>}
           {(onMoveToProject || onArchive) && (
             <SessionTitleMenu
               sessionId={sessionId}
@@ -261,7 +277,7 @@ export function ConversationPanel({
           )}
         </div>
       </header>
-      {fileOpenError && (
+      {fileOpenError && !gitOpen && (
         <div className="conversation-file-notice" role="alert">
           <CircleAlert aria-hidden="true" />
           <span>{fileOpenError}</span>
@@ -294,16 +310,29 @@ export function ConversationPanel({
       />
       </div>
       {filesOpen && workingDirectory && <div className="conversation-original" hidden={!browserVisible || readingView === 'discussion'}><FileBrowser key={workingDirectory.path} sessionId={sessionId} root={workingDirectory.path} reading={reading} setReading={setReading} visible={visible && browserVisible && readingView !== 'discussion'}
-        onSelection={(selection) => { setFileSelection(selection); if (selection) onReadingFocus({ sessionId, root: reading.root, path: selection.quote.sourceFile.path, focus: 'file', ...(selection.quote.sourceFile.line ? { line: selection.quote.sourceFile.line } : {}), ...(selection.quote.sourceFile.endLine ? { endLine: selection.quote.sourceFile.endLine } : {}), ...(selection.quote.sourceFile.section ? { section: selection.quote.sourceFile.section } : {}) }); }} onReadingFocus={() => { onActivate(); reportReading('file'); }}
+        onSelection={(selection) => { setFileSelection(selection); if (selection) onReadingFocus({ sessionId, root, path: selection.quote.sourceFile.path, focus: 'file', ...(selection.quote.sourceFile.line ? { line: selection.quote.sourceFile.line } : {}), ...(selection.quote.sourceFile.endLine ? { endLine: selection.quote.sourceFile.endLine } : {}), ...(selection.quote.sourceFile.section ? { section: selection.quote.sourceFile.section } : {}) }); }} onReadingFocus={() => { onActivate(); reportReading('file'); }}
         onReference={(quote) => {
           setFileOpenError('');
           setIncomingQuote({ id: ++incomingQuoteId.current, quote: { ...quote, sourceTitle: title } });
           setReadingView(canSplit ? 'auto' : 'discussion');
         }}
         expanded={discussionHidden} onExpand={() => setReadingView(readingView === 'original' ? 'auto' : 'original')}
-        onReturn={() => setReadingView(canSplit ? 'auto' : 'discussion')} onClose={() => setReading((scene) => ({ ...scene, hidden: true, view: 'auto' }))} /></div>}
+        onReturn={() => setReadingView(canSplit ? 'auto' : 'discussion')} onClose={() => switchSlot('closed')} /></div>}
+      {gitOpen && visible && browserVisible && workingDirectory && readingView !== 'discussion' && <div className="conversation-original git-original">
+        {fileOpenError && <div className="conversation-file-notice" role="alert"><span>{fileOpenError}</span>
+          <button type="button" className="icon-button" aria-label="关闭提示" onClick={() => setFileOpenError('')}><X /></button></div>}
+        <GitBrowser key={JSON.stringify([workspaceId, sessionId, root])} id={sessionId} root={root} scene={scene.git}
+          update={change => updateReading(s => {
+            const git = change(s.git);
+            if (git.scope !== s.git.scope || git[git.scope].selected !== s.git[s.git.scope].selected) fileOpenAbort.current?.abort();
+            return { ...s, git };
+          })} expanded={discussionHidden}
+          onExpand={() => setReadingView(readingView === 'original' ? 'auto' : 'original')}
+          onReturn={() => setReadingView(canSplit ? 'auto' : 'discussion')} onClose={() => switchSlot('closed')}
+          onOpen={path => void openOriginal({ root, path, href: path })} />
+      </div>}
       </div>
-      {fileSelection && browserVisible && readingView !== 'discussion' && createPortal(<div className="selection-toolbar" role="toolbar" aria-label="原文选中内容操作" style={{ left: fileSelection.left, top: fileSelection.top }} onMouseDown={(event) => event.preventDefault()}>
+      {filesOpen && fileSelection && browserVisible && readingView !== 'discussion' && createPortal(<div className="selection-toolbar" role="toolbar" aria-label="原文选中内容操作" style={{ left: fileSelection.left, top: fileSelection.top }} onMouseDown={(event) => event.preventDefault()}>
         <button onClick={() => useFileSelection('quote')}><Quote />引用</button>
         {onDrillDown && <button onClick={() => useFileSelection('drill')}><Layers3 />深入一层</button>}
         {onHandToMultivac && <button onClick={() => useFileSelection('hand')}><MultivacIcon />交给 Multivac</button>}

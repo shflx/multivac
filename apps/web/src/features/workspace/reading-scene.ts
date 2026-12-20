@@ -1,3 +1,4 @@
+import { GitSceneSchema, emptyGit } from './git-scene.js';
 import { Type, type Static } from 'typebox';
 import { Check } from 'typebox/value';
 
@@ -8,36 +9,48 @@ const PositionSchema = Type.Object({
   line: Type.Optional(Type.Integer({ minimum: 1, maximum: 20000 })), endLine: Type.Optional(Type.Integer({ minimum: 1, maximum: 20000 })), section: Type.Optional(Type.String({ maxLength: 500 })),
 }, { additionalProperties: false });
 export type ReadingPosition = Static<typeof PositionSchema>;
-const SceneSchema = Type.Object({
-  version: Type.Literal(1), root: Type.String(), position: PositionSchema, hidden: Type.Boolean(),
-  view: Type.Union([Type.Literal('auto'), Type.Literal('original'), Type.Literal('discussion')]),
+const view = Type.Union([Type.Literal('auto'), Type.Literal('original'), Type.Literal('discussion')]);
+const fileFields = {
+  position: PositionSchema,
   directoryOpen: Type.Boolean(), expandedDirs: Type.Array(Path, { maxItems: 200 }), search: Type.String({ maxLength: 200 }), chooser: Type.Boolean(),
   recent: Type.Array(Path, { maxItems: 20 }), history: Type.Array(PositionSchema, { maxItems: 40 }), future: Type.Array(PositionSchema, { maxItems: 40 }),
   notice: Type.Optional(Type.String({ maxLength: 500 })),
-}, { additionalProperties: false });
-export type ReadingScene = Static<typeof SceneSchema>;
+};
+const strict = { additionalProperties: false };
+const files = Type.Object(fileFields, strict);
+const legacy = Type.Object({ ...fileFields, version: Type.Literal(1), root: Type.String(), hidden: Type.Boolean(), view }, strict);
+const slot = Type.Union([Type.Object({ kind: Type.Literal('closed') }, strict), Type.Object({ kind: Type.Union([Type.Literal('files'), Type.Literal('git')]), view }, strict)]);
+const SceneSchema = Type.Object({ version: Type.Literal(2), root: Type.String(), slot, files, git: GitSceneSchema }, strict);
+export type ReadingScene = Static<typeof files>;
+export type SessionReading = Static<typeof SceneSchema>;
 
-export function emptyReading(root: string): ReadingScene {
-  return { version: 1, root, position: { path: null, scrollTop: 0, scrollLeft: 0, positioned: false, query: '', findOpen: false }, hidden: true, view: 'auto', directoryOpen: true, expandedDirs: [], search: '', chooser: true, recent: [], history: [], future: [] };
+export function emptyReading(root: string): SessionReading {
+  return { version: 2, root, slot: { kind: 'closed' }, git: emptyGit(), files: { position: { path: null, scrollTop: 0, scrollLeft: 0, positioned: false, query: '', findOpen: false }, directoryOpen: true, expandedDirs: [], search: '', chooser: true, recent: [], history: [], future: [] } };
 }
 
-export function readingStorageKey(workspaceId: string, sessionId: string): string {
-  return `multivac.reading.v1:${JSON.stringify([workspaceId, sessionId])}`;
+export function readingStorageKey(workspaceId: string, sessionId: string, version: 1 | 2 = 2): string {
+  return `multivac.reading.v${version}:${JSON.stringify([workspaceId, sessionId])}`;
 }
 
-export function restoreReading(raw: string | null, root: string): ReadingScene {
+export function restoreReading(raw: string | null, root: string, migrate = false): SessionReading {
   try {
     if (!raw || raw.length > 1024 * 1024) return emptyReading(root);
     const value: unknown = JSON.parse(raw);
-    if (!Check(SceneSchema, value)) return emptyReading(root);
-    return value.root === root ? value : { ...emptyReading(root), notice: '工作目录已变化，旧阅读位置已重置，请重新选择文件。' };
+    if (migrate && Check(legacy, value) && value.root === root) {
+      const { version, root: oldRoot, hidden, view, ...files } = value;
+      return { ...emptyReading(root), files, slot: hidden ? { kind: 'closed' } : { kind: 'files', view } };
+    }
+    if (Check(SceneSchema, value) && !migrate && value.root === root) return value;
+    const reset = emptyReading(root);
+    if (migrate ? Check(legacy, value) : Check(SceneSchema, value)) reset.files.notice = '工作目录已变化，旧阅读位置已重置，请重新选择文件。';
+    return reset;
   } catch { return emptyReading(root); }
 }
 
 /** 导航只替换位置，目录偏好与最近文件不会随历史回滚。 */
 export function openReading(scene: ReadingScene, path: string, target: { line?: number; endLine?: number; section?: string } = {}): ReadingScene {
-  if (scene.position.path === path && target.line === undefined && target.endLine === undefined && !target.section) return { ...scene, hidden: false, chooser: false };
-  return { ...scene, hidden: false, chooser: false,
+  if (scene.position.path === path && target.line === undefined && target.endLine === undefined && !target.section) return { ...scene, chooser: false };
+  return { ...scene, chooser: false,
     position: { path, scrollTop: 0, scrollLeft: 0, positioned: false, query: '', findOpen: false, ...target },
     recent: [path, ...scene.recent.filter((item) => item !== path)].slice(0, 20),
     history: scene.position.path ? [...scene.history, scene.position].slice(-40) : scene.history, future: [],

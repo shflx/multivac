@@ -924,6 +924,7 @@ export function WorkspaceView({
             ) : null;
           })() : (
             <ConversationPanel
+              allowGit={sessionOf(id)?.kind === 'work' && !sessionOf(id)?.taskId && !sessionOf(id)?.host && !sessionOf(id)?.archivedAt}
               key={id}
               sessionId={id}
               workspaceId={workspaceId}

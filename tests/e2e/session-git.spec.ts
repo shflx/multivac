@@ -1,0 +1,46 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+
+test('普通工作会话只读浏览工作树、历史与原文，刷新保持选择', async ({ page, request }, testInfo) => {
+  await resetE2eState(request);
+  const sessionId = crypto.randomUUID();
+  const response = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '订单导出与汇总' } });
+  expect(response.ok()).toBeTruthy();
+  const { workingDirectory: { path: root } } = await response.json();
+  const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@localhost', ...args],
+    { cwd: root, env: { PATH: '/usr/bin:/bin', HOME: root, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+  git('init', '-b', 'main'); mkdirSync(join(root, 'src'));
+  const save = (file: string, body: string) => writeFileSync(join(root, 'src', file), body);
+  const source = (currency: string) => `type Order = { amount: number; date: string };\n\nexport function total(orders: Order[]) {\n  const currency = '${currency}';\n  const sum = orders.reduce((v, order) => v + order.amount, 0);\n  return new Intl.NumberFormat('zh-CN', {\n    style: 'currency',\n    currency,\n  }).format(sum);\n}\n`;
+  save('total.ts', source('USD')); git('add', '.'); git('commit', '-qm', '汇总订单金额');
+  save('total.ts', source('EUR')); save('export.ts', 'export const format = "csv";\n'); git('add', '.'); git('commit', '-qm', '增加订单导出格式并调整默认币种');
+  save('total.ts', source('JPY')); git('add', '.'); save('total.ts', source('CNY')); save('report.ts', 'export const days = 7;\n');
+  await page.goto('/'); await openPanel(page, 'workspace');
+  const panel = page.locator('.conversation-panel').filter({ hasText: '订单导出与汇总' });
+  await panel.getByRole('button', { name: '查看改动' }).click();
+  const browser = page.getByRole('region', { name: 'Git 浏览区' });
+  const file = browser.getByRole('button', { name: 'src/total.ts', exact: true }).first();
+  await file.click();
+  const code = browser.locator('.git-code');
+  await expect(code).toContainText('CNY'); await expect(code).toContainText('JPY');
+  await browser.getByRole('button', { name: '已暂存', exact: true }).click();
+  await expect(code).toContainText('EUR'); await expect(code).not.toContainText('CNY');
+  await browser.getByRole('button', { name: '未暂存', exact: true }).click(); await expect(code).toContainText('CNY');
+  await browser.getByLabel('展开改动').click(); await browser.getByText('左右对照').click();
+  await expect(code).toHaveAttribute('data-mode', 'split');
+  await page.screenshot({ path: testInfo.outputPath('work.png') });
+  await browser.getByText('提交历史').click();
+  await browser.getByRole('button', { name: /增加订单导出格式/ }).click();
+  await expect(browser.getByRole('heading', { name: /增加订单导出格式/ })).toBeVisible();
+  await file.click(); await expect(code).toContainText('EUR'); await expect(code).not.toContainText('CNY');
+  await page.screenshot({ path: testInfo.outputPath('history.png') });
+  await browser.getByRole('button', { name: /工作区/ }).click(); await expect(code).toContainText('CNY');
+  await browser.getByLabel('在文件浏览中打开').click();
+  await expect(page.getByRole('region', { name: '工作目录文件浏览' }).getByRole('article')).toContainText('CNY');
+  await panel.getByRole('button', { name: '查看改动' }).click(); await expect(code).toContainText('CNY');
+  save('total.ts', source('GBP')); await browser.getByLabel('刷新改动').click(); await expect(code).toContainText('GBP');
+  await page.reload(); await openPanel(page, 'workspace'); await expect(code).toContainText('GBP');
+});
