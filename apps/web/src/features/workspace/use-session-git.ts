@@ -3,8 +3,8 @@ import type { GitDetail, GitDiff, GitHistory, GitWork } from '@multivac/contract
 import { GitRequestError, sessionGit } from '../../data/session-git-api.js';
 import type { GitScene } from './git-scene.js';
 
-type Results = { work?: GitWork; history?: GitHistory; detail?: GitDetail; diff?: GitDiff };
-type Load = Results & { pending: boolean; error?: string; notice?: string };
+type Results = { work?: GitWork; history?: GitHistory; detail?: GitDetail; diff?: GitDiff; notice?: string };
+type Load = Results & { pending: boolean; error?: string };
 export type UpdateGit = (change: (scene: GitScene) => GitScene) => void;
 
 export function useSessionGit(id: string, root: string, scene: GitScene, update: UpdateGit) {
@@ -22,11 +22,18 @@ export function useSessionGit(id: string, root: string, scene: GitScene, update:
     const { signal } = abort;
     const saved = cache.current?.key === key ? cache.current : null;
     const results: Results = { ...saved?.results };
+    if (selected) delete results.notice;
     const append = saved && saved.more !== more;
     if (!append || results.diff?.file.path !== selected?.path) delete results.diff;
     if (!selected || !('sha' in selected) || selected.sha !== results.detail?.sha) delete results.detail;
     const publish = (state: Load) => { if (!signal.aborted) setLoad(state); };
     publish({ ...results, pending: true });
+    const clearSelection = () => {
+      // 清空选择会重新加载同一份清单，提示随清单保留到重新选择或刷新。
+      results.notice = scope === 'work' ? '所选改动已不存在。' : '当前历史中已无法查看所选提交。';
+      cache.current = { key, results, more };
+      latest.current(s => ({ ...s, [scope]: { ...s[scope], selected: null } }));
+    };
     const run = async () => {
       const save = () => {
         signal.throwIfAborted();
@@ -38,9 +45,8 @@ export function useSessionGit(id: string, root: string, scene: GitScene, update:
         save();
         if (selected && 'group' in selected) {
           if (!results.work.rows.some(row => row.group === selected.group && row.file.path === selected.path)) {
-            const limited = results.work.coverage !== 'complete';
-            if (!limited) latest.current(s => ({ ...s, work: { ...s.work, selected: null } }));
-            publish({ ...results, pending: false, notice: limited ? '清单不完整，暂时未找到所选文件。' : '所选改动已不存在。' });
+            if (results.work.coverage === 'complete') clearSelection();
+            else publish({ ...results, pending: false, notice: '清单不完整，暂时未找到所选文件。' });
             return;
           }
           results.diff = await sessionGit.diff(id, { root, source: 'work', ...selected }, signal);
@@ -52,6 +58,7 @@ export function useSessionGit(id: string, root: string, scene: GitScene, update:
           if (page.kind === 'page') results.history = { ...page, commits: [...previous.commits, ...page.commits] };
         } else results.history ??= await sessionGit.history(id, { root, query, offset: 0, limit: 30 }, signal);
         save();
+        if (results.history?.kind === 'empty' && selected) return clearSelection();
         if (results.history?.kind === 'page' && selected && 'sha' in selected) {
           const head = results.history.head.sha, { sha, path } = selected;
           results.detail ??= await sessionGit.commit(id, { root, head, sha }, signal);
@@ -65,11 +72,9 @@ export function useSessionGit(id: string, root: string, scene: GitScene, update:
     const start = (retry: boolean) => void run().catch(error => {
       if (signal.aborted) return;
       if (retry && error instanceof GitRequestError && error.code === 'BUSY') { timer = window.setTimeout(() => start(false), 150); return; }
-      if (append && error instanceof GitRequestError && error.code === 'STALE') { setRefresh(n => n + 1); return; }
-      if (error instanceof GitRequestError && error.code === 'STALE' && selected) {
-        if (scope === 'work' || !saved) latest.current(s => ({ ...s, [scope]: { ...s[scope], selected: null } }));
-        setRefresh(n => n + 1);
-        return;
+      if (error instanceof GitRequestError && error.code === 'STALE') {
+        if (append || (saved && selected)) { setRefresh(n => n + 1); return; }
+        if (selected && results.history && !results.detail) return clearSelection();
       }
       cache.current = null;
       publish({ pending: false, error: error instanceof GitRequestError ? error.message : '无法读取仓库，请重试。' });

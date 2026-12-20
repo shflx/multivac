@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
@@ -43,4 +43,18 @@ test('普通工作会话只读浏览工作树、历史与原文，刷新保持�
   await panel.getByRole('button', { name: '查看改动' }).click(); await expect(code).toContainText('CNY');
   save('total.ts', source('GBP')); await browser.getByLabel('刷新改动').click(); await expect(code).toContainText('GBP');
   await page.reload(); await openPanel(page, 'workspace'); await expect(code).toContainText('GBP');
+
+  await browser.getByRole('button', { name: 'src/report.ts', exact: true }).click();
+  await expect(code).toContainText('days');
+  unlinkSync(join(root, 'src/report.ts'));
+  await browser.getByLabel('刷新改动').click();
+  await expect(browser.getByText('所选改动已不存在。')).toBeVisible();
+  await expect(code).toHaveCount(0);
+
+  await browser.getByText('提交历史').click();
+  await expect(code).toContainText('EUR');
+  git('reset', '--soft', 'HEAD~1');
+  await browser.getByLabel('刷新改动').click();
+  await expect(browser.getByText('当前历史中已无法查看所选提交。')).toBeVisible();
+  await expect(code).toHaveCount(0);
 });
