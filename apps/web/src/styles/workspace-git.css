@@ -63,3 +63,44 @@
 @container (max-width: 510px) { .git-bar > small, .git-branch { display: none; } .git-bar { gap: 1px; padding-inline: 3px; } }
 .conversation-original.git-original { flex-direction: column; }
 .git-tools .git-switch button { font-size: var(--t-xs); padding: 2px 6px; }
+
+.git-browser { position: relative; }
+.git-browser .git-ref-trigger { min-width: 0; max-width: 42%; border: 1px solid var(--line); color: var(--ink); font-weight: 600; }
+.git-ref-name, .git-ref-context > div, .git-ref-menu header, .git-ref-menu label { display: flex; align-items: center; min-width: 0; }
+.git-ref-name > span, .git-only-new > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-ref-name em { color: var(--faint); font-style: normal; font-weight: 400; }
+.git-ref-name b { flex: none; font-weight: inherit; }
+.git-ref-menu { white-space: normal; position: absolute; z-index: 4; top: 43px; left: min(185px, max(8px, 100% - 468px)); display: flex; flex-direction: column;
+  width: min(460px, 100% - 16px); max-height: min(460px, 100% - 56px); border: 1px solid var(--line); border-radius: var(--r-xl);
+  box-shadow: var(--shadow-menu); background: var(--surface); overflow: hidden; }
+.git-ref-menu label { margin: 9px; padding: 6px 9px; gap: 6px; color: var(--muted); border: 1px solid var(--accent-focus); border-radius: var(--r-md); }
+.git-ref-menu input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--ink); font: inherit; }
+.git-ref-menu input:focus-visible { outline: none; }
+.git-ref-menu .git-scroll { flex: auto; padding: 0 6px 6px; }
+.git-ref-menu header { justify-content: space-between; padding: 8px; font-size: var(--t-xs); font-weight: 600; }
+.git-ref-menu button { display: flex; width: 100%; justify-content: start; min-height: 30px; }
+.git-ref-menu button:is([aria-selected=true], [data-active=true]) { background: var(--accent-soft); color: var(--accent); }
+.git-ref-menu > small { background: var(--bg); padding: 8px 12px; border-top: 1px solid var(--line); }
+.git-ref-context { padding: 5px 12px; border-bottom: 1px solid var(--line); font-size: var(--t-xs); }
+.git-ref-context > div { gap: 7px; }
+.git-ref-context > div > .git-ref-name { font-weight: 600; }
+.git-ref-context > div > span:not(.git-ref-name), .git-ref-context button { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.git-ref-context > div > span .git-ref-name, .git-ref-context button .git-ref-name { max-width: 12ch; overflow: hidden; }
+.git-ref-context button { border: 1px solid var(--line); }
+.git-browser .git-only-new { justify-content: space-between; margin-bottom: 4px; font-size: var(--t-xs); }
+.git-only-new i { flex: none; width: 28px; border-radius: 8px; padding: 2px; background: var(--faint); }
+.git-only-new i::before { display: block; content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); }
+.git-only-new[aria-checked=true] i { background: var(--accent); }
+.git-only-new[aria-checked=true] i::before { transform: translateX(12px); }
+.git-ref-empty { display: grid; justify-items: center; gap: 8px; padding: 15%; color: var(--muted); }
+.git-ref-empty button { color: var(--accent); }
+@container (max-width: 660px) {
+  .git-ref-trigger small, .git-ref-context > div > small { display: none; }
+  .git-ref-context > div { flex-wrap: wrap; }
+  .git-ref-context > div > .git-ref-name { max-width: 83%; }
+}
+@container (max-width: 440px) {
+  .git-ref-trigger .git-ref-name { overflow: hidden; }
+  .git-ref-trigger .git-ref-name em { display: none; }
+  .git-bar .git-switch button { padding-inline: 4px; }
+}

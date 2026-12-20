@@ -1,11 +1,23 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { GitDetail, GitDiff, GitHistory, GitWork } from '@multivac/contracts';
+import type { GitBranches, GitPin, GitDetail, GitDiff, GitHistory, GitWork } from '@multivac/contracts';
 import { GitRequestError, sessionGit } from '../../data/session-git-api.js';
-import type { GitScene } from './git-scene.js';
+import { switchBranch, type GitScene } from './git-scene.js';
 
-type Results = { work?: GitWork; history?: GitHistory; detail?: GitDetail; diff?: GitDiff; notice?: string };
+type Results = { catalog?: GitBranches; stale?: boolean; work?: GitWork; history?: GitHistory; detail?: GitDetail; diff?: GitDiff; notice?: string };
 type Load = Results & { pending: boolean; error?: string };
 export type UpdateGit = (change: (scene: GitScene) => GitScene) => void;
+
+export function currentRef(catalog: GitBranches) {
+  return catalog.head.branch ? `refs/heads/${catalog.head.branch}` : null;
+}
+
+function snapshot(catalog: GitBranches, newOnly: boolean): GitPin | null {
+  const { head, selected } = catalog;
+  if (!selected) return head.kind === 'commit' ? { mode: 'all', tip: head.sha } : null;
+  const { ref, tip } = selected;
+  return newOnly && head.kind === 'commit' && currentRef(catalog) !== ref
+    ? { mode: 'new', ref, tip, base: head.sha } : { mode: 'all', ref, tip };
+}
 
 export function useSessionGit(id: string, root: string, scene: GitScene, update: UpdateGit) {
   const [load, setLoad] = useState<Load>({ pending: true });
@@ -15,16 +27,29 @@ export function useSessionGit(id: string, root: string, scene: GitScene, update:
   const { scope } = scene;
   const query = scope === 'history' ? scene.history.query : '';
   const selected = scene[scope].selected;
-  const key = JSON.stringify([id, root, scope, query, refresh]);
+  const { ref, newOnly } = scene.history;
+  const generation = JSON.stringify([id, root, scope, refresh]);
+  const key = JSON.stringify([generation, ref, newOnly, query]);
+  const branch = useRef<{ generation: string; catalog: GitBranches; stale?: boolean } | null>(null);
+  const [filter, setFilter] = useState<string | null>(null);
+  const [options, setOptions] = useState<GitBranches>();
+  const [pickerError, setPickerError] = useState('');
   const latest = useRef(update); latest.current = update;
   useLayoutEffect(() => {
     const abort = new AbortController();
     const { signal } = abort;
     const saved = cache.current?.key === key ? cache.current : null;
+    if (branch.current && (branch.current.generation !== generation || (branch.current.catalog.selected?.ref ?? null) !== ref)) {
+      branch.current = null;
+    }
+    if (branch.current?.stale) return;
     const results: Results = { ...saved?.results };
     if (selected) delete results.notice;
     const append = saved && saved.more !== more;
-    if (!append || results.diff?.file.path !== selected?.path) delete results.diff;
+    const target = results.diff?.target;
+    if (!append || !target || !selected || target.path !== selected.path ||
+        (target.source === 'commit' ? !('sha' in selected) || target.sha !== selected.sha
+          : !('group' in selected) || target.group !== selected.group)) delete results.diff;
     if (!selected || !('sha' in selected) || selected.sha !== results.detail?.sha) delete results.detail;
     const publish = (state: Load) => { if (!signal.aborted) setLoad(state); };
     publish({ ...results, pending: true });
@@ -52,18 +77,31 @@ export function useSessionGit(id: string, root: string, scene: GitScene, update:
           results.diff = await sessionGit.diff(id, { root, source: 'work', ...selected }, signal);
         }
       } else {
-        const previous = results.history;
-        if (append && previous?.kind === 'page' && previous.next.kind === 'more') {
-          const page = await sessionGit.history(id, { root, query, head: previous.head.sha, offset: previous.next.offset, limit: 30 }, signal);
-          if (page.kind === 'page') results.history = { ...page, commits: [...previous.commits, ...page.commits] };
-        } else results.history ??= await sessionGit.history(id, { root, query, offset: 0, limit: 30 }, signal);
-        save();
-        if (results.history?.kind === 'empty' && selected) return clearSelection();
-        if (results.history?.kind === 'page' && selected && 'sha' in selected) {
-          const head = results.history.head.sha, { sha, path } = selected;
-          results.detail ??= await sessionGit.commit(id, { root, head, sha }, signal);
+        if (!branch.current) {
+          const catalog = await sessionGit.branches(id, { root, query: '', ...(ref && { ref }) }, signal);
+          signal.throwIfAborted();
+          branch.current = { generation, catalog };
+          if (!ref && catalog.selected) {
+            const name = catalog.selected.ref;
+            latest.current(s => ({ ...s, history: { ...s.history, ref: name } }));
+            return;
+          }
+        }
+        results.catalog = branch.current.catalog;
+        const pin = snapshot(results.catalog, newOnly);
+        if (pin) {
+          const previous = results.history;
+          if (append && previous?.next.kind === 'more') {
+            const page = await sessionGit.history(id, { root, query, ...pin, offset: previous.next.offset, limit: 30 }, signal);
+            results.history = { ...previous, next: page.next, commits: [...previous.commits, ...page.commits] };
+          } else results.history ??= await sessionGit.history(id, { root, query, ...pin, offset: 0, limit: 30 }, signal);
           save();
-          if (path && !results.diff) results.diff = await sessionGit.diff(id, { root, source: 'commit', head, sha, path }, signal);
+          if (selected && 'sha' in selected) {
+            const { sha, path } = selected;
+            results.detail ??= await sessionGit.commit(id, { root, ...pin, sha }, signal);
+            save();
+            if (path && !results.diff) results.diff = await sessionGit.diff(id, { root, source: 'commit', ...pin, sha, path }, signal);
+          }
         }
       }
       save(); publish({ ...results, pending: false });
@@ -72,15 +110,69 @@ export function useSessionGit(id: string, root: string, scene: GitScene, update:
     const start = (retry: boolean) => void run().catch(error => {
       if (signal.aborted) return;
       if (retry && error instanceof GitRequestError && error.code === 'BUSY') { timer = window.setTimeout(() => start(false), 150); return; }
-      if (error instanceof GitRequestError && error.code === 'STALE') {
-        if (append || (saved && selected)) { setRefresh(n => n + 1); return; }
-        if (selected && results.history && !results.detail) return clearSelection();
+      if (error instanceof GitRequestError) {
+        if (error.code === 'STALE') {
+          if (scope === 'history') {
+            if (branch.current) branch.current.stale = true;
+            publish({ ...saved?.results, ...results, pending: false, stale: true });
+            return;
+          }
+          if (saved && selected) { setRefresh(n => n + 1); return; }
+        }
+        if (error.code === 'SELECTION_MISSING') {
+          delete results.detail;
+          if (results.history?.pin.mode !== 'new') return clearSelection();
+          publish({ ...results, pending: false });
+          return;
+        }
       }
       cache.current = null;
-      publish({ pending: false, error: error instanceof GitRequestError ? error.message : '无法读取仓库，请重试。' });
+      publish({ ...results, pending: false, error: error instanceof GitRequestError ? error.message : '无法读取仓库，请重试。' });
     });
     timer = window.setTimeout(() => start(true), !saved && query ? 250 : 0);
     return () => { window.clearTimeout(timer); abort.abort(); };
-  }, [key, id, root, scope, query, selected, more]);
-  return { ...load, refresh: () => setRefresh(n => n + 1), more: () => setMore(n => n + 1) };
+  }, [key, generation, id, root, scope, query, selected, more, ref, newOnly]);
+
+  useLayoutEffect(() => {
+    if (scope !== 'history') setFilter(null);
+    setOptions(undefined); setPickerError('');
+    if (filter === null || scope !== 'history' || load.pending) return;
+    const abort = new AbortController();
+    const { signal } = abort;
+    const search = async (retry: boolean) => {
+      const active = branch.current;
+      try {
+        const name = active?.catalog.selected?.ref;
+        const catalog = await sessionGit.branches(id, { root, query: filter, ...(name && { ref: name }) }, signal);
+        if (signal.aborted) return;
+        setOptions(catalog);
+        if (active && JSON.stringify(snapshot(active.catalog, newOnly)) !== JSON.stringify(snapshot(catalog, newOnly))) {
+          active.stale = true;
+          setLoad(s => ({ ...s, stale: true }));
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof GitRequestError && error.code === 'BUSY' && retry) {
+          timer = window.setTimeout(() => void search(false), 150);
+        } else if (active && error instanceof GitRequestError && error.code === 'REF_MISSING') {
+          active.stale = true;
+          setLoad(s => ({ ...s, stale: true }));
+          setPickerError(error.message);
+        } else setPickerError(error instanceof GitRequestError ? error.message : '无法读取分支。');
+      }
+    };
+    let timer = window.setTimeout(() => void search(true), filter ? 250 : 0);
+    return () => { window.clearTimeout(timer); abort.abort(); };
+  }, [generation, id, root, scope, filter, load.pending, newOnly]);
+
+  const choose = (catalog: GitBranches, target: GitBranches['selected']) => {
+    setFilter(null);
+    const name = target?.ref ?? null;
+    if (name === ref && branch.current) return;
+    cache.current = null;
+    branch.current = { generation, catalog: { ...catalog, selected: target } };
+    update(s => ({ ...s, history: switchBranch(s.history, name) }));
+  };
+  return { ...load, filter, setFilter, options, pickerError, choose,
+    refresh: () => setRefresh(n => n + 1), more: () => setMore(n => n + 1) };
 }

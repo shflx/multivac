@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { GitDetail, GitFile, GitGroup } from '@multivac/contracts';
 import type { GitScene } from './git-scene.js';
 import { GitDiffView } from './git-diff.js';
-import { useSessionGit, type UpdateGit } from './use-session-git.js';
+import { BranchContext, BranchPicker } from './git-branch-picker.js';
+import { currentRef, useSessionGit, type UpdateGit } from './use-session-git.js';
 import '../../styles/workspace-git.css';
 
 const groups = [ ['unstaged', '未暂存', '暂存区 → 工作区'], ['staged', '已暂存', 'HEAD → 暂存区'], ['untracked', '未跟踪', '尚未纳入 Git'] ] as const;
@@ -34,7 +35,13 @@ interface Props {
 }
 export function GitBrowser({ id, root, scene, update, expanded, onExpand, onReturn, onClose, onOpen }: Props) {
   const { scope } = scene, spot = scene[scope];
-  const { work, history, detail, diff, pending, error, notice, refresh, more } = useSessionGit(id, root, scene, update);
+  const browser = useSessionGit(id, root, scene, update);
+  const { work, history, catalog, detail, diff, pending, error, notice, refresh, more, stale } = browser;
+  const canCompare = catalog?.head.kind === 'commit' && scene.history.ref !== currentRef(catalog);
+  const onlyNew = history?.pin.mode === 'new';
+  const empty = onlyNew && history.next.kind === 'end' && !history.commits.length &&
+    (!spot.query || (history.comparison?.kind === 'exact' && !history.comparison.ahead));
+  const toggleNew = () => update(s => ({ ...s, history: { ...s.history, newOnly: !s.history.newOnly, listTop: 0 } }));
   const box = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), reader = useRef<HTMLDivElement>(null), toggle = useRef<HTMLButtonElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -42,10 +49,11 @@ export function GitBrowser({ id, root, scene, update, expanded, onExpand, onRetu
     observer.observe(box.current!); return () => observer.disconnect();
   }, []);
   const narrow = width < 620, [overlay, setOverlay] = useState(false);
-  const showList = !spot.selected || (narrow ? overlay : scene.listOpen);
+  const showList = !spot.selected || (scope === 'history' && !detail && !pending) || (narrow ? overlay : scene.listOpen);
   const wide = width - (showList && !narrow ? 272 : 0) >= 860;
   const set = (fields: Partial<GitScene>) => update(s => ({ ...s, ...fields }));
   const select = (path: string | null, group?: GitGroup, sha = scene.history.selected?.sha) => {
+    if (stale) return;
     setOverlay(false);
     if (group && path) set({ work: { ...scene.work, selected: { path, group }, top: 0, left: 0 } });
     else if (sha) set({ history: { ...scene.history, selected: { sha, path }, top: 0, left: 0 } });
@@ -75,28 +83,39 @@ export function GitBrowser({ id, root, scene, update, expanded, onExpand, onRetu
       buttons[buttons.findIndex(b => b === event.target) + delta]?.focus(); event.preventDefault();
     }
   };
-  const head = work?.head ?? history?.head;
+  const head = work?.head ?? history?.head ?? catalog?.head;
   const coverage = work?.coverage ?? detail?.coverage;
-  const commits = history?.kind === 'page' ? history.commits : [];
+  const commits = history?.commits ?? [];
+  const endLabel = history?.next.kind === 'limit' ? '已达到扫描上限'
+    : empty ? '没有新提交' : !commits.length ? '没有匹配的提交'
+    : onlyNew ? '以上为全部新提交' : '已到首个提交';
   const files = detail?.files.map(file => <FileRow key={file.path} file={file} active={scene.history.selected?.path === file.path} onClick={() => select(file.path)} />);
   const selectedGroup = scope === 'work' ? groups.find(([key]) => key === scene.work.selected?.group) : null;
   return <div ref={box} className="git-browser" role="region" aria-label="Git 浏览区" onKeyDown={keyboard}>
     <div className="git-bar">
       <button ref={toggle} aria-label="切换改动列表" aria-pressed={showList} onClick={() => narrow ? setOverlay(!overlay) : set({ listOpen: !scene.listOpen })}><PanelLeft /></button>
       <div className="git-switch">{(['work', 'history'] as const).map(key => <button key={key} aria-pressed={scope === key} onClick={() => { set({ scope: key }); setOverlay(false); }}>{key === 'work' ? `工作区${work ? ` ${work.rows.length}` : ''}` : '提交历史'}</button>)}</div>
-      <span className="git-branch"><GitBranch /> {head?.branch} {head?.kind === 'commit' && head.sha.slice(0, 7)}</span><small>只读</small><span className="git-fill" />
+      {scope === 'history' ? <BranchPicker browser={browser} active={scene.history.ref} /> :
+        <span className="git-branch"><GitBranch /> {head?.branch} {head?.kind === 'commit' && head.sha.slice(0, 7)}</span>}
+      <small>只读</small><span className="git-fill" />
       <button aria-label="刷新改动" onClick={refresh}><RefreshCw className={pending ? 'spin' : ''} /></button>
       <button aria-label={expanded ? '恢复并排' : '展开改动'} onClick={onExpand}>{expanded ? <Columns2 /> : <Maximize2 />}</button>
       {expanded && <button aria-label="返回讨论" onClick={onReturn}><MessageSquare /></button>}
       <button aria-label="关闭改动" onClick={onClose}><X /></button>
     </div>
+    {scope === 'history' && <BranchContext browser={browser} />}
+    {stale && <div role="status" className="git-note">分支已更新，刷新查看<button onClick={refresh}>刷新</button></div>}
     {coverage && coverage !== 'complete' && <div className="git-note">清单不完整：部分文件超过上限或不支持浏览。</div>}
     {error && <div role="alert" className="git-note">{error}<button onClick={refresh}>重试</button></div>}
     <div className="git-main">
       {showList && <div className={`git-list ${narrow ? 'floating' : ''}`}>
-        <label><Search /><input aria-label="筛选改动" placeholder={scope === 'work' ? '筛选改动文件' : '筛选提交说明、SHA 或作者'} maxLength={200} value={spot.query} onChange={e => filter(e.target.value)} /></label>
+        <label><Search /><input aria-label="筛选改动" disabled={stale} placeholder={scope === 'work' ? '筛选改动文件' : '筛选提交说明、SHA 或作者'} maxLength={200} value={spot.query} onChange={e => filter(e.target.value)} /></label>
+        {scope === 'history' && <button role="switch" className="git-only-new" aria-checked={scene.history.newOnly}
+          disabled={!canCompare || stale} onClick={toggleNew} title={canCompare ? '仅显示当前 HEAD 中没有的提交' : '选择其他分支后可用'}>
+          <span>只看相对 {head ? head.branch ?? 'HEAD（分离）' : '当前分支'} 的新提交</span><i />
+        </button>}
         <div ref={list} className="git-scroll" onScroll={e => { if (!pending) scroll({ listTop: e.currentTarget.scrollTop }); }}>
-          {head?.kind === 'unborn' && <p className="git-note">尚无提交</p>}
+          {head?.kind === 'unborn' && !catalog?.selected && <p className="git-note">尚无提交</p>}
           {scope === 'work' && work && <>{!rows.length && work.coverage === 'complete' && <p className="git-note">{work.rows.length ? '没有匹配的文件' : '工作区干净，没有改动'}</p>}
             {groups.map(([key, name, hint]) => {
               const matches = rows.filter(r => r.group === key), collapsed = scene.work.collapsed.includes(key);
@@ -106,12 +125,17 @@ export function GitBrowser({ id, root, scene, update, expanded, onExpand, onRetu
                 {!collapsed && matches.map(({ file }) => <FileRow key={file.path} file={file} group={key} active={scene.work.selected?.group === key && scene.work.selected.path === file.path} onClick={() => select(file.path, key)} />)}
               </section>;
             })}</>}
-          {scope === 'history' && history?.kind === 'page' && <>
+          {scope === 'history' && history && <>
             {detail && !commits.some(c => c.sha === detail.sha) && <><button onClick={() => select(null)}>上次选择 · {detail.sha.slice(0, 7)}</button>{files}</>}
             {commits.map(c => <section key={c.sha}><button className="git-commit" aria-current={scene.history.selected?.sha === c.sha} onClick={() => select(null, undefined, c.sha)}>
-              <span>{c.subject || '无标题'}{c.sha === history.head.sha && ' · HEAD'}</span><small>{c.sha.slice(0, 7)} · {c.author} · {new Date(c.authoredAt).toLocaleDateString()}</small></button>
+              <span>{c.subject || '无标题'}{history.head.kind === 'commit' && c.sha === history.head.sha && ' · HEAD'}</span><small>{c.sha.slice(0, 7)} · {c.author} · {new Date(c.authoredAt).toLocaleDateString()}</small></button>
               {c.sha === detail?.sha && files}</section>)}
-            {history.next.kind === 'more' ? <button disabled={pending} onClick={more}>{commits.length ? '加载更多' : '继续查找'}</button> : <p className="git-note">{history.next.kind === 'limit' ? '已达到扫描上限' : commits.length ? '已到首个提交' : '没有匹配的提交'}</p>}
+            {history.next.kind === 'more'
+              ? <button disabled={pending || stale} onClick={more}>{commits.length ? '加载更多' : '继续查找'}</button>
+              : <p className="git-note">{endLabel}</p>}
+            {history.comparison?.kind === 'exact' && <p className="git-note">{history.comparison.ancestor
+              ? `最近共同祖先 ${history.comparison.ancestor.slice(0, 7)}` : '本地历史未找到共同祖先'}</p>}
+            {empty && narrow && <button disabled={stale} onClick={toggleNew}>查看完整历史</button>}
           </>}
         </div></div>}
       <div className="git-pane">
@@ -126,7 +150,8 @@ export function GitBrowser({ id, root, scene, update, expanded, onExpand, onRetu
             <span className="git-fill" />{wide && <div className="git-switch"><button aria-pressed={scene.mode === 'unified'} onClick={() => set({ mode: 'unified' })}>统一</button><button aria-pressed={scene.mode === 'split'} onClick={() => set({ mode: 'split' })}>左右对照</button></div>}</div>
         </div>}
         <div ref={reader} className="git-scroll" onScroll={e => { if (!pending) scroll({ top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft }); }}>
-          {diff ? <GitDiffView diff={diff} split={wide && scene.mode === 'split'} /> : detail && !spot.selected?.path ? <Overview key={detail.sha} detail={detail} open={path => select(path)} /> : !error && <p className="git-note">{pending ? '正在读取…' : notice ?? (scope === 'work' ? '选择文件查看差异' : '选择提交查看详情')}</p>}
+          {empty && !narrow ? <div className="git-ref-empty">没有新提交<button disabled={stale} onClick={toggleNew}>查看完整历史</button></div>
+            : diff ? <GitDiffView diff={diff} split={wide && scene.mode === 'split'} /> : detail && !spot.selected?.path ? <Overview key={detail.sha} detail={detail} open={path => select(path)} /> : !error && <p className="git-note">{pending ? '正在读取…' : notice ?? (scope === 'work' ? '选择文件查看差异' : '选择提交查看详情')}</p>}
         </div>
       </div>
     </div>
