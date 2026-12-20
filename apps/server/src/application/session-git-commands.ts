@@ -13,8 +13,10 @@ export function oid(value: string) {
 }
 export async function headOf(git: BrowserGit): Promise<GitWork['head']> {
   const head = await git(['rev-parse', '--verify', '--quiet', '--end-of-options', 'HEAD^{commit}'], true);
-  const ref = utf8.decode((await git(['symbolic-ref', '--quiet', 'HEAD'], true)).stdout).trimEnd();
-  const branch = ref.startsWith('refs/heads/') ? ref.slice(11) : null;
+  const symbolic = await git(['symbolic-ref', '--quiet', 'HEAD'], true);
+  const ref = utf8.decode(symbolic.stdout).replace(/\n$/u, '');
+  if (!symbolic.code && !ref.startsWith('refs/heads/')) fail('UNSUPPORTED_REPOSITORY');
+  const branch = symbolic.code ? null : ref.slice(11);
   if (!head.code) return { kind: 'commit', sha: oid(utf8.decode(head.stdout).trimEnd()), branch };
   if (!branch || !(await git(['show-ref', '--verify', '--quiet', ref], true)).code) fail('UNSUPPORTED_REPOSITORY');
   return { kind: 'unborn', branch };

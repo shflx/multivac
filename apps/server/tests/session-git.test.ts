@@ -171,3 +171,26 @@ test('分叉历史限定提交及补丁范围，不读取另一工作树现场�
   await assert.rejects(api.commit(root, { root, ...pin, sha }, signal), { code: 'STALE' });
   assert.equal((await api.commit(root, { root, mode: 'all', ref, tip, sha }, signal)).sha, sha);
 });
+
+test('指向标签的符号 HEAD 不当作分离 HEAD 授权', native, async t => {
+  const { root, api, git, page } = fixture(t);
+  git('init', '-b', 'main'); git('commit', '--allow-empty', '-qm', 'initial');
+  const tip = git('rev-parse', 'HEAD');
+  git('tag', 'test'); git('symbolic-ref', 'HEAD', 'refs/tags/test');
+  await assert.rejects(api.history(root, { ...page, mode: 'all', tip }, signal), { code: 'UNSUPPORTED_REPOSITORY' });
+});
+
+test('按提交时间排列，超过一万条时不返回截断计数和祖先', native, async t => {
+  const { root, api, git, page } = fixture(t);
+  git('init', '-b', 'main');
+  const commit = (name: string, date: number) => `commit refs/heads/${name}\ncommitter T <t@example.org> ${date} +0000\ndata 1\nx\n\n`;
+  const input = commit('main', 1000000000) + commit('a', 1000000001) + commit('z', 1000000002).repeat(10001);
+  execFileSync('/usr/bin/git', ['fast-import', '--quiet'], {
+    cwd: root, input, env: { HOME: root, PATH: '/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  });
+  const catalog = await api.branches(root, { root, query: '' }, signal);
+  assert.deepEqual(catalog.local.items.map(row => row.ref), ['refs/heads/main', 'refs/heads/z', 'refs/heads/a']);
+  const { ref, tip } = catalog.local.items[1];
+  const history = await api.history(root, { ...page, mode: 'all', ref, tip }, signal);
+  assert.deepEqual(history.comparison, { kind: 'limited' });
+});
