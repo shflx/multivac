@@ -152,3 +152,58 @@ test('最近交换不改变所属工作区顺序', async ({ page }) => {
   await selectWorkspace(page, '默认工作区');
   await expect(titles(page)).toHaveText(['甲', '乙']);
 });
+
+for (const count of [2, 3]) {
+  test(`${count} 栏换位保留各会话阅读位置和贴底状态`, async ({ page, request }) => {
+    const ids = await setup(page, count);
+    const views = ids.slice(0, count).map(id => page.locator(
+      `.conversation-panel[data-session-id="${id}"] .message-scroll > .scroll-area-viewport`,
+    ));
+    const top = (view: Locator) => view.evaluate(el => el.scrollTop);
+    const gap = (view: Locator) => view.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+    for (const [i, view] of views.entries()) {
+      const data = {
+        sessionId: ids[i], messageId: `assistant:${i}`, completed: true,
+        delta: Array.from({ length: 65 }, (_, n) => `第 ${n} 段会话内容。`).join('\n\n'),
+      };
+      expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data })).ok()).toBe(true);
+      await expect.poll(() => top(view)).toBeGreaterThan(800);
+      await expect.poll(() => gap(view)).toBeLessThan(2);
+    }
+    const readers = [views[0], views[count - 1]];
+    for (const [i, view] of readers.entries()) {
+      await view.hover();
+      await page.mouse.wheel(0, i ? -640 : -320);
+      await expect.poll(() => gap(view)).toBeGreaterThan(i ? 600 : 300);
+    }
+    const before = await Promise.all(readers.map(top));
+    expect(Math.min(...before)).toBeGreaterThan(0);
+    expect(Math.abs(before[0] - before[1])).toBeGreaterThan(100);
+
+    async function checkPositions() {
+      for (const [i, view] of readers.entries()) {
+        expect(Math.abs(await top(view) - before[i])).toBeLessThan(3);
+      }
+      if (count === 3) await expect.poll(() => gap(views[1])).toBeLessThan(2);
+    }
+    await drag(page, titles(page).first(), count - 1);
+    await page.mouse.up();
+    await expect(titles(page)).toHaveText(names.slice(0, count).reverse());
+    await checkPositions();
+
+    await ensureWorkspaceRail(page);
+    const group = currentWorkspaceGroup(page);
+    await group.getByRole('button', { name: '甲', exact: true }).hover();
+    await group.getByRole('button', { name: '更多「甲」' }).click();
+    await page.getByRole('menuitem', { name: '放进第 1 栏' }).click();
+    await expect(titles(page)).toHaveText(names.slice(0, count));
+    await checkPositions();
+
+    if (count === 3) {
+      await drag(page, titles(page).nth(1), 2);
+      await page.mouse.up();
+      await expect(titles(page)).toHaveText(['甲', '丙', '乙']);
+      await checkPositions();
+    }
+  });
+}

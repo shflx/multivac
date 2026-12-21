@@ -44,7 +44,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../components/focus-return.js';
 import {
@@ -89,6 +89,8 @@ import { useShowMobileTaskPrompts } from '../../app/mobile-preferences.js';
 
 /** 距底部多少像素以内视为“贴近底部”，此时新内容会继续跟随。 */
 const FOLLOW_THRESHOLD_PX = 24;
+export const ConversationOrderContext = createContext<string | null>(null);
+
 type FollowMode = 'bottom' | 'turn' | 'capped' | 'paused';
 
 function readingLimit(container: HTMLElement): number {
@@ -386,6 +388,7 @@ function AssistantSessionView({
     height: number;
     top: number;
   } | null>(null);
+  const conversationOrder = useContext(ConversationOrderContext);
   const followMode = useRef<FollowMode>('paused');
   const [showJump, setShowJump] = useState(false);
   const lastScrollTopRef = useRef(0);
@@ -540,6 +543,11 @@ function AssistantSessionView({
     const container = scrollRef.current;
     const stream = streamRef.current;
     if (!active || status !== 'ready' || !container || !stream) return;
+    // 并排重排时 React 会重新插入整棵子树，浏览器可能清零滚动位置，连栏号未变的中栏也会被移动。
+    // 阅读中沿用该视图记录的位置；贴底和本轮跟随交给下方 follow 按新布局计算。
+    if (conversationOrder && (followMode.current === 'paused' || followMode.current === 'capped')) {
+      container.scrollTop = lastScrollTopRef.current;
+    }
     // 思考、工具、确认卡、轨迹开合和输入区高度都会改变可滚动范围，不能只监听正文。
     const follow = () => {
       if (container.getClientRects().length === 0) return;
@@ -563,7 +571,7 @@ function AssistantSessionView({
     observer.observe(stream);
     follow();
     return () => observer.disconnect();
-  }, [active, status]);
+  }, [active, status, conversationOrder]);
 
   useLayoutEffect(() => {
     // 侧栏只是顺手打开的面板：用户没在其中操作过时不抢焦点，Esc 也能直接收起。

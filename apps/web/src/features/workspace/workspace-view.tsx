@@ -53,6 +53,7 @@ import {
 } from '../../data/workspace-api.js';
 import { ConfirmCard, useConfirm } from '../../components/confirm-card.js';
 import { confirmArchive, confirmReset } from './archive-confirm.js';
+import { ConversationOrderContext } from '../assistant/assistant-view.js';
 import { ConversationPanel } from './conversation-panel.js';
 import { MoveToProjectCard } from './move-to-project-card.js';
 import { moveResultText } from './move-to-project.js';
@@ -1044,14 +1045,16 @@ function WorkspacePanels({ ids, widths, onWidthsChange, renderPanel, titleOf }: 
 
   if (!single) {
     return (
-      <ResizablePanes
-        widths={widths}
-        onWidthsChange={onWidthsChange}
-        labels={ids.map((id, index) => id === null ? `第 ${index + 1} 栏` : titleOf(id))}
-        {...(layoutTransition ? { layoutTransition } : {})}
-      >
-        {ids.map(renderPanel)}
-      </ResizablePanes>
+      <ConversationOrderContext.Provider value={JSON.stringify(ids)}>
+        <ResizablePanes
+          widths={widths}
+          onWidthsChange={onWidthsChange}
+          labels={ids.map((id, index) => id === null ? `第 ${index + 1} 栏` : titleOf(id))}
+          {...(layoutTransition ? { layoutTransition } : {})}
+        >
+          {ids.map(renderPanel)}
+        </ResizablePanes>
+      </ConversationOrderContext.Provider>
     );
   }
   return (
