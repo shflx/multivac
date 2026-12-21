@@ -2,7 +2,7 @@ import { useTerminals } from '../terminals/terminals-provider.js';
 import { railStatus, PRESET_LABELS, TerminalActivityBadge, TerminalBadge } from '../terminals/terminal-presentation.js';
 import { terminalAction } from '../../data/terminal-api.js';
 import { Archive, Bell, Check, Clock3, Columns2, Command, Folder, FolderInput, FolderOpen, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject, type ReactNode, type MouseEvent } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { normalizeWorkspaceSessionTitle, terminalIsActive, terminalWorkspaceId, TERMINAL_TITLE_MAX_LENGTH, WORKSPACE_SESSION_TITLE_MAX_LENGTH, RECENT_WORKSPACE_ID, recentSessions, type ProjectTerminal, type TerminalPreset, type Workspace, type WorkspaceSession } from '@multivac/contracts';
 import { SessionStatusBadge } from '../assistant/session-status-badge.js';
@@ -34,6 +34,7 @@ export interface WorkspaceRailProps {
   onOpenTerminal: (workspaceId: string, terminalId: string) => void;
   onOpen: (workspaceId: string, sessionId: string) => void;
   onCreate: (workspaceId: string) => void;
+  onColumnPointerDown: (event: ReactPointerEvent, key: string) => void;
   onAssign: (id: string, slot: number) => void;
   onAssignTerminal: (terminalId: string, slot: number) => void;
   onMove: (session: WorkspaceSession) => void;
@@ -261,7 +262,9 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                     <button type="submit" className="icon-button" aria-label="保存名称" disabled={busy || !title.trim()}><Check /></button>
                     <button type="button" className="icon-button" aria-label="取消改名" onClick={() => setEditing(null)}><X /></button>
                   </form> : <>
-                    <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={terminal.title} title={`${terminal.title} · ${PRESET_LABELS[terminal.preset.kind]}${logical ? ` · ${ownerName}` : ''}`} onClick={() => props.onOpenTerminal(id, terminal.terminalId)}>
+                    <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling}
+                      onPointerDown={current ? event => props.onColumnPointerDown(event, `terminal:${terminal.terminalId}`) : undefined}
+                      aria-label={terminal.title} title={`${terminal.title} · ${PRESET_LABELS[terminal.preset.kind]}${logical ? ` · ${ownerName}` : ''}`} onClick={() => props.onOpenTerminal(id, terminal.terminalId)}>
                       {/* 左侧不放图标：终端以等宽标题和右侧预设徽标与会话区分；活动状态槽位固定在最右，与会话状态列对齐且不挤压标题。 */}
                       <span className="nav-label rail-terminal-title">{terminal.title}</span>
                       {logical && <small className="nav-label rail-owner" title={ownerName}>{ownerName}</small>}
@@ -298,7 +301,9 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
                   <button type="submit" className="icon-button" aria-label="保存名称" disabled={busy || !normalizeWorkspaceSessionTitle(title)}><Check /></button>
                   <button type="button" className="icon-button" aria-label="取消改名" onClick={() => setEditing(null)}><X /></button>
                 </form> : <>
-                  <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling} aria-label={session.title} aria-describedby={`rail-status-${id}-${session.sessionId}`} title={logical ? `${session.title} · ${workspaceName(props.workspaces, session.workspaceId)}` : session.title} onClick={() => props.onOpen(id, session.sessionId)}><span className="nav-label">{session.title}</span>{logical && <small className="nav-label rail-owner">{workspaceName(props.workspaces, session.workspaceId)}</small>}<span className="rail-status-slot"><SessionStatusBadge id={`rail-status-${id}-${session.sessionId}`} session={session} /></span>{slot >= 0 && <small className="rail-slot">{slot + 1}</small>}</button>
+                  <button type="button" className="rail-session-open" onMouseDown={focusWithoutScrolling}
+                    onPointerDown={current ? event => props.onColumnPointerDown(event, session.sessionId) : undefined}
+                    aria-label={session.title} aria-describedby={`rail-status-${id}-${session.sessionId}`} title={logical ? `${session.title} · ${workspaceName(props.workspaces, session.workspaceId)}` : session.title} onClick={() => props.onOpen(id, session.sessionId)}><span className="nav-label">{session.title}</span>{logical && <small className="nav-label rail-owner">{workspaceName(props.workspaces, session.workspaceId)}</small>}<span className="rail-status-slot"><SessionStatusBadge id={`rail-status-${id}-${session.sessionId}`} session={session} /></span>{slot >= 0 && <small className="rail-slot">{slot + 1}</small>}</button>
                   <Tooltip content="更多" side="right">
                     <button type="button" className="icon-button rail-more" onMouseDown={focusWithoutScrolling} aria-label={`更多「${session.title}」`} aria-expanded={menu?.key === key} onClick={(event) => {
                       const trigger = event.currentTarget;

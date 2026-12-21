@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test';
+import { ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout } from './test-state.js';
+
+test('终端与会话换位、从侧栏换回，不重建 xterm 或重连', async ({ page, request }) => {
+  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  await resetE2eState(request);
+  const data = { sessionId: crypto.randomUUID(), title: '会话甲' };
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, { data })).ok()).toBe(true);
+  await page.goto('/');
+  await openPanel(page, 'workspace');
+  await selectWorkspaceLayout(page, 2);
+  await ensureWorkspaceRail(page);
+  const group = page.locator('[data-workspace-id="default"]');
+  await group.getByRole('button', { name: '在「默认工作区」新建会话或终端' }).click();
+  await page.getByRole('menuitem', { name: /^空白终端/ }).click();
+  const view = page.locator('.terminal-view');
+  await expect(view).toHaveAttribute('data-connection', 'connected');
+  const input = await view.locator('.xterm-helper-textarea').elementHandle();
+  await input.focus();
+  await page.keyboard.insertText('echo column-drag');
+  await page.keyboard.press('Enter');
+  const content = view.locator('.xterm-rows');
+  await expect(content).toContainText('column-drag');
+  const sockets: string[] = [];
+  page.on('websocket', socket => sockets.push(socket.url()));
+  const slots = page.locator('.workspace-slot');
+  await expect(slots.first().locator('.terminal-view')).toBeVisible();
+  await view.locator('.slot-tag').dragTo(slots.last());
+  await expect(slots.last().locator('.terminal-view')).toBeVisible();
+  await group.locator('[data-terminal-id] .rail-session-open').dragTo(slots.first());
+  await expect(slots.first().locator('.terminal-view')).toBeVisible();
+  await expect(content).toContainText('column-drag');
+  expect(await input.evaluate(node => node.isConnected)).toBe(true);
+  expect(sockets).toEqual([]);
+});

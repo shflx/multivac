@@ -29,6 +29,7 @@ interface TerminalContextValue {
   create(workspace: Workspace, kind?: TerminalPreset['kind']): void;
   refresh(): Promise<void>;
   columnsOf(workspaceId: string): TerminalColumns;
+  replaceColumns(workspaceId: string, next: TerminalColumns): void;
   /** 把终端放进第 slot + 1 栏；它原来在别的栏时移过去。 */
   place(workspaceId: string, terminalId: string, slot: number): void;
   placeFirst(workspaceId: string, terminalId: string): void;
@@ -126,6 +127,9 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
   }, [opened]);
 
   const columnsOf = useCallback((workspaceId: string) => columns[workspaceId] ?? {}, [columns]);
+  const replaceColumns = useCallback((workspaceId: string, next: TerminalColumns) => {
+    setColumns(current => ({ ...current, [workspaceId]: next }));
+  }, []);
   const place = useCallback((workspaceId: string, terminalId: string, slot: number) => setColumns(current => {
     const kept = Object.entries(current[workspaceId] ?? {}).filter(([, id]) => id !== terminalId);
     return { ...current, [workspaceId]: { ...Object.fromEntries(kept), [slot]: terminalId } };
@@ -141,7 +145,7 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
     return kept.length === entries.length ? current : { ...current, [workspaceId]: Object.fromEntries(kept) };
   }), []);
 
-  return <Context.Provider value={{ available, loaded, terminals, historyRows, error, selectionOf, select, create, refresh, columnsOf, place, placeFirst, unplace, created, reveal, revealed }}>
+  return <Context.Provider value={{ available, loaded, terminals, historyRows, error, selectionOf, select, create, refresh, columnsOf, replaceColumns, place, placeFirst, unplace, created, reveal, revealed }}>
     {children}
     {creating && <TerminalCreation workspace={creating.workspace} initialKind={creating.kind} initialError={creating.error ?? ''} onCancel={() => setCreating(null)} onCreated={record => { opened(record); setCreating(null); }} />}
   </Context.Provider>;

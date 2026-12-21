@@ -1,3 +1,5 @@
+import { useColumnDrag } from './use-column-drag.js';
+import { columnTerminalId, isTerminalKey, presentColumns, projectSwap, terminalKey } from './workspace-columns.js';
 import { lazy, Suspense } from 'react';
 import { Tooltip } from '../../components/tooltip.js';
 import { useTerminals } from '../terminals/terminals-provider.js';
@@ -268,23 +270,8 @@ export function WorkspaceView({
   // 并排各栏实际显示的对象：放进栏位的终端占住那一栏（只在本窗口），会话按栏位顺序填入其余各栏。
   // 终端不写入工作区现场，现场仍只记录会话。
   // 会话之后仍有空栏时，按新建顺序（新的在前）自动放入本工作区未关闭的终端，与会话自动补位一致。
-  const columnKeys: (string | null)[] = [];
-  {
-    const placedIds = new Set(Object.entries(terminalColumns).filter(([column]) => Number(column) < parallelCount).map(([, id]) => id));
-    const pendingSessions = [...parallelIds];
-    const spareTerminals = (isRecent ? [] : liveTerminals).filter((item) => !placedIds.has(item.terminalId))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((item) => terminalKey(item.terminalId));
-    for (let column = 0; column < parallelCount; column += 1) {
-      const terminalId = terminalColumns[column];
-      const placed = terminalId && liveTerminals.some((item) => item.terminalId === terminalId) && !columnKeys.includes(terminalKey(terminalId));
-      if (placed) columnKeys.push(terminalKey(terminalId));
-      else if (pendingSessions.length) columnKeys.push(pendingSessions.shift()!);
-      else if (spareTerminals.length) columnKeys.push(spareTerminals.shift()!);
-      else if (isRecent) columnKeys.push(null);
-    }
-    // 最近只接回用户打开的终端。显式分栏时保留前面的空位，末尾空位不显示。
-    while (columnKeys.length && columnKeys.at(-1) === null) columnKeys.pop();
-  }
+  const layout = { parallelCount, parallelIds, terminalColumns, liveTerminals, isRecent };
+  const columnKeys = presentColumns(layout);
   // 选中的终端在并排栏位中且处于并排时只是选中；否则单独查看它。
   const terminalFocused = selectedTerminal !== undefined && (selection?.focused === true || viewMode !== 'parallel' || !columnKeys.includes(terminalKey(selectedTerminal.terminalId)));
   const visibleIds = terminalFocused ? [terminalKey(selectedTerminal!.terminalId)] : viewMode === 'parallel' ? columnKeys : currentId ? [currentId] : [];
@@ -359,6 +346,7 @@ export function WorkspaceView({
    * 当前会话由别处改变时不抢焦点。
    */
   const applyRemoteScene = (saved: WorkspaceScene): void => {
+    drag.cancel();
     revisionRef.current = saved.revision;
     sceneCache.set(workspaceId, saved);
     const next = rebaseSceneChanges(baseSceneRef.current, scene, saved.scene, sceneIds);
@@ -570,6 +558,42 @@ export function WorkspaceView({
     if (viewMode === 'focus') applyScene(switchViewModeInScene(scene, 'parallel'));
   }
 
+  const drilling = useRef(0);
+  const drag = useColumnDrag({
+    snapshot: active && sceneLoaded && !focusPressed && columnKeys.length > 1
+      ? JSON.stringify([sceneJson, columnKeys, terminalColumns, sceneIds, liveTerminals.map(t => t.instanceId)]) : null,
+    keys: columnKeys,
+    onStart: onCloseOverlay,
+    titleOf,
+    activate(key) {
+      const terminalId = columnTerminalId(key);
+      terminals.select(workspaceId, terminalId ? { terminalId } : null);
+      if (!terminalId) setFocusedId(key);
+    },
+    canDrop(key, index) {
+      const from = columnKeys.indexOf(key);
+      if (from >= 0) return projectSwap(layout, from, index) !== null;
+      return !!columnKeys[index];
+    },
+    drop(key, index) {
+      if (resettingRef.current || drilling.current) return;
+      const from = columnKeys.indexOf(key);
+      const terminalId = columnTerminalId(key);
+      if (from < 0) {
+        if (terminalId) assignTerminal(terminalId, index);
+        else assignSlot(key, index);
+        return;
+      }
+      const next = projectSwap(layout, from, index);
+      if (!next) return;
+      if (next.terminals !== terminalColumns) terminals.replaceColumns(workspaceId, next.terminals);
+      terminals.select(workspaceId, terminalId ? { terminalId } : null);
+      if (!terminalId || next.slots !== parallelIds) {
+        applyScene({ ...scene, slots: next.slots, focusedSessionId: terminalId ? currentId : key });
+      }
+    },
+  });
+
   /** 调整并排数：多出的会话退出显示但不关闭，当前会话始终保留在显示中。 */
   function changeParallelCount(count: number): void {
     onChooseLayout(count);
@@ -611,6 +635,7 @@ export function WorkspaceView({
    */
   async function drillDown(parentId: string, quote: AssistantQuote): Promise<void> {
     setActionError('');
+    drilling.current++;
     try {
       // 子会话由服务端放在父会话所在的工作区（即本工作区）。
       const child = await createWorkspaceSession(newCommandId(), stackChildTitle(quote.text), {
@@ -623,6 +648,8 @@ export function WorkspaceView({
       setViewMode(viewMode);
     } catch (error) {
       setActionError(errorText(error, '深入一层失败，请重试。'));
+    } finally {
+      drilling.current--;
     }
   }
 
@@ -771,6 +798,7 @@ export function WorkspaceView({
         else focusSession(id);
       },
       onCreate: (id) => { setCreationWorkspaceId(id); setCreating(true); },
+      onColumnPointerDown: drag.start,
       onAssign: assignSlot, onAssignTerminal: assignTerminal, onMove: setMoving,
       children: (
         <Tooltip
@@ -831,7 +859,7 @@ export function WorkspaceView({
     <>
       {workspaceBreadcrumb}
       {layoutSwitch}
-      <div className="workspace-main">
+      <div className="workspace-main" ref={drag.main} onPointerDownCapture={drag.start}>
 
       {actionError && <p className="workspace-error" role="alert">{actionError}</p>}
       {notice && (
@@ -989,15 +1017,6 @@ export function WorkspaceView({
       )}
     </>
   );
-}
-
-/** 并排栏位中终端的标识，与会话 id 区分。 */
-function terminalKey(terminalId: string): string {
-  return `terminal:${terminalId}`;
-}
-
-function isTerminalKey(key: string | null): boolean {
-  return key !== null && key.startsWith('terminal:');
 }
 
 /** 子会话标题取选中内容的开头；过长时截断。 */
