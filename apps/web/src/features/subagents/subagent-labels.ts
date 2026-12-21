@@ -4,3 +4,7 @@ export const SUBAGENT_STATES: Record<SubagentStatus, string> = { preparing: '准
 
 /** 一分钟内按秒，其余按分钟。 */
 export const formatElapsed = (ms: number) => ms < 60_000 ? `${Math.round(ms / 1000)} 秒` : `${Math.round(ms / 60_000)} 分钟`;
+
+export function exhaustionHint(taskId: string | null): string {
+  return taskId ? '若任务因预算暂停，可由用户继续任务补充额度。' : '请在新的父级轮次重新发起委派。';
+}

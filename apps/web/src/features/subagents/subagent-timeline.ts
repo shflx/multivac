@@ -1,4 +1,5 @@
 import { assistantToolDisplayName, assistantToolInputSummary, assistantToolSummary, type SubagentListItem, type SubagentProcessEntry } from '@multivac/contracts';
+import { exhaustionHint, SUBAGENT_STATES } from './subagent-labels.js';
 import type { RunTrace, ToolExecution } from '../assistant/tool-executions.js';
 
 /**
@@ -82,8 +83,13 @@ export function delegationMarkdown(text: string): string {
 
 /** 未成功结束的委派：后端把停止或失败原因写在结论位置，按状态给出说明。 */
 export function subagentOutcome(item: SubagentListItem): string | null {
-  if (['preparing', 'running', 'stopping', 'succeeded'].includes(item.status)) return null;
-  const reason = item.summary.trim();
-  const label = { failed: '执行失败', cancelled: '已取消', exhausted: '额度耗尽', interrupted: '执行中断', reconcile: '停止待核对' }[item.status as 'failed'];
-  return `${label}${reason ? `：${reason}` : '，没有记录原因。'}`;
+  switch (item.status) {
+    case 'preparing': case 'running': case 'stopping': case 'succeeded': return null;
+    case 'exhausted': return `${item.summary.trim() || SUBAGENT_STATES.exhausted + '。'} ${exhaustionHint(item.taskId)}`;
+    case 'failed': case 'cancelled': case 'interrupted': case 'reconcile': {
+      const reason = item.summary.trim();
+      const label = { failed: '执行失败', cancelled: '已取消', interrupted: '执行中断', reconcile: '停止待核对' }[item.status];
+      return `${label}${reason ? `：${reason}` : '，没有记录原因。'}`;
+    }
+  }
 }
