@@ -20,6 +20,15 @@ export function resolveSlots(stored: readonly string[], members: readonly string
   return slots;
 }
 
+/** 交换两个已有栏位（从 0 起），不影响中间栏位或尾部；无效操作保留原引用。 */
+export function swapColumns<T>(columns: readonly T[], from: number, to: number): readonly T[] {
+  if (from === to || ![from, to].every(index => Number.isInteger(index) && index >= 0 && index < columns.length)) return columns;
+  const next = [...columns];
+  next[from] = columns[to]!;
+  next[to] = columns[from]!;
+  return next;
+}
+
 /** 把会话放进第 slot + 1 栏：已在另一栏则两栏互换，否则替换这一栏原来的会话。 */
 export function placeInSlot(slots: readonly string[], id: string, slot: number): string[] {
   const next = [...slots];
