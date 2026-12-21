@@ -103,7 +103,7 @@ test('重启不重放结果不明的执行，保留目录租约与恢复状态',
     await f.execution.control(task.taskId, { commandId: 'start-old', revision: 1, action: 'start' });
     f.scheduler.dispose(); f.execution.dispose();
     const run = f.store.taskRuns.get(f.tasks.get(task.taskId).currentRunId!)!;
-    f.tasks.facts(() => f.store.taskRuns.save({ ...run, hasStarted: true, ownerPid: 99999999, nativePendingIds: ['unconfirmed-tool'], directory: { kind: 'task-isolated', path: join(f.root, 'old-directory') } }));
+    f.tasks.facts(() => f.store.taskRuns.save({ ...run, hasStarted: true, startedAt: new Date(Date.now() - 90000).toISOString(), nativeLeaseFenced: true, ownerPid: 99999999, nativePendingIds: ['unconfirmed-tool'], directory: { kind: 'task-isolated', path: join(f.root, 'old-directory') } }));
     execution = new TaskExecutionService({ settleArtifacts: async () => {}, tasks: f.tasks, runs: f.store.taskRuns, events: new AssistantEventStream(), prepare: async () => { throw new Error('不得重放'); }, createSession: async () => { throw new Error('不得重放'); }, runtime: () => { throw new Error('不得重放'); } });
     second = new TaskScheduler(f.tasks, execution, f.store.taskRuns, f.store.taskRuntime).start();
     second.drain();
@@ -112,6 +112,15 @@ test('重启不重放结果不明的执行，保留目录租约与恢复状态',
     assert.equal(f.store.taskRuns.active().length, 1);
     await assert.rejects(execution.control(task.taskId, { commandId: 'unsafe-resume', revision: f.tasks.get(task.taskId).revision, action: 'resume' }), /未确认停止/);
     assert.equal(f.launches.length, 0);
+    const before = execution.budget(task.taskId).used.millis;
+    assert.ok(before >= 90000);
+    f.tasks.facts(() => f.store.taskRuns.save({ ...f.store.taskRuns.get(run.runId)!, nativePendingIds: [] }));
+    second.reconcileProcessExits();
+    const confirmed = f.store.taskRuns.get(run.runId)!;
+    assert.equal(confirmed.stopConfirmed, true);
+    assert.ok(confirmed.elapsedMs! >= before);
+    second.reconcileProcessExits();
+    assert.equal(execution.budget(task.taskId).used.millis, confirmed.elapsedMs);
   } finally { second?.dispose(); execution?.dispose(); await f.close(); }
 });
 

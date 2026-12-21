@@ -88,6 +88,9 @@ export class TaskScheduler {
       if (old.executionMode === 'workspace' && old.schedulerManaged && old.hasStarted === false && !old.stopIntent && task.status === 'queued') {
         old.ownerId = this.execution.ownerId; old.ownerPid = process.pid; facts.runs.save(old); return task;
       }
+      if (stopped && !old.stopConfirmed && old.hasStarted !== false) {
+        old.elapsedMs = Math.max(0, Date.now() - Date.parse(old.startedAt ?? old.createdAt));
+      }
       old.stopConfirmed = stopped;
       settlePendingTools(old);
       old.status = cancelled ? 'cancelled' : 'recovery';
