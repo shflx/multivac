@@ -12,13 +12,15 @@ export class SqliteSubagentBudget {
   open(sessionId: string, commandId: string, startedAt: string, maxMillis: number, maxBytes: number): void {
     this.database.prepare('INSERT OR IGNORE INTO subagent_parent_budget VALUES (?, ?, ?, ?, ?, 0)').run(commandId, sessionId, startedAt, maxMillis, maxBytes);
   }
-  remaining(sessionId: string, commandId: string, bytes = 0): { remainingMillis: number; remainingBytes: number } {
+  remaining(sessionId: string, commandId: string, bytes = 0) {
     const row = this.database.prepare('SELECT * FROM subagent_parent_budget WHERE command_id=? AND session_id=?').get(commandId, sessionId) as {
       started_at: string; max_millis: number; max_bytes: number; output_bytes: number;
     } | undefined;
     if (!row) throw new Error('父级本轮委派额度尚未登记。');
     if (bytes) this.database.prepare('UPDATE subagent_parent_budget SET output_bytes=output_bytes+? WHERE command_id=? AND session_id=?').run(bytes, commandId, sessionId);
-    return { remainingMillis: Math.max(0, row.max_millis - (Date.now() - Date.parse(row.started_at))), remainingBytes: Math.max(0, row.max_bytes - row.output_bytes - bytes) };
+    const used = { millis: Date.now() - Date.parse(row.started_at), bytes: row.output_bytes + bytes };
+    return { limit: { maxMillis: row.max_millis, maxOutputBytes: row.max_bytes }, used,
+      remainingMillis: Math.max(0, row.max_millis - used.millis), remainingBytes: Math.max(0, row.max_bytes - used.bytes) };
   }
   has(commandId: string): boolean { return !!this.database.prepare('SELECT 1 FROM subagent_parent_budget WHERE command_id=?').get(commandId); }
 }

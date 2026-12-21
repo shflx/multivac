@@ -11,6 +11,7 @@ import { AnalysisError, AnalysisStore } from '../modules/analysis/analysis-store
 import { createAnalysisRequestHandler } from '../adapters/http/analysis-routes.js';
 import { SubagentQueries } from '../application/subagent-queries.js';
 import { resolveTaskAgentModel } from '../application/task-agent-runtime.js';
+import { ExecutionLeaseError, leaseExhaustion } from '../application/execution-budget-lease.js';
 import { SubagentExecution } from '../application/subagent-execution.js';
 import { SubagentSessionRuntimes } from '../application/subagent-session-runtime.js';
 import { SubagentWriteCoordinator } from '../application/subagent-write-coordinator.js';
@@ -1397,10 +1398,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         const parentPhase = phase === 'check' ? 'check' : 'progress';
         return taskExecution.nativeLeaseWithin(facts.tasks, record.run.parentSessionId, parentPhase, `subagent:${record.run.id}`, bytes);
       }
-      if (phase !== 'settled' && sessionRuntimes.get(record.run.parentSessionId)?.commands.currentPromptCommandId() !== record.run.parentCommandId) throw new Error('父级原轮次已停止。');
+      if (phase !== 'settled' && sessionRuntimes.get(record.run.parentSessionId)?.commands.currentPromptCommandId() !== record.run.parentCommandId) throw new ExecutionLeaseError('parent-ended', '父级轮次已结束，请重新发起委派。');
       const remaining = facts.budget.remaining(record.run.parentSessionId, record.run.parentCommandId, bytes);
-      if (phase !== 'settled' && remaining.remainingMillis <= 0) throw new Error('父级时间额度已耗尽。');
-      return remaining.remainingBytes;
+      if (phase !== 'settled' && remaining.remainingMillis <= 0) throw leaseExhaustion(remaining, '父级');
+      return remaining;
     }),
     release: id => {
       const record = store.subagents.bySession(id)!;

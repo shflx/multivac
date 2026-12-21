@@ -173,3 +173,13 @@ test('输出停滞记录阶段，用户取消意图不能被迟到成功覆盖',
     assert.equal(f.run().stopConfirmed, true);
   } finally { f.close(); }
 });
+
+test('单次工具请求放不下时不误报耗尽，也不扣减余额', async () => {
+  const f = fixture();
+  try {
+    await f.start();
+    const remaining = f.execution.budget(f.task.taskId).remainingBytes;
+    assert.throws(() => f.execution.nativeLease(f.run().sessionId, 'starting', 'large', remaining + 1), /单次请求超过剩余额度/);
+    assert.equal(f.execution.budget(f.task.taskId).remainingBytes, remaining);
+  } finally { f.release(); await flush(); f.close(); }
+});

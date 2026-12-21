@@ -1,3 +1,4 @@
+import { ExecutionLeaseError, leaseExhaustion, type LeaseBalance } from './execution-budget-lease.js';
 import { isNativeSearchRequest } from '../modules/web/native-search.js';
 import { skillInvocation } from '@multivac/contracts';
 import { satisfiesTaskDependency } from '@multivac/contracts';
@@ -129,34 +130,36 @@ export class TaskExecutionService {
     this.launch(runId);
   }
   nativeLease(sessionId: string, phase: 'starting' | 'settled' | 'check' | 'progress', marker: string, bytes: number): number {
-    return this.options.tasks.facts(facts => this.nativeLeaseWithin(facts, sessionId, phase, marker, bytes));
+    if (this.disposed && phase === 'settled') return 0;
+    return this.options.tasks.facts(facts => this.nativeLeaseWithin(facts, sessionId, phase, marker, bytes).remainingBytes);
   }
   /** 委派与父任务额度由显式共用事实入口一次提交。 */
-  nativeLeaseWithin(facts: TaskFacts, sessionId: string, phase: 'starting' | 'settled' | 'check' | 'progress', marker: string, bytes: number): number {
-    if (this.disposed) { if (phase === 'settled') return 0; throw new Error('任务执行器已停止。'); }
-    if (this.closing && (phase === 'starting' || phase === 'check')) throw new Error('任务执行器正在关闭，不能启动新工具。');
+  nativeLeaseWithin(facts: TaskFacts, sessionId: string, phase: 'starting' | 'settled' | 'check' | 'progress', marker: string, bytes: number): LeaseBalance {
+    if (this.disposed) throw new ExecutionLeaseError('stopping', '任务执行器已停止。');
+    if (this.closing && (phase === 'starting' || phase === 'check')) throw new ExecutionLeaseError('stopping', '任务执行器正在关闭，不能启动新工具。');
     this.assertOwner?.();
-    let remaining = 0;
     const run = facts.runs.bySession(sessionId);
-    if (!run || run.ownerId !== this.ownerId || run.stopConfirmed) throw new Error('任务执行租约已失效。');
+    if (!run || run.ownerId !== this.ownerId || run.stopConfirmed) throw new ExecutionLeaseError('lease', '任务执行租约已失效。');
     const task = this.options.tasks.executionRecord(run.taskId);
     const pending = run.nativePendingIds ?? [];
+    const budget = this.budget(run.rootTaskId ?? run.taskId);
     if (phase === 'starting' || phase === 'check') {
-      if (task.currentRunId !== run.runId || task.status !== 'running' || run.stopIntent) throw new Error('任务当前不能执行工具。');
-      const budget = this.budget(run.rootTaskId ?? run.taskId);
-      if (bytes > budget.remainingBytes || budget.remainingBytes < 1 || !(budget.remainingMillis > 0)) throw new Error('任务共享预算已耗尽。');
+      if (task.currentRunId !== run.runId || task.status !== 'running' || run.stopIntent) throw new ExecutionLeaseError('stopping', '父任务已结束或正在停止，不能执行工具。');
+      const exhausted = leaseExhaustion(budget, '任务共享');
+      if (exhausted) throw exhausted;
+      if (bytes > budget.remainingBytes) throw new ExecutionLeaseError('oversize', `单次请求超过剩余额度（请求 ${bytes} 字节，已用 ${budget.used.bytes} 字节，上限 ${budget.limit.maxOutputBytes} 字节，剩余 ${budget.remainingBytes} 字节）。`);
       if (phase === 'starting') run.nativePendingIds = [...new Set([...pending, marker])];
-      remaining = budget.remainingBytes - bytes;
     } else {
       // 迟到回执只能结算原运行已登记的调用，不能给新 Run 记账或清除其停止标记。
-      if (!pending.includes(marker)) throw new Error('工具调用不属于当前任务运行。');
+      if (!pending.includes(marker)) throw new ExecutionLeaseError('lease', '工具调用不属于当前任务运行。');
       if (phase === 'settled') run.nativePendingIds = pending.filter((id) => id !== marker);
-      remaining = this.budget(run.rootTaskId ?? run.taskId).remainingBytes - bytes;
     }
     if (!isNativeSearchRequest(marker)) run.lastActivityAt = this.now();
     run.outputBytes = (run.outputBytes ?? 0) + bytes;
     facts.runs.save(run);
-    return remaining;
+    budget.used.bytes += bytes;
+    budget.remainingBytes -= bytes;
+    return budget;
   }
 
   reconcileSubagentLease(child: Pick<import('@multivac/contracts').SubagentRun, 'id' | 'taskId' | 'taskRunId' | 'parentSessionId' | 'parentCommandId' | 'stopConfirmed'>): void {

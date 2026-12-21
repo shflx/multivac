@@ -3,28 +3,40 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import type { CoordinatorRuntimeConfig } from '@multivac/contracts';
 function runtimeConfig(_env: object): CoordinatorRuntimeConfig { return { model: { provider: 'fixture', modelId: 'test', thinkingLevel: 'off' }, systemPrompt: '', authorizedContext: [], retry: { enabled: false, maxRetries: 0, baseDelayMs: 1 }, compaction: { enabled: false, reserveTokens: 100, keepRecentTokens: 100 } }; }
+import { ExecutionLeaseError } from '../src/application/execution-budget-lease.js';
 import { presetAgents } from '../src/modules/agents/agent.js';
 import type { SubagentRecord } from '../src/modules/agents/subagent-run.js';
 import { SqliteSubagentRepository, SUBAGENT_MIGRATION } from '../src/storage/sqlite-subagent-repository.js';
 import { SubagentExecution, boundedSubagentSummary, type SubagentExecutionPorts } from '../src/application/subagent-execution.js';
 import type { AssistantSessionRuntime } from '../src/application/assistant-session-runtime.js';
 
-function fixture(overrides: Partial<SubagentExecutionPorts> = {}) {
+function balance(bytes: number) {
+  return { limit: { maxMillis: 10000, maxOutputBytes: 10000 }, used: { millis: 0, bytes }, remainingMillis: 10000, remainingBytes: 10000 - bytes };
+}
+
+function fixture(overrides: Partial<SubagentExecutionPorts> = {}, now = Date.now, onSend?: (execution: SubagentExecution, sessionId: string) => void) {
   const db = new DatabaseSync(':memory:'); db.exec(SUBAGENT_MIGRATION);
   const repository = new SqliteSubagentRepository(db);
   const agent = { ...presetAgents('now')[1]!, delegable: true };
   const config = runtimeConfig({});
   let sends = 0, bytes = 0;
   const records: SubagentRecord[] = [];
-  const runtime = { commands: { send: async () => { sends++; return { terminalOutcome: 'succeeded' }; }, cancel: async () => {} } } as unknown as AssistantSessionRuntime;
+  const runtime = { commands: {
+    send: async () => {
+      sends++;
+      onSend?.(execution, records[0]!.run.sessionId);
+      return { terminalOutcome: 'succeeded' };
+    },
+    cancel: async () => {},
+  } } as unknown as AssistantSessionRuntime;
   const execution = new SubagentExecution(repository, {
     parent: () => ({ commandId: 'parent-turn', taskId: null, taskRunId: null, workingDirectory: { kind: 'temporary', path: '/work' }, remainingMillis: 10000, remainingBytes: 10000 }),
     agent: () => agent,
     prepare: async record => { records.push(record); return { execution: { executor: { agentId: agent.agentId, revision: record.run.agent.revision, name: record.run.agent.name,
       modelProfileId: null, modelName: '冻结模型', provider: 'fixture', modelId: 'test', thinkingLevel: 'off' }, model: config.model, instructions: record.run.agent.instructions }, config }; },
     runtime: () => runtime, stopTools: async () => {}, stopped: () => true, summary: () => '独立结论',
-    charge: (record, _phase, _marker, delta) => { repository.save(record); bytes += delta; return 10000 - bytes; }, changed: () => {}, ...overrides,
-  });
+    charge: (record, _phase, _marker, delta) => { repository.save(record); bytes += delta; return balance(bytes); }, changed: () => {}, ...overrides,
+  }, now);
   return { db, repository, execution, agent, records, sends: () => sends, bytes: () => bytes };
 }
 const input = { agentId: 'general', mode: 'read' as const, goal: '检查引用', context: '仅这些资料', deliverable: '给出结论', reason: '独立检索' };
@@ -169,14 +181,14 @@ test('路径准备期间父级额度耗尽，不保存新委派也不启动模�
 
 test('模型准备期间共享额度耗尽，发送前再次核对且不调用模型', async () => {
   let remaining = 10000;
-  const world = fixture({ charge: (record) => { world.repository.save(record); return remaining; },
+  const world = fixture({ charge: (record) => { world.repository.save(record); return balance(10000 - remaining); },
     prepare: async record => {
       remaining = 0;
       return { execution: { executor: { agentId: 'general', revision: 1, name: '执行', modelProfileId: null, modelName: 'test', provider: 'fixture', modelId: 'test', thinkingLevel: 'off' }, model: runtimeConfig({}).model, instructions: '' }, config: runtimeConfig({}) };
     } });
   try {
     const run = await world.execution.delegate('parent', 'dispatch-budget', input, new AbortController().signal);
-    assert.equal(world.sends(), 0); assert.equal(run.status, 'failed'); assert.match(run.summary, /额度已耗尽/);
+    assert.equal(world.sends(), 0); assert.equal(run.status, 'exhausted'); assert.match(run.summary, /输出额度已用完/);
   } finally { world.db.close(); }
 });
 
@@ -192,6 +204,42 @@ test('模型输出耗尽共享额度会自动取消子级并等待停止确认',
     world.execution.event({ type: 'assistant.message.delta', assistantSessionId: record.run.sessionId, data: { delta: 'x'.repeat(10001) } } as any);
     const run = await pending;
     assert.equal(cancelled, true); assert.equal(run.status, 'exhausted'); assert.equal(run.stopConfirmed, true);
+    assert.match(run.summary, /输出额度已用完.*已用.*上限.*剩余 0/);
     assert.ok(world.bytes() > 10000); assert.equal(world.execution.occupies('parent'), false);
   } finally { release(); world.db.close(); }
+});
+
+test('准入等待 31 秒后仍可运行至父级第 60 秒，时间用完不误报输出', async () => {
+  let now = 0;
+  const world = fixture({
+    parent: () => ({ commandId: 'turn', taskId: null, taskRunId: null, workingDirectory: { kind: 'temporary', path: '/work' }, remainingMillis: 60000 - now, remainingBytes: 10000 }),
+    normalize: async () => { now = 31000; },
+  }, () => now, (execution, sessionId) => {
+    now = 59999;
+    assert.equal(execution.remainingMillis(sessionId), 1);
+    now = 60000;
+    execution.event({ type: 'assistant.message.delta', assistantSessionId: sessionId, occurredAt: 'now', cursor: '1', commandId: null,
+      data: { delta: 'x', runtimeSessionId: 'runtime', messageId: 'message' } });
+  });
+  try {
+    const run = await world.execution.delegate('parent', 'delay', input, new AbortController().signal);
+    assert.equal(world.sends(), 1);
+    assert.equal(run.maxMillis, 60000);
+    assert.equal(run.status, 'exhausted');
+    assert.match(run.summary, /时间已用完.*已用 60000.*上限 60000.*剩余 0/);
+  } finally { world.db.close(); }
+});
+
+for (const [error, status, reason] of [
+  [new ExecutionLeaseError('parent-ended', '父级轮次已结束，请重新发起委派。'), 'cancelled', /父级轮次已结束/],
+  [new ExecutionLeaseError('lease', '任务执行租约已失效。'), 'failed', /租约已失效/],
+  [new Error('存储异常'), 'failed', /记账失败/],
+] as const) test(`${error.message}不会误报额度耗尽`, async () => {
+  const world = fixture({ charge: () => { throw error; } });
+  try {
+    const run = await world.execution.delegate('parent', 'lost', input, new AbortController().signal);
+    assert.equal(run.status, status);
+    assert.match(run.summary, reason);
+    assert.match(run.summary, /剩余 10000/);
+  } finally { world.db.close(); }
 });
