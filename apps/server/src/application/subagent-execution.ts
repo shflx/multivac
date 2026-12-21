@@ -16,14 +16,14 @@ export interface SubagentParent {
   remainingMillis: number; remainingBytes: number;
 }
 export interface SubagentExecutionPorts {
-  parent(sessionId: string): SubagentParent;
+  parent(sessionId: string, sampledAt: number): SubagentParent;
   agent(id: string): Agent;
   prepare(record: SubagentRecord): Promise<{ execution: AssistantAgentExecution; config: CoordinatorRuntimeConfig }>;
   runtime(record: SubagentRecord): AssistantSessionRuntime;
   stopTools(sessionId: string, commandId: string): Promise<void>;
   stopped(sessionId: string): boolean;
   summary(sessionId: string): string;
-  /** 原子保存子级记录并向父级记账；时间沿用父级壁钟，输出计入原轮次。 */
+  /** starting 在事务内预检父子余额；原子保存子级记录并向父级原轮次记账。 */
   charge(record: SubagentRecord, phase: ExecutionLeasePhase, marker: string, bytes: number): LeaseBalance;
   changed(run: SubagentRun): void;
   /** 写入范围受理、冲突校验与同步占用在同一事务内执行。 */
@@ -33,6 +33,12 @@ export interface SubagentExecutionPorts {
 }
 type StopStatus = 'cancelled' | 'exhausted' | 'failed';
 interface Active { controller: AbortController; promise: Promise<SubagentRun>; stopping: Promise<boolean> | null; preparationSettled: boolean; terminal: StopStatus }
+
+export function activeSubagentBalance(run: SubagentRun, millis: number): LeaseBalance {
+  if (run.status !== 'preparing' && run.status !== 'running') throw new ExecutionLeaseError('stopping', '子智能体已停止。');
+  return { limit: run, used: { millis, bytes: run.outputBytes }, remainingMillis: run.maxMillis - millis,
+    remainingBytes: run.maxOutputBytes - run.outputBytes };
+}
 
 export function boundedSubagentSummary(text: string): { summary: string; summaryTruncated: boolean } {
   if (text.length <= SUBAGENT_SUMMARY_MAX_LENGTH) return { summary: text, summaryTruncated: false };
@@ -69,13 +75,14 @@ export class SubagentExecution {
   usesAgent(id: string): boolean { return this.repository.unsettled().some(r => r.run.agent.agentId === id); }
   remainingMillis(sessionId: string): number {
     const record = this.requireSession(sessionId);
-    return Math.max(0, Math.min(record.run.maxMillis - (this.now() - Date.parse(record.run.createdAt)), this.ports.parent(record.run.parentSessionId).remainingMillis));
+    const now = this.now();
+    return Math.max(0, Math.min(record.run.maxMillis - (now - Date.parse(record.run.createdAt)), this.ports.parent(record.run.parentSessionId, now).remainingMillis));
   }
   async delegate(parentSessionId: string, toolCallId: string, input: DelegateToSubagent, signal: AbortSignal): Promise<SubagentRun> {
     if (!Check(DelegateToSubagentSchema, input) || !input.goal.trim() || !input.deliverable.trim() || !input.reason.trim()) throw new Error('委派参数无效。');
     if (this.repository.bySession(parentSessionId)) throw new Error('子智能体不能再次委派。');
     signal.throwIfAborted();
-    const parent = this.ports.parent(parentSessionId);
+    const parent = this.ports.parent(parentSessionId, this.now());
     const key = fingerprint({ commandId: parent.commandId, input });
     const previous = this.repository.byCall(parentSessionId, toolCallId);
     if (previous) {
@@ -104,11 +111,12 @@ export class SubagentExecution {
       if (concurrentReplay.fingerprint !== key) throw new Error('同一次委派调用的参数已变化。');
       return this.active.get(concurrentReplay.run.id)?.promise ?? concurrentReplay.run;
     }
-    const currentParent = this.ports.parent(parentSessionId);
+    const sampledAt = this.now();
+    const currentParent = this.ports.parent(parentSessionId, sampledAt);
     if (currentParent.commandId !== parent.commandId) throw new Error('父级执行轮次已变化。');
     if (currentParent.remainingMillis <= 0 || currentParent.remainingBytes <= 0) throw new Error('父级剩余额度不足，未启动委派。');
     // maxMillis 从 createdAt 起算，准入等待已从父级余额扣除。
-    record.run.maxMillis = this.now() - Date.parse(at) + Math.floor(currentParent.remainingMillis);
+    record.run.maxMillis = sampledAt - Date.parse(at) + Math.floor(currentParent.remainingMillis);
     record.run.maxOutputBytes = Math.min(record.run.maxOutputBytes, Math.floor(currentParent.remainingBytes));
     this.repository.transaction(() => {
       if (this.repository.unsettled(parentSessionId).length >= SUBAGENT_MAX_CONCURRENT) throw new Error('同一父级最多并发 5 个子智能体。');
@@ -142,11 +150,9 @@ export class SubagentExecution {
       throw new ExecutionLeaseError('accounting', '父级记账失败，请核对运行记录。');
     }
     const remainingBytes = run.maxOutputBytes - run.outputBytes;
-    if (phase !== 'settled') {
-      if (run.status !== 'preparing' && run.status !== 'running') throw new ExecutionLeaseError('stopping', '子智能体已停止。');
-      const exhausted = leaseExhaustion(parent, '父级') ?? leaseExhaustion({
-        limit: run, used: { millis: run.elapsedMs, bytes: run.outputBytes }, remainingMillis: run.maxMillis - run.elapsedMs, remainingBytes,
-      }, '子级');
+    if (phase !== 'settled' && phase !== 'starting') {
+      const child = activeSubagentBalance(run, run.elapsedMs);
+      const exhausted = leaseExhaustion(parent, '父级') ?? leaseExhaustion(child, '子级');
       if (exhausted) throw exhausted;
     }
     return Math.max(0, Math.min(remainingBytes, parent.remainingBytes));

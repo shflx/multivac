@@ -88,6 +88,51 @@ test('只读子级没有嵌套、MCP、Skill、人工或成果工具', async () 
   } finally { await f.close(); }
 });
 
+for (const host of ['工作会话', '任务']) test(`${host}委派单次请求超过剩余额度时父子均不扣费`, async () => {
+  let release!: () => void, waiting = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false, promptScenarioResolver: text => text.includes('内部工具：') ? 'internalTools' : 'success' });
+  const prompt = adapter.prompt.bind(adapter);
+  adapter.prompt = async (id, text, ...args) => {
+    if (text.startsWith('目标：独立检查')) { waiting = true; await gate; }
+    return prompt(id, text, ...args);
+  };
+  const f = await fixture(adapter);
+  const { subagents, tasks, taskExecution } = f.app;
+  const db = new DatabaseSync(f.app.paths.databasePath);
+  let pending: Promise<unknown> | undefined;
+  try {
+    let parent = 'parent';
+    if (host === '任务') {
+      const task = tasks.create({ commandId: 'create', title: '检查', goal: script() }).task;
+      await taskExecution.control(task.taskId, { commandId: 'start', revision: task.revision, action: 'start' });
+      parent = tasks.detail(task.taskId).runs![0]!.sessionId;
+      pending = taskExecution.idle();
+    } else pending = f.send(script());
+    await until(() => waiting);
+    const record = subagents.repository.page(parent, 0, 1).items[0]!;
+    const child = record.run;
+    if (child.taskId) {
+      const bytes = taskExecution.budget(child.taskId).remainingBytes - 1024;
+      taskExecution.nativeLease(parent, 'starting', 'other', bytes);
+      taskExecution.nativeLease(parent, 'settled', 'other', 0);
+    } else db.exec('UPDATE subagent_parent_budget SET max_bytes = output_bytes + 1024');
+    const remaining = () => subagents.lease(child.sessionId, 'check', 'next', 0);
+    assert.equal(remaining(), 1024);
+    assert.throws(() => subagents.lease(child.sessionId, 'starting', 'tool', 1025), /单次请求超过剩余额度.*请求 1025 字节.*剩余 1024 字节/);
+    assert.equal(remaining(), 1024);
+    assert.equal(subagents.get(child.id).outputBytes, child.outputBytes);
+    assert.equal(subagents.get(child.id).status, 'running');
+
+    child.maxOutputBytes = child.outputBytes + 512;
+    subagents.repository.save(record);
+    assert.throws(() => subagents.lease(child.sessionId, 'starting', 'tool', 513), /单次请求超过剩余额度.*剩余 512 字节/);
+    assert.equal(remaining(), 512);
+    assert.equal(subagents.lease(child.sessionId, 'starting', 'tool', 512), 0);
+    assert.equal(subagents.get(child.id).outputBytes, child.outputBytes + 512);
+  } finally { release(); await pending; db.close(); await f.close(); }
+});
+
 test('任务 Run 实际委派多个只读子级，输出归入父任务额度', async () => {
   const f = await fixture();
   try {

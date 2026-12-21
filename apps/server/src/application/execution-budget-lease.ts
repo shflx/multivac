@@ -30,3 +30,9 @@ export function leaseExhaustion(balance: LeaseBalance, scope: string): Execution
   if (remainingBytes <= 0) return new ExecutionLeaseError('output', `${scope}输出额度已用完（已用 ${used.bytes} 字节，上限 ${limit.maxOutputBytes} 字节，剩余 0 字节）。`);
   return null;
 }
+
+export function assertLeaseRequest(budget: LeaseBalance, scope: string, bytes: number): void {
+  const exhausted = leaseExhaustion(budget, scope);
+  if (exhausted) throw exhausted;
+  if (bytes > budget.remainingBytes) throw new ExecutionLeaseError('oversize', `单次请求超过剩余额度（请求 ${bytes} 字节，已用 ${budget.used.bytes} 字节，上限 ${budget.limit.maxOutputBytes} 字节，剩余 ${budget.remainingBytes} 字节）。`);
+}

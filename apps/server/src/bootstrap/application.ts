@@ -11,8 +11,8 @@ import { AnalysisError, AnalysisStore } from '../modules/analysis/analysis-store
 import { createAnalysisRequestHandler } from '../adapters/http/analysis-routes.js';
 import { SubagentQueries } from '../application/subagent-queries.js';
 import { resolveTaskAgentModel } from '../application/task-agent-runtime.js';
-import { ExecutionLeaseError, leaseExhaustion } from '../application/execution-budget-lease.js';
-import { SubagentExecution } from '../application/subagent-execution.js';
+import { assertLeaseRequest, ExecutionLeaseError, leaseExhaustion } from '../application/execution-budget-lease.js';
+import { activeSubagentBalance, SubagentExecution } from '../application/subagent-execution.js';
 import { SubagentSessionRuntimes } from '../application/subagent-session-runtime.js';
 import { SubagentWriteCoordinator } from '../application/subagent-write-coordinator.js';
 import { SubagentGitService } from '../application/subagent-git-service.js';
@@ -1320,7 +1320,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       return sessionRuntimes.acquire(record);
     },
   });
-  const parentContextForSubagent = (id: string) => {
+  const parentContextForSubagent = (id: string, sampledAt = Date.now()) => {
     const record = store.sessions.get(id);
     const commands = sessionRuntimes.get(id)?.commands;
     const commandId = commands?.currentPromptCommandId();
@@ -1329,11 +1329,11 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     let budget;
     if (run) {
       taskExecution.nativeLease(id, 'check', 'subagent-admission', 0);
-      budget = taskExecution.budget(run.rootTaskId ?? run.taskId);
+      budget = taskExecution.budget(run.rootTaskId ?? run.taskId, sampledAt);
     } else {
       const limits = preferencesService.defaultTaskBudget();
       store.subagentBudget.open(id, commandId, commandRepository.get(commandId)!.createdAt, limits.maxMillis, limits.maxOutputBytes);
-      const remaining = store.subagentBudget.remaining(id, commandId);
+      const remaining = store.subagentBudget.remaining(id, commandId, 0, sampledAt);
       budget = { remainingMillis: remaining.remainingMillis, remainingBytes: remaining.remainingBytes };
     }
     return { commandId, taskId: run?.taskId ?? null, taskRunId: run?.runId ?? null, workingDirectory: record.workingDirectory, remainingMillis: budget.remainingMillis, remainingBytes: budget.remainingBytes };
@@ -1393,12 +1393,17 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     },
     summary: id => { const snapshot = adapter.readActiveBranch(id); return snapshot.ok ? snapshot.value.messages.filter(m => m.role === 'assistant').at(-1)?.text ?? '未提供结论。' : '结论暂不可读。'; },
     charge: (record, phase, _marker, bytes) => store.accountSubagent(facts => {
+      if (phase === 'starting') {
+        const child = facts.subagents.get(record.run.id)!.run;
+        assertLeaseRequest(activeSubagentBalance(child, Date.now() - Date.parse(child.createdAt)), '子级', bytes);
+      }
       facts.subagents.save(record);
       if (record.run.taskId) {
-        const parentPhase = phase === 'check' ? 'check' : 'progress';
+        const parentPhase = phase === 'starting' ? 'subagent-starting' : phase === 'check' ? 'check' : 'progress';
         return taskExecution.nativeLeaseWithin(facts.tasks, record.run.parentSessionId, parentPhase, `subagent:${record.run.id}`, bytes);
       }
       if (phase !== 'settled' && sessionRuntimes.get(record.run.parentSessionId)?.commands.currentPromptCommandId() !== record.run.parentCommandId) throw new ExecutionLeaseError('parent-ended', '父级轮次已结束，请重新发起委派。');
+      if (phase === 'starting') assertLeaseRequest(facts.budget.remaining(record.run.parentSessionId, record.run.parentCommandId), '父级', bytes);
       const remaining = facts.budget.remaining(record.run.parentSessionId, record.run.parentCommandId, bytes);
       if (phase !== 'settled' && remaining.remainingMillis <= 0) throw leaseExhaustion(remaining, '父级');
       return remaining;

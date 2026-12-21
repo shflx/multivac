@@ -212,7 +212,11 @@ test('模型输出耗尽共享额度会自动取消子级并等待停止确认',
 test('准入等待 31 秒后仍可运行至父级第 60 秒，时间用完不误报输出', async () => {
   let now = 0;
   const world = fixture({
-    parent: () => ({ commandId: 'turn', taskId: null, taskRunId: null, workingDirectory: { kind: 'temporary', path: '/work' }, remainingMillis: 60000 - now, remainingBytes: 10000 }),
+    parent: () => {
+      const remainingMillis = 60000 - now;
+      if (now === 31000) now += 7;
+      return { commandId: 'turn', taskId: null, taskRunId: null, workingDirectory: { kind: 'temporary', path: '/work' }, remainingMillis, remainingBytes: 10000 };
+    },
     normalize: async () => { now = 31000; },
   }, () => now, (execution, sessionId) => {
     now = 59999;
