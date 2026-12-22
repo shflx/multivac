@@ -3,6 +3,8 @@ import {
   DEFAULT_PREFERENCES,
   DEFAULT_RECENT_DAYS,
   DEFAULT_TASK_BUDGET,
+  DEFAULT_WORK_TURN_MILLIS, DEFAULT_WORK_TURN_OUTPUT_BYTES,
+  WorkTurnMillisSchema, WorkTurnOutputBytesSchema,
   DefaultTaskAgentIdSchema,
   RECENT_DAY_OPTIONS,
   SessionSummaryModelProfileIdSchema,
@@ -57,6 +59,7 @@ export class PreferencesService {
     return {
       tempRetentionDays: this.tempRetentionDays(),
       recentDays: RECENT_DAY_OPTIONS.find((value) => value === days) ?? DEFAULT_RECENT_DAYS,
+      ...this.workTurnBudget(),
       taskBudgetMillis: this.taskBudgetMillis(),
       executionDiagnosticsEnabled: this.executionDiagnosticsEnabled(),
       showDailyQuote: this.showDailyQuote(),
@@ -119,6 +122,15 @@ export class PreferencesService {
     return Check(TerminalCommandPresetsSchema, stored) ? stored : [];
   }
 
+  workTurnBudget() {
+    const millis = this.repository.get('workTurnMillis');
+    const bytes = this.repository.get('workTurnOutputBytes');
+    return {
+      workTurnMillis: Check(WorkTurnMillisSchema, millis) ? millis : DEFAULT_WORK_TURN_MILLIS,
+      workTurnOutputBytes: Check(WorkTurnOutputBytesSchema, bytes) ? bytes : DEFAULT_WORK_TURN_OUTPUT_BYTES,
+    };
+  }
+
   /** 新建任务与用户主动继续时使用的任务树共享执行时长上限。 */
   taskBudgetMillis(): number {
     const stored = this.repository.get(TASK_BUDGET_MILLIS_KEY);
@@ -148,6 +160,8 @@ export class PreferencesService {
     if (defaultAgentId !== undefined) this.repository.set(DEFAULT_TASK_AGENT_KEY, defaultAgentId === DEFAULT_AGENT_ID ? null : defaultAgentId);
     if (patch.tempRetentionDays !== undefined) this.repository.set(TEMP_RETENTION_KEY, patch.tempRetentionDays);
     if (patch.recentDays !== undefined) this.repository.set('recentDays', patch.recentDays);
+    if (patch.workTurnMillis !== undefined) this.repository.set('workTurnMillis', patch.workTurnMillis);
+    if (patch.workTurnOutputBytes !== undefined) this.repository.set('workTurnOutputBytes', patch.workTurnOutputBytes);
     if (patch.taskBudgetMillis !== undefined) this.repository.set(TASK_BUDGET_MILLIS_KEY, patch.taskBudgetMillis);
     if (patch.executionDiagnosticsEnabled !== undefined) this.repository.set(EXECUTION_DIAGNOSTICS_KEY, patch.executionDiagnosticsEnabled);
     if (patch.showDailyQuote !== undefined) this.repository.set(DAILY_QUOTE_KEY, patch.showDailyQuote);

@@ -42,7 +42,7 @@ test('任务执行时长默认 6 小时，可经偏好调整且不改动已创�
   });
   try {
     assert.equal(DEFAULT_TASK_BUDGET_MILLIS, 6 * 3_600_000);
-    assert.deepEqual(preferences.get(), { tempRetentionDays: 30, recentDays: 7, taskBudgetMillis: DEFAULT_TASK_BUDGET_MILLIS, executionDiagnosticsEnabled: true, showDailyQuote: false, sessionSummaryModelProfileId: null, toolReviewModelProfileId: null, defaultTaskAgentId: null, terminalCommandPresets: [] });
+    assert.deepEqual(preferences.get(), { tempRetentionDays: 30, recentDays: 7, workTurnMillis: 21_600_000, workTurnOutputBytes: 16_777_216, taskBudgetMillis: DEFAULT_TASK_BUDGET_MILLIS, executionDiagnosticsEnabled: true, showDailyQuote: false, sessionSummaryModelProfileId: null, toolReviewModelProfileId: null, defaultTaskAgentId: null, terminalCommandPresets: [] });
     assert.deepEqual(preferences.defaultTaskBudget(), DEFAULT_TASK_BUDGET);
 
     const first = tasks.create({ commandId: 'first', title: '默认时长', goal: '核对' }).task;
@@ -71,6 +71,31 @@ test('任务执行时长默认 6 小时，可经偏好调整且不改动已创�
     assert.deepEqual(preferences.update({ recentDays: 1 }).taskBudgetMillis, DEFAULT_TASK_BUDGET_MILLIS);
   } finally {
     execution.dispose();
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('旧库和损坏的工作轮次额度独立回退，保存后重开仍与任务额度分开', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-work-budget-'));
+  const path = join(root, 'db.sqlite');
+  let store = new SqliteAssistantStore(path);
+  try {
+    const preferences = new PreferencesService(store.preferences);
+    preferences.update({ taskBudgetMillis: 7_200_000 });
+    const defaults = { workTurnMillis: 21_600_000, workTurnOutputBytes: 16_777_216 };
+    assert.deepEqual(preferences.workTurnBudget(), defaults);
+    store.preferences.set('workTurnMillis', '1800000');
+    store.preferences.set('workTurnOutputBytes', -1);
+    assert.deepEqual(preferences.workTurnBudget(), defaults);
+    const patch = { workTurnMillis: 1_800_000, workTurnOutputBytes: 4_194_304 } as const;
+    preferences.update(patch);
+    store.close();
+    store = new SqliteAssistantStore(path);
+    const reopened = new PreferencesService(store.preferences);
+    assert.deepEqual(reopened.workTurnBudget(), patch);
+    assert.deepEqual(reopened.defaultTaskBudget(), { ...DEFAULT_TASK_BUDGET, maxMillis: 7_200_000 });
+  } finally {
     store.close();
     await rm(root, { recursive: true, force: true });
   }

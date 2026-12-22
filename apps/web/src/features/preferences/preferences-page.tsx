@@ -10,7 +10,8 @@ import {
   type SessionSummaryModelProfileId,
   type TempDirectoryUsage,
   type TempRetentionDays,
-  type TaskBudgetMillis,
+  WORK_TURN_MILLIS_OPTIONS, WORK_TURN_OUTPUT_OPTIONS,
+  type UpdatePreferences,
 } from '@multivac/contracts';
 import { usePreferences } from './use-preferences.js';
 import { useAgentList } from '../agents/use-agents.js';
@@ -28,10 +29,18 @@ import {
   TEMP_RETENTION_CHOICES,
 } from '../workspace/temp-retention.js';
 import { TaskFilter } from '../tasks/task-filter.js';
-import { TASK_BUDGET_MILLIS_CHOICES, taskBudgetDetails, taskBudgetHint, taskBudgetMillisFromOption } from '../tasks/task-budget.js';
+import { TASK_BUDGET_MILLIS_CHOICES, taskBudgetDetails, taskBudgetHint, taskBudgetMillisLabel, taskBudgetMillisFromOption } from '../tasks/task-budget.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { buildSessionSummaryModelView, sessionSummaryModelFromOption } from './session-summary-model.js';
 import { buildToolReviewModelView, toolReviewModelFromOption } from './tool-review-model.js';
+
+const turnRows = [
+  { key: 'workTurnMillis', label: '每轮时长上限', hint: '从发送开始计时，包含工具执行与等待授权。',
+    choices: WORK_TURN_MILLIS_OPTIONS.map(value => ({ value, id: String(value), label: taskBudgetMillisLabel(value) })) },
+  { key: 'workTurnOutputBytes', label: '每轮输出上限', hint: '合计主智能体正文、思考增量与子智能体输出。1 MB = 1,048,576 字节。',
+    choices: WORK_TURN_OUTPUT_OPTIONS.map(value => ({ value, id: String(value), label: `${value / 1024 / 1024} MB` })) },
+] as const;
+type BudgetKey = typeof turnRows[number]['key'] | 'taskBudgetMillis';
 
 interface PreferencesPageProps {
   /** 页面可见；每次变为可见时重新读取偏好与临时目录占用。 */
@@ -58,10 +67,11 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
   const [summaryModelSaveError, setSummaryModelSaveError] = useState('');
   const [reviewModelSaveError, setReviewModelSaveError] = useState('');
   const [defaultTaskAgentSaveError, setDefaultTaskAgentSaveError] = useState('');
-  const [budgetSaveError, setBudgetSaveError] = useState('');
+  const [budgetErrors, setBudgetErrors] = useState<Partial<Record<BudgetKey, string>>>({});
+  const budgetSaveError = budgetErrors.taskBudgetMillis ?? '';
   const [diagnosticsSaveError, setDiagnosticsSaveError] = useState('');
   const [quoteSaveError, setQuoteSaveError] = useState('');
-  const saved = useSavedFlash<'retention' | 'recent' | 'summaryModel' | 'reviewModel' | 'defaultTaskAgent' | 'budget' | 'diagnostics' | 'quote'>();
+  const saved = useSavedFlash<'retention' | 'recent' | 'summaryModel' | 'reviewModel' | 'defaultTaskAgent' | BudgetKey | 'diagnostics' | 'quote'>();
   const [modelSnapshot, setModelSnapshot] = useState<ModelSettingsSnapshot | null>(null);
   const [modelLoadError, setModelLoadError] = useState('');
   const modelRequest = useRef(0);
@@ -79,6 +89,7 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
   const reviewModelErrorId = useId();
   const defaultTaskAgentHintId = useId();
   const defaultTaskAgentErrorId = useId();
+  const turnId = useId();
   const budgetLabelId = useId();
   const budgetHintId = useId();
   const budgetErrorId = useId();
@@ -123,7 +134,7 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     setRecentSaveError('');
     setSummaryModelSaveError('');
     setReviewModelSaveError('');
-    setBudgetSaveError('');
+    setBudgetErrors({});
     setDefaultTaskAgentSaveError('');
     setDiagnosticsSaveError('');
     setQuoteSaveError('');
@@ -173,15 +184,15 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
     } finally { setSaving(false); }
   }
 
-  async function changeBudget(millis: TaskBudgetMillis): Promise<void> {
+  async function changeBudget<K extends BudgetKey>(key: K, value: NonNullable<UpdatePreferences[K]>): Promise<void> {
     setSaving(true);
-    setBudgetSaveError('');
+    setBudgetErrors(errors => ({ ...errors, [key]: '' }));
     try {
-      setPreferences(await updatePreferences({ taskBudgetMillis: millis }));
-      saved.flash('budget');
+      setPreferences(await updatePreferences({ [key]: value }));
+      saved.flash(key);
     } catch (error) {
       // 下拉框仍显示已保存的值；原因写在这一行下方。
-      setBudgetSaveError(errorText(error, '偏好保存失败，请重试。'));
+      setBudgetErrors(errors => ({ ...errors, [key]: errorText(error, '偏好保存失败，请重试。') }));
     } finally {
       setSaving(false);
     }
@@ -402,6 +413,25 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
           </Tooltip>
         </SettingsRow>
       </SettingsCard>
+      <SettingsCard title="工作会话每轮额度"
+        description="普通工作会话中，主智能体与本轮子智能体共享额度。任一项用尽即停止本轮。"
+        details="修改从下一轮开始生效，不影响正在运行的轮次。任务会话只使用任务树预算。">
+        {turnRows.map(({ key, label, hint, choices }) => {
+          const hintId = `${turnId}-${key}`;
+          const errorId = `${hintId}-error`;
+          const error = budgetErrors[key] ?? '';
+          return <SettingsRow key={key} label={label} hint={hint} hintId={hintId} error={error} errorId={errorId}>
+            <SavedMark saved={saved} target={key} />
+            <TaskFilter label={label} name={label} icon={Timer} appearance="field" className="compact-select" portal disabled={saving}
+              describedBy={error ? `${hintId} ${errorId}` : hintId} invalid={Boolean(error)}
+              value={String(preferences[key] ?? DEFAULT_PREFERENCES[key])} options={choices}
+              onChange={id => {
+                const choice = choices.find(option => option.id === id);
+                if (choice) void changeBudget(key, choice.value);
+              }} />
+          </SettingsRow>;
+        })}
+      </SettingsCard>
       <SettingsCard
         title="任务执行"
         description="任务在共享预算内运行，预算耗尽时暂停并说明原因。"
@@ -418,13 +448,13 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
             value={defaultTaskAgentView.value} options={defaultTaskAgentView.options} onChange={(id) => void changeDefaultTaskAgent(id)} />
         </SettingsRow>
         <SettingsRow label="执行时长上限" labelId={budgetLabelId} hint={taskBudgetHint()} details={taskBudgetDetails()} hintId={budgetHintId} error={budgetSaveError} errorId={budgetErrorId}>
-          <SavedMark saved={saved} target="budget" />
+          <SavedMark saved={saved} target="taskBudgetMillis" />
           <TaskFilter label="执行时长上限" name="执行时长上限" icon={Timer} appearance="field" className="compact-select" portal disabled={saving}
             describedBy={budgetSaveError ? `${budgetHintId} ${budgetErrorId}` : budgetHintId}
             invalid={Boolean(budgetSaveError)}
             value={String(preferences.taskBudgetMillis ?? DEFAULT_TASK_BUDGET_MILLIS)}
             options={TASK_BUDGET_MILLIS_CHOICES.map((choice) => ({ id: String(choice.value), label: choice.label }))}
-            onChange={(id) => void changeBudget(taskBudgetMillisFromOption(id))} />
+            onChange={(id) => void changeBudget('taskBudgetMillis', taskBudgetMillisFromOption(id))} />
         </SettingsRow>
       </SettingsCard>
       <NotePasswordCard />

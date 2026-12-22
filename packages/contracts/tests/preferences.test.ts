@@ -16,6 +16,9 @@ const temp = { kind: 'session-temp', path: '/Users/me/Multivac/sessions/2026-09-
 test('偏好：临时目录保留 7 / 30 / 90 天或从不，默认 30 天；更新只接受已知字段且至少一项', () => {
   assert.deepEqual(DEFAULT_PREFERENCES, {
     tempRetentionDays: 30,
+    workTurnMillis: 21_600_000,
+    workTurnOutputBytes: 16_777_216,
+    toolReviewModelProfileId: null,
     taskBudgetMillis: 6 * 3_600_000,
     executionDiagnosticsEnabled: true,
     showDailyQuote: false,
@@ -90,4 +93,20 @@ test('临时目录占用、归档前核对与恢复结果的结构', () => {
     session, trashedDirectory: { trashedAt: '2026-10-28T08:00:00.000Z', trashPath: '/Users/me/.Trash/2026-09-28-调研-abcd1234' },
   }), true);
   assert.equal(Check(SessionRestoreResultSchema, session), false);
+});
+
+test('工作会话额度只接受指定时长和输出字节档位', () => {
+  for (const workTurnMillis of [1_800_000, 7_200_000, 21_600_000, 86_400_000]) {
+    for (const mb of [4, 16, 64]) {
+      const patch = { workTurnMillis, workTurnOutputBytes: mb * 1024 * 1024 };
+      assert.ok(Check(UpdatePreferencesSchema, patch));
+      assert.ok(Check(PreferencesSchema, { tempRetentionDays: 30, ...patch }));
+    }
+  }
+  for (const key of ['workTurnMillis', 'workTurnOutputBytes']) {
+    for (const value of [0, 1, 3600000, 4000000, '1800000', '4194304', null, false]) {
+      assert.equal(Check(UpdatePreferencesSchema, { [key]: value }), false);
+      assert.equal(Check(PreferencesSchema, { tempRetentionDays: 30, [key]: value }), false);
+    }
+  }
 });
