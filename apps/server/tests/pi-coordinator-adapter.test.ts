@@ -132,6 +132,7 @@ test('PiCoordinatorAdapter 使用 continueRecent 并从 active branch 映射历�
     ok: true,
     value: {
       runtimeSessionId: 'pi-1',
+      hasContext: true,
       leafEntryId: 'entry-1',
       branchEntryIds: ['entry-1'],
       messages: [{
@@ -608,4 +609,16 @@ test('PiCoordinatorAdapter 拒绝重复授权引用和无持久化路径的 sess
     },
   });
   assert.equal(session.disposed, true);
+});
+
+test('写入上下文期间已请求停止，不再发起模型调用', async () => {
+  const session = Object.assign(new StubSession(), { sendCustomMessage: async () => {} });
+  const adapter = new PiCoordinatorAdapter({ sessionFactory: new StubFactory(resources(session)) });
+  try {
+    assert.ok((await adapter.createSession({ assistantSessionId: 'work', config, workingDirectory: { kind: 'session-temp', path: '/workspace' } })).ok);
+    const pending = adapter.prompt('work', '开始', undefined, { associatedProject: null });
+    await adapter.abort('work');
+    assert.deepEqual(await pending, { ok: true, value: { status: 'cancelled' } });
+    assert.equal(session.calls.some(call => call.method === 'prompt'), false);
+  } finally { adapter.dispose(); }
 });

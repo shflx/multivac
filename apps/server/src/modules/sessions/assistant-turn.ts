@@ -10,6 +10,7 @@ import type {
   ToolAuthorizationApproval,
   ToolAuthorizationReview,
   ToolAuthorizationStatus,
+  Preferences,
 } from '@multivac/contracts';
 import type { TaskAttachmentRepository } from '../tasks/task-attachment.js';
 
@@ -28,7 +29,10 @@ export interface StoredAssistantCommandReceipt extends AssistantCommandReceipt {
   dispatchMode: AssistantDispatchMode | null;
 }
 
+export type WorkTurnLimits = Required<Pick<Preferences, 'workTurnMillis' | 'workTurnOutputBytes'>>;
+
 export interface CreateAssistantCommandInput {
+  workTurnLimits?: WorkTurnLimits;
   /** 只在受理事务内提供绑定到该事务的附件仓储。 */
   onAccept?: (attachments: TaskAttachmentRepository) => void;
   commandId: string;

@@ -646,6 +646,8 @@ export class PiCoordinatorAdapter implements CoordinatorAdapter {
       if (skill) await this.appendSkill(active, skill);
       if (quote) await this.appendQuote(active, quote);
       if (images?.length && !this.supportsImageInput(assistantSessionId)) return failure({ code: 'RUNTIME_OPERATION_FAILED', message: '当前模型不支持图片输入或图片能力未确定。' });
+      // 写入上下文时可能已经收到本轮停止请求，此时 Pi 尚未开始 streaming。
+      if (active.mapper.isAbortRequested()) return ok({ status: 'cancelled' });
       await active.session.prompt(text, images?.length ? { images: images.map(image => ({ type: 'image', mimeType: image.mimeType, data: image.data })) } : undefined);
     } catch (error) {
       const settled = active.mapper.getLastRunResult();

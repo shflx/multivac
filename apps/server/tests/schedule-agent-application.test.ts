@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -35,6 +36,9 @@ test('独立定时会话使用真实 bash、冻结快照与结果 Inbox，不创
     const processes = app.managedProcesses.list(true).filter(p => records.some(r => r.sessionId === p.sessionId));
     assert.equal(processes.length, 2); assert.ok(processes.every(p => p.taskId === null && p.runId === null && p.state === 'exited'));
     assert.equal(app.tasks.list({}).total, before);
+    const db = new DatabaseSync(app.paths.databasePath);
+    try { assert.equal(db.prepare('SELECT COUNT(*) AS n FROM subagent_parent_budget').get()?.n, 0); }
+    finally { db.close(); }
     const notifications = app.inbox.page({ status: 'all' }).items.filter(i => i.notification?.source === 'agent');
     assert.equal(notifications.length, 2); assert.ok(notifications.every(i => i.notification?.reminderId === null));
   } finally { await app.close(); await rm(root, { recursive: true, force: true }); }

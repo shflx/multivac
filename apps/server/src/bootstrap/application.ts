@@ -11,7 +11,7 @@ import { AnalysisError, AnalysisStore } from '../modules/analysis/analysis-store
 import { createAnalysisRequestHandler } from '../adapters/http/analysis-routes.js';
 import { SubagentQueries } from '../application/subagent-queries.js';
 import { resolveTaskAgentModel } from '../application/task-agent-runtime.js';
-import { assertLeaseRequest, ExecutionLeaseError, leaseExhaustion } from '../application/execution-budget-lease.js';
+import { assertLeaseRequest, ExecutionLeaseError } from '../application/execution-budget-lease.js';
 import { activeSubagentBalance, SubagentExecution } from '../application/subagent-execution.js';
 import { SubagentSessionRuntimes } from '../application/subagent-session-runtime.js';
 import { SubagentWriteCoordinator } from '../application/subagent-write-coordinator.js';
@@ -739,7 +739,14 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     dailyImages,
     attachments: attachmentAccess,
     images,
-    stopExecution: async (id, commandId) => { await subagents.stopParent(id, commandId); await managedProcesses.bash.stopExecution(id, commandId); },
+    stopExecution: async (id, commandId) => {
+      if (sessionRuntimes.get(id)?.commands.workBudget?.stopping(commandId)) {
+        await Promise.all([subagents.stopParent(id, commandId), managedProcesses.bash.stopExecution(id, commandId), mcp.cancelSession(id)]);
+        return;
+      }
+      await subagents.stopParent(id, commandId);
+      await managedProcesses.bash.stopExecution(id, commandId);
+    },
     fileSources: new MessageFileSources(store.messageFileSources, { onlyExistingFiles: true }),
     adapter,
     bindingRepository: store.bindings,
@@ -989,6 +996,19 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         canReadContent: () => !noteId || store.noteCodec.canRead(noteId),
         ...policy,
         sessionId: record.sessionId,
+        ...(record.kind === 'work' && delegationAllowed(record.sessionId) && !store.taskRuns.bySession(record.sessionId) ? {
+          workBudget: {
+            limits: () => preferencesService.workTurnBudget(),
+            remaining: (commandId, bytes) => store.subagentBudget.remaining(record.sessionId, commandId, bytes),
+            stopped(commandId) {
+              const id = record.sessionId;
+              const busy = adapter.isBusy(id);
+              return busy.ok && !busy.value && taskGit.processesStopped(id) && mcp.stopped(id) && webAccess.stopped(id)
+                && !store.subagents.unsettled(id).some(child => child.run.parentCommandId === commandId)
+                && !store.managedProcesses.unfinished({ sessionId: id }).some(process => process.public.executionId === commandId);
+            },
+          },
+        } : {}),
         supportsContextManagement: () => !record.host && !store.taskRuns.bySession(record.sessionId),
         kind: 'work',
         beforeSend: () => { store.noteCodec.assertSession(record.sessionId); managedProcesses.bash.resumeSession(record.sessionId); },
@@ -1331,10 +1351,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       taskExecution.nativeLease(id, 'check', 'subagent-admission', 0);
       budget = taskExecution.budget(run.rootTaskId ?? run.taskId, sampledAt);
     } else {
-      const limits = preferencesService.defaultTaskBudget();
-      store.subagentBudget.open(id, commandId, commandRepository.get(commandId)!.createdAt, limits.maxMillis, limits.maxOutputBytes);
       const remaining = store.subagentBudget.remaining(id, commandId, 0, sampledAt);
-      budget = { remainingMillis: remaining.remainingMillis, remainingBytes: remaining.remainingBytes };
+      commands?.workBudget?.observe(commandId, remaining);
+      budget = remaining;
     }
     return { commandId, taskId: run?.taskId ?? null, taskRunId: run?.runId ?? null, workingDirectory: record.workingDirectory, remainingMillis: budget.remainingMillis, remainingBytes: budget.remainingBytes };
   };
@@ -1392,22 +1411,24 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         !managedProcesses.hasUnfinished({ sessionId: id });
     },
     summary: id => { const snapshot = adapter.readActiveBranch(id); return snapshot.ok ? snapshot.value.messages.filter(m => m.role === 'assistant').at(-1)?.text ?? '未提供结论。' : '结论暂不可读。'; },
-    charge: (record, phase, _marker, bytes) => store.accountSubagent(facts => {
-      if (phase === 'starting') {
-        const child = facts.subagents.get(record.run.id)!.run;
-        assertLeaseRequest(activeSubagentBalance(child, Date.now() - Date.parse(child.createdAt)), '子级', bytes);
-      }
-      facts.subagents.save(record);
-      if (record.run.taskId) {
-        const parentPhase = phase === 'starting' ? 'subagent-starting' : phase === 'check' ? 'check' : 'progress';
-        return taskExecution.nativeLeaseWithin(facts.tasks, record.run.parentSessionId, parentPhase, `subagent:${record.run.id}`, bytes);
-      }
-      if (phase !== 'settled' && sessionRuntimes.get(record.run.parentSessionId)?.commands.currentPromptCommandId() !== record.run.parentCommandId) throw new ExecutionLeaseError('parent-ended', '父级轮次已结束，请重新发起委派。');
-      if (phase === 'starting') assertLeaseRequest(facts.budget.remaining(record.run.parentSessionId, record.run.parentCommandId), '父级', bytes);
-      const remaining = facts.budget.remaining(record.run.parentSessionId, record.run.parentCommandId, bytes);
-      if (phase !== 'settled' && remaining.remainingMillis <= 0) throw leaseExhaustion(remaining, '父级');
-      return remaining;
-    }),
+    charge(record, phase, _marker, bytes) {
+      const balance = store.accountSubagent(facts => {
+        if (phase === 'starting') {
+          const child = facts.subagents.get(record.run.id)!.run;
+          assertLeaseRequest(activeSubagentBalance(child, Date.now() - Date.parse(child.createdAt)), '子级', bytes);
+        }
+        facts.subagents.save(record);
+        if (record.run.taskId) {
+          const parentPhase = phase === 'starting' ? 'subagent-starting' : phase === 'check' ? 'check' : 'progress';
+          return taskExecution.nativeLeaseWithin(facts.tasks, record.run.parentSessionId, parentPhase, `subagent:${record.run.id}`, bytes);
+        }
+        if (phase !== 'settled' && sessionRuntimes.get(record.run.parentSessionId)?.commands.currentPromptCommandId() !== record.run.parentCommandId) throw new ExecutionLeaseError('parent-ended', '父级轮次已结束，请重新发起委派。');
+        if (phase === 'starting') assertLeaseRequest(facts.budget.remaining(record.run.parentSessionId, record.run.parentCommandId), '父级', bytes);
+        return facts.budget.remaining(record.run.parentSessionId, record.run.parentCommandId, bytes);
+      });
+      if (!record.run.taskId) sessionRuntimes.get(record.run.parentSessionId)?.commands.workBudget?.observe(record.run.parentCommandId, balance);
+      return balance;
+    },
     release: id => {
       const record = store.subagents.bySession(id)!;
       taskExecution.reconcileSubagentLease(record.run);
@@ -1446,14 +1467,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     for (const sessionId of sessionRuntimes.sessionIds()) if (delegationAllowed(sessionId)) refreshDelegation(sessionId);
   });
   const unsubscribeSubagentEvents = eventStream.subscribe(event => {
-    const parent = store.sessions.get(event.assistantSessionId);
-    if (event.commandId && parent && parent.sessionId !== GLOBAL_ASSISTANT_SESSION_ID && !parent.host && !store.taskRuns.bySession(parent.sessionId) && !store.schedules.bySession(parent.sessionId)) {
-      const command = commandRepository.get(event.commandId);
-      if (command?.kind === 'send') { const limits = preferencesService.defaultTaskBudget(); store.subagentBudget.open(parent.sessionId, event.commandId, command.createdAt, limits.maxMillis, limits.maxOutputBytes); }
-    }
     subagents.event(event);
-    if (!store.subagents.bySession(event.assistantSessionId) && event.commandId && store.subagentBudget.has(event.commandId) && ['assistant.message.delta', 'assistant.thinking.delta'].includes(event.type)) {
-      store.subagentBudget.remaining(event.assistantSessionId, event.commandId, Buffer.byteLength(JSON.stringify(event.data)));
+    if (event.commandId && (event.type === 'assistant.message.delta' || event.type === 'assistant.thinking.delta')) {
+      sessionRuntimes.get(event.assistantSessionId)?.commands.workBudget?.charge(event.commandId, Buffer.byteLength(JSON.stringify(event.data)));
     }
   });
   const taskAttachmentReader = new TaskAttachmentReader(taskAttachments, {
@@ -1511,7 +1527,11 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     remainingMillis(id) {
       if (store.subagents.bySession(id)) return subagents.remainingMillis(id);
       const run = store.taskRuns.bySession(id);
-      return run ? taskExecution.budget(run.rootTaskId ?? run.taskId).remainingMillis : store.schedules.bySession(id) ? scheduleAgent.remainingMillis(id) : Infinity;
+      if (run) return taskExecution.budget(run.rootTaskId ?? run.taskId).remainingMillis;
+      if (store.schedules.bySession(id)) return scheduleAgent.remainingMillis(id);
+      const commands = sessionRuntimes.get(id)?.commands;
+      const commandId = commands?.currentPromptCommandId();
+      return commands?.workBudget && commandId ? store.subagentBudget.remaining(id, commandId).remainingMillis : Infinity;
     },
   };
   function nativeSearch(kind: WebKind): NativeSearchHost {
@@ -1882,6 +1902,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     ready: ready.then(async () => { await initialAttachmentCleanup; await managedProcesses.recover(); await mcpManagement.discoverReadyAccounts(); subagents.reconcileStops(); reconcileNativeLeases(); taskScheduler.reconcileProcessExits(); }),
     close() {
       stopWhiteboardMaintenance();
+      for (const id of sessionRuntimes.sessionIds()) sessionRuntimes.get(id)?.commands.workBudget?.close();
       const subagentsStopped = Promise.all(store.subagents.unsettled().map(record => subagents.stop(record.run.id, '应用正在退出。')));
       const schedulesStopped = scheduleScheduler.close();
       const hadNotifications = notificationDelivery.hasActivity || wechatNotifications.hasActivity || notificationChannels.hasActivity;

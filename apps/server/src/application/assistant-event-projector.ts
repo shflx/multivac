@@ -14,6 +14,7 @@ export interface AssistantEventProjectorOptions {
   eventStream: AssistantEventStream;
   assistantSessionId: string;
   currentPromptCommandId: () => string | null;
+  deferTerminal?: (commandId: string) => boolean;
   onHistoryChanged?: () => void;
 }
 
@@ -171,6 +172,8 @@ export class AssistantEventProjector {
             ...(error ? { error } : {}),
           }
         : undefined;
+    // 额度停止时由命令服务等待清理核对，再提交唯一终态，不先投影为用户取消。
+    if (receiptUpdate?.type === 'terminal' && this.options.deferTerminal?.(receiptUpdate.commandId)) return null;
     const mutation = this.options.eventRepository.project({
       sourceKey: `pi:${event.runtimeSessionId}:${event.sourceInstanceId}:${event.sequence}:${projection.type}`,
       assistantSessionId: event.assistantSessionId,

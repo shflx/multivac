@@ -1,3 +1,4 @@
+import { WorkTurnBudget, type WorkTurnBudgetPorts } from './work-turn-budget.js';
 import type { TaskAttachmentService } from './task-attachment-service.js';
 import { SkillError } from '../modules/skills/skill-package.js';
 import type {
@@ -49,6 +50,7 @@ export class AssistantTurnCommandServiceError extends Error {
 }
 
 export interface AssistantTurnCommandServiceOptions {
+  workBudget?: WorkTurnBudgetPorts & { publishFailure(commandId: string, error: AssistantExecutionError): void };
   stopExecution?: (sessionId: string, executionId: string) => Promise<void>;
   prepareText?: (text: string, commandId: string) => { text: string; skill?: CoordinatorSkill };
   resolveBookQuote?: (quote: import('@multivac/contracts').AssistantBookQuote) => Promise<import('@multivac/contracts').CoordinatorBookQuote>;
@@ -143,6 +145,7 @@ function cancelFingerprint(command: CancelAssistantTurnCommand): string {
 
 /** commandId 幂等只覆盖一次 Pi handoff；崩溃后的不确定窗口通过回执对账暴露。 */
 export class AssistantTurnCommandService {
+  readonly workBudget?: WorkTurnBudget;
   private readonly assistantSessionId: string;
   private readonly inFlight = new Map<string, {
     kind: 'send' | 'cancel';
@@ -166,6 +169,10 @@ export class AssistantTurnCommandService {
 
   constructor(private readonly options: AssistantTurnCommandServiceOptions) {
     this.assistantSessionId = options.assistantSessionId ?? GLOBAL_ASSISTANT_SESSION_ID;
+    if (options.workBudget) this.workBudget = new WorkTurnBudget(options.workBudget, async commandId => {
+      if (commandId !== this.activePromptCommandId) return false;
+      return (await this.abortPrompt(commandId)).ok;
+    });
     this.startupCommandIds = options.commandRepository.listNonTerminal(this.assistantSessionId).map((receipt) => receipt.commandId);
   }
 
@@ -368,9 +375,10 @@ export class AssistantTurnCommandService {
       assertPreparedSelection?.();
       signal?.throwIfAborted();
       let acceptedHere = false;
-      const accept = (): AssistantCommandReceipt | undefined => {
+      const accept = (prompt = false): AssistantCommandReceipt | undefined => {
         if (acceptedHere) return;
         const accepted = this.options.commandRepository.createAccepted({
+          ...(prompt && this.options.workBudget ? { workTurnLimits: this.options.workBudget.limits() } : {}),
           ...(command.attachmentDraftId ? { onAccept: repository => {
             const attachments = this.options.attachments!.sendMessageDraft(command.assistantSessionId, command.attachmentDraftId!, command.commandId, repository);
             context = { ...(context ?? { kind: 'attachments' as const, title: '用户附加的文件' }), attachments };
@@ -428,13 +436,13 @@ export class AssistantTurnCommandService {
       if (!imageCount) {
         assertPreparedSelection?.();
         signal?.throwIfAborted();
-        const replay = accept();
+        const replay = accept(!command.streamingBehavior);
         if (replay) return { receipt: replay };
       }
       const prepareHandoff = (): { receipt: AssistantCommandReceipt } | { outgoing: { text: string; skill?: CoordinatorSkill } } => {
         // 图片能力拒绝不受理；MCP 与技能的文本准备则必须绑定到已受理的命令。
         checkImages();
-        const replay = accept();
+        const replay = accept(!command.streamingBehavior);
         if (replay) return { receipt: replay };
         if (command.quote?.sourceKind === 'mcp') this.options.assertMcpQuoteForDispatch?.(command.quote, command.commandId);
         const outgoing = this.options.prepareText?.(command.text, command.commandId) ?? { text: command.text };
@@ -454,7 +462,7 @@ export class AssistantTurnCommandService {
           const currentStreaming = this.options.adapter.isStreaming(command.assistantSessionId);
           if (
             !activePromptCommandId ||
-            this.activePromptCommandId !== activePromptCommandId ||
+            this.activePromptCommandId !== activePromptCommandId || this.workBudget?.stopping(activePromptCommandId) ||
             currentPrompt?.kind !== 'send' || currentPrompt.status === 'terminal' ||
             !currentStreaming.ok || !currentStreaming.value
           ) {
@@ -514,6 +522,7 @@ export class AssistantTurnCommandService {
         this.options.eventStream.publish(handed.event);
         // prompt() 在真正进入 streaming 前可能异步预处理；先占用会话，阻止第二个空闲 prompt。
         this.activePromptCommandId = command.commandId;
+        this.workBudget?.start(command.commandId);
         this.reviewIntent = Buffer.byteLength(command.text) <= 4096 ? command.text : '';
         this.activePromptWindowId = windowId;
         this.activePromptView = view;
@@ -540,7 +549,9 @@ export class AssistantTurnCommandService {
         const promptContext = inherited || context || associatedProject !== undefined
           ? { inherited, current: context, ...(associatedProject !== undefined ? { associatedProject } : {}) }
           : undefined;
-        const prompt = this.options.adapter.prompt(command.assistantSessionId, outgoing.text, quote, promptContext, notice, images, outgoing.skill)
+        const prompt: ReturnType<CoordinatorAdapter['prompt']> = (this.workBudget?.stopping(command.commandId)
+          ? Promise.resolve({ ok: true, value: { status: 'cancelled' } } as const)
+          : this.options.adapter.prompt(command.assistantSessionId, outgoing.text, quote, promptContext, notice, images, outgoing.skill))
           .finally(() => turnPreparation?.restore());
         this.capturePromptAnchor(command.commandId);
         return { runPromise: prompt };
@@ -556,6 +567,7 @@ export class AssistantTurnCommandService {
         stopAnchorTracking?.();
         const detail = assistantExecutionError('RUNTIME_OPERATION_FAILED', failure);
         if (this.activePromptCommandId === command.commandId) {
+          this.workBudget?.close(command.commandId);
           this.activePromptCommandId = null; this.reviewIntent = '';
           this.activePromptWindowId = null;
           this.activePromptView = null;
@@ -571,7 +583,15 @@ export class AssistantTurnCommandService {
     if ('receipt' in dispatch) return dispatch.receipt;
 
     try {
-      const result = await dispatch.runPromise;
+      let result;
+      try {
+        result = await dispatch.runPromise;
+      } finally {
+        if (this.workBudget?.stopping(command.commandId)) {
+          const error = await this.workBudget.failure(command.commandId);
+          if (error) this.options.workBudget?.publishFailure(command.commandId, error);
+        }
+      }
       if (!result.ok) {
         return this.reconcileFailure(command.commandId, result.error.code, result.error.message, runAnchor());
       }
@@ -589,6 +609,7 @@ export class AssistantTurnCommandService {
       return this.reconcileFailure(command.commandId, 'RUNTIME_OPERATION_FAILED', detail?.message ?? '执行失败，原因未提供。', runAnchor());
     } finally {
       stopAnchorTracking?.();
+      this.workBudget?.close(command.commandId);
       this.abortDispatches.delete(command.commandId);
       if (this.activePromptCommandId === command.commandId) {
         this.activePromptCommandId = null; this.reviewIntent = '';
@@ -676,17 +697,13 @@ export class AssistantTurnCommandService {
       }
 
       const streaming = this.options.adapter.isStreaming(command.assistantSessionId);
-      if (!streaming.ok || !streaming.value) {
+      if (!streaming.ok || !streaming.value || this.workBudget?.stopping(targetPromptCommandId)) {
         return { receipt: this.rejectNoActiveTurn(command.commandId) };
       }
       const handed = this.options.commandRepository.markHandedToPi(command.commandId, 'abort');
       this.options.eventStream.publish(handed.event);
-      const abortPromise = Promise.all([
-        this.options.adapter.abort(command.assistantSessionId),
-        this.options.stopExecution?.(command.assistantSessionId, targetPromptCommandId),
-      ]).then(([result]) => result);
-      this.abortDispatches.set(targetPromptCommandId, abortPromise);
-      return { abortPromise };
+      this.workBudget?.close(targetPromptCommandId);
+      return { abortPromise: this.abortPrompt(targetPromptCommandId) };
     });
 
     if ('receipt' in dispatch) return dispatch.receipt;
@@ -694,6 +711,15 @@ export class AssistantTurnCommandService {
     return result.ok
       ? this.reconcile(command.commandId, 'accepted')
       : this.reconcileFailure(command.commandId, result.error.code, result.error.message);
+  }
+
+  private abortPrompt(commandId: string) {
+    const abort = Promise.all([
+      this.options.adapter.abort(this.assistantSessionId),
+      this.options.stopExecution?.(this.assistantSessionId, commandId),
+    ]).then(([result]) => result);
+    this.abortDispatches.set(commandId, abort);
+    return abort;
   }
 
   private replayOrConflict(

@@ -52,6 +52,7 @@ export interface AssistantSessionRuntimeDependencies {
 }
 
 export interface AssistantSessionRuntimeOptions {
+  workBudget?: import('./work-turn-budget.js').WorkTurnBudgetPorts;
   beforeModelMutation?: () => void;
   allowDailyDraft?: AssistantSessionServiceOptions['allowDailyDraft'];
   canReadContent?: () => boolean;
@@ -166,6 +167,16 @@ export class AssistantSessionRuntime implements SessionRuntime {
       eventStream: dependencies.eventStream,
       assistantSessionId: options.sessionId,
       operationLock: lock,
+      ...(options.workBudget ? { workBudget: {
+        ...options.workBudget,
+        publishFailure(commandId, error) {
+          const mutation = dependencies.eventRepository.project({
+            sourceKey: `command:${commandId}:budget`, assistantSessionId: options.sessionId, commandId,
+            type: 'assistant.run.failed', data: { error }, occurredAt: new Date().toISOString(),
+          }, { type: 'terminal', commandId, terminalOutcome: 'failed', error });
+          dependencies.eventStream.publish(mutation.event);
+        },
+      } } : {}),
       ...(options.onPromptStarted ? { onPromptStarted: options.onPromptStarted } : {}),
       onRunningChanged: () => { dependencies.onModelSelectionChanged?.(options.sessionId); this.refreshIdleModelProfile(); },
       ...(options.resolveAgentExecution ? {
@@ -237,6 +248,12 @@ export class AssistantSessionRuntime implements SessionRuntime {
       eventStream: dependencies.eventStream,
       assistantSessionId: options.sessionId,
       currentPromptCommandId: () => this.commands.currentPromptCommandId(),
+      deferTerminal: commandId => {
+        const budget = this.commands.workBudget;
+        if (budget?.stopping(commandId)) return true;
+        budget?.close(commandId);
+        return false;
+      },
       onHistoryChanged: () => { if (options.canReadContent?.() !== false) this.session.captureFileSources(); },
     });
   }
@@ -280,6 +297,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
   dispose(): void {
     this.disposed = true;
     this.unsubscribeModelSettings();
+    this.commands.workBudget?.close();
     this.session.close();
     this.projector.close();
     this.dependencies.adapter.disposeSession(this.sessionId);

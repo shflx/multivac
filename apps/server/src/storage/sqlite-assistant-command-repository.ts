@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { SqliteSubagentBudget } from './sqlite-subagent-budget.js';
 import { SqliteTaskAttachmentRepository } from './sqlite-task-attachment-repository.js';
 import { type CommandRow, commandFromRow, appendEventRow, readCommand, requireCommand } from './sqlite-assistant-event-rows.js';
 import { runInTransaction } from './sqlite-transaction.js';
@@ -98,6 +99,10 @@ export class SqliteAssistantCommandRepository implements AssistantCommandReposit
         now,
         input.agentExecution ? JSON.stringify(input.agentExecution) : null,
       );
+      if (input.workTurnLimits) {
+        const { workTurnMillis, workTurnOutputBytes } = input.workTurnLimits;
+        new SqliteSubagentBudget(this.database).open(input.assistantSessionId, input.commandId, now, workTurnMillis, workTurnOutputBytes);
+      }
       const event = appendEventRow(this.database, {
         sourceKey: `command:${input.commandId}:accepted`,
         assistantSessionId: input.assistantSessionId,

@@ -31,7 +31,7 @@ async function fixture(adapter?: FakeCoordinatorAdapter) {
   return { app, root, http, send, async close() { await new Promise<void>(r => app.server.close(() => r())); await app.close(); await rm(root, { recursive: true, force: true }); } };
 }
 const input = { agentId: 'general', mode: 'read', goal: '独立检查', context: '资料', deliverable: '给出结论', reason: '并行分析' };
-const script = (args = input, call = 'delegate') => `内部工具：delegate_to_subagent#${call} ${JSON.stringify(args)}`;
+const script = (args: typeof input & { writeScope?: string[] } = input, call = 'delegate') => `内部工具：delegate_to_subagent#${call} ${JSON.stringify(args)}`;
 
 test('实际父工具同批并行五个，第六个拒绝，结论有界且子会话不进入列表', async () => {
   let release!: () => void;
@@ -144,6 +144,9 @@ test('任务 Run 实际委派多个只读子级，输出归入父任务额度', 
     const children = f.app.subagents.repository.page(run.sessionId, 0, 20).items;
     assert.equal(children.length, 2);
     assert.ok(children.every(r => r.run.taskRunId === run.runId && r.run.taskId === task.taskId && r.run.status === 'succeeded'), JSON.stringify(children.map(r => r.run)));
+    const db = new DatabaseSync(f.app.paths.databasePath);
+    try { assert.equal(db.prepare('SELECT COUNT(*) AS n FROM subagent_parent_budget').get()?.n, 0); }
+    finally { db.close(); }
     assert.ok(run.outputBytes! >= children.reduce((n, r) => n + r.run.outputBytes, 0));
   } finally { await f.close(); }
 });
@@ -226,4 +229,107 @@ test('实际子级运行时经 Pi 提交通道使用专用 SQLite 账本，真�
     release(); assert.equal((await pending).status, 200);
     await until(() => !f.app.subagents.occupies('parent'));
   } finally { release(); await pending; await f.close(); }
+});
+
+test('工作会话受理时固定额度；中途修改、重放不重置，下一轮采用新值，全局不登记', async () => {
+  const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false });
+  const f = await fixture(adapter);
+  const db = new DatabaseSync(f.app.paths.databasePath);
+  const row = (id: string) => db.prepare('SELECT * FROM subagent_parent_budget WHERE command_id=?').get(id);
+  try {
+    adapter.armPromptCompletionBarrier();
+    const pending = f.send('第一轮');
+    await adapter.waitForPromptCompletionBarrierEntry();
+    const first = row('send');
+    assert.equal(first?.max_millis, 21_600_000);
+    assert.equal(first?.max_bytes, 16_777_216);
+    assert.equal(first?.output_bytes, 0);
+    const address = f.app.server.address();
+    assert.ok(address && typeof address !== 'string');
+    const patch = await fetch(`http://127.0.0.1:${address.port}/api/preferences`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workTurnMillis: 1_800_000, workTurnOutputBytes: 4_194_304 }),
+    });
+    assert.equal(patch.status, 200);
+    adapter.releasePromptCompletionBarrier();
+    assert.equal((await pending).body.terminalOutcome, 'succeeded');
+    const after = row('send');
+    assert.ok(Number(after?.output_bytes) > 0);
+    assert.deepEqual({ ...after }, { ...first, output_bytes: after?.output_bytes });
+    await f.send('第一轮');
+    assert.deepEqual(row('send'), after);
+    await f.send('第二轮', 'second');
+    assert.equal(row('second')?.max_millis, 1_800_000);
+    assert.equal(row('second')?.max_bytes, 4_194_304);
+    const global = await f.http('/api/assistant/turns', { assistantSessionId: 'global-coordinator', commandId: 'global', text: '全局', contextRefs: [] });
+    assert.equal(global.body.terminalOutcome, 'succeeded');
+    assert.equal(row('global'), undefined);
+  } finally { adapter.releasePromptCompletionBarrier(); db.close(); await f.close(); }
+});
+
+test('无输出到期中止主会话，旧定时器不能停止下一轮', async t => {
+  const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false });
+  const f = await fixture(adapter);
+  const db = new DatabaseSync(f.app.paths.databasePath);
+  try {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+    await f.send('首轮');
+    t.mock.timers.tick(1000);
+    adapter.armPromptCompletionBarrier();
+    const pending = f.send('静默运行', 'silent');
+    await adapter.waitForPromptCompletionBarrierEntry();
+    t.mock.timers.tick(21_599_000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(adapter.isStreaming('parent'), { ok: true, value: true });
+    t.mock.timers.tick(1000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(adapter.isStreaming('parent'), { ok: true, value: false });
+    adapter.releasePromptCompletionBarrier();
+    const result = (await pending).body;
+    assert.equal(result.terminalOutcome, 'failed');
+    assert.equal(result.error.code, 'WORK_TURN_TIME_LIMIT');
+    assert.match(result.error.message, /时长.*6 小时.*已停止.*新消息.*偏好/);
+    assert.equal(db.prepare("SELECT output_bytes FROM subagent_parent_budget WHERE command_id='silent'").get()?.output_bytes, 0);
+  } finally { t.mock.timers.reset(); adapter.releasePromptCompletionBarrier(); db.close(); await f.close(); }
+});
+
+test('正文增量用尽已登记的输出额度，停止原因随回执和历史保留', async () => {
+  const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false });
+  const f = await fixture(adapter);
+  const db = new DatabaseSync(f.app.paths.databasePath);
+  try {
+    db.prepare('INSERT INTO subagent_parent_budget VALUES (?, ?, ?, ?, ?, ?)').run('send', 'parent', new Date().toISOString(), 1_800_000, 4_194_304, 4_194_303);
+    adapter.armPromptCompletionBarrier(true, { responseText: '测试正文' });
+    const pending = f.send('输出');
+    await adapter.waitForPromptCompletionBarrierEntry();
+    await until(() => adapter.taskToolsStopped('parent'));
+    adapter.releasePromptCompletionBarrier();
+    const result = (await pending).body;
+    assert.equal(result.terminalOutcome, 'failed');
+    assert.equal(result.error.code, 'WORK_TURN_OUTPUT_LIMIT');
+    assert.match(result.error.message, /输出.*4 MB.*已停止.*新消息.*偏好/);
+    assert.deepEqual((await f.send('输出')).body, result);
+    assert.match(JSON.stringify((await f.http('/api/sessions/parent/session')).body), /WORK_TURN_OUTPUT_LIMIT/);
+    assert.equal((await f.send('继续', 'next')).body.terminalOutcome, 'succeeded');
+  } finally { adapter.releasePromptCompletionBarrier(); db.close(); await f.close(); }
+});
+
+test('子级消耗共享输出额度后，父级停止且子级与真实进程一并收尾', async () => {
+  const f = await fixture();
+  const db = new DatabaseSync(f.app.paths.databasePath);
+  try {
+    const context = `bash执行：${JSON.stringify({ command: 'node -e "setInterval(()=>{},1000)"', mode: 'foreground' })}`;
+    const pending = f.send(script({ ...input, mode: 'execute', writeScope: ['result.txt'], context }));
+    await until(() => f.app.managedProcesses.list(true).some(p => p.state === 'running'));
+    const child = f.app.subagents.repository.page('parent', 0, 1).items[0]!.run;
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM subagent_parent_budget').get()?.n, 1);
+    db.exec('UPDATE subagent_parent_budget SET output_bytes = max_bytes - 1');
+    assert.throws(() => f.app.subagents.lease(child.sessionId, 'progress', 'model-output', 1), /父级输出额度已用完/);
+    const result = (await pending).body;
+    assert.equal(result.error.code, 'WORK_TURN_OUTPUT_LIMIT');
+    assert.match(result.error.message, /16 MB/);
+    await until(() => !f.app.subagents.occupies('parent'));
+    assert.ok(f.app.subagents.get(child.id).stopConfirmed);
+    assert.ok(f.app.managedProcesses.list(true).every(p => ['exited', 'failed'].includes(p.state)));
+  } finally { db.close(); await f.close(); }
 });
