@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test, { type TestContext } from 'node:test';
+import { Check } from 'typebox/value';
+import { DailyPageSchema, DailyUnassignedPageSchema, shiftDailyDate, type DailyDraft } from '@multivac/contracts';
+import { createDailyRequestHandler } from '../src/adapters/http/daily-routes.js';
+import { RemoteAccess } from '../src/adapters/http/remote-access.js';
+import { markRemoteRequest, remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { DailyQuery } from '../src/application/daily-query.js';
+import { DailyError, DailyRepository } from '../src/modules/daily/repository.js';
+import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
+
+const old = '2026-03-01T12:00:00.000Z';
+const today = '2026-03-11T12:00:00.000Z';
+const input = { zone: 'UTC', offset: 0, limit: 100, reads: [] };
+const draft: DailyDraft = { title: '整理', date: null, time: null, deadline: null, important: false, projectId: null, source: null };
+const probes = { agentActivity: (instance: string) => instance === 'active' ? 'processing' as const : 'unknown' as const };
+
+class QueryDatabase extends DatabaseSync {
+  statements: string[] = [];
+  override prepare(sql: string) { this.statements.push(sql); return super.prepare(sql); }
+}
+
+function fixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'daily-query-'));
+  const path = join(root, 'test.db');
+  new SqliteAssistantStore(path).close();
+  const db = new QueryDatabase(path);
+  t.after(() => { db.close(); rmSync(root, { recursive: true, force: true }); });
+  const daily = new DailyRepository(db, () => new Date(today));
+  const query = new DailyQuery(daily.work, probes);
+  function session(id: string, at = old, ended = true) {
+    db.prepare(`INSERT INTO assistant_session_registry(session_id,title,kind,workspace_id,created_at,working_directory_kind)
+      VALUES (?,?,'work','default',?,'session-temp')`).run(id, id, at);
+    db.prepare(`INSERT INTO assistant_session_binding(assistant_id,runtime_session_id,runtime_session_ref,updated_at) VALUES (?,?,?,?)`).run(id, id, id, at);
+    db.prepare(`INSERT INTO assistant_command_receipt(command_id,assistant_id,kind,payload_fingerprint,dispatch_mode,phase,created_at,updated_at)
+      VALUES (?,?,'send','hash','prompt',?,?,?)`).run(id, id, ended ? 'terminal' : 'running', at, at);
+    db.prepare('INSERT INTO assistant_prompt_anchor VALUES (?,NULL,?)').run(id, id);
+    const event = db.prepare(`INSERT INTO assistant_event_projection(source_key,assistant_id,command_id,event_type,payload_json,occurred_at)
+      VALUES (?,?,?,?,'{}',?)`);
+    event.run(id, id, id, 'assistant.command.handed_to_pi', at);
+    if (ended) event.run(`${id}-end`, id, id, 'assistant.run.succeeded', at);
+  }
+  function task(id: string, at = old, parent: string | null = null) {
+    db.prepare(`INSERT INTO task VALUES (?,NULL,NULL,?,'idle',1,?,?)`).run(id, parent, at, JSON.stringify({ title: id, updatedAt: at }));
+  }
+  function terminal(id: string, kind: string, instanceId = id) {
+    db.prepare(`INSERT INTO workspace_terminal VALUES (?,'default',?)`).run(id, JSON.stringify({ instanceId, preset: { kind },
+      status: 'running', lastActivityAt: today, directory: '/private/secret', title: 'secret' }));
+  }
+  return { db, daily, query, session, task, terminal };
+}
+
+test('七天窗口按完成所在地日历跨夏令时，早期续载固定排他上界', t => {
+  const { db } = fixture(t);
+  let now = old;
+  const daily = new DailyRepository(db, () => new Date(now));
+  const zone = 'America/Los_Angeles';
+  const since = shiftDailyDate('2026-03-11', -6);
+  for (now of [old, '2026-03-05T07:59:59.999Z', '2026-03-05T08:00:00.000Z', '2026-03-11T06:59:59.999Z', today]) {
+    const item = daily.command({ kind: 'create', commandId: now, items: [draft] }).items[0]!;
+    daily.command({ kind: 'complete', commandId: `done-${now}`, id: item.id, revision: 1, completed: true });
+  }
+  const recent = daily.list('done', zone, 0, 1, since);
+  assert.deepEqual([recent.total, recent.nextOffset, recent.hasEarlier], [3, 1, true]);
+  assert.equal(daily.list('done', 'UTC', 0, 10, since).total, 4);
+  assert.equal(daily.list('done-today', zone, 0, 10).total, 1);
+  assert.equal(daily.list('done-today', 'UTC', 0, 10).total, 2);
+  const earlier = daily.list('done', zone, 0, 1, undefined, since);
+  assert.deepEqual([earlier.total, earlier.items[0]?.completedAt], [2, '2026-03-05T07:59:59.999Z']);
+  assert.equal(daily.list('done', zone, 1, 1, undefined, since).items[0]?.completedAt, old);
+  const empty = daily.list('done', zone, 0, 10, '2026-04-01');
+  assert.deepEqual([empty.total, empty.hasEarlier], [0, true]);
+  assert.throws(() => daily.list('done', zone, 0, 10, since, since), DailyError);
+  assert.throws(() => daily.list('today', zone, 0, 10, since), DailyError);
+});
+
+test('未归入在完整集合按阅读水位和宿主关系过滤后计数分页，单对象复核一致', t => {
+  const { db, session, task, query, daily } = fixture(t);
+  const reads = Array.from({ length: 105 }, (_, i) => {
+    const sessionId = `old-${i}`;
+    session(sessionId);
+    return { sessionId, cursor: 1000 };
+  });
+  for (const id of ['history', 'sub', 'scheduled', 'book', 'note', 'archived', 'ignored', 'linked', 'no-anchor', 'unread']) session(id);
+  session('running', old, false);
+  session('seen-today', today);
+  reads.push({ sessionId: 'seen-today', cursor: 1000 });
+  task('parent'); task('child', today, 'parent'); task('deleted', today);
+  const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
+  daily.command({ kind: 'complete', id: item.id, commandId: 'done', revision: 1, completed: true });
+  db.prepare(`INSERT INTO app_daily_link VALUES ('session','linked',?,'created',?)`).run(item.id, old);
+  db.exec(`INSERT INTO task_run VALUES ('past','parent','history',1,'{}');
+    UPDATE task SET record_json=json_set(record_json,'$.deletedAt','2026-03-11') WHERE task_id='deleted';
+    INSERT INTO subagent_run VALUES ('sub','sub','p','tool',1,'2026-03-01','{}');
+    INSERT INTO schedule_occurrence VALUES ('o','s','2026-03-01','agent','done','{"sessionId":"scheduled"}');
+    INSERT INTO reading_discussion VALUES ('book','b','{}');
+    INSERT INTO app_note VALUES ('n','{}'); INSERT INTO app_note_discussion VALUES ('note','n','{}');
+    UPDATE assistant_session_registry SET archived_at='2026-03-01' WHERE session_id='archived';
+    INSERT INTO app_daily_ignore VALUES ('session','ignored','2026-03-01');
+    DELETE FROM assistant_prompt_anchor WHERE command_id='no-anchor';`);
+  db.statements.length = 0;
+  const first = query.unassigned({ ...input, reads, limit: 1 });
+  assert.equal(db.statements.length, 4);
+  assert.ok(Check(DailyUnassignedPageSchema, first));
+  assert.deepEqual([first.total, first.nextOffset, first.items[0]?.title, first.targets], [3, 1, 'unread', []]);
+  assert.deepEqual(query.unassigned({ ...input, offset: 1, reads }).items.map(row => row.title), ['running', 'seen-today']);
+  const ref = { type: 'session', sessionId: 'unread' } as const;
+  assert.equal(query.isUnassigned(ref, 'UTC'), true);
+  assert.equal(query.isUnassigned(ref, 'UTC', 1000), false);
+  assert.equal(query.isUnassigned({ ...ref, sessionId: 'linked' }, 'UTC'), false);
+  db.exec('DROP TABLE workspace_terminal');
+  assert.throws(() => query.unassigned(input), error => error instanceof DailyError && error.status === 503);
+});
+
+test('按当前实例读取 AI 终端，关联批量合并、选取最新任务事件和新结果；未知不等于停止', t => {
+  const { daily, db, query, terminal, session, task } = fixture(t);
+  for (const kind of ['blank', 'custom', 'codex', 'antigravity', 'claude']) terminal(kind, kind, kind === 'claude' ? 'active' : kind);
+  const candidates = query.unassigned(input);
+  assert.deepEqual(candidates.items.map(row => [row.title, row.running]), [['Claude Code', true], ['Antigravity', null], ['Codex', null]]);
+  assert.ok(!JSON.stringify(candidates).includes('secret'));
+  session('conversation', today);
+  db.exec(`INSERT INTO assistant_session_progress VALUES ('conversation','conversation','会话进展')`);
+  const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
+  db.prepare(`UPDATE app_daily_item SET data=json_set(data,'$.phase',json(?))`).run(JSON.stringify({ state: 'parked', since: old }));
+  const parked = daily.list('parked', 'UTC', 0, 10).items;
+  const link = db.prepare(`INSERT INTO app_daily_link VALUES (?,?,?,'claimed',?)`);
+  assert.equal(query.running(item.id), false);
+  link.run('session', 'conversation', item.id, old);
+  assert.equal(query.desktop(parked).result[item.id], '会话进展');
+  link.run('terminal', 'codex', item.id, old);
+  assert.equal(query.running(item.id), null);
+  link.run('terminal', 'claude', item.id, old);
+  assert.equal(query.running(item.id), true);
+  link.run('task', 'missing', item.id, old);
+  for (const id of ['a', 'b', 'c']) {
+    task(id);
+    link.run('task', id, item.id, id === 'b' ? today : old);
+    db.prepare(`INSERT INTO task_event(task_id,command_id,revision,kind,summary,occurred_at) VALUES (?,'edit',1,'update',?,?)`)
+      .run(id, `进展\n ${id}`, id === 'a' ? old : '2026-03-10T00:00:00.000Z');
+  }
+  db.prepare(`INSERT INTO task_human_request VALUES ('q','b','pending',?)`).run(JSON.stringify({ kind: 'review', createdAt: today }));
+  db.statements.length = 0;
+  const page = query.desktop(parked);
+  assert.equal(db.statements.length, 4);
+  assert.equal(page.result[item.id], '进展 b');
+  const work = page.links[item.id]!;
+  assert.equal(work.find(row => row.type === 'task' && row.taskId === 'missing')?.openable, false);
+  assert.equal(work.find(row => row.title === 'b')?.attention, 'review');
+  assert.deepEqual(work.filter(row => row.newResult).map(row => row.title), ['conversation']);
+  assert.ok(!query.desktop(parked, [{ sessionId: 'conversation', cursor: 100 }]).links[item.id]?.some(row => row.newResult));
+  db.exec('DROP TABLE task_event');
+  assert.equal(query.desktop(parked).result[item.id], '会话进展');
+});
+
+test('任务是否在跑取当前 Run；排队、待核对和待验收分别保留状态', t => {
+  const { db, task, query, daily } = fixture(t);
+  for (const id of ['queued', 'running', 'recovery', 'review']) task(id, today);
+  db.exec(`UPDATE task SET status=task_id;
+    UPDATE task SET record_json=json_set(record_json,'$.currentRunId',task_id) WHERE status IN ('running','recovery');
+    INSERT INTO task_run VALUES ('running','running','running-session',0,'{"status":"running"}');
+    INSERT INTO task_run VALUES ('recovery','recovery','recovery-session',0,'{"status":"recovery"}');`);
+  assert.deepEqual(query.unassigned(input).items.map(row => [row.title, row.label, row.running]), [
+    ['recovery', '等你查看', null], ['review', '等你验收', false], ['running', 'AI 处理中', true], ['queued', '排队中', false],
+  ]);
+  const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
+  db.prepare(`INSERT INTO app_daily_link VALUES ('task','recovery',?,'claimed',?)`).run(item.id, old);
+  assert.equal(query.running(item.id), null);
+  db.exec(`UPDATE task_run SET stop_confirmed=1 WHERE run_id='recovery'`);
+  assert.equal(query.running(item.id), false);
+});
+
+test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不查终端元数据', async t => {
+  const { db, daily, terminal } = fixture(t);
+  const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
+  terminal('private-terminal', 'codex', 'active');
+  terminal('candidate', 'claude');
+  db.prepare(`INSERT INTO app_daily_link VALUES ('terminal','private-terminal',?,'claimed',?)`).run(item.id, old);
+  const access = new RemoteAccess({ enabled: false, token: '', origin: '', host: '127.0.0.1' });
+  const handler = createDailyRequestHandler(daily, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, access, probes);
+  const server = createServer((req, res) => {
+    if (req.headers['x-test-remote']) markRemoteRequest(req);
+    void handler(req, res);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const url = `${origin}/api/daily`;
+  const post = (path: string, data: unknown, headers: Record<string, string> = {}) => fetch(url + path, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(data),
+  });
+  db.statements.length = 0;
+  for (const identity of ['x-test-remote', 'sec-ch-ua-mobile']) {
+    const headers = { [identity]: '?1' };
+    const page = await (await fetch(`${url}?view=later`, { headers })).json();
+    assert.deepEqual(page, { items: [item], total: 1, nextOffset: null });
+    assert.deepEqual(await (await post('', { kind: 'create', commandId: 'add', items: [draft] }, headers)).json(), { items: [item] });
+    const conflict = await post('', { kind: 'memo', commandId: identity, revision: 9, id: item.id, memo: '笔记' }, headers);
+    assert.equal(conflict.status, 409);
+    const error = await conflict.json();
+    assert.deepEqual(error.error.current, item);
+    assert.ok(!JSON.stringify(error).includes('private-terminal'));
+    for (const path of ['/unassigned', '/page', '/session', '/convert', '/reference-candidates']) {
+      assert.equal(remoteRouteAllowed('POST', `/api/daily${path}`), false);
+      assert.equal((await post(path, input, headers)).status, 403);
+    }
+  }
+  assert.ok(!db.statements.some(sql => /app_daily_link|workspace_terminal/.test(sql)));
+  const denied = await (await fetch(`${url}?view=later`)).json();
+  assert.equal(denied.links[item.id][0].running, null);
+  assert.equal((await post('/unassigned', input, { origin: 'http://localhost:19' })).status, 403);
+  assert.ok(!db.statements.some(sql => sql.includes('workspace_terminal')));
+  for (const cursor of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal((await post('/unassigned', { ...input, reads: [{ sessionId: 's', cursor }] })).status, 400);
+  }
+  assert.equal((await post('/unassigned', { ...input, extra: true })).status, 400);
+  assert.equal((await post('/unassigned', { ...input, reads: ['x'.repeat(2 * 1024 * 1024)] })).status, 413);
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') return;
+  const desktop = await (await post('/page?view=later', [])).json();
+  assert.ok(Check(DailyPageSchema, desktop));
+  assert.equal(desktop.links?.[item.id]?.[0]?.running, true);
+  assert.ok(!JSON.stringify(desktop).includes('secret'));
+  const candidates = await (await post('/unassigned', input)).json();
+  assert.ok(Check(DailyUnassignedPageSchema, candidates));
+  assert.deepEqual(candidates.items.map(row => row.title), ['Claude Code']);
+  assert.deepEqual(candidates.targets, [{ id: item.id, title: item.title, revision: 1 }]);
+});
