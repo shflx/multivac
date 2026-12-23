@@ -36,14 +36,9 @@ export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask 
     let taskId: string | null = null;
     try {
       const receipt = await convertDailyItem(next);
-      const converted = receipt.items[0];
       taskId = receipt.createdTaskId;
       if (start && store) {
-        const { task, attachments } = await store.detail(taskId);
-        // 转换先复制图片，启动时固定已登记的附件。缺失的原图需要在任务里补齐。
-        if (converted?.images?.some(image => !attachments?.some(attachment => attachment.sha256 === image.id))) {
-          throw new Error('图片附件未全部转入。请在任务中补齐后启动。');
-        }
+        const { task } = await store.detail(taskId);
         await store.control(task, 'start');
       }
       onConverted(start);
