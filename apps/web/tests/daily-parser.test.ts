@@ -7,7 +7,7 @@ const parse = (text: string) => parseDaily(text, today, today, [{ projectId: 'p'
 
 test('识别日期、钟点、重点和已有项目，并保留标题', () => {
   const { item, tokens } = parse('明天 10:30 和产品对齐 PRD ! #multivac');
-  assert.deepEqual(item, { title: '和产品对齐 PRD', date: '2026-11-24', time: '10:30', kind: 'item', important: true, projectId: 'p', deadline: null, source: null });
+  assert.deepEqual(item, { title: '和产品对齐 PRD', date: '2026-11-24', time: '10:30', important: true, projectId: 'p', deadline: null, source: null });
   assert.equal(tokens.length, 4);
   assert.equal(parse('3点 开会').item.time, '03:00');
   assert.equal(parse('下午3点 开会').item.time, '15:00');
@@ -16,15 +16,13 @@ test('识别日期、钟点、重点和已有项目，并保留标题', () => {
   assert.equal(parse('明天下午3点 开会').item.time, '15:00');
 });
 
-test('识别 dev 开发事项，保留未匹配项目和容易误识别的标题', () => {
+test('保留 dev 前缀，保留未匹配项目和容易误识别的标题', () => {
   for (const prefix of ['dev：', 'dev:', 'DEV:']) {
     const { item } = parse(`${prefix}分块复制丢空行 #multivac`);
-    assert.equal(item.kind, 'bug');
-    assert.equal(item.title, '分块复制丢空行');
+    assert.equal(item.title, `${prefix}分块复制丢空行`);
     assert.equal(item.projectId, 'p');
   }
-  assert.equal(parse('dev:明天 15:00 支持粘贴截图').item.date, '2026-11-24');
-  assert.equal(parse('bug: 旧前缀').item.kind, 'item');
+  assert.equal(parse('dev:明天 15:00 支持粘贴截图').item.title, 'dev:明天 支持粘贴截图');
   for (const text of ['讨论 3点建议', '附件 25:00 #未知', '你好!', '保留标题中的  空格']) assert.equal(parse(text).item.title, text);
   assert.deepEqual(parseDailyLines('甲\r\n乙\n\n丙', today, today, []).map(item => item.title), ['甲', '乙', '丙']);
 });

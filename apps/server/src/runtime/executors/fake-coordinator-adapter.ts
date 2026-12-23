@@ -631,7 +631,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     }
     if (scenario === 'dailyContext') {
       this.emitUserMessage(session, promptNumber);
-      const titles = context?.kind === 'daily-items' ? context.items.map(item => item.title).join('；') : '本轮没有收到开发事项。';
+      const titles = context?.kind === 'daily-items' ? context.items.map(item => item.title).join('；') : '本轮没有收到日常事项。';
       return this.completeWithReply(session, promptNumber, images?.length ? `${titles}（收到 ${images.length} 张图片）` : titles);
     }
     if (scenario === 'serverNotice') {

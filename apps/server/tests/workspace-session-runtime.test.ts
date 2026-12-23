@@ -651,7 +651,7 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
     assert.equal((await httpJson(port, '/api/sessions', 'POST', { sessionId: 'stack-parent', title: '导航结构', workspaceId })).status, 201);
     const daily = await httpJson(port, '/api/daily', 'POST', {
       kind: 'create', commandId: 'stack-daily', items: [{
-        kind: 'bug', title: '调整顶栏', projectId, source: null, date: null, time: null, deadline: null, important: false,
+        title: '调整顶栏', projectId, source: null, date: null, time: null, deadline: null, important: false,
       }],
     });
     assert.equal(daily.status, 200);
@@ -759,7 +759,7 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
   }
 });
 
-test('开发事项草稿只允许项目工作会话写入，拒绝同 ID 的不同标题', async () => {
+test('日常事项草稿只允许项目工作会话写入，拒绝同 ID 的不同标题', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-daily-draft-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   await app.ready;
@@ -776,7 +776,7 @@ test('开发事项草稿只允许项目工作会话写入，拒绝同 ID 的不�
     const label = { id: 'daily', title: '修复'.repeat(100) };
     const draft = { draft: '本轮讨论', anchorEntryId: null, anchorOffsetPx: 0, revision: 0 };
     const put = (sessionId: string, dailyItems: unknown) => httpJson(port, `/api/sessions/${sessionId}/page-state`, 'PUT', { ...draft, dailyItems });
-    assert.equal((await put('personal-draft', [label])).status, 400, '个人会话不能写开发事项草稿');
+    assert.equal((await put('personal-draft', [label])).status, 400, '个人会话不能写日常事项草稿');
     assert.equal((await put('personal-draft', null)).status, 200);
     assert.equal((await put('project-draft', [label, { ...label, title: '同 ID 的不同标题' }])).status, 400);
     assert.equal((await put('project-draft', [{ ...label, title: `${label.title}长` }])).status, 400);

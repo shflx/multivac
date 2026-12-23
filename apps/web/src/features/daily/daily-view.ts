@@ -24,8 +24,8 @@ export function dayLabel(date: string, today: string, weekday = true): string {
   return prefix ? `${prefix} · ${full}` : full;
 }
 
-export function dailyDraft({ title, kind, date, time, deadline, important, projectId, source, images }: DailyItem): DailyDraft {
-  return { title, kind, date, time, deadline, important, projectId, source, ...(images?.length ? { images } : {}) };
+export function dailyDraft({ title, date, time, deadline, important, projectId, source, images }: DailyItem): DailyDraft {
+  return { title, date, time, deadline, important, projectId, source, ...(images?.length ? { images } : {}) };
 }
 
 /** 只允许在已看过的便签内容未变时自动推进一次修订号。 */

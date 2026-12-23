@@ -28,9 +28,9 @@ for (const imageSupported of [false, true]) {
       await new Promise<void>(resolve => app!.server.listen(0, '127.0.0.1', resolve));
       const address = app.server.address() as AddressInfo;
       const text = '小林 2026-06-03 11:02\n明天下午两点评审会。\n老王 12:04\n后天前归档。';
-      model.script({ text: JSON.stringify([{ title: '评审会', kind: 'item', date: '2026-11-24', time: '14:00', deadline: null,
+      model.script({ text: JSON.stringify([{ title: '评审会', date: '2026-11-24', time: '14:00', deadline: null,
         important: false, project: null, quote: '明天下午两点评审会。' },
-      { title: '归档', kind: 'item', date: '2026-11-24', time: null, deadline: null,
+      { title: '归档', date: '2026-11-24', time: null, deadline: null,
         important: false, project: null, quote: '后天前完成归档。', dateText: '后天' }]) });
       const result = await fetch(`http://127.0.0.1:${address.port}/api/daily/preview`, { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text, zone: 'Asia/Shanghai', fallbackDate: null }) });
@@ -59,7 +59,7 @@ for (const imageSupported of [false, true]) {
       const invalid = await imagePreview([Buffer.from('这不是图片').toString('base64')]);
       assert.equal(invalid.status, 415);
       assert.deepEqual(model.takeRequests(), []);
-      if (imageSupported) model.script({ text: JSON.stringify([{ title: '核对截图', kind: 'item', date: null, time: null,
+      if (imageSupported) model.script({ text: JSON.stringify([{ title: '核对截图', date: null, time: null,
         deadline: null, important: false, project: null, quote: null }]) });
       const imageResult = await imagePreview(images);
       assert.equal(imageResult.status, imageSupported ? 200 : 422, await imageResult.clone().text());

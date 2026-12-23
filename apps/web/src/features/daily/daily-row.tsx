@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import type { DailyCommand, DailyItem } from '@multivac/contracts';
+import type { DailyCommand, DailyItem, DailyRef } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { Tooltip } from '../../components/tooltip.js';
-import { Check, MessageCircle, Pencil, Star, Trash2 } from 'lucide-react';
+import { Check, ListPlus, MessageCircle, Pencil, Star, Trash2 } from 'lucide-react';
 import { DailyItemImages } from './daily-image-thumbnail.js';
 import { useDailyMemo, type MemoPanel } from './daily-memo.js';
 import { DailyFields } from './daily-tags.js';
@@ -10,7 +10,8 @@ import { dailyDraft, type DailyProject } from './daily-view.js';
 
 export type DailyMutate = (command: DailyCommand) => Promise<boolean>;
 
-export function DailyRow({ item, today, projects, mutate, onChange, onOpenTask, onOpenSession, openingSession, soon, overdue, onDrag, onDrop }: {
+export function DailyRow({ item, links, onConvert, today, projects, mutate, onChange, onOpenTask, onOpenSession, openingSession, soon, overdue, onDrag, onDrop }: {
+  links: DailyRef[]; onConvert?: (item: DailyItem) => void;
   item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onChange: () => void; onOpenTask?: (id: string) => void;
   onOpenSession?: (item: DailyItem) => void; openingSession: boolean;
   soon?: boolean; overdue?: boolean;
@@ -29,7 +30,8 @@ export function DailyRow({ item, today, projects, mutate, onChange, onOpenTask, 
   const draft = dailyDraft(item);
   const edited = { ...draft, ...patch };
   const version = () => ({ commandId: newCommandId(), id: item.id, revision: item.revision });
-  const sessionLabel = item.sessionId ? '打开会话' : '新建会话';
+  const tasks = links.filter(link => link.type === 'task');
+  const sessionLabel = links.some(link => link.type === 'session') ? '打开会话' : '新建会话';
   const openTags = () => {
     if (panel === 'saving') return;
     setConfirmingDelete(false);
@@ -76,13 +78,13 @@ export function DailyRow({ item, today, projects, mutate, onChange, onOpenTask, 
     <div className={`daily-row${item.completedAt ? ' finished' : ''}${item.important ? ' starred' : ''}${soon ? ' soon' : ''}${overdue ? ' overdue' : ''}${panel ? ' editing' : ''}${confirmingDelete ? ' confirming-delete' : ''}`}
       draggable={!!onDrag && !panel && !confirmingDelete} onDragStart={event => onDrag?.(event, item)}
       onDragOver={onDrop ? event => event.preventDefault() : undefined} onDrop={event => onDrop?.(event, item)}>
-      <button type="button" className="daily-check" role="checkbox" aria-checked={!!item.completedAt} disabled={!!item.taskId}
+      <button type="button" className="daily-check" role="checkbox" aria-checked={!!item.completedAt}
         aria-label={item.completedAt ? `取消完成 ${item.title}` : `完成 ${item.title}`}
         onClick={() => void mutate({ ...version(), kind: 'complete', completed: !item.completedAt })}>{item.completedAt && <Check size={10} strokeWidth={2.5} aria-hidden="true" />}</button>
       <div className="daily-row-content">
         <div className="daily-row-label">
-          {item.time && <Tooltip content={overdue && !item.completedAt ? `已过预定时间 ${item.time}` : undefined}><button type="button" className="daily-time" aria-label={`修改时间 ${item.time}`} disabled={!!item.taskId} onClick={openTags}>{item.time}</button></Tooltip>}
-          {!tags ? <button type="button" className="daily-title" disabled={!!item.taskId} onDoubleClick={() => { if (!item.taskId) openTags(); }}>
+          {item.time && <Tooltip content={overdue && !item.completedAt ? `已过预定时间 ${item.time}` : undefined}><button type="button" className="daily-time" aria-label={`修改时间 ${item.time}`} onClick={openTags}>{item.time}</button></Tooltip>}
+          {!tags ? <button type="button" className="daily-title" onDoubleClick={openTags}>
             {item.title}
           </button> : <input className="daily-title-edit" aria-label="事项标题" value={edited.title} maxLength={200}
             onChange={event => setPatch(current => ({ ...current, title: event.target.value }))} onKeyDown={event => {
@@ -90,12 +92,10 @@ export function DailyRow({ item, today, projects, mutate, onChange, onOpenTask, 
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void saveEdit(); }
             }} />}
         </div>
-        {(project || item.deadline || item.taskId) && <div className="daily-row-meta">
-          {project && <button type="button" className="daily-tag project" onClick={openTags} disabled={!!item.taskId}>{project.name}</button>}
-          {item.deadline && <Tooltip content={`${item.deadline.date} ${item.deadline.time}`}><button type="button" className="daily-tag" onClick={openTags} disabled={!!item.taskId}>{item.deadline.date !== (item.date ?? today) && `${item.deadline.date.slice(5)} `}{item.deadline.time} 前</button></Tooltip>}
-          {item.taskId && (onOpenTask
-            ? <button type="button" className="daily-tag" onClick={() => onOpenTask(item.taskId!)}>已转任务 ↗</button>
-            : <span className="daily-tag">已转任务</span>)}
+        {(project || item.deadline || tasks.length > 0) && <div className="daily-row-meta">
+          {project && <button type="button" className="daily-tag project" onClick={openTags}>{project.name}</button>}
+          {item.deadline && <Tooltip content={`${item.deadline.date} ${item.deadline.time}`}><button type="button" className="daily-tag" onClick={openTags}>{item.deadline.date !== (item.date ?? today) && `${item.deadline.date.slice(5)} `}{item.deadline.time} 前</button></Tooltip>}
+          {onOpenTask && tasks.map(({ taskId }) => <button key={taskId} type="button" className="daily-tag" onClick={() => onOpenTask(taskId)}>已转任务 ↗</button>)}
         </div>}
       </div>
       {confirmingDelete ? <div key="confirm-delete" ref={deleteArea} className="daily-delete-confirm" role="group" aria-label={`确认删除 ${item.title}`}>
@@ -104,13 +104,15 @@ export function DailyRow({ item, today, projects, mutate, onChange, onOpenTask, 
       </div> : <div className="daily-row-actions">
         <Tooltip content={item.important ? '取消重点' : '标为重点'}><button type="button" className="daily-star" aria-pressed={item.important}
           aria-label={item.important ? '取消重点' : '标为重点'}
-          disabled={!!item.taskId}
           onClick={() => void mutate({ ...version(), kind: 'edit', item: { ...draft, important: !item.important } })}>
           <Star size={13} strokeWidth={1.75} aria-hidden="true" />
         </button></Tooltip>
         {memo.button}
-        {!item.taskId && <Tooltip content="编辑详情"><button type="button" aria-label={`编辑详情 ${item.title}`} aria-expanded={tags} onClick={openTags}>
+        <Tooltip content="编辑详情"><button type="button" aria-label={`编辑详情 ${item.title}`} aria-expanded={tags} onClick={openTags}>
           <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button></Tooltip>
+        {onConvert && !item.completedAt && !tasks.length && <Tooltip content="转成任务"><button type="button" aria-label={`转任务 ${item.title}`} onClick={() => onConvert(item)}>
+          <ListPlus aria-hidden="true" />
         </button></Tooltip>}
         {onOpenSession && <Tooltip content={sessionLabel}><button type="button" aria-label={`${sessionLabel} ${item.title}`}
           disabled={openingSession} onClick={() => onOpenSession(item)}>

@@ -4,7 +4,7 @@ import type { DailyItem } from '@multivac/contracts';
 import { parseMemoContent, serializeMemoContent } from '../src/features/daily/daily-memo-content.js';
 import { memoConflictAction, sortDaily } from '../src/features/daily/daily-view.js';
 
-const item: DailyItem = { id: '1', revision: 1, kind: 'item', title: '事项', date: '2026-11-27', time: null, deadline: null, important: false, projectId: null, source: null, position: 1, createdAt: '', completedAt: null, taskId: null };
+const item: DailyItem = { id: '1', revision: 1, phase: { state: 'todo' }, title: '事项', date: '2026-11-27', time: null, deadline: null, important: false, projectId: null, source: null, position: 1, createdAt: '', completedAt: null };
 
 test('时间优先，随时组按重点和自定义顺序排列', () => {
   const items = [item, { ...item, id: '2', important: true, position: 2 }, { ...item, id: '3', time: '09:00', important: true }, { ...item, id: '4', time: '08:30' }];

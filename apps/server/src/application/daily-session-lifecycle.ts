@@ -37,17 +37,17 @@ export class DailySessionLifecycle {
         if (action.action === 'archive' && session.archivedAt === null) {
           if (!this.canArchive(sessionId)) continue;
           // 事项回执只有事项数据，所有窗口都依靠服务端事件更新会话和工作区现场。
-          this.sessions.archive(sessionId, undefined, persist => this.daily.commitSessionArchive(action.itemId, persist));
+          this.sessions.archive(sessionId, undefined, persist => this.daily.commitSessionArchive(action.itemId, sessionId, persist));
         } else {
           // 用户手动归档的会话没有这次事项完成操作留下的归档标记。
           if (action.action === 'restore' && session.archivedAt !== null && session.archivedAt === action.archivedAt) {
             this.sessions.restore(sessionId);
           }
-          this.daily.clearSessionAction(action.itemId);
+          this.daily.clearSessionAction(action.itemId, sessionId);
         }
       } catch (error) {
         if (error instanceof WorkspaceSessionServiceError) {
-          if (error.code === 'NOT_FOUND' || error.code === 'INVALID_REQUEST') this.daily.clearSessionAction(action.itemId);
+          if (error.code === 'NOT_FOUND' || error.code === 'INVALID_REQUEST') this.daily.clearSessionAction(action.itemId, sessionId);
           else if (error.code === 'COMMAND_STATE_MISMATCH' || error.code === 'ASSISTANT_SESSION_UNAVAILABLE') continue;
           else throw error;
         } else throw error;

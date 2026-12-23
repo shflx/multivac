@@ -38,7 +38,7 @@ async function fixture(t: TestContext, options: {
   const data = options.bytes ? Buffer.concat([pixels], options.bytes) : pixels;
   const image = await dailyImages.upload('事项.png', data.toString('base64'));
   const { items } = store.daily.command({ kind: 'create', commandId: 'create', items: Array.from({ length: options.copies ?? 1 }, (_, i) => ({
-    kind: 'bug', projectId: 'project', title: `待修复事项 ${i}`, date: '2026-05-01', time: null, deadline: null, important: false, images: [image],
+    projectId: 'project', title: `待修复事项 ${i}`, date: '2026-05-01', time: null, deadline: null, important: false, source: null, images: [image],
   })) });
   const policy = workSessionPolicy({ runtimeConfig: config, currentProjectId: () => 'project', getDailyItem: id => store.daily.get(id),
     prepareText: text => ({ text }), internalTools: undefined, resolveAgentExecution: async agentId => ({

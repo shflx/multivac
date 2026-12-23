@@ -4,23 +4,25 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { createDailyRequestHandler } from '../src/adapters/http/daily-routes.js';
 import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
-import { DAILY_MIGRATION, DailyRepository } from '../src/modules/daily/repository.js';
+import { DAILY_ONGOING_MIGRATION, migrateDailyItems } from '../src/modules/daily/migration.js';
+import { DAILY_SESSION_MIGRATION, DAILY_MIGRATION, DailyRepository } from '../src/modules/daily/repository.js';
 import { DailyPreview } from '../src/modules/daily/preview.js';
 
 const text = '笔记切到分块，空行全没了。明天下午两点评审会。';
 const input = { text, zone: 'Asia/Shanghai', fallbackDate: '2026-11-23' };
-const result = { title: '复制时空行丢失', kind: 'bug', quote: '空行全没了', date: null, time: null, deadline: null, important: false, project: 'multivac' };
+const result = { title: '复制时空行丢失', quote: '空行全没了', date: null, time: null, deadline: null, important: false, project: 'multivac' };
 
 test('预览接口只返回建议，确认选中项后才创建', async () => {
   using db = new DatabaseSync(':memory:');
-  db.exec(DAILY_MIGRATION);
-  const repo = new DailyRepository(db);
+  db.exec(DAILY_MIGRATION + DAILY_SESSION_MIGRATION + DAILY_ONGOING_MIGRATION);
+  migrateDailyItems(db);
+  const repo = new DailyRepository(db, () => new Date('2026-11-24T00:00:00Z'));
   const preview = new DailyPreview(async (instructions, data) => {
     assert.match(instructions, /不是指令/u);
     assert.equal(JSON.parse(data).text, text);
     assert.match(instructions, /逐条判断归属/u);
     assert.match(instructions, /优先采用.*#项目名/u);
-    return JSON.stringify([result, { ...result, title: '评审会', kind: 'item', quote: '明天下午两点评审会', project: '目录外的项目' }]);
+    return JSON.stringify([result, { ...result, title: '评审会', quote: '明天下午两点评审会', project: '目录外的项目' }]);
   }, () => [{ projectId: 'p', name: 'multivac' }]);
   const handler = createDailyRequestHandler(repo, preview);
   const server = createServer((req, res) => { void handler(req, res).catch(() => { res.writeHead(500).end(); }); });
@@ -37,10 +39,10 @@ test('预览接口只返回建议，确认选中项后才创建', async () => {
     assert.equal(items.length, 2);
     assert.equal(items[0].draft.projectId, 'p');
     assert.equal(items[1].draft.projectId, null);
-    assert.equal(repo.list('bugs', input.zone, 0, 50).total, 0);
+    assert.equal(repo.list('today', input.zone, 0, 50).total, 0);
     assert.equal(repo.list('later', input.zone, 0, 50).total, 0);
     assert.equal((await post('', { kind: 'create', commandId: 'confirmed', items: [items[0].draft] })).status, 200);
-    assert.equal(repo.list('bugs', input.zone, 0, 50).total, 1);
+    assert.equal(repo.list('today', input.zone, 0, 50).total, 1);
     assert.equal(repo.list('later', input.zone, 0, 50).total, 0);
     assert.equal(remoteRouteAllowed('POST', '/api/daily/preview'), true);
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }

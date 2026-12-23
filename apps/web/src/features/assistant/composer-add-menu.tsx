@@ -45,7 +45,7 @@ export function ComposerAddMenu({ draft, files, daily, project }: {
     }}>
       <button type="button" role="menuitem" onClick={() => { setOpen(false); input.current?.click(); }}><ImageIcon aria-hidden="true" /><span><strong>添加图片</strong><small>PNG、JPEG、WebP、GIF</small></span></button>
       {files && <button type="button" role="menuitem" disabled={files.disabled} onClick={() => { setOpen(false); fileInput.current?.click(); }}><FilePlus aria-hidden="true" /><span><strong>添加文件</strong><small>作为任务输入附件</small></span></button>}
-      {daily && <button type="button" role="menuitem" disabled={daily.disabled} onClick={() => { setOpen(false); daily.open(); }}><Hash aria-hidden="true" /><span><strong>关联开发事项</strong><small>用作本轮消息的上下文</small></span></button>}
+      {daily && <button type="button" role="menuitem" disabled={daily.disabled} onClick={() => { setOpen(false); daily.open(); }}><Hash aria-hidden="true" /><span><strong>引用日常事项</strong><small>用作本轮消息的上下文</small></span></button>}
       {project && <button type="button" role="menuitem" disabled={project.disabled} onClick={() => { setOpen(false); project.open(); }}><Folder aria-hidden="true" /><span><strong>关联项目</strong><small>{project.status}</small></span></button>}
     </div>}
   </div>;

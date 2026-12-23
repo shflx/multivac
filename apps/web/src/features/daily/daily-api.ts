@@ -1,6 +1,6 @@
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
-import { DailyItemSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
+import { DailyItemSchema, DailyConvertReceiptSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
 
 const DailyProjectsResponseSchema = Type.Object({
@@ -86,8 +86,8 @@ export function openDailySession({ id, revision }: DailyItem) {
   }, errors);
 }
 
-export function convertDailyDevelopment(input: DailyConvert) {
-  return requestJson('/api/daily/convert', DailyReceiptSchema, {
+export function convertDailyItem(input: DailyConvert) {
+  return requestJson('/api/daily/convert', DailyConvertReceiptSchema, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
   }, errors);
 }

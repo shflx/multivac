@@ -598,7 +598,8 @@ test('重置按项目当前主目录分配，旧会话授权不外溢；绑定�
     const reset = (id: string) => api(`sessions/${id}/reset`, 'POST', { commandId: `reset-${id}` });
     const { workingDirectory } = (await create('work')).body;
     await create('daily');
-    db.prepare('INSERT INTO app_daily_item VALUES (?,?,NULL,NULL,0,?)').run('item', 'item', JSON.stringify({ sessionId: 'daily' }));
+    db.exec(`INSERT INTO app_daily_item VALUES ('item',NULL,NULL,0,'{"phase":{"state":"todo"}}');
+      INSERT INTO app_daily_link VALUES ('session','daily','item','created',CURRENT_TIMESTAMP);`);
     assert.equal((await api(`sessions?workspace=${workspaceId}`)).body.sessions.find((s: WorkspaceSession) => s.sessionId === 'daily').dailyBound, true);
     assert.equal((await reset('daily')).status, 400);
     const createdAt = new Date().toISOString();

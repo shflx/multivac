@@ -1,7 +1,7 @@
 import { shiftDailyDate, type DailyDraft } from '@multivac/contracts';
 import type { DailyProject } from './daily-view.js';
 
-export type DailyToken = { start: number; end: number; kind: 'date' | 'time' | 'important' | 'projectId' | 'kind' };
+export type DailyToken = { start: number; end: number; kind: 'date' | 'time' | 'important' | 'projectId' };
 const weekdays = '日一二三四五六';
 const hourPattern = /^(?:(上午|早上|中午|下午|晚上)\s*)?(\d{1,2})(?:[:：](\d{2})|点(?:(\d{1,2})分?|半)?)(?=\s|$|[!！#＃])/u;
 
@@ -20,14 +20,12 @@ export function suggestDailyProjects(text: string, caret: number, projects: read
 }
 
 export function parseDaily(text: string, today: string, defaultDate: string | null, projects: readonly DailyProject[]) {
-  const item: DailyDraft = { title: '', kind: 'item', date: defaultDate, time: null, deadline: null, important: false, projectId: null, source: null };
+  const item: DailyDraft = { title: '', date: defaultDate, time: null, deadline: null, important: false, projectId: null, source: null };
   const tokens: DailyToken[] = [];
   function add(start: number, token: string, kind: DailyToken['kind']) {
     tokens.push({ start, end: start + token.length, kind });
   }
 
-  const development = /^(\s*)(dev[:：])\s*/iu.exec(text);
-  if (development) { item.kind = 'bug'; add(development[1]!.length, development[2]!, 'kind'); }
   for (const match of text.matchAll(/(?:^|\s)[#＃]/gu)) {
     const start = match.index + match[0].length - 1;
     const remaining = text.slice(start + 1).toLowerCase();
@@ -48,7 +46,7 @@ export function parseDaily(text: string, today: string, defaultDate: string | nu
     add(start, match[1]!, 'important');
   }
 
-  for (const match of text.matchAll(/(?:^\s*dev[:：]|^|\s)(?=\S)/giu)) {
+  for (const match of text.matchAll(/(?:^|\s)(?=\S)/gu)) {
     let start = match.index + match[0].length;
     if (insideProject(start)) continue;
     const day = /^(今天|明天|后天|周[日天一二三四五六])(?=\s|$|\d|上午|早上|中午|下午|晚上)/u.exec(text.slice(start));

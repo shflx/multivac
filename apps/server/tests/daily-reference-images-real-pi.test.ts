@@ -61,7 +61,7 @@ for (const streamingBehavior of ['steer', 'followUp'] as const) {
       } else if (source === '事项图' && png) {
         const upload = await post('/api/daily/images', { name: '事项.png', data: png.toString('base64') });
         assert.equal(upload.status, 200, await upload.clone().text());
-        const daily = await post('/api/daily', { commandId: randomUUID(), kind: 'create', items: [{ kind: 'bug', title: '附有截图的事项', projectId, date: '2026-05-01', time: null, deadline: null, important: false, source: null, images: [await upload.json()] }] });
+        const daily = await post('/api/daily', { commandId: randomUUID(), kind: 'create', items: [{ title: '附有截图的事项', projectId, date: '2026-05-01', time: null, deadline: null, important: false, source: null, images: [await upload.json()] }] });
         assert.equal(daily.status, 200, await daily.clone().text());
         fields.contextRefs = [{ kind: 'daily-items', itemIds: [(await daily.json()).items[0].id] }];
       }

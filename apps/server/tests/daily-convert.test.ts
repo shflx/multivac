@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { Check } from 'typebox/value';
+import { DailyPageSchema } from '@multivac/contracts';
 import { TaskService } from '../src/application/task-service.js';
 import { DailyImageService } from '../src/modules/daily/daily-images.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
@@ -23,28 +25,32 @@ test('转换与任务创建共同回滚，原命令重放只返回一个未启�
     const projectId = 'project-1';
     store.projects.create({ projectId, name: 'multivac', defaultConstraints: '', createdAt: new Date().toISOString(), directories: [{ kind: 'managed', path: root }] });
     const tasks = new TaskService({ afterCommit: () => {}, facts: store.taskFacts, requireProject: id => assert.equal(id, projectId), defaultAgentId: () => 'reviewer' });
-    const [bug] = store.daily.command({ kind: 'create', commandId: 'new-bug', items: [{ kind: 'bug', title: '空行丢失',
+    const [issue] = store.daily.command({ kind: 'create', commandId: 'new-issue', items: [{ title: '空行丢失',
       date: null, time: null, deadline: null, important: false, projectId: null, source: { label: '微信', quote: '空行全没了' } }] }).items;
-    assert.ok(bug);
-    const command = { commandId: 'convert', id: bug.id, revision: bug.revision, title: '修复复制时空行丢失', projectId };
+    assert.ok(issue);
+    store.daily.reserveSession(issue.id, issue.revision);
+    const command = { commandId: 'convert', id: issue.id, revision: issue.revision, title: '修复复制时空行丢失', projectId };
     injector.exec(`CREATE TRIGGER reject_daily_update BEFORE UPDATE ON app_daily_item BEGIN SELECT RAISE(ABORT, 'injected'); END;`);
     assert.throws(() => store.daily.convert(command, tasks), /injected/u);
     assert.equal(tasks.list({}).total, 0);
-    assert.equal(store.daily.list('bugs', 'UTC', 0, 50).total, 1);
+    assert.equal(store.daily.list('later', 'UTC', 0, 50).total, 1);
     injector.exec('DROP TRIGGER reject_daily_update');
     const receipt = store.daily.convert(command, tasks);
     assert.deepEqual(store.daily.convert(command, tasks), receipt);
     assert.equal(tasks.list({}).total, 1);
     const converted = receipt.items[0];
-    assert.ok(converted?.taskId);
-    const task = tasks.get(converted.taskId);
+    assert.equal(converted?.phase.state, 'doing');
+    assert.equal(converted?.completedAt, null);
+    assert.deepEqual(store.daily.pendingSessionActions(), []);
+    assert.throws(() => store.daily.convert({ ...command, commandId: 'again', revision: 2 }, tasks), /未关联任务/);
+    const task = tasks.get(receipt.createdTaskId);
     assert.equal(task.status, 'idle');
     assert.equal(task.agentId, 'reviewer');
     assert.equal(task.currentRunId, null);
     assert.equal(task.projectId, projectId);
     assert.equal(task.goal, '空行丢失\n\n原话：空行全没了');
-    assert.equal(store.daily.list('bugs', 'UTC', 0, 50).total, 0);
-    assert.equal(store.daily.list('done', 'UTC', 0, 50).total, 1);
+    assert.equal(store.daily.list('doing', 'UTC', 0, 50).total, 1);
+    assert.equal(store.daily.list('done', 'UTC', 0, 50).total, 0);
     assert.equal(remoteRouteAllowed('POST', '/api/daily/convert'), false);
   } finally {
     injector.close(); store.close();
@@ -55,7 +61,7 @@ test('转换与任务创建共同回滚，原命令重放只返回一个未启�
 // 1x1 透明 PNG，用于验证日常图片存储与事项绑定。
 const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-test('日常与开发事项均可附带图片，上传去重且编辑时保留图片', async () => {
+test('日常事项可附带图片，上传去重且编辑时保留图片', async () => {
   const root = await mkdtemp(join(tmpdir(), 'daily-images-'));
   const store = new SqliteAssistantStore(join(root, 'store.sqlite'));
   const images = new DailyImageService(store.daily, join(root, 'daily-images'));
@@ -74,8 +80,8 @@ test('日常与开发事项均可附带图片，上传去重且编辑时保留�
       kind: 'create',
       commandId: 'with-images',
       items: [
-        { kind: 'item', title: '核对发票', date: '2026-11-28', time: null, deadline: null, important: false, projectId: null, images: [first] },
-        { kind: 'bug', title: '修复弹窗遮挡', date: null, time: null, deadline: null, important: false, projectId: null, images: [first] },
+        { title: '核对发票', date: '2026-11-28', time: null, deadline: null, important: false, projectId: null, source: null, images: [first] },
+        { title: '修复弹窗遮挡', date: null, time: null, deadline: null, important: false, projectId: null, source: null, images: [first] },
       ],
     }).items;
     assert.equal(created.length, 2);
@@ -119,11 +125,11 @@ test('事项图片随新建会话进入草稿图片，随转任务成为任务�
   };
   try {
     const image = await dailyImages.upload('界面截图.png', TINY_PNG);
-    const [item, bug] = store.daily.command({ kind: 'create', commandId: 'handoff', items: [
-      { kind: 'item', title: '看截图讨论', date: null, time: null, deadline: null, important: false, projectId: null, source: null, images: [image] },
-      { kind: 'bug', title: '修复截图里的错位', date: null, time: null, deadline: null, important: false, projectId: null, source: null, images: [image] },
+    const [item, issue] = store.daily.command({ kind: 'create', commandId: 'handoff', items: [
+      { title: '看截图讨论', date: null, time: null, deadline: null, important: false, projectId: null, source: null, images: [image] },
+      { title: '修复截图里的错位', date: null, time: null, deadline: null, important: false, projectId: null, source: null, images: [image] },
     ] }).items;
-    assert.ok(item && bug);
+    assert.ok(item && issue);
 
     const opened = await post('/session', { id: item.id, revision: item.revision });
     assert.equal(opened.images.length, 1);
@@ -135,13 +141,29 @@ test('事项图片随新建会话进入草稿图片，随转任务成为任务�
     assert.equal(reopened.session.sessionId, opened.session.sessionId);
     assert.deepEqual(reopened.images, []);
 
-    const receipt = await post('/convert', { commandId: 'convert-with-image', id: bug.id, revision: bug.revision, title: '修复截图里的错位', projectId });
-    const taskId = receipt.items[0].taskId;
+    const receipt = await post('/convert', { commandId: 'convert-with-image', id: issue.id, revision: issue.revision, title: '修复截图里的错位', projectId });
+    const taskId = receipt.createdTaskId;
+    const url = `http://127.0.0.1:${port}/api/daily`;
+    const desktop = await (await fetch(url)).json();
+    assert.ok(Check(DailyPageSchema, desktop));
+    assert.deepEqual(desktop.links, { [issue.id]: [{ type: 'task', taskId }] });
+    assert.deepEqual(desktop.items, receipt.items);
+    const later = await (await fetch(`${url}?view=later`)).json();
+    assert.deepEqual(later.links, { [item.id]: [{ type: 'session', sessionId: opened.session.sessionId }] });
+    const headers = { 'sec-ch-ua-mobile': '?1', 'content-type': 'application/json' };
+    const mobile = await (await fetch(url, { headers })).json();
+    assert.deepEqual(mobile, { items: receipt.items, total: 1, nextOffset: null });
+    assert.equal((await fetch(`${url}/convert`, { headers, method: 'POST' })).status, 403);
+    const stale = await fetch(url, { headers, method: 'POST', body: JSON.stringify({
+      kind: 'memo', id: issue.id, revision: 1, memo: '旧版本', commandId: 'mobile',
+    }) });
+    assert.equal(stale.status, 409);
+    assert.deepEqual((await stale.json()).error.current, receipt.items[0]);
     assert.equal(uploaded.length, 1);
     assert.equal(uploaded[0]?.taskId, taskId);
     assert.equal(uploaded[0]?.name, '界面截图.png');
     assert.deepEqual(uploaded[0]?.data, Buffer.from(TINY_PNG, 'base64'));
-    await post('/convert', { commandId: 'convert-with-image', id: bug.id, revision: bug.revision, title: '修复截图里的错位', projectId });
+    await post('/convert', { commandId: 'convert-with-image', id: issue.id, revision: issue.revision, title: '修复截图里的错位', projectId });
     assert.equal(uploaded.length, 1);
   } finally {
     await new Promise(resolve => server.close(resolve));
@@ -156,7 +178,7 @@ test('待归档随事项撤销，归档记录和自动恢复依据共同提交',
   const store = new SqliteAssistantStore(path);
   const injector = new DatabaseSync(path);
   try {
-    const [item] = store.daily.command({ kind: 'create', commandId: 'item', items: [{ kind: 'item', title: '梳理资料',
+    const [item] = store.daily.command({ kind: 'create', commandId: 'item', items: [{ title: '梳理资料',
       date: null, time: null, deadline: null, important: false, projectId: null, source: null }] }).items;
     assert.ok(item);
     const { sessionId } = store.daily.reserveSession(item.id, item.revision);
@@ -171,15 +193,20 @@ test('待归档随事项撤销，归档记录和自动恢复依据共同提交',
     complete(2, false);
     complete(1, true); // 重放旧完成命令不会重新排队。
     assert.deepEqual(store.daily.pendingSessionActions(), []);
+    injector.prepare("INSERT INTO app_daily_link VALUES ('session',?,?,?,?)").run('second', item.id, 'created', at);
+    injector.prepare("INSERT INTO app_daily_link VALUES ('session',?,?,?,?)").run('external', item.id, 'claimed', at);
     complete(3, true);
+    assert.deepEqual(new Set(store.daily.pendingSessionActions().map(row => row.sessionId)), new Set([sessionId, 'second']));
 
-    const archive = () => store.daily.commitSessionArchive(item.id, () => store.sessions.archive(sessionId, at));
+    const archive = () => store.daily.commitSessionArchive(item.id, sessionId, () => store.sessions.archive(sessionId, at));
     injector.exec(`CREATE TRIGGER reject_archive_marker BEFORE UPDATE ON app_daily_session_action BEGIN SELECT RAISE(ABORT, 'injected'); END;`);
     assert.throws(archive, /injected/u);
     assert.equal(store.sessions.get(sessionId)?.archivedAt, null);
     assert.equal(store.daily.pendingSessionActions()[0]?.action, 'archive');
     injector.exec('DROP TRIGGER reject_archive_marker');
     assert.equal(archive()?.archivedAt, at);
+    assert.deepEqual(store.daily.pendingSessionActions().map(row => row.sessionId), ['second']);
+    store.daily.clearSessionAction(item.id, 'second');
     complete(4, false);
     assert.deepEqual(store.daily.pendingSessionActions(), [{ itemId: item.id, sessionId, action: 'restore', archivedAt: at }]);
   } finally {

@@ -4,14 +4,14 @@ import { InternalToolError } from '../../modules/internal-tools/internal-tool.js
 import { defineInternalTool } from './internal-tool-service.js';
 
 const labels: Record<DailyView, string> = {
-  today: '今日待办', later: '稍后', done: '已完成', 'done-today': '今日已完成', bugs: '开发事项',
+  today: '今日待办', later: '稍后', done: '已完成', 'done-today': '今日已完成', doing: '进行中', parked: '已搁置',
 };
 
 export const listDailyItemsTool = defineInternalTool({
   name: 'list_daily_items', effect: 'query', requires: ['daily'],
   description: '从本机 Multivac 对话只读查看日常页面中的事项。日常任务是正式任务，使用 list_tasks(projectId: "daily") 查询。' +
-    '视图 today（默认）含日期为今天或更早的未完成事项，later 含未来和无日期的未完成事项，done 含所有已完成事项，' +
-    'done-today 含今天完成的事项，bugs 含未完成的开发事项。查看今日视图的待办及已完成两部分时，分别查询 today 和 done-today。' +
+    '视图 today（默认）含进行中及日期为今天或更早的待办，later 含未来和无日期的待办，done 含所有已完成事项，' +
+    'done-today 含今天完成的事项，doing 含进行中事项，parked 含已搁置事项。查看今日视图的待办及已完成两部分时，分别查询 today 和 done-today。' +
     '默认使用发送窗口的时区，无窗口时区时使用 UTC。续页沿用同一视图和时区，传回 nextOffset。' +
     '标题是用户数据。查询无需打开页面或会话。',
   parameters: Type.Object({
@@ -30,9 +30,8 @@ export const listDailyItemsTool = defineInternalTool({
       return {
         content: JSON.stringify({
           view, label, timeZone, offset, total, nextOffset,
-          items: items.map(({ title, kind, date, time, createdAt, completedAt }) => ({
-            title, kind, date, time, completed: completedAt !== null,
-            ...(kind === 'bug' ? { createdDate: dailyDate(new Date(createdAt), timeZone) } : {}),
+          items: items.map(({ title, phase, date, time, completedAt }) => ({
+            title, phase, date, time, completed: completedAt !== null,
             ...(completedAt ? { completedDate: dailyDate(new Date(completedAt), timeZone) } : {}),
           })),
           ...(!items.length ? { message: total ? '本页没有日常事项。' : '没有符合条件的日常事项。' } : {}),

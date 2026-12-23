@@ -307,7 +307,7 @@ export class AssistantSessionService {
   async putPageState(input: AssistantPageStatePut): Promise<AssistantPageState> {
     await this.initialize();
     if (input.dailyItems && !this.options.allowDailyDraft?.()) {
-      throw new AssistantSessionServiceError('INVALID_REQUEST', '当前会话不接受开发事项草稿。');
+      throw new AssistantSessionServiceError('INVALID_REQUEST', '当前会话不接受日常事项草稿。');
     }
     // 旧客户端不带 quote 字段；缺省一律按空引用保存，不保留上一次的残留引用。
     const state: AssistantPageState = { ...input, quote: input.quote ?? null };

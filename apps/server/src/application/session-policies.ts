@@ -125,21 +125,20 @@ export function workSessionPolicy(input: {
     allowDailyDraft: () => Boolean(input.currentProjectId()),
     resolveContext: async ([ref, ...rest]) => {
       if (!ref) return undefined;
-      if (ref.kind !== 'daily-items') rejected('工作会话只接受开发事项上下文引用。');
-      if (rest.length || !checkSchema(DailyReferenceIdsSchema, ref.itemIds)) rejected(`每条消息可引用 1 至 ${DAILY_REFERENCE_LIMIT} 个不同的开发事项。`);
+      if (ref.kind !== 'daily-items') rejected('工作会话只接受日常事项上下文引用。');
+      if (rest.length || !checkSchema(DailyReferenceIdsSchema, ref.itemIds)) rejected(`每条消息可引用 1 至 ${DAILY_REFERENCE_LIMIT} 个不同的日常事项。`);
       const projectId = input.currentProjectId();
-      if (!projectId) rejected('只有归属于项目的工作会话可以引用开发事项。');
+      if (!projectId) rejected('只有归属于项目的工作会话可以引用日常事项。');
       const items = ref.itemIds.map(id => {
         const item = input.getDailyItem(id);
         if (!item) rejected('引用的事项已不存在，消息未发送。');
-        if (item.projectId !== projectId) rejected('只能引用当前项目的开发事项，消息未发送。');
-        if (item.kind !== 'bug') rejected(`「${item.title}」不是开发事项，消息未发送。`);
+        if (item.projectId !== projectId) rejected('只能引用当前项目的日常事项，消息未发送。');
         if (item.completedAt !== null) rejected(`「${item.title}」已完成，消息未发送。`);
         return item;
       });
       return {
-        context: { kind: 'daily-items', items: items.map(({ id, title, date, time, deadline, important, taskId, source }) =>
-          ({ id, title, date, time, deadline, important, taskId, quote: source ? truncateUtf8(source.quote, 2048) : null })) },
+        context: { kind: 'daily-items', items: items.map(({ id, title, date, time, deadline, important, source }) =>
+          ({ id, title, date, time, deadline, important, quote: source ? truncateUtf8(source.quote, 2048) : null })) },
         dailyImageIds: items.flatMap(item => item.images?.map(image => image.id) ?? []),
       };
     },

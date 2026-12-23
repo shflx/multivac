@@ -1,4 +1,5 @@
 import { SqliteWhiteboardRepository, WHITEBOARD_MIGRATION } from './sqlite-whiteboard-repository.js';
+import { DAILY_ONGOING_MIGRATION, migrateDailyItems } from '../modules/daily/migration.js';
 import { DAILY_IMAGE_MIGRATION, DAILY_MIGRATION, DAILY_SESSION_MIGRATION, DailyRepository } from '../modules/daily/repository.js';
 import { SUBAGENT_BUDGET_MIGRATION, SqliteSubagentBudget } from './sqlite-subagent-budget.js';
 import { SUBAGENT_MIGRATION, SqliteSubagentRepository } from './sqlite-subagent-repository.js';
@@ -405,6 +406,7 @@ const MIGRATIONS = [
   SESSION_RESET_MIGRATION,
   TOOL_REVIEW_MIGRATION,
   WHITEBOARD_MIGRATION,
+  DAILY_ONGOING_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -680,6 +682,7 @@ export class SqliteAssistantStore {
 
       for (let index = row.version; index < MIGRATIONS.length; index += 1) {
         this.database.exec(MIGRATIONS[index]!);
+        if (index === MIGRATIONS.indexOf(DAILY_ONGOING_MIGRATION)) migrateDailyItems(this.database);
         if (index === RUNTIME_IDENTITY_MIGRATION_INDEX) this.renameRuntimeIdentityColumns();
         for (const columnMigration of COLUMN_MIGRATIONS[index] ?? []) {
           const columns = new Set((this.database.prepare(

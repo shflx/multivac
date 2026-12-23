@@ -59,7 +59,7 @@ const SESSION_SELECT = `
   SELECT r.session_id, r.title, r.kind, r.workspace_id, r.created_at, r.archived_at,
          r.tool_auto_review_enabled, r.tool_auto_review_revision,
          r.parent_session_id, r.origin_json, r.initial_model_json, r.working_directory_kind, r.working_directory_path,
-         EXISTS(SELECT 1 FROM app_daily_item WHERE json_extract(data, '$.sessionId') = +r.session_id) AS daily_bound,
+         EXISTS(SELECT 1 FROM app_daily_link WHERE type='session' AND object_id = r.session_id) AS daily_bound,
          b.runtime_session_ref AS runtime_session_ref,
          prompt.cursor AS prompt_cursor,
          (SELECT MIN(e.cursor) FROM assistant_event_projection e INDEXED BY assistant_event_projection_type_idx

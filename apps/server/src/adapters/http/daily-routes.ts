@@ -15,6 +15,8 @@ import type { ProjectService } from '../../application/project-service.js';
 import { ProjectServiceError } from '../../application/project-service.js';
 import type { DailyPreview } from '../../modules/daily/preview.js';
 import { WorkspaceSessionServiceError, type WorkspaceSessionService } from '../../application/workspace-session-service.js';
+import { isRemoteRequest } from './remote-policy.js';
+import { isMobileRequest } from './terminal-entry.js';
 import { requestOrigin } from './window-origin.js';
 
 // Base64 编码、每张图的填充，以及 JSON 文本最坏情况下的转义开销。
@@ -41,6 +43,10 @@ export function createDailyRequestHandler(
       response.end(JSON.stringify(data));
     };
     try {
+      const restricted = isRemoteRequest(request) || isMobileRequest(request);
+      if (restricted && ['/api/daily/reference-candidates', '/api/daily/session', '/api/daily/convert'].includes(url.pathname)) {
+        throw new DailyError('该操作仅限本机桌面。', 403);
+      }
       if (imageMatch) {
         if (request.method !== 'GET') throw new DailyError('不支持的图片操作。', 405);
         if (!dailyImages) throw new DailyError('图片服务不可用。', 503);
@@ -73,14 +79,14 @@ export function createDailyRequestHandler(
         if (request.method !== 'POST') throw new DailyError('不支持的会话操作。', 405);
         if (!sessions) throw new DailyError('工作会话服务不可用。', 503);
         const input = await readJsonBody(request);
-        if (!Check(DailyOpenSessionSchema, input)) throw new DailyError('事项参数无效。');
-        const item = daily.reserveSession(input.id, input.revision);
+        if (!Check(DailyOpenSessionSchema, input)) throw new DailyError('事项参数无效，请刷新页面后重试。');
+        const { item, sessionId } = daily.reserveSession(input.id, input.revision);
         const title = item.title.slice(0, WORKSPACE_SESSION_TITLE_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/u, '');
         const quote = item.source?.quote;
         const text = quote?.trim() && quote.trim() !== item.title ? `${item.title}\n原话：${quote}` : item.title;
         const draft = truncateUtf8(text, ASSISTANT_DRAFT_MAX_UTF8_BYTES).text;
         const open = async () => {
-          const { session, seeded } = await sessions.openWithDraft({ sessionId: item.sessionId, title,
+          const { session, seeded } = await sessions.openWithDraft({ sessionId, title,
             ...(item.projectId ? { workspaceId: item.projectId } : {}),
           }, draft, requestOrigin(request));
           // 只在首次写入草稿时复制图片，用户移除后再次打开不会重新加入。
@@ -94,7 +100,7 @@ export function createDailyRequestHandler(
           }
           return { session, images };
         };
-        send(200, await (dailySessions ? dailySessions.whileOpening(item.sessionId, open) : open()));
+        send(200, await (dailySessions ? dailySessions.whileOpening(sessionId, open) : open()));
       } else if (url.pathname === '/api/daily/convert') {
         if (request.method !== 'POST') throw new DailyError('不支持的转换操作。', 405);
         if (!tasks) throw new DailyError('任务服务不可用。', 503);
@@ -102,18 +108,17 @@ export function createDailyRequestHandler(
         if (!Check(DailyConvertSchema, input)) throw new DailyError('请选择项目并填写任务标题。');
         const receipt = daily.convert(input, tasks);
         const converted = receipt.items[0];
-        // 将开发事项附带的图片同步复制到新任务的附件输入中。
-        if (converted?.taskId && converted.images?.length && dailyImages && taskAttachments) {
-          const existing = taskAttachments.list({ taskId: converted.taskId });
+        // 将日常事项附带的图片同步复制到新任务的附件输入中。
+        if (converted?.images?.length && dailyImages && taskAttachments) {
+          const existing = taskAttachments.list({ taskId: receipt.createdTaskId });
           for (const img of converted.images) {
             if (existing.some(att => att.sha256 === img.id)) continue;
             try {
               const { data } = await dailyImages.read(img.id);
-              await taskAttachments.upload({ taskId: converted.taskId }, randomUUID(), img.name, data);
+              await taskAttachments.upload({ taskId: receipt.createdTaskId }, randomUUID(), img.name, data);
             } catch { /* 图片文件不可用时不阻塞已完成创建的任务回执。 */ }
           }
         }
-        dailySessions?.reconcileSafely(input.id);
         send(200, receipt);
       } else if (url.pathname === '/api/daily/preview') {
         if (request.method !== 'POST') throw new DailyError('不支持的预览操作。', 405);
@@ -132,10 +137,11 @@ export function createDailyRequestHandler(
         if (!Check(DailyViewSchema, view) || !Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
           throw new DailyError('列表参数无效。');
         }
-        send(200, daily.list(view, url.searchParams.get('zone') ?? 'UTC', offset, limit));
+        const page = daily.list(view, url.searchParams.get('zone') ?? 'UTC', offset, limit);
+        send(200, restricted ? page : { ...page, links: daily.desktopLinks(page.items) });
       } else if (request.method === 'POST') {
         const input = await readJsonBody(request, 2 * 1024 * 1024);
-        if (!Check(DailyCommandSchema, input)) throw new DailyError('事项参数无效。');
+        if (!Check(DailyCommandSchema, input)) throw new DailyError('事项参数无效，请刷新页面后重试。');
         const receipt = daily.command(input);
         if (input.kind === 'complete') dailySessions?.reconcileSafely(input.id);
         send(200, receipt);

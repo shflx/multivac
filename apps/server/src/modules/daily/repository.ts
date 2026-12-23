@@ -1,7 +1,9 @@
+import { checkSchema } from '../validation.js';
+import { readDailyReceipt } from './migration.js';
 import type { TaskService } from '../../application/task-service.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
+import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyRef, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 import { databaseReadVersion } from '../../storage/sqlite-statement-cache.js';
@@ -63,12 +65,21 @@ function cachedDailyDate(at: Date, zone: string): string {
   return entry.directIso ? entry.format.format(at) : dailyDate(at, zone);
 }
 
+function readItem(data: unknown): DailyItem {
+  const item: unknown = JSON.parse(String(data));
+  if (!checkSchema(DailyItemSchema, item)) throw new DailyError('事项数据无效。', 503);
+  return item;
+}
+
+const state = "json_extract(data, '$.phase.state')";
+const todo = `completed_at IS NULL AND ${state} = 'todo'`;
 const membership: Record<DailyView, string> = {
-  today: "completed_at IS NULL AND kind = 'item' AND date <= ?",
-  later: "completed_at IS NULL AND kind = 'item' AND (date > ? OR date IS NULL)",
+  today: `completed_at IS NULL AND (${state} = 'doing' OR (${state} = 'todo' AND date <= ?))`,
+  later: `${todo} AND (date > ? OR date IS NULL)`,
   done: 'completed_at IS NOT NULL',
   'done-today': 'completed_at IS NOT NULL AND daily_local_day(completed_at, ?) = ?',
-  bugs: "completed_at IS NULL AND kind = 'bug'",
+  doing: `completed_at IS NULL AND ${state} = 'doing'`,
+  parked: `completed_at IS NULL AND ${state} = 'parked'`,
 };
 
 export class DailyRepository {
@@ -93,10 +104,10 @@ export class DailyRepository {
     if (cached) return cached;
     const args = view === 'done-today' ? [zone, today] : view === 'later' || view === 'today' ? [today] : [];
     const where = membership[view];
-    const order = view === 'done' || view === 'done-today' ? 'completed_at DESC, id' : 'position, id';
+    const order = view === 'done' || view === 'done-today' ? 'completed_at DESC, id' : view === 'today' ? `${state}, position, id` : 'position, id';
     const total = Number(this.db.prepare(`SELECT count(*) AS total FROM app_daily_item WHERE ${where}`).get(...args)?.total);
     const items = this.db.prepare(`SELECT data FROM app_daily_item WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
-      .all(...args, limit, offset).map(row => JSON.parse(String(row.data)) as DailyItem);
+      .all(...args, limit, offset).map(row => readItem(row.data));
     const result = { items, total, nextOffset: offset + items.length < total ? offset + items.length : null };
     if (this.listCache.size >= 64) this.listCache.clear();
     this.listCache.set(cacheKey, result);
@@ -105,13 +116,13 @@ export class DailyRepository {
 
   referenceCandidates(projectId: string): DailyReferenceLabel[] {
     return this.db.prepare(`SELECT id, json_extract(data, '$.title') AS title FROM app_daily_item
-      WHERE ${membership.bugs} AND json_extract(data, '$.projectId') = ? ORDER BY position, id`)
+      WHERE completed_at IS NULL AND json_extract(data, '$.projectId') = ? ORDER BY position, id`)
       .all(projectId).map(row => ({ id: String(row.id), title: String(row.title) }));
   }
 
   get(id: string): DailyItem | undefined {
     const row = this.db.prepare('SELECT data FROM app_daily_item WHERE id = ?').get(id);
-    return row ? JSON.parse(String(row.data)) as DailyItem : undefined;
+    return row ? readItem(row.data) : undefined;
   }
 
   require(id: string, revision: number): DailyItem {
@@ -121,21 +132,38 @@ export class DailyRepository {
     return item;
   }
 
-  reserveSession(id: string, revision: number): DailyItem & { sessionId: string } {
+  desktopLinks(items: readonly DailyItem[]): Record<string, DailyRef[]> {
+    const rows = this.db.prepare(`SELECT item_id,type,object_id FROM app_daily_link
+      WHERE item_id IN (SELECT value FROM json_each(?)) AND type IN ('session','task') ORDER BY linked_at, object_id`)
+      .all(JSON.stringify(items.map(item => item.id)));
+    const links: Record<string, DailyRef[]> = Object.create(null);
+    for (const row of rows) {
+      const refs = links[String(row.item_id)] ??= [];
+      refs.push(row.type === 'session' ? { type: 'session', sessionId: String(row.object_id) } : { type: 'task', taskId: String(row.object_id) });
+    }
+    return links;
+  }
+
+  private addCreatedLink(itemId: string, type: 'task' | 'session', target: string) {
+    this.db.prepare("INSERT INTO app_daily_link VALUES (?, ?, ?, 'created', ?)").run(type, target, itemId, this.now().toISOString());
+  }
+
+  reserveSession(id: string, revision: number) {
     return runInTransaction(this.db, () => {
       const item = this.require(id, revision);
-      if (item.sessionId) return { ...item, sessionId: item.sessionId };
-      // 在异步创建前保存身份，重试和不同窗口始终使用同一个会话 ID。
-      const linked = { ...item, sessionId: randomUUID() };
-      this.save(linked);
-      return linked;
+      const existing = this.db.prepare(`SELECT object_id FROM app_daily_link WHERE item_id=? AND type='session'
+        AND origin='created' ORDER BY linked_at,object_id LIMIT 1`).get(id);
+      if (existing) return { item, sessionId: String(existing.object_id) };
+      const sessionId = randomUUID();
+      this.addCreatedLink(id, 'session', sessionId);
+      return { item, sessionId };
     });
   }
 
   private save(item: DailyItem): DailyItem {
-    this.db.prepare(`INSERT INTO app_daily_item VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, date=excluded.date, completed_at=excluded.completed_at,
-        position=excluded.position, data=excluded.data`).run(item.id, item.kind, item.date, item.completedAt, item.position, JSON.stringify(item));
+    this.db.prepare(`INSERT INTO app_daily_item (id,date,completed_at,position,data) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET date=excluded.date, completed_at=excluded.completed_at,
+        position=excluded.position, data=excluded.data`).run(item.id, item.date, item.completedAt, item.position, JSON.stringify(item));
     return item;
   }
 
@@ -152,10 +180,10 @@ export class DailyRepository {
 
   private sort(item: DailyItem, date: string | null, beforeId: string | null): DailyItem {
     if (date !== null && !validDailyDate(date)) throw new DailyError('日期无效。');
-    if (item.completedAt) throw new DailyError('只可调整未完成事项的顺序。', 409, item);
+    if (item.completedAt || item.phase.state !== 'todo') throw new DailyError('只可调整待办事项的顺序。', 409, item);
     if (!beforeId || beforeId === item.id) return this.save({ ...item, date, position: beforeId ? item.position : this.nextPosition() });
-    const rows = this.db.prepare(`SELECT data FROM app_daily_item WHERE id != ? AND completed_at IS NULL AND kind = ?
-      ORDER BY position, id`).all(item.id, item.kind).map(row => JSON.parse(String(row.data)) as DailyItem);
+    const rows = this.db.prepare(`SELECT data FROM app_daily_item WHERE id != ? AND ${todo}
+      ORDER BY position, id`).all(item.id).map(row => readItem(row.data));
     const index = rows.findIndex(row => row.id === beforeId);
     if (index < 0) throw new DailyError('排序目标已变化，请重试。', 409);
     rows.splice(index, 0, { ...item, date });
@@ -164,38 +192,52 @@ export class DailyRepository {
     return sorted[index]!;
   }
 
-  private replay(id: string, fingerprint: string): { items: DailyItem[] } | null {
+  private replay(id: string, fingerprint: string) {
     const saved = this.db.prepare('SELECT fingerprint, receipt FROM app_daily_command WHERE id = ?').get(id);
     if (!saved) return null;
     if (saved.fingerprint !== fingerprint) throw new DailyError('命令已用于其他操作。', 409);
-    return JSON.parse(String(saved.receipt)) as { items: DailyItem[] };
+    return readDailyReceipt(String(saved.receipt));
   }
 
-  private record(id: string, fingerprint: string, items: DailyItem[]) {
-    const receipt = { items };
+  private record(id: string, fingerprint: string, items: DailyItem[], createdTaskId?: string) {
+    const receipt = { items, ...(createdTaskId ? { createdTaskId } : {}) };
     this.db.prepare('INSERT INTO app_daily_command VALUES (?, ?, ?)').run(id, fingerprint, JSON.stringify(receipt));
     return receipt;
   }
 
+  private requireConvertible(input: DailyConvert) {
+    const item = this.require(input.id, input.revision);
+    if (item.completedAt || this.db.prepare("SELECT 1 FROM app_daily_link WHERE item_id=? AND type='task'").get(input.id)) {
+      throw new DailyError('只可转换未完成且未关联任务的事项。', 409, item);
+    }
+    if (item.projectId && item.projectId !== input.projectId) throw new DailyError('请沿用事项所属项目。', 409, item);
+    return item;
+  }
+
+  private conversionReceipt(id: string, fingerprint: string): DailyConvertReceipt | null {
+    const receipt = this.replay(id, fingerprint);
+    if (!receipt) return null;
+    if (!receipt.createdTaskId || receipt.items.length !== 1) throw new DailyError('任务创建结果无法核对。', 409);
+    return { items: receipt.items, createdTaskId: receipt.createdTaskId };
+  }
+
   convert(input: DailyConvert, tasks: Pick<TaskService, 'create'>) {
     const fingerprint = jsonSha256Fingerprint(['convert', input]);
-    const replay = this.replay(input.commandId, fingerprint);
+    const replay = this.conversionReceipt(input.commandId, fingerprint);
     if (replay) return replay;
-    const item = this.require(input.id, input.revision);
-    if (item.kind !== 'bug' || item.completedAt || item.taskId) throw new DailyError('只可转换未完成的开发事项。', 409, item);
+    const item = this.requireConvertible(input);
     const title = input.title.trim();
     if (!title) throw new DailyError('请输入任务标题。');
     const quote = item.source?.quote;
     const goal = quote && quote !== item.title ? `${item.title}\n\n原话：${quote}` : item.title;
     const taskCommandId = `daily-${jsonSha256Fingerprint([item.id, input.commandId])}`;
-    // 两张表共用 SQLite 事务。任务创建失败时，开发事项和命令回执一起回滚。
     tasks.create({ commandId: taskCommandId, title, goal, projectId: input.projectId }, undefined, undefined, task => {
-      const current = this.require(item.id, input.revision);
-      const converted = this.save({ ...current, projectId: input.projectId, completedAt: this.now().toISOString(), taskId: task.taskId, revision: current.revision + 1 });
-      this.queueSessionArchive(converted);
-      this.record(input.commandId, fingerprint, [converted]);
+      const current = this.requireConvertible(input);
+      const converted = this.save({ ...current, projectId: input.projectId, phase: { state: 'doing' }, revision: current.revision + 1 });
+      this.addCreatedLink(item.id, 'task', task.taskId);
+      this.record(input.commandId, fingerprint, [converted], task.taskId);
     });
-    const result = this.replay(input.commandId, fingerprint);
+    const result = this.conversionReceipt(input.commandId, fingerprint);
     if (!result) throw new DailyError('任务创建结果无法核对。', 409);
     return result;
   }
@@ -203,13 +245,17 @@ export class DailyRepository {
   command(input: DailyCommand): { items: DailyItem[] } {
     return runInTransaction(this.db, () => {
       const fingerprint = jsonSha256Fingerprint(input);
-      return this.replay(input.commandId, fingerprint) ?? this.record(input.commandId, fingerprint, this.apply(input));
+      const replay = this.replay(input.commandId, fingerprint);
+      return replay ? { items: replay.items } : this.record(input.commandId, fingerprint, this.apply(input));
     });
   }
 
   pendingSessionActions(itemId?: string): DailySessionAction[] {
-    const query = 'SELECT item_id AS itemId, session_id AS sessionId, action, archived_at AS archivedAt FROM app_daily_session_action WHERE action IS NOT NULL';
-    const rows = itemId ? this.db.prepare(`${query} AND item_id = ?`).all(itemId) : this.db.prepare(query).all();
+    const query = `SELECT a.item_id AS itemId, a.session_id AS sessionId, a.action, a.archived_at AS archivedAt
+      FROM app_daily_session_action a JOIN app_daily_item i ON i.id=a.item_id
+      JOIN app_daily_link l ON l.type='session' AND l.object_id=a.session_id AND l.item_id=a.item_id AND l.origin='created'
+      WHERE a.action IS NOT NULL AND (a.action='archive')=(i.completed_at IS NOT NULL)`;
+    const rows = itemId ? this.db.prepare(`${query} AND a.item_id = ?`).all(itemId) : this.db.prepare(query).all();
     return rows.map(row => ({
       itemId: String(row.itemId), sessionId: String(row.sessionId), action: row.action as DailySessionAction['action'],
       archivedAt: row.archivedAt === null ? null : String(row.archivedAt),
@@ -217,27 +263,28 @@ export class DailyRepository {
   }
 
   /** 归档记录和归档来源一同提交，避免重启后把自动归档误判为手动归档。 */
-  commitSessionArchive<T extends { archivedAt: string | null }>(itemId: string, persist: () => T | undefined): T | undefined {
+  commitSessionArchive<T extends { archivedAt: string | null }>(itemId: string, sessionId: string, persist: () => T | undefined): T | undefined {
     return runInTransaction(this.db, () => {
       const archived = persist();
       if (!archived?.archivedAt) throw new Error('未保存关联会话的归档记录。');
-      this.db.prepare('UPDATE app_daily_session_action SET action = NULL, archived_at = ? WHERE item_id = ?').run(archived.archivedAt, itemId);
+      const marker = this.db.prepare(`UPDATE app_daily_session_action SET action=NULL, archived_at=?
+        WHERE item_id=? AND session_id=? AND action='archive'`).run(archived.archivedAt, itemId, sessionId);
+      if (!marker.changes) throw new Error('关联会话待归档动作已变化。');
       return archived;
     });
   }
 
-  clearSessionAction(itemId: string): void {
-    this.db.prepare('DELETE FROM app_daily_session_action WHERE item_id = ?').run(itemId);
+  clearSessionAction(itemId: string, sessionId: string): void {
+    this.db.prepare('DELETE FROM app_daily_session_action WHERE item_id = ? AND session_id = ?').run(itemId, sessionId);
   }
 
   private queueSessionArchive(item: DailyItem): void {
-    if (!item.sessionId) return;
-    this.db.prepare(`INSERT INTO app_daily_session_action (item_id, session_id, action) VALUES (?, ?, 'archive')
-      ON CONFLICT(item_id) DO UPDATE SET action = NULL`).run(item.id, item.sessionId);
+    this.db.prepare(`INSERT INTO app_daily_session_action (item_id, session_id, action)
+      SELECT item_id,object_id,'archive' FROM app_daily_link WHERE item_id=? AND type='session' AND origin='created'
+      ON CONFLICT(item_id,session_id) DO UPDATE SET action = NULL`).run(item.id);
   }
 
   private queueSessionRestore(item: DailyItem): void {
-    if (!item.sessionId) return;
     this.db.prepare('DELETE FROM app_daily_session_action WHERE item_id = ? AND archived_at IS NULL').run(item.id);
     this.db.prepare("UPDATE app_daily_session_action SET action = 'restore' WHERE item_id = ?").run(item.id);
   }
@@ -254,7 +301,7 @@ export class DailyRepository {
   }
 
   resetForTest(): void {
-    runInTransaction(this.db, () => this.db.exec('DELETE FROM app_daily_command; DELETE FROM app_daily_item; DELETE FROM app_daily_image;'));
+    runInTransaction(this.db, () => this.db.exec('DELETE FROM app_daily_ignore; DELETE FROM app_daily_command; DELETE FROM app_daily_item; DELETE FROM app_daily_image;'));
   }
 
   private apply(input: DailyCommand): DailyItem[] {
@@ -262,10 +309,9 @@ export class DailyRepository {
     if (input.kind === 'create') {
       const start = this.nextPosition();
       return input.items.map((draft, index) => this.save({ ...this.validate(draft), id: randomUUID(), revision: 1,
-        position: start + index, createdAt: now, completedAt: null, taskId: null }));
+        position: start + index, createdAt: now, completedAt: null, phase: { state: 'todo' } }));
     }
     const current = this.require(input.id, input.revision);
-    if (current.taskId && input.kind !== 'delete' && input.kind !== 'memo') throw new DailyError('该开发事项已转成任务。', 409, current);
     const item = { ...current, revision: current.revision + 1 };
     switch (input.kind) {
       case 'edit': return [this.save({ ...item, ...this.validate(input.item) })];
