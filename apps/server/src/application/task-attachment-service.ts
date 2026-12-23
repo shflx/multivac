@@ -174,6 +174,25 @@ export class TaskAttachmentService {
     this.owned(owner, id);
     return { attachment, data };
   }
+  /** 仅用于服务端独占的临时任务草稿；领用结果不明时必须先核对持久归属。 */
+  async discardTemporaryDraft(draftId: string): Promise<void> {
+    if (this.repository.draftOwner(draftId) || this.repository.sessionDraft(draftId)) return;
+    await this.purgeDraft(draftId);
+  }
+
+  private async purgeDraft(draftId: string) {
+    this.cleaning.add(draftId);
+    try {
+      for (const item of this.repository.draft(draftId)) {
+        const key = this.repository.storageKey(item.id);
+        if (!key || !/^[a-f0-9-]{36}$/.test(key)) invalid('附件存储引用无效，清理已停止。');
+        try { await unlink(join(this.directory, key!)); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      }
+      this.repository.purgeUnclaimedDraft(draftId);
+    } finally { this.cleaning.delete(draftId); }
+  }
+
   /** 与上传串行，清理期间拒绝领用；中断后可从剩余元数据安全重做。 */
   cleanupExpired(now = this.now()): Promise<number> {
     const result = this.tail.then(async () => {
@@ -181,17 +200,8 @@ export class TaskAttachmentService {
       let count = 0;
       for (const draft of drafts) {
         if (this.pending.has(this.key({ draftId: draft.id })) || this.repository.draftOwner(draft.id)) continue;
-        this.cleaning.add(draft.id);
-        try {
-          for (const item of this.repository.draft(draft.id)) {
-            const key = this.repository.storageKey(item.id);
-            if (!key || !/^[a-f0-9-]{36}$/.test(key)) invalid('附件存储引用无效，清理已停止。');
-            try { await unlink(join(this.directory, key!)); }
-            catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-          }
-          this.repository.purgeSessionDraft(draft.id);
-          count++;
-        } finally { this.cleaning.delete(draft.id); }
+        await this.purgeDraft(draft.id);
+        count++;
       }
       return count;
     });

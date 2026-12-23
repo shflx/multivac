@@ -1,5 +1,5 @@
 import type { DailySessionLifecycle } from '../../application/daily-session-lifecycle.js';
-import { randomUUID } from 'node:crypto';
+import { DailyService } from '../../application/daily-service.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { checkSchema as Check } from '../../modules/validation.js';
 import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, DailyReferenceIdSchema, DailyCommandSchema, DailyConvertSchema, DailyImageUploadSchema, DailyOpenSessionSchema, DailyPreviewInputSchema, DailyViewSchema, IMAGE_LIMITS, truncateUtf8, WORKSPACE_SESSION_TITLE_MAX_LENGTH } from '@multivac/contracts';
@@ -118,20 +118,7 @@ export function createDailyRequestHandler(
         if (!tasks) throw new DailyError('任务服务不可用。', 503);
         const input = await readJsonBody(request);
         if (!Check(DailyConvertSchema, input)) throw new DailyError('请选择项目并填写任务标题。');
-        const receipt = daily.convert(input, tasks);
-        const converted = receipt.items[0];
-        // 将日常事项附带的图片同步复制到新任务的附件输入中。
-        if (converted?.images?.length && dailyImages && taskAttachments) {
-          const existing = taskAttachments.list({ taskId: receipt.createdTaskId });
-          for (const img of converted.images) {
-            if (existing.some(att => att.sha256 === img.id)) continue;
-            try {
-              const { data } = await dailyImages.read(img.id);
-              await taskAttachments.upload({ taskId: receipt.createdTaskId }, randomUUID(), img.name, data);
-            } catch { /* 图片文件不可用时不阻塞已完成创建的任务回执。 */ }
-          }
-        }
-        send(200, receipt);
+        send(200, await new DailyService(daily).convert(input, tasks, dailyImages, taskAttachments));
       } else if (url.pathname === '/api/daily/preview') {
         if (request.method !== 'POST') throw new DailyError('不支持的预览操作。', 405);
         if (!preview) throw new DailyError('模型拆分不可用。', 503);
@@ -165,7 +152,7 @@ export function createDailyRequestHandler(
       } else throw new DailyError('不支持的事项操作。', 405);
     } catch (error) {
       if (error instanceof DailyError) send(error.status, { error: { message: error.message, current: error.current } });
-      else if (error instanceof TaskServiceError) send(error.code === 'TASK_CONFLICT' ? 409 : 400, { error: { message: error.message } });
+      else if (error instanceof TaskServiceError) send(error.code === 'TASK_CONFLICT' || error.code === 'COMMAND_ID_CONFLICT' ? 409 : 400, { error: { message: error.message } });
       else if (error instanceof WorkspaceSessionServiceError) {
         let status = 503;
         if (error.code === 'NOT_FOUND') status = 404;

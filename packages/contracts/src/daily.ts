@@ -147,7 +147,11 @@ export const DailyOpenSessionResultSchema = Type.Object({
   images: Type.Array(Type.Object({ name: Type.String(), image: ImageAttachmentSchema }), { maxItems: IMAGE_LIMITS.count }),
 });
 
-export const DailyConvertSchema = Type.Object({ ...version, projectId: id, title: fields.title }, { additionalProperties: false });
+const taskFields = { commandId: id, projectId: id, title: fields.title };
+export const DailyConvertSchema = Type.Union([
+  Type.Object({ kind: Type.Literal('convert'), ...version, ...taskFields }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal('createWithTask'), draft: DailyDraftSchema, ...taskFields }, { additionalProperties: false }),
+]);
 export const DailyConvertReceiptSchema = Type.Object({ items: Type.Array(DailyItemSchema, { minItems: 1, maxItems: 1 }), createdTaskId: id });
 export type DailyConvertReceipt = Static<typeof DailyConvertReceiptSchema>;
 export type DailyConvert = Static<typeof DailyConvertSchema>;

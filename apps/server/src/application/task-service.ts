@@ -231,7 +231,7 @@ export class TaskService {
   }
 
   create(input: CreateTask, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN, attachmentSessionId?: string,
-    writeRelatedFacts?: (task: Task) => void): TaskReceipt {
+    writeRelatedFacts?: (task: Task, daily: TaskFacts['daily']) => void): TaskReceipt {
     if (!Check(CreateTaskSchema, input)) invalid('任务创建参数无效。');
     const fields = {
       ...(input.skill ? { skill: input.skill } : {}),
@@ -249,7 +249,7 @@ export class TaskService {
     const legacyKey = fingerprint(command);
     const key = mode ? fingerprint({ ...command, acceptanceMode: mode }) : legacyKey;
     let changed = false;
-    const task = this.options.facts.transaction(() => {
+    const task = this.options.facts.transaction(facts => {
       // 升级前省略验收设置的子任务命令仍返回原记录。
       const saved = mode ? this.options.facts.tasks.command(input.commandId) : null;
       const replay = this.replay<Task>(input.commandId, saved?.fingerprint === legacyKey ? legacyKey : key);
@@ -274,7 +274,7 @@ export class TaskService {
         this.options.attachmentInputs.claim(input.attachmentDraftId, task.taskId, attachmentSessionId);
       }
       this.record(input.commandId, key, task, 'created', '任务已创建，尚未执行。');
-      writeRelatedFacts?.(task);
+      writeRelatedFacts?.(task, facts.daily);
       changed = true;
       return task;
     });

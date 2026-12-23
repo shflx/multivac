@@ -26,8 +26,8 @@ export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask 
   async function create(start: boolean) {
     if (!canCreate || !projectId || (start && !store)) return;
     const previous = command.current;
-    const next = previous?.projectId === projectId && previous.title === title.trim() ? previous
-      : { commandId: newCommandId(), id: item.id, revision: item.revision, title: title.trim(), projectId };
+    const next: DailyConvert = previous?.projectId === projectId && previous.title === title.trim() ? previous
+      : { kind: 'convert', commandId: newCommandId(), id: item.id, revision: item.revision, title: title.trim(), projectId };
     command.current = next;
     setBusy(true);
     setError('');

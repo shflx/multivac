@@ -1,7 +1,6 @@
 import { SqliteDailyWork } from '../../storage/sqlite-daily-work.js';
 import { checkSchema } from '../validation.js';
 import { readDailyReceipt } from './migration.js';
-import type { TaskService } from '../../application/task-service.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
@@ -209,7 +208,11 @@ export class DailyRepository {
     return receipt;
   }
 
-  private requireConvertible(input: DailyConvert) {
+  requireConvertible(input: DailyConvert): DailyItem | DailyDraft {
+    if (input.kind === 'createWithTask') {
+      if (input.draft.projectId && input.draft.projectId !== input.projectId) throw new DailyError('请沿用事项所属项目。');
+      return this.validate(input.draft);
+    }
     const item = this.require(input.id, input.revision);
     if (item.completedAt || this.db.prepare("SELECT 1 FROM app_daily_link WHERE item_id=? AND type='task'").get(input.id)) {
       throw new DailyError('只可转换未完成且未关联任务的事项。', 409, item);
@@ -218,32 +221,23 @@ export class DailyRepository {
     return item;
   }
 
-  private conversionReceipt(id: string, fingerprint: string): DailyConvertReceipt | null {
-    const receipt = this.replay(id, fingerprint);
+  conversionReceipt(input: DailyConvert): DailyConvertReceipt | null {
+    const receipt = this.replay(input.commandId, jsonSha256Fingerprint(input));
     if (!receipt) return null;
     if (!receipt.createdTaskId || receipt.items.length !== 1) throw new DailyError('任务创建结果无法核对。', 409);
     return { items: receipt.items, createdTaskId: receipt.createdTaskId };
   }
 
-  convert(input: DailyConvert, tasks: Pick<TaskService, 'create'>) {
-    const fingerprint = jsonSha256Fingerprint(['convert', input]);
-    const replay = this.conversionReceipt(input.commandId, fingerprint);
-    if (replay) return replay;
-    const item = this.requireConvertible(input);
-    const title = input.title.trim();
-    if (!title) throw new DailyError('请输入任务标题。');
-    const quote = item.source?.quote;
-    const goal = quote && quote !== item.title ? `${item.title}\n\n原话：${quote}` : item.title;
-    const taskCommandId = `daily-${jsonSha256Fingerprint([item.id, input.commandId])}`;
-    tasks.create({ commandId: taskCommandId, title, goal, projectId: input.projectId }, undefined, undefined, task => {
-      const current = this.requireConvertible(input);
-      const converted = this.save({ ...current, projectId: input.projectId, phase: { state: 'doing' }, revision: current.revision + 1 });
-      this.addCreatedLink(item.id, 'task', task.taskId);
-      this.record(input.commandId, fingerprint, [converted], task.taskId);
-    });
-    const result = this.conversionReceipt(input.commandId, fingerprint);
-    if (!result) throw new DailyError('任务创建结果无法核对。', 409);
-    return result;
+  /** 只由任务创建事务调用；不在这里另开事务或发布事件。 */
+  finishTaskCreation(input: DailyConvert, taskId: string): void {
+    if (this.conversionReceipt(input)) throw new DailyError('任务已登记，请核对原命令。', 409);
+    const draft = this.requireConvertible(input);
+    const item = 'revision' in draft
+      ? { ...draft, revision: draft.revision + 1 }
+      : { ...draft, id: randomUUID(), position: this.nextPosition(), createdAt: this.now().toISOString(), completedAt: null, revision: 1 };
+    const saved = this.save({ ...item, projectId: input.projectId, phase: { state: 'doing' } });
+    this.addCreatedLink(saved.id, 'task', taskId);
+    this.record(input.commandId, jsonSha256Fingerprint(input), [saved], taskId);
   }
 
   command(input: DailyCommand): { items: DailyItem[] } {

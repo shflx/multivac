@@ -21,7 +21,7 @@ export class SqliteTaskAttachmentRepository implements TaskAttachmentRepository 
     return (this.db.prepare('SELECT id FROM session_attachment_draft WHERE created_at <= ? AND id NOT IN (SELECT id FROM task_attachment_draft) ORDER BY created_at LIMIT 100').all(before) as { id: string }[]).map(row => this.sessionDraft(row.id)!);
   }
   sessionDraftExpired(id: string) { return !!this.db.prepare('SELECT 1 FROM session_attachment_expiry WHERE id=?').get(id); }
-  purgeSessionDraft(id: string) {
+  purgeUnclaimedDraft(id: string) {
     runInTransaction(this.db, () => {
       if (this.draftOwner(id)) throw new Error('已领用草稿不能清理。');
       this.db.prepare('INSERT OR IGNORE INTO session_attachment_expiry VALUES (?)').run(id);
