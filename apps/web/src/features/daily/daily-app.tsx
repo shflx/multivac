@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { dailyDate, type DailyCommand, type DailyConvert, type DailyDraft, type DailyItem, type DailyLinkCommand, type DailyOpenSession, type DailyWork, type WorkspaceSession } from '@multivac/contracts';
+import { dailyDate, type DailyCommand, type DailyDraft, type DailyItem, type DailyLinkCommand, type DailyOpenSession, type DailyWork, type WorkspaceSession } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useMediaQuery, useNarrowViewport } from '../../app/narrow-viewport.js';
 import { PageSkeleton } from '../../components/page-skeleton.js';
@@ -8,7 +8,7 @@ import { useRemoteConversation } from '../assistant/remote-context.js';
 import { sessionReadSnapshot } from '../assistant/session-read.js';
 import { projectsOf } from '../projects/project-directories.js';
 import { useOptionalWorkspaces } from '../workspace/workspace-sessions-provider.js';
-import { convertDailyItem, DailyConflict, DailyConfirmationRequired, dailyCommand, dailyLinkCommand, dailyProjects, openDailySession } from './daily-api.js';
+import { convertDailyItem, DailyConflict, DailyConfirmationRequired, dailyCommand, dailyLinkCommand, dailyProjects, openDailySession, type ConvertInput } from './daily-api.js';
 import { seedImageDraft } from '../assistant/image-draft.js';
 import { ConvertPanel } from './daily-convert.js';
 import { DoneColumn, DoneDays, DoneResult } from './daily-done.js';
@@ -166,17 +166,21 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
     ignore: work => changeLink({ kind: 'ignore', ...candidate(work) }, '已忽略，工作本身不受影响'),
   };
 
-  // 响应丢失后再次提交同一草稿时沿用原命令，避免建出两份。
-  const pendingTask = useRef<Extract<DailyConvert, { kind: 'createWithTask' }> | null>(null);
+  // 按内容记住未确认的命令：响应丢失后，无论直接重试还是关掉对话框重来，都沿用原命令，避免建出两份。
+  const pendingConverts = useRef(new Map<string, string>());
+  async function convert(input: ConvertInput) {
+    // 只取决定结果的内容并固定顺序：在对话框里补选项目，和在输入框里写明项目，算同一次创建。
+    const key = JSON.stringify([input.projectId, input.title, input.kind === 'convert' ? [input.id, input.revision] : input.draft]);
+    const commandId = pendingConverts.current.get(key) ?? newCommandId();
+    pendingConverts.current.set(key, commandId);
+    const receipt = await convertDailyItem({ ...input, commandId });
+    pendingConverts.current.delete(key);
+    return receipt;
+  }
   async function createWithTask(draft: DailyDraft): Promise<boolean> {
     const { projectId, title } = draft;
     if (!projectId) return new Promise(resolve => setConverting({ item: draft, resolve }));
-    const previous = pendingTask.current;
-    const command = previous && JSON.stringify(previous.draft) === JSON.stringify(draft) ? previous
-      : { kind: 'createWithTask' as const, commandId: newCommandId(), draft, projectId, title };
-    pendingTask.current = command;
-    await convertDailyItem(command);
-    pendingTask.current = null;
+    await convert({ kind: 'createWithTask', draft, projectId, title });
     taskCreated();
     return true;
   }
@@ -347,7 +351,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
       </div>
     </section>
     {wide && <DoneColumn items={board.done?.items} hasMore={!!board.done?.hasMore} onMore={showEarlier} today={today} zone={zone} row={doneRow} />}
-    {active && converting && onOpenTask && <ConvertPanel key={'id' in converting.item ? converting.item.id : 'draft'} item={converting.item} projects={projects}
+    {active && converting && onOpenTask && <ConvertPanel key={'id' in converting.item ? converting.item.id : 'draft'} item={converting.item} projects={projects} convert={convert}
       onOpenTask={onOpenTask}
       onClose={() => {
         if ('resolve' in converting) converting.resolve(false);

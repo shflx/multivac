@@ -145,7 +145,7 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
     }
   }
 
-  return <dialog ref={dialog} className="daily-dialog daily-memo-dialog" aria-labelledby={titleId}
+  return <dialog ref={dialog} className="daily-dialog daily-memo-dialog" aria-modal="true" aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault();
       if (!saving) onClose();

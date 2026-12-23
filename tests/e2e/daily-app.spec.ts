@@ -616,6 +616,74 @@ async function claim(request: APIRequestContext, sessionId: string, itemId: stri
   } })).ok()).toBeTruthy();
 }
 
+test('创建任务的响应丢失后，Esc 留在日常，重新打开再创建也只有一份', async ({ page, request }) => {
+  await resetE2eState(request);
+  const response = await request.post(`${api}/projects`, { data: { name: 'multivac' } });
+  const projectId = (await response.json()).workspace.project.projectId as string;
+  await openDailyApp(page);
+  const input = page.getByRole('textbox', { name: '写下事项' });
+  const convert = page.getByRole('dialog', { name: '转成任务' });
+  const create = async () => {
+    await input.press('Meta+Enter');
+    await convert.getByRole('button', { name: '项目：选择项目' }).click();
+    await convert.getByRole('option', { name: 'multivac', exact: true }).click();
+    await convert.getByRole('button', { name: '创建任务' }).click();
+  };
+  const taskCount = async () => (await (await request.get(`${api}/tasks?projectId=${projectId}`)).json()).tasks.length as number;
+
+  await page.route('**/api/daily/convert', async route => {
+    expect((await route.fetch()).ok()).toBeTruthy();
+    await route.abort('failed');
+  }, { times: 1 });
+  await input.fill('修复登录跳转');
+  await create();
+  await expect(convert.getByRole('alert')).toHaveText('网络连接中断，任务可能已经创建。可以重试，不会重复创建。');
+  await page.keyboard.press('Escape');
+  await expect(convert).toBeHidden();
+  await expect(input).toHaveValue('修复登录跳转');
+  await expect(input).toBeFocused();
+
+  await create();
+  await expect(input).toHaveValue('');
+  const rows = page.locator('.daily-ongoing-item').filter({ hasText: '修复登录跳转' });
+  await expect(rows).toHaveCount(1);
+  expect(await taskCount()).toBe(1);
+
+  // 对话框里没得到结果，改为在输入框写明项目再创建，仍是同一次。
+  await page.route('**/api/daily/convert', async route => {
+    expect((await route.fetch()).ok()).toBeTruthy();
+    await route.abort('failed');
+  }, { times: 1 });
+  await input.fill('补充接口文档');
+  await create();
+  await expect(convert.getByRole('alert')).toBeVisible();
+  await convert.getByRole('button', { name: '取消' }).click();
+  await input.fill('补充接口文档 #multivac ');
+  await input.press('Meta+Enter');
+  await expect(input).toHaveValue('');
+  await expect(page.locator('.daily-ongoing-item').filter({ hasText: '补充接口文档' })).toHaveCount(1);
+  expect(await taskCount()).toBe(2);
+
+  // 成功后不再沿用旧命令，同名的事仍可以再建一件。
+  await input.fill('修复登录跳转');
+  await create();
+  await expect(rows).toHaveCount(2);
+  expect(await taskCount()).toBe(3);
+});
+
+test('焦点不在便签内时按 Esc 只关闭便签，不离开日常', async ({ page, request }) => {
+  await resetE2eState(request);
+  const today = dailyDate(new Date(), 'UTC');
+  expect((await request.post(`${api}/daily`, { data: { kind: 'create', commandId: crypto.randomUUID(), items: [{ ...draft, date: today }] } })).ok()).toBeTruthy();
+  await openDailyApp(page);
+  await page.getByRole('button', { name: `便签 ${draft.title}`, exact: false }).click();
+  const memo = page.getByRole('dialog', { name: draft.title });
+  await memo.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press('Escape');
+  await expect(memo).toBeHidden();
+  await expect(page.getByRole('textbox', { name: '写下事项' })).toBeVisible();
+});
+
 test('进行中：唯一目标直接打开，多个等你时只展开，未归入可归到已有事项', async ({ page, request }) => {
   await resetE2eState(request);
   const date = dailyDate(new Date(), 'UTC');
@@ -668,7 +736,11 @@ test('进行中：唯一目标直接打开，多个等你时只展开，未归�
   await expect(entry('还没开始的事')).toBeVisible();
 
   await entry('只有一项工作').getByRole('button', { name: '等你查看', exact: true }).click();
-  await expect(page.locator(`.conversation-panel[data-session-id="${singleSession}"]`)).toBeVisible();
+  // 会话内容加载出来并获得焦点才算看过，等到这一步再离开。
+  const panel = page.locator(`.conversation-panel[data-session-id="${singleSession}"]`);
+  await expect(panel.getByText('单项讨论', { exact: true }).last()).toBeVisible();
+  await expect(panel.locator(':focus')).toHaveCount(1);
+  await page.waitForFunction(id => Object.entries(localStorage).some(([key, value]) => key.includes('read') && (key + value).includes(id)), singleSession);
   // 看过之后回来，状态随阅读位置更新。
   await openPanel(page, 'management');
   await expect(entry('只有一项工作').getByRole('button', { name: '已查看', exact: true })).toBeVisible();

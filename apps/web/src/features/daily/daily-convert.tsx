@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DailyConvert, DailyDraft, DailyItem } from '@multivac/contracts';
-import { newCommandId } from '../../data/command-id.js';
+import type { DailyConvertReceipt, DailyDraft, DailyItem } from '@multivac/contracts';
 import { useTasks } from '../tasks/tasks-provider.js';
-import { convertDailyItem } from './daily-api.js';
+import type { ConvertInput } from './daily-api.js';
 import { DailyItemImages } from './daily-image-thumbnail.js';
 import { ProjectSelect } from './daily-tags.js';
 import type { DailyProject } from './daily-view.js';
 
-/** 转任务对话框。item 可以是已有事项，也可以是还没保存的录入草稿；草稿在确认前不写入任何内容。 */
-export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask }: {
-  item: DailyItem | DailyDraft; projects: readonly DailyProject[]; onClose: () => void; onConverted: (started: boolean) => void; onOpenTask: (id: string) => void;
+/**
+ * 转任务对话框。item 可以是已有事项，也可以是还没保存的录入草稿；草稿在确认前不写入任何内容。
+ * convert 由页面提供并保管命令身份，关闭对话框后重试也不会重复创建。
+ */
+export function ConvertPanel({ item, projects, convert, onClose, onConverted, onOpenTask }: {
+  item: DailyItem | DailyDraft; projects: readonly DailyProject[]; convert: (input: ConvertInput) => Promise<DailyConvertReceipt>; onClose: () => void; onConverted: (started: boolean) => void; onOpenTask: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const command = useRef<DailyConvert | null>(null);
   const { store } = useTasks();
   const [projectId, setProjectId] = useState(projects.some(project => project.projectId === item.projectId) ? item.projectId : null);
   const [title, setTitle] = useState(item.title);
@@ -26,16 +27,12 @@ export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask 
 
   async function create(start: boolean) {
     if (!canCreate || !projectId || (start && !store)) return;
-    const previous = command.current;
-    const next: DailyConvert = previous?.projectId === projectId && previous.title === title.trim() ? previous
-      : { commandId: newCommandId(), title: title.trim(), projectId,
-        ...('id' in item ? { kind: 'convert', id: item.id, revision: item.revision } : { kind: 'createWithTask', draft: { ...item, projectId } }) };
-    command.current = next;
     setBusy(true);
     setError('');
     let taskId: string | null = null;
     try {
-      const receipt = await convertDailyItem(next);
+      const receipt = await convert({ title: title.trim(), projectId,
+        ...('id' in item ? { kind: 'convert', id: item.id, revision: item.revision } : { kind: 'createWithTask', draft: { ...item, projectId } }) });
       taskId = receipt.createdTaskId;
       if (start && store) {
         const { task } = await store.detail(taskId);
@@ -54,7 +51,7 @@ export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask 
     }
   }
 
-  return <dialog ref={dialog} className="daily-dialog daily-convert" aria-labelledby="daily-convert-title"
+  return <dialog ref={dialog} className="daily-dialog daily-convert" aria-modal="true" aria-labelledby="daily-convert-title"
     onCancel={event => { event.preventDefault(); if (!busy) close(); }} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
     <form onSubmit={event => { event.preventDefault(); void create(false); }}>
       <header><h2 id="daily-convert-title">转成任务</h2></header>
