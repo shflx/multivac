@@ -420,7 +420,9 @@ export class DailyRepository {
         return [this.save({ ...item, phase: { state: 'doing' } })];
       case 'complete': {
         if (input.completed === !!current.completedAt) throw new DailyError('完成状态已变化。', 409, current);
-        if (input.completed && !input.confirmRunning && query?.running(item.id) !== false) {
+        // 能核对时以真实运行为准；手机等不能查工作的入口只看阶段，待办从未开始，直接完成。
+        const mayBeRunning = query ? query.running(item.id) !== false : current.phase.state !== 'todo';
+        if (input.completed && !input.confirmRunning && mayBeRunning) {
           throw new DailyError('完成不会停止仍在进行的工作。', 409, current, 'DAILY_CONFIRM_RUNNING');
         }
         const saved = this.save({ ...item, completedAt: input.completed ? now : null });

@@ -219,9 +219,22 @@ test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不
     const error = await conflict.json();
     assert.deepEqual(error.error.current, item);
     assert.ok(!JSON.stringify(error).includes('private-terminal'));
-    const confirmation = await post('', { kind: 'complete', commandId: 'ask', revision: 1, id: item.id, completed: true }, headers);
+    // 不能查工作时只看阶段：待办一键完成，进行中仍先确认。
+    const [todo, doing] = daily.command({ kind: 'create', commandId: `phases-${identity}`, items: [draft, draft] }).items;
+    db.prepare(`UPDATE app_daily_item SET data=json_set(data,'$.phase',json('{"state":"doing"}')) WHERE id=?`).run(doing!.id);
+    const finish = { kind: 'complete', revision: 1, completed: true };
+    const confirmation = await post('', { ...finish, commandId: `ask-${identity}`, id: doing!.id }, headers);
     assert.equal(confirmation.status, 409);
-    assert.deepEqual(await confirmation.json(), { error: { code: 'DAILY_CONFIRM_RUNNING', current: item, message: '完成不会停止仍在进行的工作。' } });
+    assert.deepEqual(await confirmation.json(), { error: { code: 'DAILY_CONFIRM_RUNNING', message: '完成不会停止仍在进行的工作。',
+      current: { ...doing, phase: { state: 'doing' } } } });
+    assert.ok(!db.statements.some(sql => /app_daily_link|workspace_terminal/.test(sql)));
+    for (const [id, extra] of [[todo!.id, {}], [doing!.id, { confirmRunning: true }]] as const) {
+      const finished = await post('', { ...finish, ...extra, commandId: `done-${id}`, id }, headers);
+      assert.equal(finished.status, 200);
+      assert.ok((await finished.json()).items[0].completedAt);
+    }
+    // 完成后要登记自建会话的归档，会读归属但不返回；上面已核对完成之前没有查询。
+    db.statements.length = 0;
     assert.equal((await post('', { kind: 'ignore', commandId: 'no', ref: { type: 'task', taskId: 't' }, zone: 'UTC' }, headers)).status, 400);
     for (const path of ['/links', '/unassigned', '/page', '/session', '/convert', '/reference-candidates']) {
       assert.equal(remoteRouteAllowed('POST', `/api/daily${path}`), false);

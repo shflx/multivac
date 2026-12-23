@@ -70,7 +70,7 @@ declare function activateMessagedItems(): number;
 
 - 选择**可靠对账**，不让消息派发依赖日常写入。`assistant-turn-command-service.ts:289–299,524–544` 先 handed 再捕获新 `role=user`；accepted、handed、草稿、progressHint 都不是消息证明，终态 runtime_entry_id 还可能是最后一条助手消息（:337–345）。迁移和增量共用判据：普通工作会话的 `assistant_command_receipt(kind='send',dispatch_mode='prompt')` 关联 `assistant_prompt_anchor.user_runtime_entry_id IS NOT NULL`（`storage/sqlite-assistant-command-repository.ts:65–77`）。在 anchor 落库后触发合并扫描，启动及现有 2 秒 reconcile 兜底（`bootstrap/application.ts:1799–1806`）；只扫 created 会话链接中仍 todo 的未完成项，短事务用 EXISTS 条件更新、加版本并在提交后通知，重跑为空。认领已直接推进。缺锚的旧会话不补查历史，事项保持 todo，下一次发送留下锚点后自然推进。已完成期间首次发送不自动撤销，恢复 todo 后同样对账。
 - `reserveSession` 改为在同一事务预占 created 链接、加版本并记 commandId→sessionId，重试复用同一 ID；`daily-routes.ts:72–97` 继续 `whileOpening/openWithDraft`，重试先核对链接和已注册会话，不重写草稿或重复播种图片。预占未成显示未就绪，可用原身份继续；移出或删除后迟到调用不补链。`storage/sqlite-session-registry-repository.ts:48,62,148` 改按 link EXISTS 算 dailyBound，认领、移出、删除后同步失效工作区列表，保留 `workspace-session-service.ts:421,446` 和 `workspace/session-reset.ts:21` 重置保护。
-- `complete(V,completed:true,confirmRunning?)` 写前同步再查运行事实；在跑或无法排除在跑时，未确认返回可识别 409，不落成功回执，确认后新 ID 提交。手机统一先确认「完成不会停止仍在进行的工作」，不借错误泄露状态。只写完成时间，给**当时** created 会话逐个排 archive，不停任何工作，不为完成后新开的会话立即排归档。撤销清 completedAt，回冻结阶段，取消尚未执行的归档；仅恢复自动归档且 archivedAt 仍匹配的会话。
+- `complete(V,completed:true,confirmRunning?)` 写前同步再查运行事实；在跑或无法排除在跑时，未确认返回可识别 409，不落成功回执，确认后新 ID 提交。手机不查运行事实，只看阶段：待办直接完成，进行中与稍后继续先确认「完成不会停止仍在进行的工作」，不借错误泄露状态。只写完成时间，给**当时** created 会话逐个排 archive，不停任何工作，不为完成后新开的会话立即排归档。撤销清 completedAt，回冻结阶段，取消尚未执行的归档；仅恢复自动归档且 archivedAt 仍匹配的会话。
 - `application/daily-session-lifecycle.ts:31–55` 所有读取、提交、清理改双键；执行前复核归属、来源、当前完成态和动作，打开中、忙碌、清理未通过继续等待；经现有 archive 回调原子记归档时间。手动归档不认领，已恢复或再次手动归档不覆盖；旧动作不得影响新绑定。删除或移出不恢复也不归档。
 
 ## 3. 只读查询和状态
@@ -95,7 +95,7 @@ declare function activateMessagedItems(): number;
 
 ## 4. 手机与其他消费者
 
-`remote-policy.ts:5–24` 只看路径，不能把新能力都塞进根 POST。远程路径不扩；在路由用 `isRemoteRequest` 和本机移动端判定执行同一受限策略，根 POST 明列原六种及 park/resume，拒绝其余；保留项目 ID/名、预览、日常图片。拒绝 session、convert、links、unassigned、reference-candidates。**列表、回执、冲突 current、错误、SSE** 全部白名单：原可编辑内容、phase（含原因）、完成时间和版本等基础字段；绝无对象 ID、链接、运行/未读、新结果、未归入或结果。禁止先查后藏；手机的通用确认不读终端。宽度不是身份。`bootstrap/server.ts:252,272,379` 将真实 access 传入，任何终端读取/命令复用 `adapters/http/terminal-entry.ts:10–22`；不满足时不得查终端元数据或开入口，不以日常绕过门禁。
+`remote-policy.ts:5–24` 只看路径，不能把新能力都塞进根 POST。远程路径不扩；在路由用 `isRemoteRequest` 和本机移动端判定执行同一受限策略，根 POST 明列原六种及 park/resume，拒绝其余；保留项目 ID/名、预览、日常图片。拒绝 session、convert、links、unassigned、reference-candidates。**列表、回执、冲突 current、错误、SSE** 全部白名单：原可编辑内容、phase（含原因）、完成时间和版本等基础字段；绝无对象 ID、链接、运行/未读、新结果、未归入或结果。禁止先查后藏；手机的完成确认只看阶段，不读终端。宽度不是身份。`bootstrap/server.ts:252,272,379` 将真实 access 传入，任何终端读取/命令复用 `adapters/http/terminal-entry.ts:10–22`；不满足时不得查终端元数据或开入口，不以日常绕过门禁。
 
 全仓 `DailyItem/DailyDraft/DailyView/app_daily_item/bug(s)/开发事项/done-today/dailyBound` 命中除前述外：
 

@@ -156,7 +156,7 @@ export function createDailyRequestHandler(
       } else if (request.method === 'POST') {
         const input = await readJsonBody(request, 2 * 1024 * 1024);
         if (!Check(DailyCommandSchema, input)) throw new DailyError('事项参数无效，请刷新页面后重试。');
-        // 门禁未通过时统一要求确认，不通过错误或查询泄露是否有关联。
+        // 门禁未通过时只按事项阶段决定是否确认，不通过错误或查询泄露是否有关联。
         send(200, service.command(input, allowedTerminals ? query : undefined));
       } else throw new DailyError('不支持的事项操作。', 405);
     } catch (error) {
