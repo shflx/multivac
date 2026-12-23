@@ -122,12 +122,12 @@ export function DailyOngoing({ desktop, items, parked, unassigned, links, busy, 
             <StateBadge key={state} state={state}>{label}</StateBadge>
           </button>
         </Tooltip>}
-        {desktop && <div className="daily-ongoing-line">
+        {own.length > 0 && <div className="daily-ongoing-line">
           {only ? <>
             <WorkRecap work={only} onOpen={actions.open} />
             <button type="button" className="daily-text-action daily-unlink" aria-label={`移出 ${only.title}`} disabled={busy}
               onClick={() => void actions.unlink(item, only)}>移出</button>
-          </> : own.length > 1 && <button type="button" className="daily-text-action daily-links-toggle"
+          </> : <button type="button" className="daily-text-action daily-links-toggle"
             aria-expanded={isOpen(item, 'links')} onClick={() => toggle(item, 'links')}>
             <span className="daily-recap">{workSummary(own)}</span><ChevronRight aria-hidden="true" />
           </button>}
