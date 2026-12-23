@@ -1,4 +1,4 @@
-import { normalizeSessionProgressHint, taskViewStatus, type DailyItem, type DailyRef, type DailyUnassignedInput,
+import { normalizeSessionProgressHint, taskViewStatus, terminalIsActive, type DailyItem, type DailyRef, type DailyUnassignedInput,
   type DailyUnassignedPage, type DailyWork } from '@multivac/contracts';
 import { DailyError } from '../modules/daily/repository.js';
 import type { SqliteDailyWork } from '../storage/sqlite-daily-work.js';
@@ -35,7 +35,7 @@ export class DailyQuery {
       if (!service) throw new DailyError('终端仅限本机桌面。', 403);
       return this.source.terminals(ids).map(({ terminalId, instance, title, status, activityAt, unread }) => {
         const activity = status === 'running' ? service.agentActivity(instance) : 'unknown';
-        const ended = status === 'exited' || status === 'failed';
+        const ended = !terminalIsActive(status);
         const running = ended ? false : activity === 'unknown' ? null : activity === 'processing';
         const waiting = !running && (activity === 'waiting' || unread);
         return { attentionAt: activityAt, progressAt: null, work: { ...available, type, terminalId, title, activityAt,
@@ -49,7 +49,7 @@ export class DailyQuery {
       const attention = view === 'review' ? 'review' : view === 'waiting' ? 'view' : null;
       const label = { review: '等你验收', waiting: '等你查看', done: '已完成', cancelled: '已取消', paused: '已暂停',
         idle: task.status === 'queued' ? '排队中' : '未启动', running: running ? 'AI 处理中' : '状态未知' }[view];
-      return { attentionAt: requests.map(request => request.createdAt).sort().at(-1) ?? null, progressAt: eventAt,
+      return { attentionAt: requests.map(request => request.createdAt).sort().at(-1) ?? task.attentionAt, progressAt: eventAt,
         work: { ...available, type, taskId, title, activityAt, progress, running, attention, label } };
     });
   }

@@ -153,6 +153,13 @@ test('按当前实例读取 AI 终端，关联批量合并、选取最新任务�
   assert.equal(work.find(row => row.title === 'b')?.attention, 'review');
   assert.deepEqual(work.filter(row => row.newResult).map(row => row.title), ['conversation']);
   assert.ok(!query.desktop(parked, [{ sessionId: 'conversation', cursor: 100 }]).links[item.id]?.some(row => row.newResult));
+  db.exec(`UPDATE task SET status='review' WHERE task_id='c';
+    INSERT INTO task_event(task_id,command_id,revision,kind,summary,occurred_at)
+      VALUES ('c','ready',2,'artifact-ready','成果待验收','2026-03-10T01:00:00.000Z'),
+             ('c','rename',3,'updated','标题已更新','2026-03-11T01:00:00.000Z');`);
+  assert.equal(query.desktop(parked).links[item.id]?.find(row => row.title === 'c')?.newResult, true);
+  db.exec(`UPDATE app_daily_link SET linked_at='2026-03-10T02:00:00.000Z' WHERE object_id='c'`);
+  assert.equal(query.desktop(parked).links[item.id]?.find(row => row.title === 'c')?.newResult, false);
   db.exec('DROP TABLE task_event');
   assert.equal(query.desktop(parked).result[item.id], '会话进展');
 });
@@ -169,6 +176,10 @@ test('任务是否在跑取当前 Run；排队、待核对和待验收分别保�
   ]);
   const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
   db.prepare(`INSERT INTO app_daily_link VALUES ('task','recovery',?,'claimed',?)`).run(item.id, old);
+  assert.equal(query.running(item.id), null);
+  // 模型准入阶段 Run 已标 running，但任务仍排队，不能声称 AI 已开始处理。
+  db.exec(`UPDATE task SET status='queued' WHERE task_id='recovery';
+    UPDATE task_run SET record_json='{"status":"running"}' WHERE run_id='recovery'`);
   assert.equal(query.running(item.id), null);
   db.exec(`UPDATE task_run SET stop_confirmed=1 WHERE run_id='recovery'`);
   assert.equal(query.running(item.id), false);

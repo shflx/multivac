@@ -63,6 +63,10 @@ export class SqliteDailyWork {
       json_extract(t.record_json,'$.updatedAt') AS updated, e.summary,e.occurred_at,
       json_extract(r.record_json,'$.status') AS run,r.stop_confirmed,
       json_extract(t.record_json,'$.currentRunId') AS current_run,
+      CASE WHEN t.status IN ('review','waiting','failed','recovery') THEN
+        (SELECT occurred_at FROM task_event a WHERE a.task_id=t.task_id
+          AND a.kind IN ('artifact-ready','artifact-error','execution-ended','settled','finalization-failed','recovery')
+          ORDER BY event_id DESC LIMIT 1) END AS attention_at,
       EXISTS(SELECT 1 FROM task_run u WHERE u.task_id=t.task_id AND u.stop_confirmed=0) AS unsettled,
       (SELECT json_group_array(json_object('kind',json_extract(h.record_json,'$.kind'),'createdAt',json_extract(h.record_json,'$.createdAt')))
         FROM task_human_request h WHERE h.task_id=t.task_id AND h.status='pending') AS pending
@@ -73,9 +77,12 @@ export class SqliteDailyWork {
       const requests: unknown = JSON.parse(String(row.pending));
       if (!checkSchema(TaskStatusSchema, row.status) || !checkSchema(Requests, requests)) throw new Error('任务状态无效。');
       const taskId = String(row.task_id);
-      return { taskId, title: String(row.title), status: row.status, progress: text(row.summary), eventAt: text(row.occurred_at),
+      // 模型准入时 Run 已是 running，任务仍在排队；未确认停止也不能视作空闲。
+      const processing = row.status === 'running' && row.run === 'running' && row.stop_confirmed === 0;
+      const missingRun = (row.current_run !== null || row.status === 'running') && !row.run;
+      return { taskId, title: String(row.title), status: row.status, attentionAt: text(row.attention_at), progress: text(row.summary), eventAt: text(row.occurred_at),
         activityAt: [String(row.created_at), text(row.updated) ?? '', text(row.occurred_at) ?? ''].sort()[2]!,
-        running: row.run === 'running' && row.stop_confirmed === 0 ? true : row.unsettled || ((row.current_run || row.status === 'running') && !row.run) ? null : false,
+        running: processing ? true : row.unsettled || missingRun ? null : false,
         requests: requests.map(request => ({ ...request, taskId, status: 'pending' as const })) };
     });
   }
