@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox';
 import { IMAGE_LIMITS, ImageAttachmentSchema } from './images.js';
-import { WorkspaceSessionSchema } from './workspace-session.js';
+import { WorkspaceSessionIdSchema, WorkspaceSessionSchema } from './workspace-session.js';
 import { DailyTitleSchema } from './daily-title.js';
 
 const id = Type.String({ minLength: 1, maxLength: 128 });
@@ -39,10 +39,13 @@ export const DailyPhaseSchema = Type.Union([
   Type.Object({ state: Type.Literal('parked'), since: Type.String(), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })) }, { additionalProperties: false }),
 ]);
 export type DailyPhase = Static<typeof DailyPhaseSchema>;
+const session = { type: Type.Literal('session'), sessionId: id };
+const terminal = { type: Type.Literal('terminal'), terminalId: id };
+const task = { type: Type.Literal('task'), taskId: id };
 export const DailyRefSchema = Type.Union([
-  Type.Object({ type: Type.Literal('session'), sessionId: id }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('terminal'), terminalId: id }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('task'), taskId: id }, { additionalProperties: false }),
+  Type.Object(session, { additionalProperties: false }),
+  Type.Object(terminal, { additionalProperties: false }),
+  Type.Object(task, { additionalProperties: false }),
 ]);
 export type DailyRef = Static<typeof DailyRefSchema>;
 export const DailyItemSchema = Type.Object({
@@ -52,10 +55,37 @@ export const DailyItemSchema = Type.Object({
 }, { additionalProperties: false });
 export type DailyDraft = Static<typeof DailyDraftSchema>;
 export type DailyItem = Static<typeof DailyItemSchema>;
+const work = {
+  title: Type.String(), label: Type.String(), progress: nullable(Type.String()), activityAt: nullable(Type.String()),
+  running: nullable(Type.Boolean()), attention: nullable(Type.Enum(['review', 'view'])),
+  openable: Type.Boolean(), newResult: Type.Boolean(),
+};
+export const DailyWorkSchema = Type.Union([
+  Type.Object({ ...session, ...work, navigationRun: WorkspaceSessionSchema.properties.navigationRun,
+    archived: Type.Optional(Type.Boolean()) }, { additionalProperties: false }),
+  Type.Object({ ...terminal, ...work }, { additionalProperties: false }),
+  Type.Object({ ...task, ...work }, { additionalProperties: false }),
+]);
+export type DailyWork = Static<typeof DailyWorkSchema>;
+const zone = Type.String({ minLength: 1, maxLength: 100 });
+const cursor = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
+export const DailyReadsSchema = Type.Array(Type.Object({ sessionId: WorkspaceSessionIdSchema, cursor }, { additionalProperties: false }));
+export const DailyUnassignedInputSchema = Type.Object({
+  zone, offset: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }), limit: Type.Integer({ minimum: 1, maximum: 100 }),
+  reads: DailyReadsSchema,
+}, { additionalProperties: false });
+export type DailyUnassignedInput = Static<typeof DailyUnassignedInputSchema>;
+export const DailyUnassignedPageSchema = Type.Object({
+  items: Type.Array(DailyWorkSchema), total: Type.Integer(), nextOffset: nullable(Type.Integer()),
+  targets: Type.Array(Type.Pick(DailyItemSchema, ['id', 'revision', 'title'])),
+}, { additionalProperties: false });
+export type DailyUnassignedPage = Static<typeof DailyUnassignedPageSchema>;
 export const DailyPageSchema = Type.Object({
   items: Type.Array(DailyItemSchema), total: Type.Integer(), nextOffset: nullable(Type.Integer()),
-  links: Type.Optional(Type.Record(Type.String(), Type.Array(DailyRefSchema))),
+  links: Type.Optional(Type.Record(Type.String(), Type.Array(DailyWorkSchema))),
+  result: Type.Optional(Type.Record(Type.String(), Type.String())), hasEarlier: Type.Optional(Type.Boolean()),
 });
+export type DailyPage = Static<typeof DailyPageSchema>;
 export const DailyViewSchema = Type.Enum(['today', 'later', 'done', 'done-today', 'doing', 'parked']);
 export type DailyView = Static<typeof DailyViewSchema>;
 const version = { id, commandId: id, revision: Type.Integer({ minimum: 1 }) };

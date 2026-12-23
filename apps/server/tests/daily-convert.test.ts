@@ -146,10 +146,13 @@ test('事项图片随新建会话进入草稿图片，随转任务成为任务�
     const url = `http://127.0.0.1:${port}/api/daily`;
     const desktop = await (await fetch(url)).json();
     assert.ok(Check(DailyPageSchema, desktop));
-    assert.deepEqual(desktop.links, { [issue.id]: [{ type: 'task', taskId }] });
+    assert.equal(desktop.links?.[issue.id]?.[0]?.type, 'task');
+    assert.equal(desktop.links?.[issue.id]?.[0]?.taskId, taskId);
+    assert.equal(desktop.links?.[issue.id]?.[0]?.label, '未启动');
     assert.deepEqual(desktop.items, receipt.items);
     const later = await (await fetch(`${url}?view=later`)).json();
-    assert.deepEqual(later.links, { [item.id]: [{ type: 'session', sessionId: opened.session.sessionId }] });
+    assert.equal(later.links[item.id][0].sessionId, opened.session.sessionId);
+    assert.equal(later.links[item.id][0].running, null);
     const headers = { 'sec-ch-ua-mobile': '?1', 'content-type': 'application/json' };
     const mobile = await (await fetch(url, { headers })).json();
     assert.deepEqual(mobile, { items: receipt.items, total: 1, nextOffset: null });

@@ -16,7 +16,11 @@ import { ProjectServiceError } from '../../application/project-service.js';
 import type { DailyPreview } from '../../modules/daily/preview.js';
 import { WorkspaceSessionServiceError, type WorkspaceSessionService } from '../../application/workspace-session-service.js';
 import { isRemoteRequest } from './remote-policy.js';
-import { isMobileRequest } from './terminal-entry.js';
+import { DailyQuery } from '../../application/daily-query.js';
+import type { TerminalService } from '../../application/terminal-service.js';
+import type { RemoteAccess } from './remote-access.js';
+import { DailyReadsSchema, DailyUnassignedInputSchema } from '@multivac/contracts';
+import { isMobileRequest, terminalEntryDenial } from './terminal-entry.js';
 import { requestOrigin } from './window-origin.js';
 
 // Base64 编码、每张图的填充，以及 JSON 文本最坏情况下的转义开销。
@@ -33,21 +37,29 @@ export function createDailyRequestHandler(
   sessionImages?: Pick<ImageService, 'upload'>,
   dailySessions?: DailySessionLifecycle,
   projects?: Pick<ProjectService, 'listProjects'>,
+  access?: RemoteAccess,
+  terminals?: Pick<TerminalService, 'agentActivity'>,
 ) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const imageMatch = /^\/api\/daily\/images\/([^/]+)$/u.exec(url.pathname);
-    if (!imageMatch && !['/api/daily', '/api/daily/projects', '/api/daily/reference-candidates', '/api/daily/preview', '/api/daily/convert', '/api/daily/session', '/api/daily/images'].includes(url.pathname)) return false;
+    if (!imageMatch && !['/api/daily', '/api/daily/page', '/api/daily/unassigned', '/api/daily/projects', '/api/daily/reference-candidates', '/api/daily/preview', '/api/daily/convert', '/api/daily/session', '/api/daily/images'].includes(url.pathname)) return false;
     const send = (status: number, data: unknown) => {
       response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       response.end(JSON.stringify(data));
     };
     try {
       const restricted = isRemoteRequest(request) || isMobileRequest(request);
-      if (restricted && ['/api/daily/reference-candidates', '/api/daily/session', '/api/daily/convert'].includes(url.pathname)) {
+      if (restricted && ['/api/daily/page', '/api/daily/unassigned', '/api/daily/reference-candidates', '/api/daily/session', '/api/daily/convert'].includes(url.pathname)) {
         throw new DailyError('该操作仅限本机桌面。', 403);
       }
-      if (imageMatch) {
+      const query = () => new DailyQuery(daily.work, access && !terminalEntryDenial(request, access) ? terminals : undefined);
+      if (url.pathname === '/api/daily/unassigned') {
+        if (request.method !== 'POST') throw new DailyError('不支持的未归入查询。', 405);
+        const input = await readJsonBody(request, 2 * 1024 * 1024);
+        if (!Check(DailyUnassignedInputSchema, input)) throw new DailyError('未归入查询参数无效。');
+        send(200, query().unassigned(input));
+      } else if (imageMatch) {
         if (request.method !== 'GET') throw new DailyError('不支持的图片操作。', 405);
         if (!dailyImages) throw new DailyError('图片服务不可用。', 503);
         const { image, data } = await dailyImages.read(decodeURIComponent(imageMatch[1]!));
@@ -130,21 +142,26 @@ export function createDailyRequestHandler(
         response.once('close', abort);
         try { send(200, await preview.split(input, controller.signal)); }
         finally { response.off('close', abort); }
-      } else if (request.method === 'GET') {
+      } else if (request.method === 'GET' || url.pathname === '/api/daily/page') {
+        const withReads = url.pathname === '/api/daily/page';
+        if (withReads && request.method !== 'POST') throw new DailyError('不支持的列表操作。', 405);
+        const reads = withReads ? await readJsonBody(request, 2 * 1024 * 1024) : [];
+        if (!Check(DailyReadsSchema, reads)) throw new DailyError('阅读水位无效。');
         const view = url.searchParams.get('view') ?? 'today';
         const offset = Number(url.searchParams.get('offset') ?? 0);
         const limit = Number(url.searchParams.get('limit') ?? 50);
         if (!Check(DailyViewSchema, view) || !Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
           throw new DailyError('列表参数无效。');
         }
-        const page = daily.list(view, url.searchParams.get('zone') ?? 'UTC', offset, limit);
-        send(200, restricted ? page : { ...page, links: daily.desktopLinks(page.items) });
+        const page = daily.list(view, url.searchParams.get('zone') ?? 'UTC', offset, limit,
+          url.searchParams.get('sinceDay') ?? undefined, url.searchParams.get('beforeDay') ?? undefined);
+        send(200, restricted ? page : { ...page, ...query().desktop(page.items, reads) });
       } else if (request.method === 'POST') {
         const input = await readJsonBody(request, 2 * 1024 * 1024);
         if (!Check(DailyCommandSchema, input)) throw new DailyError('事项参数无效，请刷新页面后重试。');
         const receipt = daily.command(input);
         if (input.kind === 'complete') dailySessions?.reconcileSafely(input.id);
-        send(200, receipt);
+        send(200, { items: receipt.items });
       } else throw new DailyError('不支持的事项操作。', 405);
     } catch (error) {
       if (error instanceof DailyError) send(error.status, { error: { message: error.message, current: error.current } });

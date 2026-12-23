@@ -75,7 +75,7 @@ declare function activateMessagedItems(): number;
 
 ## 3. 只读查询和状态
 
-`GET /api/daily?view&zone&offset&limit` 仍返回 items/total/nextOffset（1–100）；`repository.ts:66–105` 同一谓词先计数排序再分页。today = doing 在前 + todo 且 date≤今天；独立 doing、parked；later = todo 且未来或无日期；done、done-today 保留。today 全量翻完再分区，不另加 doing 计数。桌面每页外附按事项 ID 的 links、result；手机和工具只读基础列。仅静态页沿用数据库版本缓存，动态联查不得缓存进它。
+`GET /api/daily?view&zone&offset&limit` 仍返回 items/total/nextOffset（1–100）；`repository.ts:66–105` 同一谓词先计数排序再分页。today = doing 在前 + todo 且 date≤今天；独立 doing、parked；later = todo 且未来或无日期；done、done-today 保留。today 全量翻完再分区，不另加 doing 计数。桌面每页外附按事项 ID 的 links、result；手机和工具只读基础列。仅静态页沿用数据库版本缓存，动态联查不得缓存进它。浏览器同源 GET 可能不带 Origin；桌面用只读 `POST /api/daily/page`（相同查询参数，正文为阅读水位数组，可空）同时提交阅读水位和 Origin，不能为 GET 放宽终端门禁。两条桌面查询共用 `DailyWork`，将 ref 的判别字段和 ID 平铺在行上；关联行带 `newResult`，页面 `result` 按事项 ID 返回可用的一句进展。
 
 - done 按 completed_at DESC,id，按 zone 日历分组。宽屏传 `sinceDay=shiftDailyDate(today,-6)`，`daily_local_day` 在 LIMIT 前筛；取完窗口全部页，同时返回 `hasEarlier`（同条件反向 EXISTS）。「查看更早」用固定 `beforeDay=sinceDay` 排他上界，从 offset 0 起分页续载；无近期但有早期也给入口。窄屏不传边界。跨午夜、时区或完成变更重读已展示范围，丢弃旧代请求。
 - 桌面 `POST /api/daily/unassigned` **纯查询**，body 带 zone、offset、limit、当前浏览器稀疏正数 read hints。`assistant/session-read.ts:6–32`、`session-read-state.ts:1–41` 在同一 store 增加快照导出（持久前缀合并内存最大值），不从已打开面板枚举；无记录按 0，换浏览器允许不同。限制请求体、校验安全整数和 ID，超限明确失败不截断。客户端提供「看至哪里」，服务端将该提示与 endedCursor 比较，仅用于本次阅读分类，不写业务事实、不作权限证据；关联行由客户端复用 `sessionStatus(undefined,readCursor,navigationRun)`。**不能先分页再让浏览器删旧已读**。

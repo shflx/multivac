@@ -1,9 +1,10 @@
+import { SqliteDailyWork } from '../../storage/sqlite-daily-work.js';
 import { checkSchema } from '../validation.js';
 import { readDailyReceipt } from './migration.js';
 import type { TaskService } from '../../application/task-service.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyRef, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
+import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 import { databaseReadVersion } from '../../storage/sqlite-statement-cache.js';
@@ -83,14 +84,21 @@ const membership: Record<DailyView, string> = {
 };
 
 export class DailyRepository {
+  readonly work: SqliteDailyWork;
   private listCacheVersion = '';
-  private readonly listCache = new Map<string, { items: DailyItem[]; total: number; nextOffset: number | null }>();
+  private readonly listCache = new Map<string, { items: DailyItem[]; total: number; nextOffset: number | null; hasEarlier?: boolean }>();
 
   constructor(private readonly db: DatabaseSync, private readonly now = () => new Date()) {
+    this.work = new SqliteDailyWork(db, now);
     db.function('daily_local_day', { deterministic: true }, (at, zone) => cachedDailyDate(new Date(String(at)), String(zone)));
   }
 
-  list(view: DailyView, zone: string, offset: number, limit: number) {
+  list(view: DailyView, zone: string, offset: number, limit: number, sinceDay?: string, beforeDay?: string) {
+    const boundary = sinceDay ?? beforeDay;
+    if (boundary !== undefined && (view !== 'done' ||
+        (sinceDay !== undefined && beforeDay !== undefined) || !validDailyDate(boundary))) {
+      throw new DailyError('完成日期范围无效。');
+    }
     let today: string;
     try { today = cachedDailyDate(this.now(), zone); }
     catch { throw new DailyError('时区无效。'); }
@@ -99,16 +107,24 @@ export class DailyRepository {
       this.listCache.clear();
       this.listCacheVersion = version;
     }
-    const cacheKey = `${view}|${zone}|${today}|${offset}|${limit}`;
+    const cacheKey = `${view}|${zone}|${today}|${offset}|${limit}|${sinceDay}|${beforeDay}`;
     const cached = this.listCache.get(cacheKey);
     if (cached) return cached;
     const args = view === 'done-today' ? [zone, today] : view === 'later' || view === 'today' ? [today] : [];
-    const where = membership[view];
+    let where = membership[view];
+    if (boundary) {
+      where += ` AND daily_local_day(completed_at, ?) ${sinceDay ? '>=' : '<'} ?`;
+      args.push(zone, boundary);
+    }
     const order = view === 'done' || view === 'done-today' ? 'completed_at DESC, id' : view === 'today' ? `${state}, position, id` : 'position, id';
     const total = Number(this.db.prepare(`SELECT count(*) AS total FROM app_daily_item WHERE ${where}`).get(...args)?.total);
     const items = this.db.prepare(`SELECT data FROM app_daily_item WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
       .all(...args, limit, offset).map(row => readItem(row.data));
-    const result = { items, total, nextOffset: offset + items.length < total ? offset + items.length : null };
+    const result = {
+      items, total, nextOffset: offset + items.length < total ? offset + items.length : null,
+      ...(sinceDay ? { hasEarlier: !!this.db.prepare(`SELECT 1 FROM app_daily_item
+        WHERE completed_at IS NOT NULL AND daily_local_day(completed_at, ?) < ? LIMIT 1`).get(zone, sinceDay) } : {}),
+    };
     if (this.listCache.size >= 64) this.listCache.clear();
     this.listCache.set(cacheKey, result);
     return result;
@@ -130,18 +146,6 @@ export class DailyRepository {
     if (!item) throw new DailyError('事项不存在。', 404);
     if (item.revision !== revision) throw new DailyError('事项已更新，请核对最新内容。', 409, item);
     return item;
-  }
-
-  desktopLinks(items: readonly DailyItem[]): Record<string, DailyRef[]> {
-    const rows = this.db.prepare(`SELECT item_id,type,object_id FROM app_daily_link
-      WHERE item_id IN (SELECT value FROM json_each(?)) AND type IN ('session','task') ORDER BY linked_at, object_id`)
-      .all(JSON.stringify(items.map(item => item.id)));
-    const links: Record<string, DailyRef[]> = Object.create(null);
-    for (const row of rows) {
-      const refs = links[String(row.item_id)] ??= [];
-      refs.push(row.type === 'session' ? { type: 'session', sessionId: String(row.object_id) } : { type: 'task', taskId: String(row.object_id) });
-    }
-    return links;
   }
 
   private addCreatedLink(itemId: string, type: 'task' | 'session', target: string) {

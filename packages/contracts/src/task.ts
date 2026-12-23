@@ -138,7 +138,7 @@ export const TaskViewStatusSchema = Type.Union([
   Type.Literal('paused'), Type.Literal('done'), Type.Literal('cancelled'), Type.Literal('unfinished'),
 ]);
 export type TaskViewStatus = Type.Static<typeof TaskViewStatusSchema>;
-export function taskViewStatus(task: Task, requests: readonly Type.Static<typeof HumanRequestSchema>[] = []): Exclude<TaskViewStatus, 'unfinished'> {
+export function taskViewStatus(task: Pick<Task, 'status' | 'taskId'>, requests: readonly Pick<Type.Static<typeof HumanRequestSchema>, 'status' | 'taskId' | 'kind'>[] = []): Exclude<TaskViewStatus, 'unfinished'> {
   if (task.status === 'done' || task.status === 'cancelled') return task.status;
   const pending = requests.filter((request) => request.taskId === task.taskId && request.status === 'pending');
   if (pending.some((request) => request.kind === 'review')) return 'review';

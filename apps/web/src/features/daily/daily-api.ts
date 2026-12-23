@@ -1,6 +1,6 @@
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
-import { DailyItemSchema, DailyConvertReceiptSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
+import { DailyUnassignedPageSchema, type DailyUnassignedInput, DailyItemSchema, DailyConvertReceiptSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
 
 const DailyProjectsResponseSchema = Type.Object({
@@ -23,9 +23,22 @@ const errors: JsonRequestErrors = {
   },
 };
 
-export function dailyPage(view: DailyView, zone: string, offset = 0, signal?: AbortSignal) {
-  return requestJson(`/api/daily?${new URLSearchParams({ view, zone, offset: String(offset) })}`, DailyPageSchema,
-    signal ? { signal } : undefined, errors);
+export function dailyPage(view: DailyView, zone: string, offset = 0, signal?: AbortSignal,
+  options: { sinceDay?: string; beforeDay?: string; limit?: number; reads?: DailyUnassignedInput['reads'] } = {}) {
+  const params = new URLSearchParams({ view, zone, offset: String(offset) });
+  const { reads, ...range } = options;
+  for (const [key, value] of Object.entries(range)) params.set(key, String(value));
+  // 同源 GET 可能没有 Origin；桌面附阅读水位的查询用 POST，仍走完整终端门禁。
+  if (reads) return requestJson(`/api/daily/page?${params}`, DailyPageSchema, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(reads), ...(signal ? { signal } : {}),
+  }, errors);
+  return requestJson(`/api/daily?${params}`, DailyPageSchema, signal ? { signal } : undefined, errors);
+}
+
+export function dailyUnassigned(input: DailyUnassignedInput, signal?: AbortSignal) {
+  return requestJson('/api/daily/unassigned', DailyUnassignedPageSchema, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), ...(signal ? { signal } : {}),
+  }, errors);
 }
 
 export async function dailyReferenceCandidates(projectId: string, signal: AbortSignal) {
