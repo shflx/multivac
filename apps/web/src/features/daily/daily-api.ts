@@ -1,6 +1,6 @@
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
-import { DailyUnassignedPageSchema, type DailyUnassignedInput, DailyItemSchema, DailyConvertReceiptSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyLinkCommand, type DailyView } from '@multivac/contracts';
+import { DailyUnassignedPageSchema, type DailyUnassignedInput, DailyItemSchema, DailyConvertReceiptSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyOpenSession, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyLinkCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
 
 const DailyProjectsResponseSchema = Type.Object({
@@ -102,9 +102,9 @@ export async function dailyPreview({ files, ...input }: DailyAnalysisInput, sign
   }, errors);
 }
 
-export function openDailySession({ id, revision }: DailyItem) {
+export function openDailySession(input: DailyOpenSession) {
   return requestJson('/api/daily/session', DailyOpenSessionResultSchema, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, revision }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
   }, errors);
 }
 

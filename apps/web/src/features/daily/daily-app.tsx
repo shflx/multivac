@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { dailyDate, type DailyItem, type DailyView, type WorkspaceSession } from '@multivac/contracts';
+import { dailyDate, type DailyItem, type DailyOpenSession, type DailyView, type WorkspaceSession } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useNarrowViewport } from '../../app/narrow-viewport.js';
 import { useConfirm } from '../../components/confirm-card.js';
@@ -8,7 +8,7 @@ import { PageSkeleton } from '../../components/page-skeleton.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { projectsOf } from '../projects/project-directories.js';
 import { useOptionalWorkspaces } from '../workspace/workspace-sessions-provider.js';
-import { DailyConfirmationRequired, dailyCommand, dailyPage, dailyProjects, openDailySession } from './daily-api.js';
+import { DailyConflict, DailyConfirmationRequired, dailyCommand, dailyPage, dailyProjects, openDailySession } from './daily-api.js';
 import { seedImageDraft } from '../assistant/image-draft.js';
 import { ConvertPanel } from './daily-convert.js';
 import { DailyEntry } from './daily-entry.js';
@@ -39,7 +39,8 @@ async function readView(view: DailyView, zone: string, signal: AbortSignal, done
   return result;
 }
 
-export function DailyApp({ active, onOpenTask, onOpenSession }: {
+export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSession }: {
+  onOpenLinkedSession?: (id: string, archived: boolean) => void;
   active: boolean; onOpenTask?: (id: string) => void; onOpenSession?: (session: WorkspaceSession) => Promise<boolean>;
 }) {
   const confirm = useConfirm();
@@ -122,17 +123,31 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
     finally { setRefresh(value => value + 1); }
   };
 
+  const pendingSessions = useRef(new Map<string, DailyOpenSession>());
   async function openSession(item: DailyItem) {
     if (openingSession || !onOpenSession) return;
+    const page = view === 'today' && item.completedAt ? pages['done-today'] : pages[view];
+    const existing = page?.links?.[item.id]?.find(link => link.type === 'session');
+    if (existing?.openable) {
+      pendingSessions.current.delete(item.id);
+      onOpenLinkedSession?.(existing.sessionId, !!existing.archived);
+      return;
+    }
+    const pending = pendingSessions.current.get(item.id);
+    if (existing && !pending) { setError('关联会话尚未就绪。'); return; }
+    const input = pending ?? { id: item.id, revision: item.revision, commandId: newCommandId() };
+    pendingSessions.current.set(item.id, input);
     const version = navigationVersion.current;
     setOpeningSession(true);
     setError('');
     try {
-      const { session, images } = await openDailySession(item);
+      const { session, images } = await openDailySession(input);
+      pendingSessions.current.delete(item.id);
       // 先放进会话的图片草稿；即使已切走页面，之后打开会话也能看到。
       if (images.length) seedImageDraft(session.sessionId, images);
       if (navigationVersion.current === version) await onOpenSession(session);
     } catch (error) {
+      if (error instanceof DailyConflict) pendingSessions.current.delete(item.id);
       if (navigationVersion.current === version) setError(error instanceof Error ? error.message : String(error));
     } finally {
       setOpeningSession(false);

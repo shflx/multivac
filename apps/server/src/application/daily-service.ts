@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { DailyCommand, DailyLinkCommand, DailyConvert, DailyConvertReceipt } from '@multivac/contracts';
+import type { DailyCommand, DailyLinkCommand, DailyOpenSession, DailyConvert, DailyConvertReceipt } from '@multivac/contracts';
 import { DailyError, type DailyRepository } from '../modules/daily/repository.js';
 import type { DailyImageService } from '../modules/daily/daily-images.js';
 import { jsonSha256Fingerprint } from '../modules/fingerprint.js';
 import type { TaskAttachmentService } from './task-attachment-service.js';
 import type { TaskService } from './task-service.js';
-
 import type { WorkbenchEventPublisher } from './workbench-events.js';
 import type { DailyQuery } from './daily-query.js';
 import type { DailySessionLifecycle } from './daily-session-lifecycle.js';
@@ -19,6 +18,12 @@ export class DailyService {
       this.events?.publish({ type: 'daily.changed' });
       if (input.kind === 'complete') this.sessions?.reconcileSafely(input.id);
     });
+  }
+
+  reserveSession(input: DailyOpenSession) {
+    const reservation = this.daily.reserveSession(input);
+    if (reservation.created) this.events?.publish({ type: 'daily.changed' });
+    return reservation;
   }
 
   async convert(input: DailyConvert, tasks: TaskService, images?: DailyImageService,

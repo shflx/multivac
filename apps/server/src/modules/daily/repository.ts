@@ -1,10 +1,10 @@
 import type { DailyQuery } from '../../application/daily-query.js';
-import { SqliteDailyWork } from '../../storage/sqlite-daily-work.js';
+import { SqliteDailyWork, userMessage } from '../../storage/sqlite-daily-work.js';
 import { checkSchema } from '../validation.js';
 import { readDailyReceipt } from './migration.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyLinkCommand, type DailyReceipt, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
+import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyLinkCommand, type DailyReceipt, type DailyOpenSession, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 import { databaseReadVersion } from '../../storage/sqlite-statement-cache.js';
@@ -152,15 +152,40 @@ export class DailyRepository {
     this.db.prepare("INSERT INTO app_daily_link VALUES (?, ?, ?, 'created', ?)").run(type, target, itemId, this.now().toISOString());
   }
 
-  reserveSession(id: string, revision: number) {
+  reserveSession(input: DailyOpenSession) {
+    const { id, revision, commandId } = input;
+    const fingerprint = jsonSha256Fingerprint(['session', input]);
     return runInTransaction(this.db, () => {
-      const item = this.require(id, revision);
-      const existing = this.db.prepare(`SELECT object_id FROM app_daily_link WHERE item_id=? AND type='session'
-        AND origin='created' ORDER BY linked_at,object_id LIMIT 1`).get(id);
-      if (existing) return { item, sessionId: String(existing.object_id) };
+      const replay = this.replay(commandId, fingerprint, id);
+      if (replay) {
+        const sessionId = replay.createdSessionId;
+        const item = replay.items[0];
+        if (!sessionId || item?.id !== id || !this.db.prepare(`SELECT 1 FROM app_daily_link
+          WHERE type='session' AND object_id=? AND item_id=? AND origin='created'`).get(sessionId, id)) {
+          throw new DailyError('原会话关联已移除。', 409, this.get(id));
+        }
+        return { item, sessionId, created: false };
+      }
+      const current = this.require(id, revision);
+      this.requireProject(current.projectId);
+      const item = this.save({ ...current, revision: revision + 1 });
       const sessionId = randomUUID();
       this.addCreatedLink(id, 'session', sessionId);
-      return { item, sessionId };
+      this.record(commandId, fingerprint, [item], { createdSessionId: sessionId });
+      return { item, sessionId, created: true };
+    });
+  }
+
+  activateMessagedItems(): number {
+    return runInTransaction(this.db, () => {
+      const rows = this.db.prepare(`SELECT data FROM app_daily_item i WHERE ${todo} AND EXISTS (
+        SELECT 1 FROM app_daily_link l WHERE l.item_id=i.id AND l.type='session' AND l.origin='created'
+        AND ${userMessage('l.object_id')})`).all();
+      for (const row of rows) {
+        const item = readItem(row.data);
+        this.save({ ...item, phase: { state: 'doing' }, revision: item.revision + 1 });
+      }
+      return rows.length;
     });
   }
 
@@ -203,17 +228,16 @@ export class DailyRepository {
     return sorted[index]!;
   }
 
-  private replay(id: string, fingerprint: string) {
+  private replay(id: string, fingerprint: string, itemId?: string) {
     const saved = this.db.prepare('SELECT fingerprint, receipt FROM app_daily_command WHERE id = ?').get(id);
     if (!saved) return null;
-    if (saved.fingerprint !== fingerprint) throw new DailyError('命令已用于其他操作。', 409);
+    if (saved.fingerprint !== fingerprint) throw new DailyError('命令已用于其他操作。', 409, itemId ? this.get(itemId) : undefined);
     return readDailyReceipt(String(saved.receipt));
   }
 
-  private record(id: string, fingerprint: string, items: DailyItem[], createdTaskId?: string) {
-    const receipt = { items, ...(createdTaskId ? { createdTaskId } : {}) };
+  private record(id: string, fingerprint: string, items: DailyItem[], target?: { createdTaskId: string } | { createdSessionId: string }) {
+    const receipt = { items, ...target };
     this.db.prepare('INSERT INTO app_daily_command VALUES (?, ?, ?)').run(id, fingerprint, JSON.stringify(receipt));
-    return receipt;
   }
 
   requireConvertible(input: DailyConvert): DailyItem | DailyDraft {
@@ -231,7 +255,7 @@ export class DailyRepository {
   }
 
   conversionReceipt(input: DailyConvert): DailyConvertReceipt | null {
-    const receipt = this.replay(input.commandId, jsonSha256Fingerprint(input));
+    const receipt = this.replay(input.commandId, jsonSha256Fingerprint(input), input.kind === 'convert' ? input.id : undefined);
     if (!receipt) return null;
     if (!receipt.createdTaskId || receipt.items.length !== 1) throw new DailyError('任务创建结果无法核对。', 409);
     return { items: receipt.items, createdTaskId: receipt.createdTaskId };
@@ -246,13 +270,14 @@ export class DailyRepository {
       : { ...draft, id: randomUUID(), position: this.nextPosition(), createdAt: this.now().toISOString(), completedAt: null, revision: 1 };
     const saved = this.save({ ...item, projectId: input.projectId, phase: { state: 'doing' } });
     this.addCreatedLink(saved.id, 'task', taskId);
-    this.record(input.commandId, jsonSha256Fingerprint(input), [saved], taskId);
+    this.record(input.commandId, jsonSha256Fingerprint(input), [saved], { createdTaskId: taskId });
   }
 
   command(input: DailyCommand | DailyLinkCommand, query?: DailyQuery, committed?: () => void): DailyReceipt {
     const fingerprint = jsonSha256Fingerprint(input);
     const result = runInTransaction(this.db, () => {
-      const replay = this.replay(input.commandId, fingerprint);
+      const itemId = 'id' in input ? input.id : input.kind === 'claim' && 'id' in input.target ? input.target.id : undefined;
+      const replay = this.replay(input.commandId, fingerprint, itemId);
       if (replay) return { items: replay.items, changed: false };
       const items = this.apply(input, query);
       this.record(input.commandId, fingerprint, items);
@@ -316,7 +341,10 @@ export class DailyRepository {
       const archived = persist();
       if (!archived?.archivedAt) throw new Error('未保存关联会话的归档记录。');
       const marker = this.db.prepare(`UPDATE app_daily_session_action SET action=NULL, archived_at=?
-        WHERE item_id=? AND session_id=? AND action='archive'`).run(archived.archivedAt, itemId, sessionId);
+        WHERE item_id=? AND session_id=? AND action='archive' AND EXISTS (
+          SELECT 1 FROM app_daily_link l JOIN app_daily_item i ON i.id=l.item_id
+          WHERE l.item_id=app_daily_session_action.item_id AND l.object_id=app_daily_session_action.session_id
+            AND l.type='session' AND l.origin='created' AND i.completed_at IS NOT NULL)`).run(archived.archivedAt, itemId, sessionId);
       if (!marker.changes) throw new Error('关联会话待归档动作已变化。');
       return archived;
     });

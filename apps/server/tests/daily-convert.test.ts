@@ -1,3 +1,4 @@
+import { DailyQuery } from '../src/application/daily-query.js';
 import assert from 'node:assert/strict';
 import { DailyService } from '../src/application/daily-service.js';
 import { TaskAttachmentService } from '../src/application/task-attachment-service.js';
@@ -150,13 +151,13 @@ test('事项图片随新建会话进入草稿图片，随转任务成为任务�
     ] }).items;
     assert.ok(item && issue);
 
-    const opened = await post('/session', { id: item.id, revision: item.revision });
+    const opened = await post('/session', { commandId: 'session', id: item.id, revision: item.revision });
     assert.equal(opened.images.length, 1);
     assert.equal(opened.images[0].name, '界面截图.png');
     assert.equal(opened.images[0].image.sessionId, opened.session.sessionId);
     const copied = await sessionImages.read(opened.session.sessionId, opened.images[0].image.id);
     assert.deepEqual(copied.data, Buffer.from(TINY_PNG, 'base64'));
-    const reopened = await post('/session', { id: item.id, revision: item.revision });
+    const reopened = await post('/session', { commandId: 'session', id: item.id, revision: item.revision });
     assert.equal(reopened.session.sessionId, opened.session.sessionId);
     assert.deepEqual(reopened.images, []);
 
@@ -208,21 +209,21 @@ test('待归档随事项撤销，归档记录和自动恢复依据共同提交',
     const [item] = store.daily.command({ kind: 'create', commandId: 'item', items: [{ title: '梳理资料',
       date: null, time: null, deadline: null, important: false, projectId: null, source: null }] }).items;
     assert.ok(item);
-    const { sessionId } = store.daily.reserveSession(item.id, item.revision);
+    const { sessionId } = store.daily.reserveSession({ commandId: 'open', id: item.id, revision: item.revision });
     const at = '2026-11-29T00:00:00.000Z';
     store.sessions.insertIfAbsent({ sessionId, title: item.title, kind: 'work', workspaceId: 'default', createdAt: at,
       workingDirectory: { kind: 'session-temp', path: root } });
     const complete = (revision: number, completed: boolean) => store.daily.command({
       kind: 'complete', commandId: `complete-${revision}`, id: item.id, revision, completed, confirmRunning: true,
     });
-    complete(1, true);
+    complete(2, true);
     assert.equal(store.daily.pendingSessionActions()[0]?.action, 'archive');
-    complete(2, false);
-    complete(1, true); // 重放旧完成命令不会重新排队。
+    complete(3, false);
+    complete(2, true); // 重放旧完成命令不会重新排队。
     assert.deepEqual(store.daily.pendingSessionActions(), []);
     injector.prepare("INSERT INTO app_daily_link VALUES ('session',?,?,?,?)").run('second', item.id, 'created', at);
     injector.prepare("INSERT INTO app_daily_link VALUES ('session',?,?,?,?)").run('external', item.id, 'claimed', at);
-    complete(3, true);
+    complete(4, true);
     assert.deepEqual(new Set(store.daily.pendingSessionActions().map(row => row.sessionId)), new Set([sessionId, 'second']));
 
     const archive = () => store.daily.commitSessionArchive(item.id, sessionId, () => store.sessions.archive(sessionId, at));
@@ -234,10 +235,64 @@ test('待归档随事项撤销，归档记录和自动恢复依据共同提交',
     assert.equal(archive()?.archivedAt, at);
     assert.deepEqual(store.daily.pendingSessionActions().map(row => row.sessionId), ['second']);
     store.daily.clearSessionAction(item.id, 'second');
-    complete(4, false);
+    complete(5, false);
     assert.deepEqual(store.daily.pendingSessionActions(), [{ itemId: item.id, sessionId, action: 'restore', archivedAt: at }]);
   } finally {
     injector.close(); store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('预占按命令重放，锚点落库后重启只推进未完成待办，移出或删除不补链', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'daily-activation-'));
+  const path = join(root, 'store.sqlite');
+  let store = new SqliteAssistantStore(path);
+  try {
+    const draft = { title: '整理', date: null, time: null, deadline: null, important: false, projectId: null, source: null };
+    const { items } = store.daily.command({ kind: 'create', commandId: 'items', items: [draft, draft, draft] });
+    const commands = items.map(({ id, revision }) => ({ id, revision, commandId: `open-${id}` }));
+    const reservations = commands.map(command => store.daily.reserveSession(command));
+    const [first, parked, done] = reservations;
+    assert.ok(first && parked && done);
+    assert.equal(store.daily.reserveSession(commands[0]!).sessionId, first.sessionId);
+    assert.equal(first.item.revision, 2);
+    const at = new Date().toISOString();
+    for (const { sessionId } of reservations) {
+      store.sessions.insertIfAbsent({ sessionId, title: draft.title, kind: 'work', workspaceId: 'default', createdAt: at,
+        workingDirectory: { kind: 'session-temp', path: root } });
+      store.bindings.insertIfAbsent({ assistantSessionId: sessionId, harness: 'pi', runtimeSessionId: sessionId,
+        runtimeSessionRef: join(root, `${sessionId}.jsonl`), updatedAt: at });
+    }
+    using db = new DatabaseSync(path);
+    db.exec(`INSERT INTO assistant_command_receipt(command_id,assistant_id,kind,payload_fingerprint,dispatch_mode,phase,created_at,updated_at)
+      SELECT assistant_id,assistant_id,'send','hash','prompt','terminal',updated_at,updated_at FROM assistant_session_binding`);
+    assert.equal(store.daily.activateMessagedItems(), 0);
+    for (const { sessionId } of reservations) store.commands.preparePromptAnchor(sessionId, null);
+    store.commands.anchorPrompt(parked.sessionId, 'user');
+    assert.equal(store.daily.activateMessagedItems(), 1);
+    store.daily.command({ kind: 'park', commandId: 'park', id: parked.item.id, revision: 3 });
+    store.daily.command({ kind: 'complete', commandId: 'done', id: done.item.id, revision: 2, completed: true, confirmRunning: true });
+    store.commands.anchorPrompt(done.sessionId, 'user');
+    store.commands.anchorPrompt(first.sessionId, 'user');
+    store.close();
+    store = new SqliteAssistantStore(path);
+    assert.equal(store.daily.activateMessagedItems(), 1);
+    assert.equal(store.daily.activateMessagedItems(), 0);
+    assert.equal(store.daily.get(first.item.id)?.revision, 3);
+    assert.equal(store.daily.get(first.item.id)?.phase.state, 'doing');
+    assert.equal(store.daily.get(parked.item.id)?.phase.state, 'parked');
+    assert.equal(store.daily.get(done.item.id)?.phase.state, 'todo');
+    assert.ok(store.daily.get(done.item.id)?.completedAt);
+    const ref = { type: 'session' as const, sessionId: done.sessionId };
+    store.daily.command({ kind: 'unlink', id: done.item.id, commandId: 'unlink', ref, revision: 3 }, new DailyQuery(store.daily.work));
+    assert.deepEqual(store.daily.pendingSessionActions(), []);
+    assert.throws(() => store.daily.reserveSession(commands[2]!), { status: 409 });
+    assert.equal(store.sessions.get(done.sessionId)?.dailyBound, undefined);
+    store.daily.command({ kind: 'delete', id: first.item.id, commandId: 'delete', revision: 3 });
+    assert.throws(() => store.daily.reserveSession(commands[0]!), { status: 409 });
+    assert.equal(store.sessions.get(first.sessionId)?.archivedAt, null);
+  } finally {
+    store.close();
     await rm(root, { recursive: true, force: true });
   }
 });

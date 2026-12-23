@@ -1,3 +1,4 @@
+import type { WorkbenchEventPublisher } from './workbench-events.js';
 import type { DailyRepository } from '../modules/daily/repository.js';
 import { diagnosticError } from './execution-diagnostics.js';
 import { WorkspaceSessionServiceError, type WorkspaceSessionService } from './workspace-session-service.js';
@@ -6,10 +7,13 @@ import { WorkspaceSessionServiceError, type WorkspaceSessionService } from './wo
 export class DailySessionLifecycle {
   private readonly opening = new Map<string, number>();
 
+  private scheduled = false;
+
   constructor(
     private readonly daily: DailyRepository,
     private readonly sessions: Pick<WorkspaceSessionService, 'get' | 'archive' | 'restore'>,
     private readonly canArchive: (sessionId: string) => boolean,
+    private readonly events: WorkbenchEventPublisher,
   ) {}
 
   async whileOpening<T>(sessionId: string, open: () => Promise<T>): Promise<T> {
@@ -23,7 +27,24 @@ export class DailySessionLifecycle {
     }
   }
 
+  // 消息派发只登记一次异步核对；断电或本次扫描失败由启动和定时核对补齐。
+  scheduleActivation(): void {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      this.activateSafely();
+    });
+  }
+
+  private activateSafely(): void {
+    try {
+      if (this.daily.activateMessagedItems()) this.events.publish({ type: 'daily.changed' });
+    } catch (error) { console.warn('日常会话消息待核对。', diagnosticError(error)); }
+  }
+
   reconcileSafely(itemId?: string): void {
+    if (!itemId) this.activateSafely();
     try { this.reconcile(itemId); }
     catch (error) { console.warn('日常会话归档或恢复待核对。', diagnosticError(error)); }
   }
@@ -47,8 +68,8 @@ export class DailySessionLifecycle {
         }
       } catch (error) {
         if (error instanceof WorkspaceSessionServiceError) {
-          if (error.code === 'NOT_FOUND' || error.code === 'INVALID_REQUEST') this.daily.clearSessionAction(action.itemId, sessionId);
-          else if (error.code === 'COMMAND_STATE_MISMATCH' || error.code === 'ASSISTANT_SESSION_UNAVAILABLE') continue;
+          if (error.code === 'INVALID_REQUEST') this.daily.clearSessionAction(action.itemId, sessionId);
+          else if (error.code === 'NOT_FOUND' || error.code === 'COMMAND_STATE_MISMATCH' || error.code === 'ASSISTANT_SESSION_UNAVAILABLE') continue;
           else throw error;
         } else throw error;
       }

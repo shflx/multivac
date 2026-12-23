@@ -153,12 +153,15 @@ export const DailyModelItemSchema = Type.Object({
   important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: Type.Optional(Type.Unknown()),
 }, { additionalProperties: false });
 
-export const DailyOpenSessionSchema = Type.Object({ id, revision: version.revision }, { additionalProperties: false });
+export const DailyOpenSessionSchema = Type.Object(version, { additionalProperties: false });
+export type DailyOpenSession = Static<typeof DailyOpenSessionSchema>;
 /** images 只在首次写入草稿时返回：事项图片已复制为该会话的草稿图片，由界面放进输入框。 */
 export const DailyOpenSessionResultSchema = Type.Object({
   session: WorkspaceSessionSchema,
   images: Type.Array(Type.Object({ name: Type.String(), image: ImageAttachmentSchema }), { maxItems: IMAGE_LIMITS.count }),
 });
+
+export type DailyOpenSessionResult = Static<typeof DailyOpenSessionResultSchema>;
 
 const taskFields = { commandId: id, projectId: id, title: fields.title };
 export const DailyConvertSchema = Type.Union([

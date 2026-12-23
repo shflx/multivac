@@ -672,6 +672,8 @@ export function App() {
    */
   const managementPageContent: Record<ManagementPageId, ReactNode> = {
     daily: <DailyApp active={showManagement && currentPage === 'daily' && !mobileInbox && !mobileSettings} onOpenTask={id => void openTask(id)}
+      onOpenLinkedSession={(sessionId, archived) => archived
+        ? openManagementWithSelection('archive', { kind: 'session', sessionId }) : void openTaskSession(sessionId)}
       onOpenSession={session => {
         workspaceStores.sessions.upsert(session);
         return enterWorkspace({ workspaceId: session.workspaceId, sessionId: session.sessionId, layout: 'focus', draftCursorAtEnd: true });

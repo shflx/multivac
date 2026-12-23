@@ -102,7 +102,7 @@ export function createDailyRequestHandler(
         if (!sessions) throw new DailyError('工作会话服务不可用。', 503);
         const input = await readJsonBody(request);
         if (!Check(DailyOpenSessionSchema, input)) throw new DailyError('事项参数无效，请刷新页面后重试。');
-        const { item, sessionId } = daily.reserveSession(input.id, input.revision);
+        const { item, sessionId } = service.reserveSession(input);
         const title = item.title.slice(0, WORKSPACE_SESSION_TITLE_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/u, '');
         const quote = item.source?.quote;
         const text = quote?.trim() && quote.trim() !== item.title ? `${item.title}\n原话：${quote}` : item.title;

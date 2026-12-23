@@ -9,7 +9,7 @@ const LegacyItem = Type.Object({
   kind: Type.Enum(['item', 'bug']), sessionId: Type.Optional(id), taskId: Type.Union([id, Type.Null()]),
 }, { additionalProperties: false });
 const StoredReceipt = Type.Object({
-  items: Type.Array(Type.Union([DailyItemSchema, LegacyItem])), createdTaskId: Type.Optional(id),
+  items: Type.Array(Type.Union([DailyItemSchema, LegacyItem])), createdTaskId: Type.Optional(id), createdSessionId: Type.Optional(id),
 });
 
 // 旧回执是历史快照，不联查当前关联，也不能把旧的单值身份带入基础事项。
@@ -23,7 +23,7 @@ export function readDailyReceipt(json: string) {
   });
   const first = receipt.items[0];
   const createdTaskId = receipt.createdTaskId ?? (first && 'taskId' in first ? first.taskId : null);
-  return { items, createdTaskId };
+  return { items, createdTaskId, createdSessionId: receipt.createdSessionId };
 }
 
 export const DAILY_ONGOING_MIGRATION = `
