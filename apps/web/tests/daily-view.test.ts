@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { DailyItem } from '@multivac/contracts';
+import type { DailyItem, DailyWork } from '@multivac/contracts';
 import { parseMemoContent, serializeMemoContent } from '../src/features/daily/daily-memo-content.js';
-import { memoConflictAction, sortDaily } from '../src/features/daily/daily-view.js';
+import { memoConflictAction, parkReason, sortDaily, sortDoing, sortWork, summarizeWork, workSummary } from '../src/features/daily/daily-view.js';
 
 const item: DailyItem = { id: '1', revision: 1, phase: { state: 'todo' }, title: '事项', date: '2026-11-27', time: null, deadline: null, important: false, projectId: null, source: null, position: 1, createdAt: '', completedAt: null };
 
@@ -46,4 +46,42 @@ test('便签双向解析兼容纯文本与子项+笔记分区格式', () => {
     '- [ ] 仅子项',
   );
   assert.equal(serializeMemoContent([], '   '), null);
+});
+
+const work = (sessionId: string, patch: Partial<DailyWork> = {}): DailyWork => ({
+  type: 'session', sessionId, title: sessionId, label: '空闲', progress: null, activityAt: null,
+  running: false, attention: null, openable: true, newResult: false, ...patch,
+} as DailyWork);
+const waiting = (id: string, patch: Partial<DailyWork> = {}) => work(id, { attention: 'view', label: '等你查看', ...patch });
+const running = (id: string) => work(id, { running: true, label: 'AI 处理中' });
+const unknown = (id: string) => work(id, { running: null, label: '状态未知' });
+
+test('一件事只归并出一种状态，唯一目标才可直接打开', () => {
+  const state = (links: DailyWork[]) => {
+    const { state, label, target } = summarizeWork(links);
+    return [state, label, target?.type === 'session' ? target.sessionId : null];
+  };
+  assert.deepEqual(state([]), ['idle', '没有关联', null]);
+  assert.deepEqual(state([running('a'), waiting('b'), unknown('c')]), ['wait', '等你查看', 'b']);
+  assert.deepEqual(state([waiting('a'), waiting('b'), running('c')]), ['wait', '2 个等你', null]);
+  assert.deepEqual(state([running('a'), work('b')]), ['run', 'AI 处理中', 'a']);
+  assert.deepEqual(state([running('a'), running('b')]), ['run', 'AI 处理中', null]);
+  assert.deepEqual(state([unknown('a'), work('b')]), ['unknown', '状态未知', 'a']);
+  assert.deepEqual(state([work('a', { label: '已查看' })]), ['idle', '已查看', 'a']);
+  assert.deepEqual(state([work('a'), work('b')]), ['idle', '全部空闲', null]);
+  assert.deepEqual(state([waiting('a', { openable: false })]), ['wait', '等你查看', null]);
+});
+
+test('等你处理的事项和关联排在最前，其余保持原顺序', () => {
+  assert.deepEqual(sortWork([work('a'), unknown('b'), running('c'), waiting('d')]).map(link => link.title), ['d', 'c', 'b', 'a']);
+  const items = ['1', '2', '3'].map((id, position) => ({ ...item, id, position }));
+  assert.deepEqual(sortDoing(items, { 2: [running('a')], 3: [waiting('b')] }).map(value => value.id), ['3', '1', '2']);
+  assert.equal(workSummary([work('a'), { ...work('b'), type: 'task', taskId: 't' } as DailyWork, work('c')]), '2 个会话 · 1 个任务');
+});
+
+test('稍后继续的原因去掉重复的「在等」开头', () => {
+  assert.equal(parkReason(' 等待：后端接口 '), '后端接口');
+  assert.equal(parkReason('在等 设计稿'), '设计稿');
+  assert.equal(parkReason('等'), '');
+  assert.equal(parkReason('后端在等评审'), '后端在等评审');
 });
