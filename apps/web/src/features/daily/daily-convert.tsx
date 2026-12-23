@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DailyConvert, DailyItem } from '@multivac/contracts';
+import type { DailyConvert, DailyDraft, DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useTasks } from '../tasks/tasks-provider.js';
 import { convertDailyItem } from './daily-api.js';
@@ -7,8 +7,9 @@ import { DailyItemImages } from './daily-image-thumbnail.js';
 import { ProjectSelect } from './daily-tags.js';
 import type { DailyProject } from './daily-view.js';
 
+/** 转任务对话框。item 可以是已有事项，也可以是还没保存的录入草稿；草稿在确认前不写入任何内容。 */
 export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask }: {
-  item: DailyItem; projects: readonly DailyProject[]; onClose: () => void; onConverted: () => void; onOpenTask: (id: string) => void;
+  item: DailyItem | DailyDraft; projects: readonly DailyProject[]; onClose: () => void; onConverted: (started: boolean) => void; onOpenTask: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const command = useRef<DailyConvert | null>(null);
@@ -21,13 +22,14 @@ export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask 
   useEffect(() => { if (dialog.current && !dialog.current.open) dialog.current.showModal(); }, []);
   const quote = item.source?.quote;
   const canCreate = !!projectId && !!title.trim() && !busy && !createdTaskId;
-  const close = createdTaskId ? onConverted : onClose;
+  const close = createdTaskId ? () => onConverted(false) : onClose;
 
   async function create(start: boolean) {
     if (!canCreate || !projectId || (start && !store)) return;
     const previous = command.current;
     const next: DailyConvert = previous?.projectId === projectId && previous.title === title.trim() ? previous
-      : { kind: 'convert', commandId: newCommandId(), id: item.id, revision: item.revision, title: title.trim(), projectId };
+      : { commandId: newCommandId(), title: title.trim(), projectId,
+        ...('id' in item ? { kind: 'convert', id: item.id, revision: item.revision } : { kind: 'createWithTask', draft: { ...item, projectId } }) };
     command.current = next;
     setBusy(true);
     setError('');
@@ -44,7 +46,7 @@ export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask 
         }
         await store.control(task, 'start');
       }
-      onConverted();
+      onConverted(start);
       if (start) onOpenTask(taskId);
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : '结果待核对。';
@@ -76,7 +78,7 @@ export function ConvertPanel({ item, projects, onClose, onConverted, onOpenTask 
       <footer>
         {createdTaskId ? <>
           <button type="button" onClick={close}>关闭</button>
-          <button type="button" className="daily-primary" onClick={() => { onConverted(); onOpenTask(createdTaskId); }}>查看任务</button>
+          <button type="button" className="daily-primary" onClick={() => { onConverted(true); onOpenTask(createdTaskId); }}>查看任务</button>
         </> : <>
           <button type="button" disabled={busy} onClick={close}>取消</button>
           <button type="submit" disabled={!canCreate}>创建任务</button>

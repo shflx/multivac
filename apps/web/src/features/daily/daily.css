@@ -2,40 +2,46 @@
 .management-page[data-page="daily"] > .management-page-header { display: none; }
 .management-page[data-page="daily"] > .management-page-body { padding: 0; height: 100%; container: daily-body / inline-size; }
 .daily-layout { display: flex; height: 100%; min-height: 0; }
-.daily-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.daily-heading { display: flex; align-items: center; gap: 8px 14px; padding: 20px 28px 0; flex-wrap: wrap; }
+/* 单栏限制行宽，标题和右侧状态不会离得太远 */
+.daily-main { --daily-gutter: max(28px, calc((100% - 880px) / 2)); flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.daily-heading { display: flex; align-items: center; gap: 8px 14px; padding: 20px var(--daily-gutter) 0; flex-wrap: wrap; }
 .daily-heading h2 { margin: 0; font-size: 20px; white-space: nowrap; }
 .daily-heading h2 span { color: var(--muted); font-size: var(--t-sm); font-weight: 500; }
 .daily-heading nav { display: flex; gap: 2px; margin-inline-start: auto; padding: 3px; border-radius: var(--r-lg); background: var(--surface-subtle); }
-.daily-heading nav button { border: 0; padding: 4px 10px; border-radius: var(--r-md); background: transparent; color: var(--muted); white-space: nowrap; }
+.daily-heading nav button { min-height: 28px; border: 0; padding: 4px 10px; font-size: var(--t-sm); border-radius: var(--r-md); background: transparent; color: var(--muted); white-space: nowrap; }
 .daily-heading nav button:hover { color: var(--ink); }
 .daily-heading nav button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-control); font-weight: 600; }
-.daily-list { flex: 1; min-height: 0; overflow: auto; padding: 14px 28px 28px; }
+.daily-list { flex: 1; min-height: 0; overflow: auto; padding: 14px var(--daily-gutter) 28px; }
 .management-shell .management-page[data-page="daily"] { padding: 0; scrollbar-gutter: auto; background: var(--surface); }
-.daily-heading nav b { margin-left: 4px; color: var(--faint); font-size: 12px; font-weight: 500; }
+.daily-heading nav b { margin-left: 4px; color: var(--faint); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .daily-layout button { cursor: pointer; }
 .daily-layout button:disabled { cursor: default; }
-.daily-status, .daily-empty { color: var(--muted); font-size: var(--t-sm); }
-.daily-status { margin: 6px 0; }
+.daily-empty { color: var(--muted); font-size: var(--t-sm); }
 .daily-empty { margin: 20px 0 0; padding: 20px 12px; border-radius: var(--r-lg); background: var(--surface-subtle); text-align: center; }
 .daily-feedback { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin: 0 0 12px; padding: 8px 10px; border-radius: var(--r-md); background: var(--danger-soft); color: var(--danger); font-size: var(--t-sm); }
-.daily-section, .daily-done-today { margin-top: 20px; }
-.daily-section + .daily-section { margin-top: 18px; }
-.daily-done-today { margin-top: 20px; }
+.daily-section, .daily-done-today { margin-top: 22px; }
 .daily-group, .daily-done-today summary { margin: 0 0 6px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; }
 .daily-group small, .daily-done-today small { margin-inline-start: 4px; color: var(--faint); font: inherit; font-weight: 400; font-variant-numeric: tabular-nums; }
-.daily-done-today summary { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin: 0 0 4px -6px; padding: 3px 6px; border-radius: var(--r-md); list-style: none; cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
+.daily-done-today summary { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin: 0 0 4px 9px; padding: 3px 6px; border-radius: var(--r-md); list-style: none; cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
 .daily-done-today summary::-webkit-details-marker { display: none; }
 .daily-done-today summary:hover { background: var(--surface-subtle); color: var(--ink); }
 .daily-done-chevron { flex: none; width: 13px; height: 13px; stroke-width: 1.8; color: var(--faint); transition: transform 140ms ease, color 140ms ease; }
 .daily-done-today[open] .daily-done-chevron { transform: rotate(90deg); }
 .daily-done-today summary:hover .daily-done-chevron { color: var(--muted); }
+.daily-layout:not(.mobile) .daily-main .daily-section > .daily-group { padding-left: 15px; }
 .daily-drop-group { min-height: 30px; }
-.daily-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 6px 8px; min-height: 36px; border-radius: var(--r-md); transition: background-color 140ms ease; }
+.daily-project-group h4 { margin: 0; padding: 8px 15px 2px; color: var(--faint); font-size: var(--t-xs); font-weight: 400; }
+.daily-project-group + .daily-project-group { margin-top: 6px; }
+/* 分组标题已写明项目，行内不再重复 */
+.daily-project-group .daily-tag.project { display: none; }
+/* 左右内边距与「进行中」卡片一致，勾选框落在同一条左轴 */
+.daily-row { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 6px 15px; min-height: 36px; border-radius: var(--r-md); transition: background-color 140ms ease; }
 .daily-row:hover, .daily-row:has(:focus-visible), .daily-row.editing, .daily-row.confirming-delete { background: var(--surface-subtle); }
 .daily-row-content, .daily-row-label, .daily-row-meta { display: flex; align-items: center; }
-.daily-row-content { flex-wrap: wrap; gap: 4px 12px; min-height: 24px; }
-.daily-row-label { flex: 1 1 180px; min-width: 0; gap: 7px; }
+.daily-row-content { flex-wrap: wrap; gap: 4px 10px; min-height: 24px; }
+/* 标签紧跟标题；编辑时输入框才占满剩余宽度 */
+.daily-row-label { flex: 0 1 auto; min-width: 0; gap: 7px; }
+.daily-row-label:has(input) { flex: 1 1 180px; }
 .daily-row-meta { flex-wrap: wrap; gap: 4px 6px; max-width: 100%; }
 .daily-row .daily-time, .daily-title { border: 0; padding: 0; background: transparent; text-align: left; }
 .daily-row .daily-time { display: inline-flex; align-items: center; min-height: 20px; padding: 0 2px; border-radius: var(--r-sm); flex: none; color: var(--muted); font: 600 var(--t-xs) ui-monospace, monospace; font-variant-numeric: tabular-nums; }
@@ -48,9 +54,9 @@
 .daily-row .daily-check[aria-checked="true"] { background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 45%, transparent); color: var(--success); }
 .daily-row .daily-check[aria-checked="true"]:hover:not(:disabled) { border-color: var(--success); }
 .daily-title, .daily-title-edit { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--t-sm); }
-.daily-title { color: color-mix(in srgb, var(--ink) 74%, var(--surface)); font-weight: 400; cursor: default; }
+.daily-title { color: var(--ink); font-weight: 400; cursor: default; }
 .daily-title-edit { padding: 2px 6px; }
-.daily-row.starred .daily-title { color: var(--ink); font-weight: 650; }
+.daily-row.starred .daily-title { font-weight: 650; }
 .daily-row.finished .daily-title { color: var(--muted); font-weight: 400; }
 .daily-row-actions { display: flex; gap: 2px; }
 .daily-row-actions button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); opacity: 0; transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease; }
@@ -569,7 +575,7 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 .daily-project-suggestions .task-filter-option { min-height: 30px; padding: 4px 8px; border-radius: var(--r-sm); }
 .daily-project-suggestions p { margin: 4px 8px; color: var(--muted); font-size: var(--t-sm); }
 .daily-entry-compose { --daily-entry-row: 24px; --daily-entry-pad: 9px; display: grid; grid-template-columns: minmax(0, 1fr); }
-.daily-entry { position: relative; border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: var(--daily-entry-pad) 10px var(--daily-entry-pad) 12px; background: var(--surface); }
+.daily-entry { position: relative; border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 1px 2px rgb(27 32 35 / 5%); padding: var(--daily-entry-pad) 10px var(--daily-entry-pad) 12px; background: var(--surface); }
 .daily-entry:focus-within { border-color: var(--accent-focus); box-shadow: var(--focus-halo); }
 .daily-entry-line { display: flex; align-items: center; gap: 8px; color: var(--muted); line-height: var(--daily-entry-row); }
 .daily-entry-help { position: relative; flex: none; }
@@ -610,6 +616,8 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 .daily-entry .daily-analyze { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); white-space: nowrap; font-size: var(--t-xs); font-weight: 550; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
 .daily-entry .daily-analyze:hover:not(:disabled) { filter: brightness(1.08); }
 .daily-entry .daily-analyze:disabled { border-color: var(--line); background: var(--surface-subtle); color: var(--faint); }
+.daily-create-task { flex: none; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-size: var(--t-xs); font-weight: 550; white-space: nowrap; }
+.daily-create-task:hover:not(:disabled) { background: var(--surface-subtle); }
 .daily-entry-text { position: relative; flex: 1; min-width: 0; }
 .daily-entry-text textarea, .daily-entry-shadow { width: 100%; margin: 0; padding: 0; border: 0; background: transparent; font: inherit; line-height: var(--daily-entry-row); letter-spacing: inherit; }
 .daily-entry-text textarea { display: block; position: relative; resize: none; color: var(--ink); }
@@ -678,12 +686,160 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 @container daily-body (max-width: 680px) {
   .daily-analyze-prefix { display: none; }
   .daily-layout:not(.mobile) { display: block; overflow: auto; }
-  .daily-heading { padding-inline: 16px; }
-  .daily-list { padding-inline: 16px; }
+  .daily-main { --daily-gutter: 16px; }
   .daily-layout:not(.mobile) .daily-list { overflow: visible; }
 }
 
-/* 手机端日常单栏：大标题 + 日期、四项分段切换、圆角轻卡片与触控友好行操作。 */
+/* 「进行中」是日常页唯一浮起的一块：标题栏、分隔行、搁置底栏同属一张卡片。
+   --axis 是标题的起始位置，摘要、展开区和表单都对齐到它。 */
+.daily-list > .daily-ongoing { margin-top: 16px; }
+.daily-ongoing { --axis: 28px; --pad: 14px; container: daily-ongoing / inline-size; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: 0 1px 2px rgb(27 32 35 / 5%); }
+.daily-ongoing > header { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 8px 0 var(--pad); }
+.daily-ongoing > header .daily-group { margin: 0; color: var(--ink); font-size: var(--t-sm); }
+.daily-ongoing > header > .daily-text-action { margin-inline-start: auto; }
+.daily-ongoing-empty { margin: 0; padding: 14px var(--pad) 16px; border-top: 1px solid var(--line-subtle); color: var(--muted); font-size: var(--t-sm); }
+
+/* 次要操作 */
+.daily-text-action { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); font-size: var(--t-xs); white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease; }
+.daily-text-action:hover, .daily-text-action[aria-expanded="true"] { background: var(--surface-strong); color: var(--ink); }
+.daily-text-action svg { width: 12px; height: 12px; stroke-width: 1.75; transition: transform 140ms ease; }
+.daily-text-action[aria-expanded="true"] .lucide-chevron-right { transform: rotate(90deg); }
+
+/* 状态徽标：等你是实心点加暖底，AI 在做会转，停着只有灰点，未知是问号 */
+.daily-state { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: var(--r-sm); color: var(--muted); font-size: var(--t-xs); font-weight: 500; white-space: nowrap; animation: daily-fade 140ms ease; }
+.daily-state svg { width: 12px; height: 12px; stroke-width: 1.75; }
+.daily-state svg.spin { animation: spin 1.2s linear infinite; }
+.daily-state i { width: 6px; height: 6px; margin: 0 1px; border-radius: 50%; background: var(--n-400); }
+.daily-state.wait { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.daily-state.wait i { background: var(--warn-bright); }
+.daily-state.run { background: var(--accent-soft); color: var(--accent); }
+.daily-state.quiet { padding: 0; background: transparent; color: var(--muted); font-weight: 400; }
+.daily-state.quiet.wait i { background: var(--n-500); }
+
+/* 一件事：标题与摘要在左，状态沿右缘对齐 */
+.daily-ongoing-item { display: flow-root; border-top: 1px solid var(--line-subtle); transition: background-color 140ms ease; }
+.daily-ongoing-item:hover, .daily-ongoing-item:has(:focus-visible) { background: var(--n-25); }
+.daily-ongoing > .daily-ongoing-item:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.daily-ongoing-head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 10px var(--pad); }
+.daily-ongoing-head > .daily-row-wrap { grid-column: 1; min-width: 0; }
+.daily-layout .daily-ongoing-head .daily-row { min-height: 24px; padding: 0; border-radius: 0; background: transparent; }
+.daily-ongoing-head .daily-title { color: var(--ink); font-weight: 500; }
+.daily-ongoing-state { display: flex; grid-row: 1; grid-column: 2; align-items: center; align-self: start; justify-content: flex-end; gap: 10px; min-width: 128px; min-height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; }
+.daily-new-result { flex: none; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; }
+:is(button.daily-ongoing-state, .daily-new-result):hover:not(:disabled) .daily-state { box-shadow: inset 0 0 0 1px currentColor; }
+.daily-ongoing-line { display: flex; grid-column: 1; align-items: center; gap: 4px; min-width: 0; min-height: 24px; padding-left: var(--axis); color: var(--muted); font-size: var(--t-xs); }
+.daily-recap { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daily-recap.single { flex: 0 1 auto; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font-size: inherit; line-height: 20px; text-align: left; }
+button.daily-recap.single:hover { color: var(--ink); }
+.daily-recap.single svg { width: 13px; height: 13px; margin-right: 5px; color: var(--faint); stroke-width: 1.75; vertical-align: -2px; }
+
+/* 悬停或聚焦这件事的任何位置都显示操作，不必对准标题那一行 */
+.daily-unlink { opacity: 0; }
+.daily-ongoing-item:is(:hover, :has(:focus-visible)) :is(.daily-row-actions button, .daily-unlink) { opacity: 1; }
+
+/* 稍后继续与完成确认；普通列表里的完成确认沿用同一面板 */
+.daily-ongoing-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 var(--pad, 15px) 12px calc(var(--pad, 15px) + var(--axis, 28px)); padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--muted); font-size: var(--t-xs); animation: daily-fade 140ms ease; }
+.daily-ongoing-panel p { flex: 1 1 100%; margin: 0; font-size: var(--t-xs); line-height: 1.6; }
+.daily-ongoing-panel strong { margin-right: 8px; color: var(--ink); font-size: var(--t-sm); font-weight: 600; }
+.daily-ongoing-panel.daily-finish { padding-block: 10px; }
+.daily-ongoing-panel.daily-finish p { flex: 1 1 200px; }
+.daily-park input { flex: 1 1 200px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font-size: var(--t-sm); }
+.daily-park input:focus { outline: none; border-color: var(--accent-focus); box-shadow: var(--focus-halo); }
+
+/* 关联：一条细线从勾选框垂下，说明它们属于这件事 */
+.daily-ongoing-links { margin: -2px var(--pad) 10px calc(var(--pad) + 8px); padding-left: 19px; border-left: 1px solid var(--line); animation: daily-fade 140ms ease; }
+.daily-link-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 30px; }
+.daily-link-row .daily-link-open { display: flex; flex: 1 1 140px; align-items: center; gap: 7px; min-width: 0; min-height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font-size: var(--t-xs); text-align: left; }
+.daily-link-row .daily-link-open svg { flex: none; width: 13px; height: 13px; color: var(--faint); stroke-width: 1.75; }
+.daily-link-open small { flex: none; color: var(--faint); font: inherit; }
+.daily-link-row .daily-link-open:hover:not(:disabled) .daily-recap { text-decoration: underline; text-decoration-color: var(--n-400); text-underline-offset: 3px; }
+
+/* 每一项的进展跟在自己的名称下面 */
+.daily-ongoing-links .daily-link-row { padding-block: 3px; }
+.daily-ongoing-links .daily-link-row > p { flex: 1 1 100%; margin: 0; padding: 0 0 3px 20px; color: var(--muted); font-size: var(--t-xs); line-height: 1.5; }
+.daily-links-toggle { flex: 0 1 auto; min-width: 0; margin-left: -7px; color: var(--muted); }
+.daily-links-toggle .daily-recap { flex: 0 1 auto; }
+
+/* 未归入：默认收起，展开后是卡片里的一层浅底 */
+.daily-loose { padding: 8px 8px 8px var(--pad); border-top: 1px solid var(--line-subtle); background: var(--surface-subtle); animation: daily-fade 140ms ease; }
+.daily-loose > p { margin: 0 0 2px; color: var(--faint); font-size: var(--t-xs); }
+.daily-claim { position: relative; display: flex; gap: 2px; margin-inline-start: auto; }
+.daily-claim-menu { position: absolute; z-index: 30; top: 28px; right: 0; width: 264px; max-width: calc(100vw - 48px); max-height: 320px; overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-float); transform-origin: top right; animation: daily-pop 140ms var(--ease-out); }
+.daily-claim-menu > div + div { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-subtle); }
+.daily-claim-menu small { display: block; padding: 4px 8px; color: var(--faint); font-size: var(--t-xs); }
+.daily-claim-menu button { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font-size: var(--t-sm); text-align: left; overflow-wrap: anywhere; }
+.daily-claim-menu button:hover, .daily-claim-menu button:focus-visible { background: var(--surface-strong); }
+
+/* 稍后继续：卡片底栏，默认收起，有新结果时在底栏标出 */
+.daily-parked { border-top: 1px solid var(--line-subtle); border-radius: 0 0 var(--r-lg) var(--r-lg); background: var(--surface-subtle); }
+.daily-parked summary { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 var(--pad); border-radius: inherit; color: var(--muted); font-size: var(--t-xs); list-style: none; cursor: pointer; transition: color 140ms ease; }
+.daily-parked summary::-webkit-details-marker { display: none; }
+.daily-parked summary:hover { color: var(--ink); }
+.daily-parked summary strong { font-weight: 600; }
+.daily-parked summary small { color: var(--faint); font: inherit; font-variant-numeric: tabular-nums; }
+.daily-parked summary .daily-state { margin-left: 4px; }
+.daily-parked summary .daily-done-chevron { margin-left: auto; }
+.daily-parked-icon { flex: none; width: 13px; height: 13px; margin: 0 7px 0 2px; color: var(--faint); stroke-width: 1.75; }
+.daily-parked[open] summary .daily-state { display: none; }
+.daily-parked[open] .daily-done-chevron { transform: rotate(90deg); }
+.daily-parked .daily-ongoing-item:last-child { border-radius: inherit; }
+
+/* 窄栏：状态移到第二行开头，标题独占一行 */
+@container daily-ongoing (max-width: 560px) {
+  .daily-layout:not(.mobile) .daily-ongoing > .daily-ongoing-item .daily-ongoing-head { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
+  .daily-layout:not(.mobile) .daily-ongoing > .daily-ongoing-item .daily-row-wrap { grid-column: 1 / -1; }
+  .daily-layout:not(.mobile) .daily-ongoing > .daily-ongoing-item .daily-ongoing-state { grid-row: 2; grid-column: 1; min-width: 0; margin-left: var(--axis); }
+  .daily-layout:not(.mobile) .daily-ongoing > .daily-ongoing-item .daily-ongoing-line { grid-row: 2; grid-column: 2; padding-left: 0; }
+  .daily-layout:not(.mobile) .daily-parked .daily-row-wrap { grid-column: 1 / -1; }
+  .daily-layout:not(.mobile) .daily-parked .daily-ongoing-state { grid-row: 2; min-width: 0; }
+}
+
+/* 已完成：一句结果，浅色，不和「进行中」抢注意力 */
+.daily-done-links { margin: -4px 15px 6px 43px; color: var(--muted); font-size: var(--t-xs); }
+.daily-done-result { display: flex; align-items: flex-start; gap: 5px; max-width: 100%; padding: 2px 0; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font-size: inherit; line-height: 18px; text-align: left; }
+.daily-done-result svg { flex: none; width: 12px; height: 12px; margin-top: 3px; stroke-width: 1.75; color: var(--faint); transition: transform 140ms ease; }
+.daily-done-result span { overflow-wrap: anywhere; }
+.daily-done-result[aria-expanded="true"] svg { transform: rotate(90deg); }
+.daily-done-result:hover:not(:disabled) { color: var(--ink); }
+.daily-done-links ul { margin: 2px 0 4px 5px; padding: 0 0 0 11px; border-left: 1px solid var(--line); list-style: none; }
+
+/* 宽屏右栏；断点与 daily-app 的 WIDE_QUERY 一致，由组件决定是否渲染 */
+.daily-done-column { display: flex; flex-direction: column; flex: none; width: clamp(280px, 26%, 340px); border-left: 1px solid var(--line); }
+.daily-done-column h2 { margin: 0; padding: 27px 20px 0; color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
+.daily-done-column > div { flex: 1; min-height: 0; overflow: auto; padding: 16px 12px 28px; }
+.daily-done-column > div > p { margin: 4px 8px; color: var(--faint); font-size: var(--t-xs); }
+.daily-layout .daily-done-column .daily-section { margin-top: 0; }
+.daily-layout .daily-done-column .daily-section + .daily-section { margin-top: 18px; }
+.daily-done-column .daily-group { padding-left: 8px; }
+.daily-done-column .daily-done-links { margin: -4px 8px 6px 36px; }
+.daily-done-more { margin: 14px 0 0 1px; }
+/* 右栏较窄，编辑表单一排两个 */
+.daily-done-column .daily-fields-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* 行尾固定留出「更多」的位置，标题不会被盖住；编辑标题时让出整行 */
+.daily-done-item { position: relative; }
+.daily-done-column .daily-row { grid-template-columns: 18px minmax(0, 1fr); padding-inline: 8px 36px; }
+.daily-done-column .daily-row:has(.daily-title-edit) { padding-right: 8px; }
+.daily-done-column .daily-delete-confirm { grid-column: 2; }
+.daily-row-more { position: absolute; z-index: 1; top: 6px; right: 6px; }
+.daily-row-more:has(.daily-row-menu) { z-index: 30; }
+.daily-done-menu { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); opacity: 0; transition: opacity 140ms ease; }
+.daily-done-menu svg { width: 15px; height: 15px; stroke-width: 1.75; }
+.daily-done-item:is(:hover, :focus-within) .daily-done-menu, .daily-done-menu[aria-expanded="true"] { opacity: 1; }
+.daily-done-menu:hover, .daily-done-menu[aria-expanded="true"] { background: var(--surface-strong); color: var(--ink); }
+@media (hover: none) { .daily-done-menu { opacity: 1; } }
+.daily-row-menu { position: absolute; top: 26px; right: 0; width: 136px; padding: 5px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-float); transform-origin: top right; animation: daily-pop 140ms var(--ease-out); }
+.daily-row-menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font-size: var(--t-sm); }
+.daily-row-menu svg { width: 13px; height: 13px; color: var(--muted); stroke-width: 1.75; }
+.daily-row-menu button:hover:not(:disabled), .daily-row-menu button:focus-visible { background: var(--surface-strong); }
+.daily-row-menu .daily-row-delete, .daily-row-menu .daily-row-delete svg { color: var(--danger); }
+.daily-row-menu .daily-row-delete:hover:not(:disabled) { background: var(--danger-soft); }
+
+/* 归属类操作的一句回执，不挤占列表 */
+.daily-toast { position: fixed; z-index: 40; bottom: 20px; left: 50%; max-width: calc(100vw - 32px); padding: 7px 14px; transform: translateX(-50%); border-radius: 8px; background: var(--n-900); color: var(--n-0); font-size: var(--t-xs); animation: daily-fade 140ms ease; }
+.daily-layout.mobile .daily-toast { bottom: 84px; }
+
+/* 手机端日常单栏：大标题 + 日期、三项分段切换、圆角轻卡片与触控友好行操作。 */
 .daily-layout.mobile {
   display: flex;
   flex-direction: column;
@@ -806,4 +962,25 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 .daily-layout.mobile .daily-row-actions button:not(:disabled):active {
   border-radius: 8px;
   background: var(--surface-subtle);
+}
+
+/* 手机：同一张分组卡片 */
+.daily-layout.mobile .daily-ongoing { margin-top: 20px; --axis: 30px; --pad: 12px; border-color: color-mix(in srgb, var(--line) 75%, transparent); border-radius: 14px; }
+.daily-layout.mobile .daily-ongoing > div + div { margin-top: 0; }
+.daily-layout.mobile .daily-ongoing-head { display: block; padding: 11px var(--pad); }
+.daily-layout.mobile .daily-ongoing-head .daily-row { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.daily-layout.mobile .daily-ongoing-head .daily-row-content { row-gap: 9px; }
+.daily-layout.mobile .daily-text-action { height: 32px; }
+.daily-layout.mobile .daily-parked { border-radius: 0 0 14px 14px; }
+.daily-layout.mobile .daily-parked summary { min-height: 44px; }
+.daily-layout.mobile .daily-parked .daily-ongoing-state { position: absolute; right: 12px; bottom: 9px; min-width: 0; }
+.daily-layout.mobile .daily-parked .daily-ongoing-line { padding-right: 80px; margin-top: 4px; }
+.daily-layout.mobile .daily-ongoing-panel { margin-left: var(--pad); }
+.daily-layout.mobile .daily-park input { flex-basis: 100%; height: 38px; font-size: 16px; }
+.daily-layout.mobile .daily-park button { flex: 1; min-height: 36px; }
+
+@keyframes daily-fade { from { opacity: 0; } }
+@keyframes daily-pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .daily-layout *, .daily-layout *::before { animation: none !important; transition: none !important; }
 }
