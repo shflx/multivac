@@ -41,10 +41,11 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
   // 返回并排分屏（存在 onExpandSession）时不自动恢复展开态，避免协作面板覆盖分栏会话。
   const [expanded, setExpanded] = useState(() => !onExpandSession && expandedCommands.has(key));
   const [dismissed, setDismissed] = useState(() => dismissedCommands.has(key));
-  const [, setPortalReady] = useState(false);
+  // 宿主在首次提交后才取用：恢复展开时若与会话正文同一次提交，面板会先于正文插入宿主而占到左列。
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  useEffect(() => { if (expanded && root.current) setPortalReady(true); }, [expanded, root]);
+  useEffect(() => { setPortalHost(root.current); }, [root]);
   useEffect(() => {
     if (!onExpandSession) return;
     expandedCommands.delete(key);
@@ -116,7 +117,7 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
       </button>
       {done && <Tooltip content="关闭协作条"><button type="button" className="collaboration-dismiss" aria-label="关闭协作条" onClick={dismiss}><X aria-hidden="true" /></button></Tooltip>}
     </div>
-    {expanded && root.current && createPortal(
+    {expanded && portalHost && createPortal(
       <aside id={id} className="collaboration-panel" aria-label="协作现场"
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
         <header><b>协作现场</b><small>{task ? '当前运行' : round.runId ? '本轮运行' : '当前请求'}</small>
@@ -127,7 +128,7 @@ export function CollaborationBar({ sessionId, round, open, mainStatus, root, onE
           <RoundTimeline round={round} nowMs={nowMs} open={open} />
         </div>
       </aside>,
-      root.current,
+      portalHost,
     )}
   </>;
 }

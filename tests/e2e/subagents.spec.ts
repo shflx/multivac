@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail } from './test-state.js';
+import { fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail, ensureWorkspaceRail, currentWorkspaceGroup, setWorkspaceMode, selectWorkspaceLayout } from './test-state.js';
 
 const edges = (locator: Locator) => locator.evaluate(el => {
   const { left, right, width } = el.getBoundingClientRect();
@@ -162,6 +162,78 @@ test('协作条按轮汇总，泳道可查看只读过程，关闭状态保留�
   await draft.fill(delegate('复核交付'));
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect(bar).toContainText('1 项委派 · 1 项完成');
+});
+
+test('切换会话再返回后协作现场仍停靠右侧，且不影响其他会话', async ({ page, request }, testInfo) => {
+  const { panel } = await startParallelDelegations(page, request);
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: crypto.randomUUID(), title: '对照会话' } })).ok()).toBe(true);
+  const other = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '对照会话', exact: true }) });
+  const bar = panel.locator('.collaboration-bar');
+  const collaboration = panel.getByRole('complementary', { name: '协作现场' });
+  const body = panel.locator('.conversation-body');
+  const conversation = panel.locator('.assistant-conversation');
+  const switchTo = async (title: string) => {
+    await ensureWorkspaceRail(page);
+    await currentWorkspaceGroup(page).getByRole('button', { name: title, exact: true }).click();
+  };
+  const leaveAndReturn = async () => {
+    await switchTo('对照会话');
+    await expect(other.getByLabel('Multivac 草稿')).toBeEditable();
+    await expect(page.locator('.collaboration-panel')).toHaveCount(0);
+    await switchTo('委派验证');
+    await expect(bar).toBeVisible();
+  };
+  const geometry = async () => ({
+    body: await edges(body), conversation: await edges(conversation), collaboration: await edges(collaboration),
+  });
+  const expectDocked = async () => {
+    await expect(collaboration).toBeVisible();
+    const box = await geometry();
+    expect(box.collaboration.width).toBe(360);
+    expect(box.collaboration.right).toBeCloseTo(box.body.right, 0);
+    expect(box.conversation.left).toBeGreaterThanOrEqual(box.body.left);
+    expect(box.conversation.right).toBeLessThanOrEqual(box.collaboration.left + 1);
+    return box;
+  };
+
+  await setWorkspaceMode(page, 'focus');
+  await bar.getByRole('button', { name: /查看/ }).click();
+  const before = await expectDocked();
+  await page.screenshot({ path: testInfo.outputPath('collaboration-before-switch.png') });
+  for (let round = 0; round < 3; round++) {
+    await leaveAndReturn();
+    await expect(collaboration).toBeVisible();
+    if (round === 0) await page.screenshot({ path: testInfo.outputPath('collaboration-after-return.png') });
+    expect(await geometry()).toEqual(before);
+  }
+
+  // 返回后仍随窗口宽度在停靠与整栏覆盖之间切换，窄栏中往返也不例外。
+  await page.setViewportSize({ width: 2080, height: 900 });
+  await expectDocked();
+  await page.setViewportSize({ width: 800, height: 900 });
+  await expect.poll(() => edges(collaboration)).toEqual(await edges(body));
+  await leaveAndReturn();
+  expect(await collaboration.boundingBox()).toEqual(await body.boundingBox());
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectDocked();
+
+  // 主动关闭后往返不会重新打开。
+  await collaboration.getByRole('button', { name: '关闭协作现场' }).click();
+  await leaveAndReturn();
+  await expect(collaboration).toHaveCount(0);
+
+  // 并排时现场只占所属栏，不遮挡相邻会话；回到并排不自动恢复。
+  await bar.getByRole('button', { name: /查看/ }).click();
+  await setWorkspaceMode(page, 'parallel');
+  await selectWorkspaceLayout(page, 2);
+  await expect(other).toBeVisible();
+  await expect(panel).toBeVisible();
+  await expect(page.locator('.collaboration-panel')).toHaveCount(0);
+  await page.setViewportSize({ width: 2080, height: 900 });
+  await bar.getByRole('button', { name: /查看/ }).click();
+  const docked = await expectDocked();
+  expect(docked.collaboration.right).toBeLessThanOrEqual((await edges(other)).left + 1);
+  await page.screenshot({ path: testInfo.outputPath('collaboration-parallel.png') });
 });
 
 test('任务详情和任务会话时间线展示两个委派及独立只读过程', async ({ page, request }, testInfo) => {
