@@ -60,15 +60,14 @@ test('700px 下隐藏全局顶栏，四栏底栏切换对话/日常/Inbox/设置
   const navigation = page.getByRole('navigation', { name: '手机导航' });
   await expect(navigation.getByRole('button')).toHaveCount(4);
 
-  // 切到日常页：单栏四项分段（含开发），无桌面提示。
+  // 切到日常页：单栏三项分段，无桌面提示。
   await navigation.getByRole('button', { name: '日常', exact: true }).click();
   const dailyTabs = page.getByRole('navigation', { name: '日常视图' });
   await expect(dailyTabs.getByRole('button', { name: /^今天/ })).toBeVisible();
   await expect(dailyTabs.getByRole('button', { name: /^之后/ })).toBeVisible();
-  await expect(dailyTabs.getByRole('button', { name: /^开发/ })).toBeVisible();
   await expect(dailyTabs.getByRole('button', { name: '已完成', exact: true })).toBeVisible();
-  await dailyTabs.getByRole('button', { name: /^开发/ }).click();
-  await expect(page.getByRole('complementary', { name: '开发事项' })).toBeVisible();
+  await dailyTabs.getByRole('button', { name: '已完成', exact: true }).click();
+  await expect(page.getByText('还没有已完成的事项', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   // 切到 Inbox。
@@ -97,7 +96,7 @@ test('700px 下隐藏全局顶栏，四栏底栏切换对话/日常/Inbox/设置
 
   // 回到宽屏，顶栏恢复原样。
   await resize(page, WIDE);
-  expect((await header(page).boundingBox())!.height).toBe(58);
+  expect((await header(page).boundingBox())!.height).toBe(44);
   await expect(navigation).toHaveCount(0);
   await expect(header(page).getByRole('button', { name: '快捷键' })).toBeVisible();
 });
