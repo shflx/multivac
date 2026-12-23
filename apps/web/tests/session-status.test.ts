@@ -81,3 +81,18 @@ test('导航缺少就绪宿主时使用列表轮次，已有就绪宿主时以�
   assert.equal(sessionStatus(undefined, 18, ended)?.kind, 'viewed');
   assert.equal(sessionStatus(session(), 0, running)?.kind, 'viewed');
 });
+
+test('快照合并未打开会话及内存较新水位，舍去空值和本地半步', () => {
+  const data = new Map<string, string>();
+  const storage = { get length() { return data.size; }, key: (i: number) => [...data.keys()][i] ?? null,
+    getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } };
+  const state = new SessionReadState(() => storage);
+  state.mark('a', 10.5);
+  data.clear();
+  data.set('other', '18');
+  state.get('zero');
+  const other = new SessionReadState(() => storage);
+  other.mark('a', 9);
+  other.mark('b', 21);
+  assert.deepEqual(state.snapshot(), [{ sessionId: 'a', cursor: 10 }, { sessionId: 'b', cursor: 21 }]);
+});

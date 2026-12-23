@@ -1,5 +1,5 @@
 const PREFIX = 'multivac.session-read.v1:';
-type ReadStorage = Pick<Storage, 'getItem' | 'setItem'>;
+type ReadStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'length' | 'key'>>;
 const cursorOf = (value: string | null): number => {
   const cursor = Number(value);
   return Number.isFinite(cursor) && cursor >= 0 ? cursor : 0;
@@ -22,6 +22,20 @@ export class SessionReadState {
   get = (sessionId: string): number => {
     if (!this.cursors.has(sessionId)) this.cursors.set(sessionId, this.stored(sessionId));
     return this.cursors.get(sessionId)!;
+  };
+  snapshot = () => {
+    const values = new Map(this.cursors);
+    try {
+      const storage = this.storage();
+      for (let index = 0; index < (storage.length ?? 0); index++) {
+        const key = storage.key?.(index);
+        if (!key?.startsWith(PREFIX)) continue;
+        const id = key.slice(PREFIX.length);
+        values.set(id, Math.max(values.get(id) ?? 0, cursorOf(storage.getItem(key))));
+      }
+    } catch { /* 禁用持久存储时仍使用本窗口水位。 */ }
+    // 发送失败的本地半步标记不代表已读下一条服务端事件。
+    return [...values].map(([sessionId, value]) => ({ sessionId, cursor: Math.floor(value) })).filter(row => row.cursor > 0);
   };
   mark = (sessionId: string, cursor: number): void => {
     if (!Number.isFinite(cursor) || cursor <= 0) return;

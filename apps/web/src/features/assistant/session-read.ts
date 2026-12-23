@@ -4,6 +4,8 @@ import { SessionReadState } from './session-read-state.js';
 import { sessionStatus } from './session-status.js';
 
 const reads = new SessionReadState(() => localStorage);
+export const sessionReadSnapshot = reads.snapshot;
+export { subscribe as subscribeSessionReads };
 const listeners = new Set<() => void>();
 const receive = (event: StorageEvent) => { if (event.storageArea === localStorage) reads.sync(event.key, event.newValue); };
 function subscribe(listener: () => void) {
