@@ -222,6 +222,15 @@ export function AssistantView({ sessionId = GLOBAL_ASSISTANT_SESSION_ID, ...prop
   const entry = useAssistantSession(sessionId);
   // 本机界面的全局与工作会话发送时都带上当前视图，供查询工具确认对象；快照不授予工具权限。
   const readCurrentView = useCurrentView();
+  // 工作区只在一次渲染中给出焦点请求；会话状态尚未发布时先留住，否则新会话的草稿光标会停在开头。
+  const waitingFocus = useRef<Pick<AssistantViewProps, 'focusRequest' | 'draftCursorAtEnd'> | null>(null);
+  const { focusRequest, draftCursorAtEnd } = props;
+  const ready = Boolean(entry);
+  useLayoutEffect(() => {
+    // 子视图的 effect 先执行，状态就绪时请求已经交出，不再保留。
+    if (ready) waitingFocus.current = null;
+    else if (focusRequest) waitingFocus.current = { focusRequest, ...(draftCursorAtEnd ? { draftCursorAtEnd } : {}) };
+  }, [ready, focusRequest, draftCursorAtEnd]);
   if (!entry) {
     // 会话控制器首次创建时尚未发布状态，先占位为恢复中。
     return !props.variant || props.variant === 'page'
@@ -236,6 +245,7 @@ export function AssistantView({ sessionId = GLOBAL_ASSISTANT_SESSION_ID, ...prop
         coordinatorProject={entry.coordinatorProject}
         readCurrentView={readCurrentView}
         {...props}
+        {...(focusRequest ? {} : waitingFocus.current)}
       />
     </SessionModelContext.Provider>
   );
