@@ -123,7 +123,7 @@ test('旧 Pi 图片记录回读时保留既有的条目 ID 和调用 ID', () => 
   assert.equal(image?.imageIds?.length, 1);
 });
 
-test('开发事项标题快照只归属于紧随上下文的用户消息', () => {
+test('日常事项标题快照只归属于紧随上下文的用户消息', () => {
   const dailyItems = [{ id: 'bug-1', title: '发送时标题' }];
   const context = entry({ type: 'custom_message', id: 'context', parentId: null, timestamp,
     customType: 'multivac.context', content: '不公开的原话', display: false,

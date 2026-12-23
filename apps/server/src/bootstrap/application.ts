@@ -1025,6 +1025,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         resolveFileQuote: (quote) => sessionFiles.validateQuote(quote),
         resolveInitialContext: () => parentContext(sessionRegistry, record.sessionId),
         ...(!record.host && !store.taskRuns.bySession(record.sessionId) ? {
+          onPromptAnchored: () => dailySessions.scheduleActivation(),
           onPromptStarted: (commandId, text, model) => {
             if (!model && harness.summarizeSessionProgress && !options.coordinatorAdapter) {
               try {
@@ -1800,7 +1801,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     !workspaceSessionService.isRunning(id) && !images.hasPendingUploads(id) && !subagents.occupies(id)
     && !managedProcesses.hasUnfinished({ sessionId: id }) && webAccess.stopped(id) && mcp.stopped(id)
     && !toolAuthorization.list(id).some(request => request.status === 'pending' && Date.parse(request.expiresAt) > Date.now())
-    && !proposals.list(id).some(proposal => proposal.status === 'pending' || proposal.status === 'executing'));
+    && !proposals.list(id).some(proposal => proposal.status === 'pending' || proposal.status === 'executing'), workbenchEvents);
+  dailySessions.reconcileSafely();
   // 忙碌时保留事项事务写下的待办，下一轮只核对仍待处理的关联会话。
   const dailySessionObservation = setInterval(() => dailySessions.reconcileSafely(), 2000);
   dailySessionObservation.unref();

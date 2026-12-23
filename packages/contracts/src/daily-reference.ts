@@ -14,4 +14,4 @@ export const DailyReferenceLabelsSchema = Type.Refine(
 );
 export const DailyReferenceCandidatesSchema = Type.Object({ items: Type.Array(DailyReferenceLabelSchema) }, { additionalProperties: false });
 
-export type DailyReferenceContextItem = DailyReferenceLabel & Pick<DailyItem, 'date' | 'time' | 'deadline' | 'important' | 'taskId'> & { quote: { text: string; truncated: boolean } | null };
+export type DailyReferenceContextItem = DailyReferenceLabel & Pick<DailyItem, 'date' | 'time' | 'deadline' | 'important'> & { quote: { text: string; truncated: boolean } | null };

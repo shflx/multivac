@@ -103,7 +103,6 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
           <div className="daily-extract-summary">
             {!editing && <div className="daily-extract-title">{item.title}</div>}
             <div className="daily-extract-tags">
-              <span className="daily-tag">{item.kind === 'bug' ? '开发事项' : '事项'}</span>
               {(item.date || item.time) && <span className="daily-tag time">{item.date && dayLabel(item.date, today).split(' · ')[0]} {item.time}</span>}
               {item.important && <span className="daily-tag important"><Star size={11} aria-hidden="true" />重点</span>}
               {item.deadline && <span className="daily-tag">截止 {dayLabel(item.deadline.date, today).split(' · ')[0]} {item.deadline.time} 前</span>}
@@ -131,7 +130,7 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
                 <button type="button" onClick={() => resolve(row, 'quote', { source: null })}>无引用添加</button>
               </div>
             </div>}
-            <DailyFields item={item} projects={projects} today={today} kind
+            <DailyFields item={item} projects={projects} today={today}
               deadlineReview={review.includes('deadline') ? {
                 date: row.deadlineDate ?? '', time: row.deadlineTime,
                 onChange: (date, time) => {

@@ -300,7 +300,7 @@ export class WorkspaceSessionService {
       throw new WorkspaceSessionServiceError('COMMAND_STATE_MISMATCH', '关联会话已归档，请先在归档页恢复。');
     }
     const target = existing ? { sessionId: existing.sessionId, title: existing.title, workspaceId: existing.workspaceId } : input;
-    const fresh = (this.options.pageStateRepository?.get(input.sessionId).revision ?? 0) === 0;
+    const fresh = !this.creating.has(input.sessionId) && (this.options.pageStateRepository?.get(input.sessionId).revision ?? 0) === 0;
     return this.create(target, origin, draft).then(result => ({ session: result.session, seeded: fresh }));
   }
 

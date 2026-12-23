@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox';
 import { IMAGE_LIMITS, ImageAttachmentSchema } from './images.js';
-import { WorkspaceSessionSchema } from './workspace-session.js';
+import { WorkspaceSessionIdSchema, WorkspaceSessionSchema } from './workspace-session.js';
 import { DailyTitleSchema } from './daily-title.js';
 
 const id = Type.String({ minLength: 1, maxLength: 128 });
@@ -24,8 +24,6 @@ export const DailyImageUploadSchema = Type.Object({
 export type DailyImageUpload = Static<typeof DailyImageUploadSchema>;
 const fields = {
   title: DailyTitleSchema,
-  // bug 是开发事项沿用的存储及接口值，兼容已有记录。
-  kind: Type.Union([Type.Literal('item'), Type.Literal('bug')]),
   date: nullable(day),
   time: nullable(time),
   deadline: nullable(Type.Object({ date: day, time }, { additionalProperties: false })),
@@ -35,28 +33,85 @@ const fields = {
   images: Type.Optional(Type.Array(DailyImageSchema, { maxItems: IMAGE_LIMITS.count })),
 };
 export const DailyDraftSchema = Type.Object(fields, { additionalProperties: false });
+export const DailyPhaseSchema = Type.Union([
+  Type.Object({ state: Type.Literal('todo') }, { additionalProperties: false }),
+  Type.Object({ state: Type.Literal('doing') }, { additionalProperties: false }),
+  Type.Object({ state: Type.Literal('parked'), since: Type.String(), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })) }, { additionalProperties: false }),
+]);
+export type DailyPhase = Static<typeof DailyPhaseSchema>;
+const session = { type: Type.Literal('session'), sessionId: id };
+const terminal = { type: Type.Literal('terminal'), terminalId: id };
+const task = { type: Type.Literal('task'), taskId: id };
+export const DailyRefSchema = Type.Union([
+  Type.Object(session, { additionalProperties: false }),
+  Type.Object(terminal, { additionalProperties: false }),
+  Type.Object(task, { additionalProperties: false }),
+]);
+export type DailyRef = Static<typeof DailyRefSchema>;
 export const DailyItemSchema = Type.Object({
   ...fields, id, revision: Type.Integer({ minimum: 1 }), position: Type.Integer(),
-  createdAt: Type.String(), completedAt: nullable(Type.String()), taskId: nullable(id),
-  sessionId: Type.Optional(id),
+  createdAt: Type.String(), completedAt: nullable(Type.String()), phase: DailyPhaseSchema,
   memo: Type.Optional(Type.String({ minLength: 1, maxLength: 10000 })),
-});
+}, { additionalProperties: false });
 export type DailyDraft = Static<typeof DailyDraftSchema>;
 export type DailyItem = Static<typeof DailyItemSchema>;
-export const DailyPageSchema = Type.Object({ items: Type.Array(DailyItemSchema), total: Type.Integer(), nextOffset: nullable(Type.Integer()) });
-export const DailyViewSchema = Type.Enum(['today', 'later', 'done', 'done-today', 'bugs']);
+const work = {
+  title: Type.String(), label: Type.String(), progress: nullable(Type.String()), activityAt: nullable(Type.String()),
+  running: nullable(Type.Boolean()), attention: nullable(Type.Enum(['review', 'view'])),
+  openable: Type.Boolean(), newResult: Type.Boolean(),
+};
+export const DailyWorkSchema = Type.Union([
+  Type.Object({ ...session, ...work, navigationRun: WorkspaceSessionSchema.properties.navigationRun,
+    archived: Type.Optional(Type.Boolean()) }, { additionalProperties: false }),
+  Type.Object({ ...terminal, ...work }, { additionalProperties: false }),
+  Type.Object({ ...task, ...work }, { additionalProperties: false }),
+]);
+export type DailyWork = Static<typeof DailyWorkSchema>;
+const zone = Type.String({ minLength: 1, maxLength: 100 });
+const cursor = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
+export const DailyReadsSchema = Type.Array(Type.Object({ sessionId: WorkspaceSessionIdSchema, cursor }, { additionalProperties: false }));
+export const DailyUnassignedInputSchema = Type.Object({
+  zone, offset: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }), limit: Type.Integer({ minimum: 1, maximum: 100 }),
+  reads: DailyReadsSchema,
+}, { additionalProperties: false });
+export type DailyUnassignedInput = Static<typeof DailyUnassignedInputSchema>;
+export const DailyUnassignedPageSchema = Type.Object({
+  items: Type.Array(DailyWorkSchema), total: Type.Integer(), nextOffset: nullable(Type.Integer()),
+  targets: Type.Array(Type.Pick(DailyItemSchema, ['id', 'revision', 'title'])),
+}, { additionalProperties: false });
+export type DailyUnassignedPage = Static<typeof DailyUnassignedPageSchema>;
+export const DailyPageSchema = Type.Object({
+  items: Type.Array(DailyItemSchema), total: Type.Integer(), nextOffset: nullable(Type.Integer()),
+  links: Type.Optional(Type.Record(Type.String(), Type.Array(DailyWorkSchema))),
+  result: Type.Optional(Type.Record(Type.String(), Type.String())), hasEarlier: Type.Optional(Type.Boolean()),
+});
+export type DailyPage = Static<typeof DailyPageSchema>;
+export const DailyViewSchema = Type.Enum(['today', 'later', 'done', 'done-today', 'doing', 'parked']);
 export type DailyView = Static<typeof DailyViewSchema>;
 const version = { id, commandId: id, revision: Type.Integer({ minimum: 1 }) };
 export const DailyCommandSchema = Type.Union([
   Type.Object({ kind: Type.Literal('create'), commandId: id, items: Type.Array(DailyDraftSchema, { minItems: 1, maxItems: 100 }) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('edit'), item: DailyDraftSchema }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('memo'), memo: nullable(Type.String({ maxLength: 10000 })) }, { additionalProperties: false }),
-  Type.Object({ ...version, kind: Type.Literal('complete'), completed: Type.Boolean() }, { additionalProperties: false }),
+  Type.Object({ ...version, kind: Type.Literal('park'), reason: Type.Optional(Type.String({ maxLength: 500 })) }, { additionalProperties: false }),
+  Type.Object({ ...version, kind: Type.Literal('resume') }, { additionalProperties: false }),
+  Type.Object({ ...version, kind: Type.Literal('complete'), completed: Type.Boolean(), confirmRunning: Type.Optional(Type.Boolean()) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('sort'), date: Type.Optional(nullable(day)), beforeId: nullable(id) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('delete') }, { additionalProperties: false }),
 ]);
 export type DailyCommand = Static<typeof DailyCommandSchema>;
-export const DailyReceiptSchema = Type.Object({ items: Type.Array(DailyItemSchema) });
+export const DailyReceiptSchema = Type.Object({ items: Type.Array(DailyItemSchema) }, { additionalProperties: false });
+export type DailyReceipt = Static<typeof DailyReceiptSchema>;
+const candidate = { commandId: id, ref: DailyRefSchema, zone, readCursor: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })) };
+export const DailyLinkCommandSchema = Type.Union([
+  Type.Object({ kind: Type.Literal('claim'), ...candidate, target: Type.Union([
+    Type.Object({ new: Type.Literal(true), title: fields.title, projectId: fields.projectId }, { additionalProperties: false }),
+    Type.Object({ id, revision: version.revision }, { additionalProperties: false }),
+  ]) }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal('ignore'), ...candidate }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal('unlink'), ...version, ref: DailyRefSchema }, { additionalProperties: false }),
+]);
+export type DailyLinkCommand = Static<typeof DailyLinkCommandSchema>;
 
 export function dailyDate(at: Date, zone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);
@@ -90,7 +145,7 @@ export const DailyPreviewSchema = Type.Object({ items: Type.Array(DailyPreviewIt
 export type DailyPreviewResult = Static<typeof DailyPreviewSchema>;
 export type DailyPreviewInput = Static<typeof DailyPreviewInputSchema>;
 export const DailyModelItemSchema = Type.Object({
-  title: fields.title, kind: fields.kind, time: fields.time,
+  title: fields.title, time: fields.time,
   date: Type.Optional(Type.Unknown()), deadline: Type.Optional(Type.Unknown()),
   dateText: Type.Optional(nullable(Type.String({ maxLength: 100 }))),
   deadlineDateText: Type.Optional(nullable(Type.String({ maxLength: 100 }))),
@@ -98,12 +153,21 @@ export const DailyModelItemSchema = Type.Object({
   important: fields.important, project: nullable(Type.String({ maxLength: 200 })), quote: Type.Optional(Type.Unknown()),
 }, { additionalProperties: false });
 
-export const DailyOpenSessionSchema = Type.Object({ id, revision: version.revision }, { additionalProperties: false });
+export const DailyOpenSessionSchema = Type.Object(version, { additionalProperties: false });
+export type DailyOpenSession = Static<typeof DailyOpenSessionSchema>;
 /** images 只在首次写入草稿时返回：事项图片已复制为该会话的草稿图片，由界面放进输入框。 */
 export const DailyOpenSessionResultSchema = Type.Object({
   session: WorkspaceSessionSchema,
   images: Type.Array(Type.Object({ name: Type.String(), image: ImageAttachmentSchema }), { maxItems: IMAGE_LIMITS.count }),
 });
 
-export const DailyConvertSchema = Type.Object({ ...version, projectId: id, title: fields.title }, { additionalProperties: false });
+export type DailyOpenSessionResult = Static<typeof DailyOpenSessionResultSchema>;
+
+const taskFields = { commandId: id, projectId: id, title: fields.title };
+export const DailyConvertSchema = Type.Union([
+  Type.Object({ kind: Type.Literal('convert'), ...version, ...taskFields }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal('createWithTask'), draft: DailyDraftSchema, ...taskFields }, { additionalProperties: false }),
+]);
+export const DailyConvertReceiptSchema = Type.Object({ items: Type.Array(DailyItemSchema, { minItems: 1, maxItems: 1 }), createdTaskId: id });
+export type DailyConvertReceipt = Static<typeof DailyConvertReceiptSchema>;
 export type DailyConvert = Static<typeof DailyConvertSchema>;

@@ -1,3 +1,4 @@
+import { DailyRepository } from '../src/modules/daily/repository.js';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
@@ -18,7 +19,7 @@ function fixture() {
   const repository = new SqliteTaskRepository(database);
   const events = new WorkbenchEvents(); let count = 0; let commands = 0;
   const facts = new SqliteTaskFacts(database, {
-    tasks: repository, runs: new SqliteTaskRunRepository(database), requests: new SqliteHumanRequestRepository(database),
+    daily: new DailyRepository(database), tasks: repository, runs: new SqliteTaskRunRepository(database), requests: new SqliteHumanRequestRepository(database),
     artifacts: new SqliteArtifactRepository(database), runtime: new SqliteTaskRuntimeRepository(database),
   });
   const tasks = new TaskService({ afterCommit: () => {}, facts, events, requireProject: () => {}, newId: () => `task-${++count}` });

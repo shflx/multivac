@@ -64,9 +64,12 @@ export class TerminalService {
     return this.repository.list(workspaceId, includeClosed).map(record => this.withActivity(record));
   }
   runtime(id: string): TerminalRuntime | undefined { return this.runtimes.get(this.get(id).instanceId); }
+  agentActivity(instanceId: string): TerminalAgentActivity {
+    return this.runtimes.get(instanceId)?.agentActivity ?? 'unknown';
+  }
   private withActivity(record: ProjectTerminal): ProjectTerminal {
     if (record.status !== 'running' || (record.preset.kind === 'blank' || record.preset.kind === 'custom')) return record;
-    return { ...record, agentActivity: this.runtimes.get(record.instanceId)?.agentActivity ?? 'unknown' };
+    return { ...record, agentActivity: this.agentActivity(record.instanceId) };
   }
   /** 仅接收本机适配器的事件，迟到的旧实例事件不影响当前活动。 */
   updateAgentActivity(id: string, instanceId: string, sessionId: string | null, activity: TerminalAgentActivity): void {

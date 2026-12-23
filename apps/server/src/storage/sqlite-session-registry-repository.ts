@@ -55,11 +55,11 @@ export const SESSION_RESET_MIGRATION = `
 
 // SQLite 的表达式索引没有列亲和性，用一元 + 消除右侧 TEXT 亲和性，避免按每个会话扫描事项表。
 // 只查派发与终态索引，不读取事件正文。与 runTraceProjections 一致，正常终态先于对账，重启中断则以对账收尾。
-const SESSION_SELECT = `
+export const SESSION_SELECT = `
   SELECT r.session_id, r.title, r.kind, r.workspace_id, r.created_at, r.archived_at,
          r.tool_auto_review_enabled, r.tool_auto_review_revision,
          r.parent_session_id, r.origin_json, r.initial_model_json, r.working_directory_kind, r.working_directory_path,
-         EXISTS(SELECT 1 FROM app_daily_item WHERE json_extract(data, '$.sessionId') = +r.session_id) AS daily_bound,
+         EXISTS(SELECT 1 FROM app_daily_link WHERE type='session' AND object_id = r.session_id) AS daily_bound,
          b.runtime_session_ref AS runtime_session_ref,
          prompt.cursor AS prompt_cursor,
          (SELECT MIN(e.cursor) FROM assistant_event_projection e INDEXED BY assistant_event_projection_type_idx

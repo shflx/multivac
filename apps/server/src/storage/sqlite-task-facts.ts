@@ -7,6 +7,7 @@ import { runInTransaction } from './sqlite-transaction.js';
  * 调用方不再依赖“多个仓储恰好共用连接”的约定。
  */
 export class SqliteTaskFacts implements TaskFactsStore {
+  readonly daily: TaskFacts['daily'];
   readonly tasks: TaskFacts['tasks'];
   readonly runs: TaskFacts['runs'];
   readonly requests: TaskFacts['requests'];
@@ -14,7 +15,7 @@ export class SqliteTaskFacts implements TaskFactsStore {
   readonly runtime: TaskFacts['runtime'];
 
   constructor(private readonly database: DatabaseSync, facts: TaskFacts) {
-    ({ tasks: this.tasks, runs: this.runs, requests: this.requests, artifacts: this.artifacts, runtime: this.runtime } = facts);
+    ({ daily: this.daily, tasks: this.tasks, runs: this.runs, requests: this.requests, artifacts: this.artifacts, runtime: this.runtime } = facts);
   }
 
   transaction<T>(operation: (facts: TaskFacts) => T): T {

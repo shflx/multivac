@@ -70,6 +70,7 @@ export interface AssistantTurnCommandServiceOptions {
   assistantSessionId?: string;
   operationLock?: AssistantOperationLock;
   onRunningChanged?: () => void;
+  onPromptAnchored?: () => void;
   onPromptStarted?: (commandId: string, text: string, model?: import('@multivac/contracts').CoordinatorModelConfig) => void;
   /** 返回首次模型准入的版本断言，跨异步准备保留到最终 handoff。 */
   validateSelectionForSend?: () => Promise<void | (() => void)>;
@@ -296,7 +297,10 @@ export class AssistantTurnCommandService {
     const baseline = anchor.baselineRuntimeEntryId === null ? -1 : messages.findIndex(message => message.runtimeEntryId === anchor.baselineRuntimeEntryId);
     if (anchor.baselineRuntimeEntryId !== null && baseline < 0) return;
     const user = messages.slice(baseline + 1).find(message => message.role === 'user');
-    if (user) this.options.commandRepository.anchorPrompt(commandId, user.runtimeEntryId);
+    if (user) {
+      this.options.commandRepository.anchorPrompt(commandId, user.runtimeEntryId);
+      this.options.onPromptAnchored?.();
+    }
   }
 
   private async executeSend(

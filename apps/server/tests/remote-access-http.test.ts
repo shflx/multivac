@@ -360,13 +360,17 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
     assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'GET', undefined, headers)).body.project.name, name);
     assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'PUT', { commandId: 'local-unlink', revision: 1, projectId: null })).status, 200);
 
+    const create = { kind: 'create', commandId: 'daily-sse', items: [{ title: '只发失效', date: null, time: null,
+      deadline: null, important: false, projectId: null, source: null }] };
+    for (const source of [headers, {}]) assert.equal((await http(f.port, '/api/daily', 'POST', create, source)).status, 200);
     const last = await produce(GLOBAL_ASSISTANT_SESSION_ID, 'global-live');
     for (const stream of [one, two]) {
       await stream.waitFor(messages => messages.some(item => item.event === ASSISTANT_SSE_EVENT_NAME && item.id === last));
       const received = stream.named(ASSISTANT_SSE_EVENT_NAME);
       assert.deepEqual(received.map(item => item.id), [first, last]);
       assert.ok(received.every(item => (item.data as AssistantPublicEvent).assistantSessionId === GLOBAL_ASSISTANT_SESSION_ID));
-      assert.deepEqual(workbenchFrames(stream), [...initialFrames, refresh(4), refresh(5)]);
+      assert.deepEqual(workbenchFrames(stream), [...initialFrames, refresh(4), refresh(5),
+        { id: undefined, event: WORKBENCH_SSE_EVENT_NAME, data: { type: 'daily.changed', seq: 6 } }]);
     }
     assert.equal((await http(f.port, COORDINATOR_PROJECT_PATH, 'GET', undefined, headers)).body.project, null);
     assert.ok(!JSON.stringify(one.messages).includes(linkedProject.projectId));
@@ -383,7 +387,7 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
         socket.on('open', () => { socket.terminate(); reject(new Error('远程登录不应升级终端连接')); }); socket.on('error', () => {});
       });
       assert.ok(!JSON.stringify(one.messages).includes(terminal.terminalId));
-      assert.ok(workbenchFrames(one).every(item => ['workbench.connected', 'coordinator-project.changed'].includes(item.data.type)));
+      assert.ok(workbenchFrames(one).every(item => ['workbench.connected', 'coordinator-project.changed', 'daily.changed'].includes(item.data.type)));
     }
     assert.ok(local.named(ASSISTANT_SSE_EVENT_NAME).some(item => item.data.assistantSessionId === 'remote-other'));
     const replay = await http(f.port, `/api/assistant/events?after=${start}&until=${last}`, 'GET', undefined, headers);

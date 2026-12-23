@@ -56,7 +56,7 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
     void dailyReferenceCandidates(projectId, controller.signal).then(items => {
       if (!controller.signal.aborted) setResult({ kind: 'ready', items });
     }, error => {
-      if (!controller.signal.aborted) setResult({ kind: 'error', message: error instanceof Error ? error.message : '无法读取开发事项。' });
+      if (!controller.signal.aborted) setResult({ kind: 'error', message: error instanceof Error ? error.message : '无法读取日常事项。' });
     });
     const closeOutside = (event: PointerEvent) => {
       if (event.target !== composer.current && !(popup.current && event.composedPath().includes(popup.current))) setPicker(CLOSED);
@@ -141,31 +141,31 @@ export function useDailyReferencePicker(projectId: string | null, session: Assis
     labels: selected.length ? <DailyReferenceLabels items={selected} remove={remove} disabled={session.submitting} /> : null,
     view: open && <div className="agent-invoke-menu daily-reference-menu" ref={popup}
       onBlur={event => { if (picker.kind === 'menu' && !event.currentTarget.contains(event.relatedTarget)) setPicker(CLOSED); }}>
-      <div className="agent-invoke-heading"><strong>关联开发事项</strong><span>{selected.length}/{DAILY_REFERENCE_LIMIT}</span></div>
+      <div className="agent-invoke-heading"><strong>引用日常事项</strong><span>{selected.length}/{DAILY_REFERENCE_LIMIT}</span></div>
       {picker.kind === 'menu' && <label className="agent-invoke-search"><Search aria-hidden="true" />
-        <input ref={search} aria-label="搜索开发事项" placeholder="按事项标题搜索…" aria-controls={listId} aria-activedescendant={activeId}
+        <input ref={search} aria-label="搜索日常事项" placeholder="按事项标题搜索…" aria-controls={listId} aria-activedescendant={activeId}
           value={query} onChange={event => { setIndex(0); setPicker({ kind: 'menu', query: event.currentTarget.value }); }}
           onKeyDown={event => pickerKeys(event, () => { setPicker(CLOSED); composer.current?.focus(); })} />
       </label>}
-      {result.kind === 'loading' && <div className="daily-reference-status" role="status">正在读取开发事项…</div>}
+      {result.kind === 'loading' && <div className="daily-reference-status" role="status">正在读取日常事项…</div>}
       {result.kind === 'error' && <div className="daily-reference-status" role="alert">{result.message}</div>}
-      <div className="agent-invoke-options" id={listId} role="listbox" aria-label="开发事项">
+      <div className="agent-invoke-options" id={listId} role="listbox" aria-label="日常事项">
         {options.map((item, i) => <button key={item.id} id={`${listId}-${i}`} ref={i === position ? activeOption : undefined} type="button" role="option"
           aria-selected={i === position} data-active={i === position} onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}>
           <span className="agent-option-icon"><Hash aria-hidden="true" /></span><span className="agent-option-copy"><strong>{item.title}</strong></span>
         </button>)}
       </div>
-      {result.kind === 'ready' && !options.length && <div className="daily-reference-status">{query.trim() ? '没有匹配的开发事项' : '没有可关联的开发事项'}</div>}
+      {result.kind === 'ready' && !options.length && <div className="daily-reference-status">{query.trim() ? '没有匹配的日常事项' : '没有可引用的日常事项'}</div>}
       <div className="agent-invoke-footer"><span>仅用于本轮消息</span><span aria-hidden="true">↑↓ 切换 · ↵ 选择 · Esc 关闭</span></div>
     </div>,
   };
 }
 
 export function DailyReferenceLabels({ items, remove, disabled }: { items: readonly DailyReferenceLabel[]; remove?: (item: DailyReferenceLabel) => void; disabled?: boolean }) {
-  return <div className={`daily-reference-labels${remove ? ' draft' : ''}`} role="group" aria-label="引用的开发事项">
+  return <div className={`daily-reference-labels${remove ? ' draft' : ''}`} role="group" aria-label="引用的日常事项">
     {items.map(item => <span className="daily-reference-label" key={item.id} title={item.title}>
       <Hash aria-hidden="true" /><span>{item.title}</span>
-      {remove && <button type="button" aria-label={`移除开发事项：${item.title}`} disabled={disabled} onClick={() => remove(item)}><X aria-hidden="true" /></button>}
+      {remove && <button type="button" aria-label={`移除日常事项：${item.title}`} disabled={disabled} onClick={() => remove(item)}><X aria-hidden="true" /></button>}
     </span>)}
   </div>;
 }

@@ -7,6 +7,7 @@ import type { TaskRepository, TaskRunRepository, TaskRuntimeRepository } from '.
  * 同一用例需要一起提交的写入，只能通过 transaction 回调收到的这组仓储完成。
  */
 export interface TaskFacts {
+  readonly daily: Pick<import('../daily/repository.js').DailyRepository, 'finishTaskCreation'>;
   readonly tasks: TaskRepository;
   readonly runs: TaskRunRepository;
   readonly requests: HumanRequestRepository;

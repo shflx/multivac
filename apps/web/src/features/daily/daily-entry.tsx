@@ -13,7 +13,9 @@ import { dayLabel, type DailyProject } from './daily-view.js';
 import { dailyPasteThreshold, parseDaily, parseDailyLines, suggestDailyProjects } from './daily-parser.js';
 import type { DailyMutate } from './daily-row.js';
 
-export function DailyEntry({ today, date, zone, active, projects, mutate }: {
+export function DailyEntry({ today, date, zone, active, projects, mutate, onCreateTask }: {
+  /** 记下并同时建任务；返回 false 表示用户取消，此时没有写入，输入原样保留。远程与手机不提供。 */
+  onCreateTask?: (draft: DailyDraft) => Promise<boolean>;
   today: string; date: string | null; zone: string; active: boolean; projects: readonly DailyProject[]; mutate: DailyMutate;
 }) {
   const [text, setText] = useState('');
@@ -185,7 +187,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
     entry.current?.focus();
   }
 
-  async function create(items: DailyDraft[]) {
+  async function create(items: DailyDraft[], withTask = false) {
     if (busy || !items.length) return;
     if (items.some(item => !item.title || item.title.length > 200)) { setError('请填写 1–200 字的事项标题。'); return; }
     setError('');
@@ -200,20 +202,33 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
         uploaded.current = { key, images: persisted };
         nextItems = items.map(item => ({ ...item, images: persisted }));
       }
+      if (withTask) {
+        if (!onCreateTask || !await onCreateTask(nextItems[0]!)) return;
+        clear();
+        return;
+      }
       const command = pending.current && JSON.stringify(pending.current.items) === JSON.stringify(nextItems) ? pending.current
         : { kind: 'create' as const, commandId: newCommandId(), items: nextItems };
       pending.current = command;
       if (await mutate(command)) {
-        pending.current = null;
-        uploaded.current = null;
-        imagesRef.current.forEach(image => URL.revokeObjectURL(image.url));
-        setImages([]);
-        setPreviewIndex(null);
-        setText(''); setPatch({}); setEditTags(false);
+        clear();
       }
     } catch (error) {
       setError(error instanceof Error ? error.message : '图片上传失败，请重试。');
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+      // 等待期间输入框被禁用而失去焦点；无论成功、失败还是取消，都能接着输入。
+      if (withTask) requestAnimationFrame(() => entry.current?.focus());
+    }
+  }
+
+  function clear() {
+    pending.current = null;
+    uploaded.current = null;
+    imagesRef.current.forEach(image => URL.revokeObjectURL(image.url));
+    setImages([]);
+    setPreviewIndex(null);
+    setText(''); setPatch({}); setEditTags(false);
   }
 
   function analyze(text: string) {
@@ -235,6 +250,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
     entry.current?.focus();
   }
 
+  const canCreateTask = !!onCreateTask && !multiline && !analysis && !!text.trim();
   const showRecognition = !analysis && !multiline && !!text && (tokens.length > 0 || editTags);
   const analyzeButton = <button type="button" className="daily-analyze" aria-label="事项分析"
     disabled={busy || !!analysis || (!text.trim() && !images.length)} onClick={() => analyze(text)}>
@@ -304,9 +320,15 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
                   setOptionIndex((suggestions.options.indexOf(activeOption) + count + direction) % count);
                   return;
                 }
-                if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+                if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey) {
                   event.preventDefault(); chooseProject(activeOption); return;
                 }
+              }
+              if (event.key === 'Enter' && event.metaKey && !event.shiftKey && !event.ctrlKey && !event.altKey) {
+                if (!canCreateTask || busy) return;
+                event.preventDefault();
+                void create([item], true);
+                return;
               }
               if (event.key !== 'Enter' || analysis || busy || event.shiftKey || event.metaKey || event.altKey) return;
               event.preventDefault();
@@ -343,23 +365,24 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
             <dl>
               <dt>时间</dt><dd><mark className="time">明天 10:30</mark> 开评审会</dd>
               <dt>重点</dt><dd>交水费 <mark className="important">!</mark></dd>
-              <dt>开发</dt><dd><mark className="kind">dev:</mark> 输入框支持粘贴截图</dd>
               <dt>项目</dt><dd>输入 <mark className="projectId">#</mark> 选择项目</dd>
             </dl>
             <ul className="daily-help-shortcuts">
-              <li><kbd>↵</kbd><span>直接添加为事项</span></li>
+              <li><kbd>↵</kbd><span>只记下来</span></li>
+              {onCreateTask && <li><kbd>⌘+↵</kbd><span>记下来，并创建任务</span></li>}
               <li><kbd>Ctrl+↵</kbd><span>智能分析并整理</span></li>
               <li><kbd>粘贴 / ＋</kbd><span>导入长文本或图片</span></li>
             </ul>
           </section>, document.body)}
         </div>
+        {canCreateTask && <Tooltip content="记下来，并建好任务（⌘+回车）"><button type="button" className="daily-create-task" disabled={busy}
+          onClick={() => void create([item], true)}>创建任务</button></Tooltip>}
         {analyzeButton}
       </div>
       {showRecognition && <div className="daily-recognition">
         <span>识别为</span>
         {(item.date || item.time) && <button type="button" className="daily-tag time" onClick={() => setEditTags(!editTags)}>{item.date && dayLabel(item.date, today).split(' · ')[0]} {item.time}</button>}
         {item.important && <button type="button" className="daily-tag important" onClick={() => setEditTags(!editTags)}><Star size={11} aria-hidden="true" />重点</button>}
-        {item.kind === 'bug' && <button type="button" className="daily-tag" onClick={() => setEditTags(!editTags)}>开发事项</button>}
         {project && <button type="button" className="daily-tag project" onClick={() => setEditTags(!editTags)}>{project.name}</button>}
         <span className="daily-recognition-actions">
           <span className="daily-recognition-help"><kbd>↵</kbd> 直接添加</span>
@@ -369,7 +392,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate }: {
           </button></Tooltip>
         </span>
       </div>}
-      {!!text && !multiline && editTags && <DailyFields item={item} projects={projects} today={today} kind onChange={changes => setPatch({ ...patch, ...changes })} />}
+      {!!text && !multiline && editTags && <DailyFields item={item} projects={projects} today={today} onChange={changes => setPatch({ ...patch, ...changes })} />}
       {suggestions && <div ref={projectSuggestions} className="daily-project-suggestions">
         {suggestions.options.length ? <div role="listbox" id={projectListId} aria-label="关联项目候选">
           {suggestions.options.map((candidate, index) => <button key={candidate.projectId} id={`${projectListId}-${candidate.projectId}`} type="button"

@@ -3,6 +3,10 @@ import type { Duplex } from 'node:stream';
 import { RemoteAccess, accessError } from './remote-access.js';
 import { isRemoteRequest } from './remote-policy.js';
 
+export function isMobileRequest(request: IncomingMessage): boolean {
+  return request.headers['sec-ch-ua-mobile'] === '?1' || /Android|iPhone|iPad|iPod|Mobile/iu.test(request.headers['user-agent'] ?? '');
+}
+
 export function isTerminalPath(path: string): boolean {
   return path === '/api/terminals' || path.startsWith('/api/terminals/');
 }
@@ -15,7 +19,7 @@ export function terminalEntryDenial(request: IncomingMessage, access: RemoteAcce
   if (identity?.kind !== 'local' || !identity.authenticated || isRemoteRequest(request) || !access.allowsLocalEntry(request, true)) {
     return '终端只允许有效的本机桌面来源。';
   }
-  if (request.headers['sec-ch-ua-mobile'] === '?1' || /Android|iPhone|iPad|iPod|Mobile/iu.test(request.headers['user-agent'] ?? '')) {
+  if (isMobileRequest(request)) {
     return '终端仅支持本机桌面。';
   }
   return null;

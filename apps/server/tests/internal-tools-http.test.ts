@@ -146,14 +146,14 @@ test('HTTP（Fake）：日常事项沿用页面的视图、时区和分页，查
     const timeZone = dailyDate(now, 'Pacific/Kiritimati') !== utc ? 'Pacific/Kiritimati' : 'Pacific/Honolulu';
     const today = dailyDate(now, timeZone);
     const draft: DailyDraft = {
-      kind: 'item', title: '今日事项', date: today, time: null, deadline: null, important: false, projectId: null,
+      title: '今日事项', date: today, time: null, deadline: null, important: false, projectId: null,
       source: { label: '原话', quote: '仅保存在事项里的原文' },
     };
     const created = await httpJson(port, '/api/daily', 'POST', { commandId: 'seed-daily', kind: 'create', items: [
       draft, { ...draft, title: '逾期事项', date: shiftDailyDate(today, -2) },
       { ...draft, title: '未来事项', date: shiftDailyDate(today, 2) }, { ...draft, title: '未排期事项', date: null },
-      { ...draft, title: '已完成事项' }, { ...draft, title: '待处理的开发事项', kind: 'bug', date: null },
-      { ...draft, title: '已完成的开发事项', kind: 'bug', date: null },
+      { ...draft, title: '已完成事项' }, { ...draft, title: '待处理的日常事项', date: null },
+      { ...draft, title: '已完成的日常事项', date: null },
     ] });
     assert.equal(created.status, 200);
     for (const index of [4, 6]) {
@@ -164,7 +164,7 @@ test('HTTP（Fake）：日常事项沿用页面的视图、时区和分页，查
 
     const windowView: CurrentViewSnapshot = { panel: 'home', narrow: false, workspace: null, management: null, timeZone };
     const query = (commandId: string, params: object) => send(port, GLOBAL_ASSISTANT_SESSION_ID, commandId, `内部工具：list_daily_items ${JSON.stringify(params)}`, windowView);
-    const views = ['today', 'later', 'done', 'done-today', 'bugs'] as const;
+    const views = ['today', 'later', 'done', 'done-today', 'doing', 'parked'] as const;
     const page = async (view: typeof views[number], offset = 0, limit = 50) => {
       const result = await httpJson(port, `/api/daily?${new URLSearchParams({ view, zone: timeZone, offset: String(offset), limit: String(limit) })}`);
       assert.equal(result.status, 200);
@@ -172,7 +172,7 @@ test('HTTP（Fake）：日常事项沿用页面的视图、时区和分页，查
     };
     const snapshot = () => Promise.all(views.map(view => page(view)));
     const before = await snapshot();
-    assert.deepEqual(before.map(value => value.total), [2, 2, 2, 2, 1]);
+    assert.deepEqual(before.map(value => value.total), [2, 3, 2, 2, 0, 0]);
 
     for (const view of views) {
       let offset: number | null = 0;
@@ -188,9 +188,8 @@ test('HTTP（Fake）：日常事项沿用页面的视图、时区和分页，查
         assert.equal(result.offset, offset);
         assert.equal(result.total, expected.total);
         assert.equal(result.nextOffset, expected.nextOffset);
-        assert.deepEqual(result.items, expected.items.map(({ title, kind, date, time, createdAt, completedAt }: DailyItem) => ({
-          title, kind, date, time, completed: completedAt !== null,
-          ...(kind === 'bug' ? { createdDate: dailyDate(new Date(createdAt), timeZone) } : {}),
+        assert.deepEqual(result.items, expected.items.map(({ title, phase, date, time, completedAt }: DailyItem) => ({
+          title, phase, date, time, completed: completedAt !== null,
           ...(completedAt ? { completedDate: dailyDate(new Date(completedAt), timeZone) } : {}),
         })));
         offset = result.nextOffset;
@@ -199,7 +198,7 @@ test('HTTP（Fake）：日常事项沿用页面的视图、时区和分页，查
     const task = await send(port, GLOBAL_ASSISTANT_SESSION_ID, 'list-daily-task', '内部工具：list_tasks {"projectId":"daily"}');
     assert.match(task.reply.text, /没有项目的正式任务/u);
     assert.doesNotMatch(task.reply.text, /今日事项/u);
-    const pastEnd = await query('daily-past-end', { view: 'bugs', offset: 1 });
+    const pastEnd = await query('daily-past-end', { view: 'later', offset: 3 });
     assert.match(JSON.parse(pastEnd.reply.text).message, /本页没有日常事项/u);
     const invalid = await query('daily-invalid-zone', { timeZone: 'Invalid/Zone' });
     assert.equal(invalid.tools[0]!.status, 'failed');

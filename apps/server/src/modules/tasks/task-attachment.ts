@@ -5,7 +5,7 @@ export interface SessionAttachmentDraft {
 export interface TaskAttachmentRepository {
   expiredSessionDrafts(before: string): SessionAttachmentDraft[];
   sessionDraftExpired(id: string): boolean;
-  purgeSessionDraft(id: string): void;
+  purgeUnclaimedDraft(id: string): void;
   sessionDraft(id: string): SessionAttachmentDraft | undefined;
   createSessionDraft(draft: SessionAttachmentDraft): void;
   sendSessionDraft(id: string, commandId: string): void;

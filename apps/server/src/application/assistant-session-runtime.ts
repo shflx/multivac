@@ -61,6 +61,7 @@ export interface AssistantSessionRuntimeOptions {
   resolveBookQuote?: (quote: import('@multivac/contracts').AssistantBookQuote) => Promise<import('@multivac/contracts').CoordinatorBookQuote>;
   authorizeSend?: (command: import('@multivac/contracts').SendAssistantMessageCommand) => void;
   beforeSend?: () => void;
+  onPromptAnchored?: AssistantTurnCommandServiceOptions['onPromptAnchored'];
   onPromptStarted?: AssistantTurnCommandServiceOptions['onPromptStarted'];
   resolveAgentExecution?: (agentId: string) => Promise<AssistantAgentExecution>;
   sessionId: string;
@@ -177,6 +178,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
           dependencies.eventStream.publish(mutation.event);
         },
       } } : {}),
+      ...(options.onPromptAnchored ? { onPromptAnchored: options.onPromptAnchored } : {}),
       ...(options.onPromptStarted ? { onPromptStarted: options.onPromptStarted } : {}),
       onRunningChanged: () => { dependencies.onModelSelectionChanged?.(options.sessionId); this.refreshIdleModelProfile(); },
       ...(options.resolveAgentExecution ? {

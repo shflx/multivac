@@ -54,7 +54,7 @@ import { AgentsPage } from '../features/agents/agents-page.js';
 import { PreferencesPage } from '../features/preferences/preferences-page.js';
 import { NotificationChannelsPage } from '../features/notifications/notification-channels-page.js';
 import { UsagePage } from '../features/usage/usage-page.js';
-import { bookLocation, type BookReference, type ManagementPageIdValue, type ReadingMessageSource } from '@multivac/contracts';
+import { bookLocation, terminalWorkspaceId, type BookReference, type ManagementPageIdValue, type ReadingMessageSource } from '@multivac/contracts';
 import { ProjectsPage, type ProjectSettingsRequest } from '../features/projects/projects-page.js';
 import { ArchivePage, type ArchivePageRequest } from '../features/archive/archive-page.js';
 import { windowId } from '../data/window-id.js';
@@ -609,6 +609,18 @@ export function App() {
     }, { workspace: { sessionId, layout: 'focus' } });
   }
 
+  /** 只知道终端 ID 时先查它属于哪个工作区，再切过去并聚焦这个终端。 */
+  async function openTerminal(terminalId: string): Promise<void> {
+    const terminal = terminals.terminals.find(item => item.terminalId === terminalId);
+    if (!terminal) {
+      setNavigationError('没有找到这个终端，列表已刷新，请重试。');
+      void terminals.refresh();
+      return;
+    }
+    const workspaceId = terminalWorkspaceId(terminal);
+    if (await enterWorkspace({ workspaceId, sessionId: null, layout: 'keep' })) terminals.reveal(workspaceId, terminalId, null);
+  }
+
   /** 切到某个工作区（对话中的工作区链接、回执上的“切到工作区”）：现场不变，与工作区切换菜单相同。 */
   async function openWorkspace(workspaceId: string): Promise<void> {
     await enterWorkspace({ workspaceId, sessionId: null, layout: 'keep' });
@@ -672,6 +684,9 @@ export function App() {
    */
   const managementPageContent: Record<ManagementPageId, ReactNode> = {
     daily: <DailyApp active={showManagement && currentPage === 'daily' && !mobileInbox && !mobileSettings} onOpenTask={id => void openTask(id)}
+      onOpenLinkedSession={(sessionId, archived) => archived
+        ? openManagementWithSelection('archive', { kind: 'session', sessionId }) : void openTaskSession(sessionId)}
+      onOpenTerminal={terminalId => void openTerminal(terminalId)}
       onOpenSession={session => {
         workspaceStores.sessions.upsert(session);
         return enterWorkspace({ workspaceId: session.workspaceId, sessionId: session.sessionId, layout: 'focus', draftCursorAtEnd: true });

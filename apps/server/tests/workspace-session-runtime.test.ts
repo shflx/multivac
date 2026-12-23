@@ -651,7 +651,7 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
     assert.equal((await httpJson(port, '/api/sessions', 'POST', { sessionId: 'stack-parent', title: '导航结构', workspaceId })).status, 201);
     const daily = await httpJson(port, '/api/daily', 'POST', {
       kind: 'create', commandId: 'stack-daily', items: [{
-        kind: 'bug', title: '调整顶栏', projectId, source: null, date: null, time: null, deadline: null, important: false,
+        title: '调整顶栏', projectId, source: null, date: null, time: null, deadline: null, important: false,
       }],
     });
     assert.equal(daily.status, 200);
@@ -759,7 +759,7 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
   }
 });
 
-test('开发事项草稿只允许项目工作会话写入，拒绝同 ID 的不同标题', async () => {
+test('日常事项草稿只允许项目工作会话写入，拒绝同 ID 的不同标题', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-daily-draft-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   await app.ready;
@@ -776,7 +776,7 @@ test('开发事项草稿只允许项目工作会话写入，拒绝同 ID 的不�
     const label = { id: 'daily', title: '修复'.repeat(100) };
     const draft = { draft: '本轮讨论', anchorEntryId: null, anchorOffsetPx: 0, revision: 0 };
     const put = (sessionId: string, dailyItems: unknown) => httpJson(port, `/api/sessions/${sessionId}/page-state`, 'PUT', { ...draft, dailyItems });
-    assert.equal((await put('personal-draft', [label])).status, 400, '个人会话不能写开发事项草稿');
+    assert.equal((await put('personal-draft', [label])).status, 400, '个人会话不能写日常事项草稿');
     assert.equal((await put('personal-draft', null)).status, 200);
     assert.equal((await put('project-draft', [label, { ...label, title: '同 ID 的不同标题' }])).status, 400);
     assert.equal((await put('project-draft', [{ ...label, title: `${label.title}长` }])).status, 400);
@@ -787,6 +787,61 @@ test('开发事项草稿只允许项目工作会话写入，拒绝同 ID 的不�
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
     app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('日常首条真实消息推进事项，多会话完成与撤销不覆盖手动归档', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'daily-session-'));
+  const app = createMultivacApplication(testApplicationEnvironment(root));
+  try {
+    await app.ready;
+    await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
+    const address = app.server.address();
+    assert.ok(address && typeof address === 'object');
+    const post = async (path: string, body?: unknown) => {
+      const response = await httpJson(address.port, `/api/${path}`, 'POST', body);
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return response.body;
+    };
+    const draft = { title: '检查归档', date: null, time: null, deadline: null, important: false, projectId: null, source: null };
+    const { id } = (await post('daily', { kind: 'create', commandId: 'item', items: [draft] })).items[0];
+    const open = async (revision: number): Promise<string> => (await post('daily/session', {
+      id, revision, commandId: `open-${revision}`,
+    })).session.sessionId;
+    const a = await open(1);
+    assert.equal(await open(1), a);
+    const b = await open(2);
+    assert.notEqual(a, b);
+    const later = (await httpJson(address.port, '/api/daily?view=later')).body.items[0];
+    assert.deepEqual([later.revision, later.phase.state], [3, 'todo']);
+    await post(`sessions/${a}/turns`, sendBody(a, 'first', '开始工作'));
+    const doing = (await httpJson(address.port, '/api/daily?view=doing')).body.items[0];
+    assert.deepEqual([doing?.revision, doing?.id], [4, id]);
+    const complete = (revision: number, completed: boolean) => post('daily', {
+      kind: 'complete', commandId: `complete-${revision}`, id, revision, completed, confirmRunning: true,
+    });
+    const archived = async () => {
+      const list = (await httpJson(address.port, '/api/sessions?archived=include')).body;
+      assert.ok(checkSchema(WorkspaceSessionListResponseSchema, list));
+      return new Set(list.sessions.filter(s => s.archivedAt).map(s => s.sessionId));
+    };
+    await complete(4, true);
+    assert.deepEqual(await archived(), new Set([a, b]));
+    await post(`sessions/${b}/restore`);
+    await post(`sessions/${b}/archive`);
+    await complete(5, false);
+    assert.deepEqual(await archived(), new Set([b]));
+    await complete(6, true);
+    const c = await open(7);
+    assert.ok(c);
+    assert.deepEqual(await archived(), new Set([a, b]));
+    await complete(8, false);
+    assert.deepEqual(await archived(), new Set([b]));
+  } finally {
+    app.server.closeAllConnections();
+    await new Promise<void>(resolve => app.server.close(() => resolve()));
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });

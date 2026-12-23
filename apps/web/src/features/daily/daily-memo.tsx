@@ -1,11 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, Plus, StickyNote, X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import type { DailyCommand, DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
-import { Tooltip } from '../../components/tooltip.js';
 import { dailyCommand, DailyConflict } from './daily-api.js';
 import {
-  memoPreview,
   newChecklistItemId,
   parseMemoContent,
   serializeMemoContent,
@@ -17,31 +15,7 @@ export type MemoPanel = 'memo' | 'saving' | null;
 
 const MAX_MEMO_LENGTH = 10000;
 
-export function useDailyMemo({ item, panel, setPanel, onChange, className = '', disabled, projectName }: {
-  item: DailyItem; panel: MemoPanel; setPanel: (panel: MemoPanel) => void; onChange: () => void;
-  className?: string; disabled?: boolean; projectName?: string;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  const saving = panel === 'saving';
-  function close() {
-    setPanel(null);
-    requestAnimationFrame(() => button.current?.focus());
-  }
-
-  return {
-    button: <Tooltip content={item.memo ? memoPreview(item.memo) : '添加便签'}><button type="button" ref={button} className={`${className}${item.memo ? ' has-memo' : ''}`}
-      aria-label={`便签 ${item.title}`}
-      aria-description={item.memo ? '已有便签' : undefined} aria-expanded={!!panel}
-      disabled={disabled || saving} onClick={() => panel ? close() : setPanel('memo')}>
-      <StickyNote aria-hidden="true" />
-    </button></Tooltip>,
-    editor: panel && <DailyMemo item={item} {...(projectName ? { projectName } : {})} saving={saving}
-      onSaving={value => setPanel(value ? 'saving' : 'memo')}
-      onClose={close} onChange={onChange} />,
-  };
-}
-
-function DailyMemo({ item, projectName, saving, onSaving, onClose, onChange }: {
+export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChange }: {
   item: DailyItem; projectName?: string; saving: boolean;
   onSaving: (saving: boolean) => void; onClose: () => void; onChange: () => void;
 }) {
@@ -171,7 +145,7 @@ function DailyMemo({ item, projectName, saving, onSaving, onClose, onChange }: {
     }
   }
 
-  return <dialog ref={dialog} className="daily-dialog daily-memo-dialog" aria-labelledby={titleId}
+  return <dialog ref={dialog} className="daily-dialog daily-memo-dialog" aria-modal="true" aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault();
       if (!saving) onClose();
