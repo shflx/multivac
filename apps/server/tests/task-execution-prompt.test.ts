@@ -8,6 +8,7 @@ import { TaskExecutionService } from '../src/application/task-execution-service.
 import { TaskService } from '../src/application/task-service.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 import { renderInternalToolsPrompt } from '../src/modules/internal-tools/internal-tool.js';
+import { DELIVERY_WRITING_RULES } from '../src/modules/internal-tools/task-tools-prompt.js';
 import { WORK_SESSION_TASK_TOOLS } from '../src/application/internal-tools/index.js';
 import { TASK_EXECUTION_TOOLS } from '../src/application/internal-tools/task-execution-tools.js';
 import { renderTaskExecutionPrompt } from '../src/application/task-execution-prompt.js';
@@ -72,6 +73,18 @@ test('同会话 Inbox 回应只提示固定附件身份，不重复长文件名�
   assert.match(resumed, /list_task_attachments\/read_task_attachment/);
   assert.doesNotMatch(resumed, /长材料名称|输入清单预览|目标：完整目标|文本沿 nextOffset/);
   assert.ok(resumed.length < initial.length / 2);
+});
+
+test('后台任务和工作会话仅在有交付工具时共用一次写作规则，保留登记与审核边界', () => {
+  const work = renderInternalToolsPrompt(WORK_SESSION_TASK_TOOLS);
+  const task = renderInternalToolsPrompt([...WORK_SESSION_TASK_TOOLS, ...TASK_EXECUTION_TOOLS]);
+  for (const prompt of [work, task]) {
+    assert.equal(prompt.split(DELIVERY_WRITING_RULES).length - 1, 1);
+    assert.match(prompt, /任务处于审核中/);
+    assert.match(prompt, /尚未核对[^。]*已登记/);
+  }
+  const queries = WORK_SESSION_TASK_TOOLS.filter(tool => tool.effect === 'query');
+  assert.ok(!renderInternalToolsPrompt(queries).includes(DELIVERY_WRITING_RULES));
 });
 
 test('任务工具说明去重，普通工作会话仍使用原说明；工具注册与专属描述保留', () => {

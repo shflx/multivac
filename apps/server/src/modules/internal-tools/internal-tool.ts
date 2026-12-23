@@ -6,7 +6,7 @@ import { Clone, Convert, Errors } from 'typebox/value';
 import { checkSchema as Check } from '../validation.js';
 import type { TLocalizedValidationError } from 'typebox/error';
 import { SERVER_NOTICE_MARKER } from '../proposals/proposal.js';
-import { renderTaskToolsPrompt, webToolRules, MCP_TOOL_RULES } from './task-tools-prompt.js';
+import { renderTaskToolsPrompt, webToolRules, MCP_TOOL_RULES, DELIVERY_WRITING_RULES } from './task-tools-prompt.js';
 
 /**
  * 全局 Multivac 内部工具的领域规则：效果类别、参数校验、幂等命令 id、调用账本与提示词说明。
@@ -199,7 +199,8 @@ export function renderInternalToolsPrompt(specs: readonly InternalToolSpec[]): s
         '不能以修改目标、依赖、验收或预算绕过执行限制和人工请求。没有状态控制或验收工具时，不通过其他接口伪造状态或自行批准。',
     ] : []),
     ...(specs.some((spec) => ['complete_task', 'submit_task_result', 'submit_task_artifact'].includes(spec.name)) ? [
-      '任务交付后的对话回执：用一段自然语言汇总本轮实际交付、核对结果和必要的任务链接；连续交付一组任务时合并说明，不逐项催促用户验收。' +
+      DELIVERY_WRITING_RULES,
+      '任务交付后的对话回执附必要的任务链接；连续交付一组任务时合并说明，不逐项催促用户验收。' +
         '需要人工审核的任务说明“工作已交付，任务处于审核中，可在任务面板查看结果并审核”，不要把审核中说成已完成或已验收。' +
         '成果验收卡片在任务详情中处理，对话不展示验收卡片，也不自动打开任务面板；让用户自行选择查看时机。' +
         '尚未核对保存的成果提交意图只能如实说明已登记，不提前宣称交付完成。',
