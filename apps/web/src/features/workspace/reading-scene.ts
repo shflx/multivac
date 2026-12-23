@@ -1,7 +1,9 @@
+import type { SessionFileReference } from '@multivac/contracts';
 import { GitSceneSchema, LegacyGitSceneSchema, emptyGit } from './git-scene.js';
 import { Type, type Static } from 'typebox';
 import { Check } from 'typebox/value';
 
+export const MAX_EXPANDED_DIRS = 200;
 const Path = Type.String({ maxLength: 4096, pattern: '^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\\\u0000]*$' });
 const PositionSchema = Type.Object({
   path: Type.Union([Path, Type.Null()]), scrollTop: Type.Number({ minimum: 0, maximum: 100000000 }), scrollLeft: Type.Number({ minimum: 0, maximum: 100000000 }),
@@ -12,7 +14,7 @@ export type ReadingPosition = Static<typeof PositionSchema>;
 const view = Type.Union([Type.Literal('auto'), Type.Literal('original'), Type.Literal('discussion')]);
 const fileFields = {
   position: PositionSchema,
-  directoryOpen: Type.Boolean(), expandedDirs: Type.Array(Path, { maxItems: 200 }), search: Type.String({ maxLength: 200 }), chooser: Type.Boolean(),
+  directoryOpen: Type.Boolean(), expandedDirs: Type.Array(Path, { maxItems: MAX_EXPANDED_DIRS }), search: Type.String({ maxLength: 200 }), chooser: Type.Boolean(),
   recent: Type.Array(Path, { maxItems: 20 }), history: Type.Array(PositionSchema, { maxItems: 40 }), future: Type.Array(PositionSchema, { maxItems: 40 }),
   notice: Type.Optional(Type.String({ maxLength: 500 })),
 };
@@ -59,6 +61,20 @@ export function openReading(scene: ReadingScene, path: string, target: { line?: 
     position: { path, scrollTop: 0, scrollLeft: 0, positioned: false, query: '', findOpen: false, ...target },
     recent: [path, ...scene.recent.filter((item) => item !== path)].slice(0, 20),
     history: scene.position.path ? [...scene.history, scene.position].slice(-40) : scene.history, future: [],
+  };
+}
+
+export function openReferencedReading(scene: ReadingScene, { path, line, endLine, section }: SessionFileReference): ReadingScene {
+  const expanded = new Set(scene.expandedDirs);
+  // 把已有祖先也移到末尾，避免达到上限时先淘汰目标的父目录。
+  for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1)) {
+    const parent = path.slice(0, i);
+    expanded.delete(parent);
+    expanded.add(parent);
+  }
+  return {
+    ...openReading(scene, path, { ...(line !== undefined ? { line } : {}), ...(endLine !== undefined ? { endLine } : {}), ...(section ? { section } : {}) }),
+    search: '', expandedDirs: [...expanded].slice(-MAX_EXPANDED_DIRS),
   };
 }
 

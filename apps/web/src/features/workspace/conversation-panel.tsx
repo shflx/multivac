@@ -13,7 +13,7 @@ import { SessionDirectory } from './session-directory.js';
 import { GitBrowser } from './git-browser.js';
 import { FileBrowser } from './file-browser.js';
 import { useReadingScene, type UpdateReading } from './use-reading-scene.js';
-import { openReading } from './reading-scene.js';
+import { openReferencedReading } from './reading-scene.js';
 import { fileLineRangeError } from './file-preview.js';
 import { readSessionFile } from '../../data/session-files-api.js';
 import { assistantQuoteWithinLimit } from '@multivac/contracts';
@@ -121,6 +121,9 @@ export function ConversationPanel({
   fileSelectionRef.current = fileSelection;
   const [incomingQuote, setIncomingQuote] = useState<{ id: number; quote: AssistantQuote } | null>(null);
   const incomingQuoteId = useRef(0);
+  // 并排切到聚焦可能重建面板，新目录视口从已恢复的选中项开始定位。
+  const [reveal, setReveal] = useState<Pick<SessionFileReference, 'root' | 'path'> | null>(() =>
+    filesOpen && reading.position.path ? { root, path: reading.position.path } : null);
   const fileOpenRequest = useRef(0);
   const fileOpenAbort = useRef<AbortController | null>(null);
   const setReadingView = (view: typeof readingView) => {
@@ -185,7 +188,8 @@ export function ConversationPanel({
       const locationError = fileLineRangeError(content.text, reference);
       if (locationError) throw new Error(locationError);
       if (abort.signal.aborted || request !== fileOpenRequest.current) return;
-      updateReading(s => ({ ...s, slot: { kind: 'files', view: 'auto' }, files: openReading(s.files, reference.path, { ...(reference.line !== undefined ? { line: reference.line } : {}), ...(reference.endLine !== undefined ? { endLine: reference.endLine } : {}), ...(reference.section ? { section: reference.section } : {}) }) }));
+      setReveal({ root, path: reference.path });
+      updateReading(s => ({ ...s, slot: { kind: 'files', view: 'auto' }, files: openReferencedReading(s.files, reference) }));
       onFocusMode();
     } catch (reason) { if (!abort.signal.aborted && request === fileOpenRequest.current) setFileOpenError(reason instanceof Error ? reason.message : '无法打开原文。'); }
   };
@@ -309,7 +313,7 @@ export function ConversationPanel({
         {...(onDrillDown ? { onDrillDown } : {})}
       />
       </div>
-      {filesOpen && workingDirectory && <div className="conversation-original" hidden={!browserVisible || readingView === 'discussion'}><FileBrowser key={workingDirectory.path} sessionId={sessionId} root={workingDirectory.path} reading={reading} setReading={setReading} visible={visible && browserVisible && readingView !== 'discussion'}
+      {filesOpen && workingDirectory && <div className="conversation-original" hidden={!browserVisible || readingView === 'discussion'}><FileBrowser key={workingDirectory.path} reveal={reveal} onCancelReveal={() => setReveal(null)} sessionId={sessionId} root={workingDirectory.path} reading={reading} setReading={setReading} visible={visible && browserVisible && readingView !== 'discussion'}
         onSelection={(selection) => { setFileSelection(selection); if (selection) onReadingFocus({ sessionId, root, path: selection.quote.sourceFile.path, focus: 'file', ...(selection.quote.sourceFile.line ? { line: selection.quote.sourceFile.line } : {}), ...(selection.quote.sourceFile.endLine ? { endLine: selection.quote.sourceFile.endLine } : {}), ...(selection.quote.sourceFile.section ? { section: selection.quote.sourceFile.section } : {}) }); }} onReadingFocus={() => { onActivate(); reportReading('file'); }}
         onReference={(quote) => {
           setFileOpenError('');

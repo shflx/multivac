@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { switchBranch } from '../src/features/workspace/git-scene.js';
-import { emptyReading, navigateReading, openReading, readingStorageKey, restoreReading } from '../src/features/workspace/reading-scene.js';
+import { emptyReading, navigateReading, openReading, openReferencedReading, readingStorageKey, restoreReading } from '../src/features/workspace/reading-scene.js';
 
 test('历史保存位置，导航不回滚最近文件、目录偏好；新打开清空前进', () => {
   let scene = openReading(emptyReading('/root').files, 'a.md', { line: 12 });
@@ -60,4 +60,17 @@ test('旧 v2 恢复选择，分支切换保留最近 20 个非活动现场和只
   history = switchBranch(history, 'refs/remotes/origin/main');
   assert.equal(history.recent.length, 20);
   assert.equal(switchBranch(history, null).selected, null);
+});
+
+test('同一原文再次跳转优先保留全部祖先，清除目录筛选而不改阅读位置和目录开关', () => {
+  const path = 'src/lib/code/a.ts';
+  const current = openReading(emptyReading('/root').files, path);
+  const expandedDirs = ['src', ...Array.from({ length: 199 }, (_, i) => `other${i}`)];
+  const next = openReferencedReading({ ...current, directoryOpen: false, search: 'other', expandedDirs }, { root: '/root', path, href: path });
+  assert.equal(next.expandedDirs.length, 200);
+  assert.deepEqual(next.expandedDirs.slice(-4), ['other198', 'src', 'src/lib', 'src/lib/code']);
+  assert.equal(next.search, '');
+  assert.equal(next.directoryOpen, false);
+  assert.deepEqual(next.position, current.position);
+  assert.deepEqual(next.history, current.history);
 });

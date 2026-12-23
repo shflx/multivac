@@ -2,11 +2,11 @@ import { Check, ChevronDown, ChevronRight, Columns2, Copy, FileText, Folder, Fol
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip, modShortcut } from '../../components/tooltip.js';
-import type { AssistantFileQuote, SessionFileEntry, SessionFileList } from '@multivac/contracts';
+import type { AssistantFileQuote, SessionFileEntry, SessionFileReference, SessionFileList } from '@multivac/contracts';
 import { listSessionFiles } from '../../data/session-files-api.js';
 import { FileActions, FileActionsActive, FileSourceQuote } from './file-actions.js';
 import { FileReader } from './file-reader.js';
-import { openReading, type ReadingScene } from './reading-scene.js';
+import { MAX_EXPANDED_DIRS, openReading, type ReadingScene } from './reading-scene.js';
 import type { UpdateReading } from './use-reading-scene.js';
 import type { FileSelection } from './file-selection.js';
 
@@ -45,8 +45,9 @@ function DirectoryBranch({ sessionId, root, path, query, selected, onSelect, exp
 /** 成功提示的停留时长。 */
 const NOTICE_MS = 2000;
 
-export function FileBrowser({ sessionId, root, reading, setReading, visible, expanded, onExpand, onReturn, onClose, onSelection, onReadingFocus, onReference }: {
+export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, setReading, visible, expanded, onExpand, onReturn, onClose, onSelection, onReadingFocus, onReference }: {
   sessionId: string; root: string; expanded: boolean; onExpand: () => void; onReturn: () => void; onClose: () => void;
+  reveal: Pick<SessionFileReference, 'root' | 'path'> | null; onCancelReveal: () => void;
   reading: ReadingScene; setReading: UpdateReading; visible: boolean;
   onSelection: (selection: FileSelection | null) => void; onReadingFocus: () => void; onReference: (quote: AssistantFileQuote) => void;
 }) {
@@ -90,8 +91,31 @@ export function FileBrowser({ sessionId, root, reading, setReading, visible, exp
     observer.observe(browser);
     return () => observer.disconnect();
   }, []);
-  const onSelect = (entry: SessionFileEntry) => setReading((scene) => ({ ...openReading(scene, entry.path), directoryOpen: wide ? scene.directoryOpen : false }));
-  const onToggle = (path: string) => setReading((scene) => ({ ...scene, expandedDirs: scene.expandedDirs.includes(path) ? scene.expandedDirs.filter((item) => item !== path) : [...scene.expandedDirs, path].slice(-200) }));
+  const directoryViewport = useRef<HTMLDivElement>(null);
+  const directoryContent = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const viewport = directoryViewport.current;
+    const content = directoryContent.current;
+    if (!viewport || !content || !visible || !directoryOpen || query || reveal?.root !== root || reveal.path !== selected) return;
+    // 选中行出现后，上方已展开的目录仍可能迟到并把它挤出视口。
+    const observer = new ResizeObserver(() => {
+      const row = content.querySelector('button[aria-current="true"]')?.closest('li');
+      if (!row) return;
+      // 聚焦过渡会缩放面板，使用相对目录内容的布局坐标，避免把缩放后的距离写入 scrollTop。
+      const top = row.offsetTop;
+      const bottom = top + row.offsetHeight;
+      if (top < viewport.scrollTop) viewport.scrollTop = top;
+      else if (bottom > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = bottom - viewport.clientHeight;
+    });
+    observer.observe(content);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [visible, directoryOpen, query, reveal, root, selected]);
+  const onSelect = (entry: SessionFileEntry) => {
+    onCancelReveal();
+    setReading((scene) => ({ ...openReading(scene, entry.path), directoryOpen: wide ? scene.directoryOpen : false }));
+  };
+  const onToggle = (path: string) => setReading((scene) => ({ ...scene, expandedDirs: scene.expandedDirs.includes(path) ? scene.expandedDirs.filter((item) => item !== path) : [...scene.expandedDirs, path].slice(-MAX_EXPANDED_DIRS) }));
   const rootName = root.split('/').filter(Boolean).at(-1) || root;
   const readingFile = Boolean(selected && !reading.chooser);
   const slashIndex = selected ? selected.lastIndexOf('/') : -1;
@@ -108,7 +132,7 @@ export function FileBrowser({ sessionId, root, reading, setReading, visible, exp
     if (!readingFile) return;
     setReading((scene) => ({ ...scene, position: { ...scene.position, findOpen: !scene.position.findOpen } }));
   };
-  const branch = <DirectoryBranch sessionId={sessionId} root={root} path="" query={query} selected={selected} onSelect={onSelect} expanded={reading.expandedDirs} onToggle={onToggle} onNotice={onNotice} />;
+  const branch = <DirectoryBranch key={query ? 'search' : 'tree'} sessionId={sessionId} root={root} path="" query={query} selected={selected} onSelect={onSelect} expanded={reading.expandedDirs} onToggle={onToggle} onNotice={onNotice} />;
   return <FileSourceQuote.Provider value={onReference}><FileActionsActive.Provider value={visible}><section ref={browserRef} className="file-browser" aria-label="工作目录文件浏览" onKeyDown={(event) => {
     if (event.key === 'Escape' && directoryOpen && !wide) { event.stopPropagation(); setDirectoryOpen(false); directoryTrigger.current?.focus(); }
   }}>
@@ -153,7 +177,9 @@ export function FileBrowser({ sessionId, root, reading, setReading, visible, exp
     </header>
     {reading.notice && <p className="browser-empty" role="status">{reading.notice}</p>}
     <div className="browser-body">
-      <aside className={`browser-directory ${wide ? '' : 'overlay'}`} aria-label="会话工作目录" hidden={!directoryOpen || reading.chooser || !selected}>
+      <aside className={`browser-directory ${wide ? '' : 'overlay'}`} aria-label="会话工作目录"
+        onWheelCapture={onCancelReveal} onPointerDownCapture={onCancelReveal} onKeyDownCapture={onCancelReveal}
+        hidden={!directoryOpen || reading.chooser || !selected}>
         <div className="browser-search-wrap">
           <label className="browser-search-pill">
             <Search />
@@ -161,7 +187,7 @@ export function FileBrowser({ sessionId, root, reading, setReading, visible, exp
             {query && <button type="button" className="browser-search-clear" aria-label="清除搜索" onClick={() => setQuery('')}><X /></button>}
           </label>
         </div>
-        <ScrollArea className="browser-directory-scroll" fade>{branch}</ScrollArea>
+        <ScrollArea className="browser-directory-scroll" viewportRef={directoryViewport} fade><div ref={directoryContent} style={{ position: 'relative' }}>{branch}</div></ScrollArea>
       </aside>
       <div className="browser-reader">{reading.chooser || !selected ? <ScrollArea className="browser-chooser-scroll" fade><div className="browser-chooser">
         <div className="browser-search-wrap">

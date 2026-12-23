@@ -1,7 +1,7 @@
-import { writeFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
-import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
 
 test('真实历史文件链接刷新后保留来源，打开行号/章节并保存草稿与阅读历史', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -82,3 +82,127 @@ test('回复原文校验延迟时，切换文件或离开工作区会取消旧�
     await page.unroute('**/files/content?*');
   }
 });
+
+async function setupTree(page: Page, request: APIRequestContext, parallel = false) {
+  await resetE2eState(request);
+  if (parallel) await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: crypto.randomUUID(), title: '另一会话' } });
+  const sessionId = crypto.randomUUID();
+  const created = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '目录定位' } });
+  const root = (await created.json()).workingDirectory.path as string;
+  const deep = 'src/lib/code/target.ts';
+  for (const dir of ['docs', 'invalid', 'src/lib/code']) mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, 'docs/start.txt'), '起点');
+  writeFileSync(join(root, 'invalid/short.txt'), '仅一行');
+  for (let i = 0; i < 60; i++) writeFileSync(join(root, `src/lib/code/a${i}.ts`), '');
+  writeFileSync(join(root, deep), Array.from({ length: 150 }, (_, i) => `line${i + 1}`).join('\n'));
+  await page.goto('/'); await openPanel(page, 'workspace');
+  if (parallel) {
+    await selectWorkspaceLayout(page, 2);
+    await setWorkspaceMode(page, 'parallel');
+    await expect(page.locator('.conversation-panel:visible')).toHaveCount(2);
+  }
+  const panel = page.locator(`.conversation-panel[data-session-id="${sessionId}"]`);
+  await expect(panel.getByLabel('Multivac 草稿')).toBeEditable();
+  await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data: {
+    sessionId, messageId: 'tree', completed: true,
+    delta: `[相对](docs/start.txt) [绝对](${encodeURI(join(root, deep))}#L80) [越界](invalid/short.txt#L2)`,
+  } });
+  const jump = (path: string) => panel.getByRole('button', { name: `打开原文 ${path}` }).click();
+  const tree = panel.getByLabel('会话工作目录', { exact: true });
+  const row = (name: string) => tree.getByRole('button', { name, exact: true });
+  return { panel, tree, row, jump, deep, root };
+}
+
+test('原文跳转同步目录树，保留其他展开项，失败不改选中和展开', async ({ page, request }) => {
+  const { panel, tree, row, jump, deep } = await setupTree(page, request);
+  await jump('docs/start.txt');
+  await expect(panel.getByRole('article', { name: '预览 docs/start.txt' })).toContainText('起点');
+  await expect(row('start.txt')).toHaveAttribute('aria-current', 'true');
+  await jump('invalid/short.txt');
+  await expect(panel.getByRole('alert')).toContainText('引用行号已失效');
+  await expect(row('invalid')).toHaveAttribute('aria-expanded', 'false');
+  await expect(row('start.txt')).toHaveAttribute('aria-current', 'true');
+  await tree.getByLabel('目录文件名搜索').fill('start');
+  await expect(tree.getByText('docs/start.txt', { exact: true })).toBeVisible();
+
+  await jump(deep);
+  await expect(tree.getByLabel('目录文件名搜索')).toHaveValue('');
+  await expect(row('docs')).toHaveAttribute('aria-expanded', 'true');
+  await expect(row('target.ts')).toHaveAttribute('aria-current', 'true');
+  await expect(row('target.ts')).toBeInViewport({ ratio: 0.99 });
+  await expect(panel.locator('.browser-reader .location-line[data-line="80"]')).toBeInViewport();
+  await jump('docs/start.txt');
+  await expect(row('start.txt')).toBeInViewport({ ratio: 0.99 });
+
+  await row('src').click();
+  await expect(row('target.ts')).toHaveCount(0);
+  const loading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route('**/files?path=src%2Flib%2Fcode&*', async route => {
+    loading.resolve();
+    await release.promise;
+    await route.continue();
+  }, { times: 1 });
+  await jump(deep);
+  await loading.promise;
+  await jump('docs/start.txt');
+  await expect(row('start.txt')).toHaveAttribute('aria-current', 'true');
+  release.resolve();
+  await expect(row('target.ts')).toBeAttached();
+  await expect(row('start.txt')).toBeInViewport({ ratio: 0.99 });
+
+  await row('docs').click();
+  await expect(row('start.txt')).toHaveCount(0);
+  await panel.getByLabel('切换文件目录').click();
+  await jump(deep);
+  await expect(panel.locator('.file-reader-name')).toHaveText('target.ts');
+  await expect(tree).toBeHidden();
+  await panel.getByLabel('切换文件目录').click();
+  await expect(row('target.ts')).toBeInViewport({ ratio: 0.99 });
+  await expect(row('docs')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('并排会话跳转深层原文后，聚焦视图中的选中行可见', async ({ page, request }) => {
+  const { jump, deep, row } = await setupTree(page, request, true);
+  await jump(deep);
+  await expect(page.locator('.conversation-panel:visible')).toHaveCount(1);
+  await expect(row('target.ts')).toHaveAttribute('aria-current', 'true');
+  await expect(row('target.ts')).toBeInViewport({ ratio: 0.99 });
+});
+
+for (const manual of [false, true]) {
+  test(`上方目录迟到加载后，${manual ? '保留用户主动滚动的位置' : '跳转目标仍然可见'}`, async ({ page, request }) => {
+    const { jump, deep, tree, row, root } = await setupTree(page, request);
+    mkdirSync(join(root, 'above'));
+    for (let i = 0; i < 60; i++) writeFileSync(join(root, `above/note${i}.txt`), '');
+    await jump(deep);
+    await expect(row('target.ts')).toBeInViewport({ ratio: 0.99 });
+    await row('above').click();
+    await expect(row('note59.txt')).toBeAttached();
+    await tree.getByLabel('目录文件名搜索').fill('start');
+    await expect(tree.getByText('docs/start.txt', { exact: true })).toBeVisible();
+
+    const release = Promise.withResolvers<void>();
+    await page.route('**/files?path=above&*', async route => {
+      await release.promise;
+      await route.continue();
+    }, { times: 1 });
+    const viewport = tree.locator('.scroll-area-viewport');
+    const target = row(manual ? 'target.ts' : 'start.txt');
+    try {
+      await jump(manual ? deep : 'docs/start.txt');
+      await expect(target).toHaveAttribute('aria-current', 'true');
+      await expect(target).toBeInViewport({ ratio: 0.99 });
+      if (manual) {
+        await viewport.hover();
+        await page.mouse.wheel(0, -3000);
+        await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0);
+      }
+    } finally { release.resolve(); }
+    await expect(row('note59.txt')).toBeAttached();
+    if (manual) {
+      await expect(target).not.toBeInViewport();
+      expect(await viewport.evaluate(element => element.scrollTop)).toBe(0);
+    } else await expect(target).toBeInViewport({ ratio: 0.99 });
+  });
+}
