@@ -48,7 +48,7 @@ import type { NativeSearchHost } from '../modules/web/native-search.js';
 import { WebAccessService, type WebAccessHost } from '../application/web-access-service.js';
 import { WEB_TOOLS } from '../application/internal-tools/web-tools.js';
 import { subscribeModelSelectionLifecycle } from '../application/model-selection-events.js';
-import { resolveRuntimeConfig, runtimePathsOverlap } from '../runtime-config.js';
+import { canonicalRuntimePath, resolveRuntimeConfig, runtimePathsOverlap } from '../runtime-config.js';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { McpExecutionService, type McpExecutionHost } from '../application/mcp-execution-service.js';
@@ -356,7 +356,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     resolveToolAuthorizationTimeoutMs(environment.MULTIVAC_TOOL_AUTHORIZATION_TIMEOUT_MS);
   const toolAuthorization = new ToolAuthorizationService({
     repository: store.toolAuthorizations,
-    prepareReview: (request, args) => prepareReview(request, args, {
+    prepareReview: (request, args, resolvedTargets) => prepareReview(request, args, {
+      paths: { databasePath: paths.databasePath, dataDir: paths.dataDir, home: homedir(),
+        roots: taskProtectedPaths.flatMap(root => [root, canonicalRuntimePath(root)]) },
       context: () => toolReviewContext(request, preferencesService.toolReviewModelProfileId(), store,
         sessionRuntimes.get(request.sessionId)?.commands, taskExecution.ownerId, projectFiles),
       versionGuard: () => {
@@ -365,7 +367,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       },
       resolve: resolveConfiguredModel,
       complete: options.coordinatorAdapter ? undefined : harness.reviewToolAuthorization,
-    }),
+    }, resolvedTargets),
     eventStream,
     workbenchEvents,
     // 请求关联发起它的那一轮（发送命令）；运行时在首次访问会话时创建。

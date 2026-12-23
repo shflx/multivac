@@ -154,7 +154,7 @@ export class AssistantTurnCommandService {
   }>();
   private readonly dispatchLocks = new Map<string, Promise<void>>();
   private readonly abortDispatches = new Map<string, ReturnType<CoordinatorAdapter['abort']>>();
-  private reviewIntent = '';
+  private reviewHistory: readonly { commandId: string; at: string; text: string }[] = [];
   private activePromptCommandId: string | null = null;
   // 发起进行中这一轮的窗口（prompt 命令的发送请求携带）；steer / followUp 并入这一轮，不改变它。
   private activePromptWindowId: string | null = null;
@@ -183,7 +183,7 @@ export class AssistantTurnCommandService {
    */
   send(
     command: SendAssistantMessageCommand,
-    delivery: { windowId?: string | null; signal?: AbortSignal; localPrompt?: boolean; terminalAccessAllowed?: boolean } = {},
+    delivery: { directUser?: boolean; windowId?: string | null; signal?: AbortSignal; localPrompt?: boolean; terminalAccessAllowed?: boolean } = {},
   ): Promise<AssistantCommandReceipt> {
     const fingerprint = sendFingerprint(command);
     return this.singleFlight(command.commandId, 'send', fingerprint, async () => {
@@ -192,7 +192,7 @@ export class AssistantTurnCommandService {
       this.options.authorizeSend?.(command);
       this.validateSend(command);
       return this.executeSend(command, fingerprint, delivery.windowId ?? null, command.view ?? null,
-        { localPrompt: delivery.localPrompt === true, terminalAccessAllowed: delivery.terminalAccessAllowed === true }, delivery.signal);
+        { directUser: delivery.directUser === true, localPrompt: delivery.localPrompt === true, terminalAccessAllowed: delivery.terminalAccessAllowed === true }, delivery.signal);
     });
   }
 
@@ -220,8 +220,12 @@ export class AssistantTurnCommandService {
       : { commandId, status: 'unknown', receipt: null };
   }
 
-  currentReviewIntent(): string {
-    return this.activePromptCommandId ? this.reviewIntent : '';
+  currentReviewIntent() {
+    return this.reviewHistory;
+  }
+
+  private recordUserMessage({ commandId, text }: SendAssistantMessageCommand, at: string) {
+    this.reviewHistory = [...this.reviewHistory.slice(-3), { commandId, at, text }];
   }
 
   currentPromptCommandId(): string | null {
@@ -300,7 +304,7 @@ export class AssistantTurnCommandService {
     fingerprint: string,
     windowId: string | null,
     view: CurrentViewSnapshot | null,
-    { localPrompt, terminalAccessAllowed }: { localPrompt: boolean; terminalAccessAllowed: boolean },
+    { directUser, localPrompt, terminalAccessAllowed }: { directUser: boolean; localPrompt: boolean; terminalAccessAllowed: boolean },
     signal?: AbortSignal,
   ): Promise<AssistantCommandReceipt> {
     const binding = await this.options.sessionService.initialize();
@@ -473,11 +477,10 @@ export class AssistantTurnCommandService {
           if ('receipt' in prepared) return prepared;
           const { outgoing } = prepared;
           // 在任何交接事件和 adapter 调用前撤销，避免异步入队期间借用旧本机来源。
-          // 入队不代表已送达；有追加时不再依据初始文本自动放行。
-          this.reviewIntent = '';
           if (!localPrompt) this.activePromptLocal = false;
           if (!terminalAccessAllowed) this.activePromptTerminalAccessAllowed = false;
           const handed = this.options.commandRepository.markHandedToPi(command.commandId, behavior);
+          if (directUser && handed.event) this.recordUserMessage(command, handed.event.occurredAt);
           this.options.eventStream.publish(handed.event);
           return { queue: behavior === 'steer'
             ? this.options.adapter.steer(command.assistantSessionId, outgoing.text, quote, context, images, outgoing.skill)
@@ -519,11 +522,11 @@ export class AssistantTurnCommandService {
         if ('receipt' in handoff) { turnPreparation?.restore(); return handoff; }
         const { outgoing } = handoff;
         const handed = this.options.commandRepository.markHandedToPi(command.commandId, 'prompt');
+        if (directUser && handed.event) this.recordUserMessage(command, handed.event.occurredAt);
         this.options.eventStream.publish(handed.event);
         // prompt() 在真正进入 streaming 前可能异步预处理；先占用会话，阻止第二个空闲 prompt。
         this.activePromptCommandId = command.commandId;
         this.workBudget?.start(command.commandId);
-        this.reviewIntent = Buffer.byteLength(command.text) <= 4096 ? command.text : '';
         this.activePromptWindowId = windowId;
         this.activePromptView = view;
         this.activePromptLocal = localPrompt;
@@ -568,7 +571,7 @@ export class AssistantTurnCommandService {
         const detail = assistantExecutionError('RUNTIME_OPERATION_FAILED', failure);
         if (this.activePromptCommandId === command.commandId) {
           this.workBudget?.close(command.commandId);
-          this.activePromptCommandId = null; this.reviewIntent = '';
+          this.activePromptCommandId = null;
           this.activePromptWindowId = null;
           this.activePromptView = null;
           this.activePromptLocal = false;
@@ -612,7 +615,7 @@ export class AssistantTurnCommandService {
       this.workBudget?.close(command.commandId);
       this.abortDispatches.delete(command.commandId);
       if (this.activePromptCommandId === command.commandId) {
-        this.activePromptCommandId = null; this.reviewIntent = '';
+        this.activePromptCommandId = null;
         this.activePromptWindowId = null;
         this.activePromptView = null;
         this.activePromptLocal = false;

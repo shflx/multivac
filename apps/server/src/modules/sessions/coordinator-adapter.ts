@@ -120,6 +120,8 @@ export type CoordinatorPathToolName = 'read' | 'edit' | 'write';
  * 不做命令分级，未声明的路径不在核对之列。
  */
 export interface CoordinatorToolAuthorizationRequest {
+  /** 与原始 targets 逐项对应，仅供审核，不持久化。 */
+  resolvedTargets?: readonly string[];
   reviewInput?: Readonly<Record<string, unknown>>;
   assistantSessionId: string;
   toolName: CoordinatorPathToolName | 'bash';

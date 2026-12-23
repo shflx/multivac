@@ -59,6 +59,8 @@ export type InternalToolBoundary = Readonly<Record<string, InternalToolEffect>>;
 
 /** 目录外访问请求中由边界判定得出的部分；会话 id 与工作目录记录由适配器补齐。 */
 export interface OutsideWorkingDirectoryAccess {
+  /** 与原始 targets 逐项对应，仅供审核，不持久化。 */
+  resolvedTargets?: readonly string[];
   reviewInput?: Readonly<Record<string, unknown>>;
   toolName: CoordinatorPathToolName | 'bash';
   toolCallId: string;
@@ -188,8 +190,18 @@ async function inCurrentScope(workingDirectory: string, targetPath: string, proj
 export async function judgeBashCall(
   input: Record<string, unknown>,
   cwd: string,
-  projectDirectories: () => readonly string[] = () => [],
+  projectDirectories?: () => readonly string[],
 ): Promise<ToolBoundaryVerdict> {
+  const verdict = await inspectBashCall(input, cwd, projectDirectories);
+  return verdict.type === 'inside' ? { type: 'allow' } : verdict;
+}
+
+// 仅完整解析后才返回 inside，复核时不能把交给启动入口处理的 allow 当作位置未变。
+async function inspectBashCall(
+  input: Record<string, unknown>,
+  cwd: string,
+  projectDirectories: () => readonly string[] = () => [],
+): Promise<ToolBoundaryVerdict | { type: 'inside'; targetPath: string; resolvedTargets: string[] }> {
   const command = input.command;
   if (typeof command !== 'string' || !command.trim()) return { type: 'allow' };
   const requestedPath = typeof input.cwd === 'string' && input.cwd.trim() ? input.cwd : '.';
@@ -208,6 +220,7 @@ export async function judgeBashCall(
   }
 
   const targets: string[] = [];
+  const resolvedTargets: string[] = [];
   for (const target of declared as string[]) {
     let real: string;
     try {
@@ -215,10 +228,13 @@ export async function judgeBashCall(
     } catch {
       return { type: 'block', reason: `无法确认声明路径 ${target} 的实际位置，命令未执行。` };
     }
+    resolvedTargets.push(real);
     if (!await inCurrentScope(workingDirectory, real, projectDirectories) && !targets.includes(real)) targets.push(real);
   }
-  if (targets.length === 0 && await inCurrentScope(workingDirectory, targetPath, projectDirectories)) return { type: 'allow' };
-  return { type: 'outside', toolName: 'bash', requestedPath, targetPath, bash: { command, targets } };
+  if (targets.length === 0 && await inCurrentScope(workingDirectory, targetPath, projectDirectories)) {
+    return { type: 'inside', targetPath, resolvedTargets };
+  }
+  return { type: 'outside', toolName: 'bash', requestedPath, targetPath, resolvedTargets, bash: { command, targets } };
 }
 
 /**
@@ -307,7 +323,7 @@ export function createToolBoundaryExtension(options: ToolBoundaryExtensionOption
         toolCallId: event.toolCallId,
         requestedPath: verdict.requestedPath,
         targetPath: verdict.targetPath,
-        ...(verdict.bash ? { bash: verdict.bash } : {}),
+        ...(verdict.bash ? { bash: verdict.bash, resolvedTargets: verdict.resolvedTargets } : {}),
       }, signal);
       if (!isDeepStrictEqual(reviewInput, event.input)) return { block: true, reason: '等待授权期间参数已变化。' };
     } catch {
@@ -318,10 +334,11 @@ export function createToolBoundaryExtension(options: ToolBoundaryExtensionOption
 
     // bash 的批准记录由启动入口按工具调用与命令全文核对；这里复核等待期间启动目录与声明路径没有改指。
     if (verdict.toolName === 'bash') {
-      const current = await judgeBashCall(event.input, options.cwd, options.projectDirectories);
+      const current = await inspectBashCall(event.input, options.cwd, options.projectDirectories);
       if (signal.aborted) return { block: true, reason: CANCELLED_REASON };
-      const unchanged = current.type === 'allow' || (current.type === 'outside' && current.targetPath === verdict.targetPath &&
-        current.bash?.targets.every(target => verdict.bash?.targets.includes(target)));
+      const unchanged = (current.type === 'inside' || current.type === 'outside') &&
+        current.targetPath === verdict.targetPath && isDeepStrictEqual(current.resolvedTargets, verdict.resolvedTargets) &&
+        (current.type === 'inside' || current.bash?.targets.every(target => verdict.bash?.targets.includes(target)));
       return unchanged ? undefined : {
         block: true,
         reason: 'bash 的启动目录或声明路径在等待授权期间发生了变化，命令未执行。如仍需执行，请重新发起这次调用，由用户按新的目标确认。',

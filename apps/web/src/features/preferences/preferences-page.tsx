@@ -342,9 +342,9 @@ export function PreferencesPage({ active }: PreferencesPageProps) {
         <SettingsRow
           label="工具审核模型"
           labelId={reviewModelLabelId}
-          hint="开启“工具自动审核”的会话与任务，用它判断读写与命令的授权申请，只自动批准单次。"
-          details={'只审核原本就需要你授权的 read、edit、write、bash 申请；不确定、敏感或有外部影响的申请转交你处理，不会自动拒绝。'
-            + '审核时会把本轮请求或任务目标、工作目录与完整工具参数发送给所选模型。未配置或模型不可用时不回退到其他模型，全部由你审核。'}
+          hint="开启“工具自动审核”的会话与任务，用它判断修改文件和执行命令的授权申请，只批准单次。"
+          details={'只处理原本就需要你授权的操作。普通文件直接读取，不经过这个模型；敏感文件和发布命令始终由你确认；发现具体危害时转交你处理。'
+            + '审核时会把你最近最多 4 条消息或任务目标与范围、工作目录、操作目标与完整工具参数发送给所选模型。未配置或模型不可用时不回退到其他模型，全部由你审核。'}
           hintId={reviewModelHintId}
           error={reviewModelMessage}
           errorId={reviewModelErrorId}

@@ -235,6 +235,39 @@ function context(signal: AbortSignal | undefined): ExtensionContext {
   return { signal } as ExtensionContext;
 }
 
+for (const scenario of [
+  { name: '范围内链接改指敏感文件', swap: true, mount: false },
+  { name: '全部目标转为范围内但链接改指', swap: true, mount: true },
+  { name: '仅扩大项目范围，目标未变', swap: false, mount: true },
+]) {
+  test(`bash 等待授权期间${scenario.name}`, async t => {
+    const { cwd, outside, cleanup } = await fixture();
+    t.after(cleanup);
+    const entry = join(cwd, 'entry');
+    await symlink('inside.txt', entry);
+    await writeFile(join(cwd, '.env'), 'private');
+    const directories: string[] = [];
+    const extension = createToolBoundaryExtension({
+      cwd,
+      bashAuthorization: true,
+      projectDirectories: () => directories,
+      authorizeOutsideAccess: async () => {
+        if (scenario.mount) directories.push(outside);
+        if (scenario.swap) {
+          await unlink(entry);
+          await symlink('.env', entry);
+        }
+        return { allowed: true };
+      },
+    });
+    const [handler] = extension.handlers.get('tool_call')!;
+    const event = toolCall('bash', { command: 'cat entry', targets: ['entry', join(outside, 'secret.txt')] });
+    const result = await handler!(event, context(undefined));
+    if (scenario.swap) assert.partialDeepStrictEqual(result, { block: true });
+    else assert.equal(result, undefined);
+  });
+}
+
 test('边界扩展只挂 tool_call：目录内不请求授权，目录外缺省拒绝并说明原因', async () => {
   const { cwd, outside, cleanup } = await fixture();
   try {

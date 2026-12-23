@@ -255,17 +255,22 @@ for (const mode of ['off-on', 'model-off-on', 'unrelated']) test(`任务在途�
     repository: f.store.toolAuthorizations, eventStream: f.stream, currentCommandId, projectOf: () => null,
     rememberBoundary: { homeDir: '/home', workRoot: '/work', dataDir: '/data' },
     prepareReview: (request, args) => prepareReview(request, args, {
+      paths: { home: '/home', roots: ['/data'], dataDir: '/data', databasePath: '/data/main.db' },
       context: () => toolReviewContext(request, prefs.toolReviewModelProfileId(), f.store,
-        { currentPromptCommandId: currentCommandId, currentReviewIntent: () => '' }, f.execution.ownerId, () => []),
+        { currentPromptCommandId: currentCommandId, currentReviewIntent: () => { throw Error('任务不应读取用户历史'); } }, f.execution.ownerId, () => []),
       versionGuard: () => () => {}, resolve: async () => ({ provider: 'test', modelId: 'review', thinkingLevel: 'off' }),
-      complete: () => gate.promise,
+      complete: (_session, _runtime, _config, _policy, message) => {
+        const task = f.current();
+        assert.deepEqual(JSON.parse(message).intent, { kind: 'task', text: task.goal, scope: task.scope });
+        return gate.promise;
+      },
     }),
   });
   try {
     await f.start();
     const run = f.run();
-    const request = (toolCallId: string) => auth.authorize({ assistantSessionId: run.sessionId, toolName: 'read', toolCallId,
-      workingDirectory: run.directory!, requestedPath: '/outside', targetPath: '/outside', reviewInput: { path: '/outside' } }, new AbortController().signal);
+    const request = (toolCallId: string) => auth.authorize({ assistantSessionId: run.sessionId, toolName: 'bash', toolCallId,
+      workingDirectory: run.directory!, requestedPath: '/outside', targetPath: '/outside', bash: { command: 'pwd', targets: [] }, reviewInput: { command: 'pwd', cwd: '/outside' } }, new AbortController().signal);
     const result = request('first');
     const pending = auth.pending()[0]!;
     assert.equal(pending.review?.state, 'reviewing');

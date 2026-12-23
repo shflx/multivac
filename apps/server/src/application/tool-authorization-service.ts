@@ -19,7 +19,7 @@ import {
   rememberableDirectory,
   rememberGuard,
   type RememberBoundary,
-  type RememberGuard,
+  type RememberGuard, type ReviewHandoff,
   type AuthorizationResolution,
   type ToolAuthorizationRepository, type ToolAuthorizationMutation,
   type ToolAuthorizationUserApproval,
@@ -43,7 +43,7 @@ export function humanAuthorization(request: ToolAuthorizationRequest): boolean {
 }
 
 export interface ToolAuthorizationServiceOptions {
-  prepareReview?: (request: ToolAuthorizationRequest, args: unknown) => ReviewPlan | undefined;
+  prepareReview?: (request: ToolAuthorizationRequest, args: unknown, resolvedTargets?: readonly string[]) => ReviewPlan | undefined;
   repository: ToolAuthorizationRepository;
   eventStream: AssistantEventStream;
   /** 工作台变更事件：记住的授权产生或撤销后发布，推给各窗口；未提供时不发布。 */
@@ -67,6 +67,8 @@ interface PendingWait {
   /** 清除超时计时器与取消监听。 */
   release: () => void;
 }
+
+const REVIEW_TIMEOUT_MS = 10_000;
 
 const TOOL_VERBS: Record<ToolAuthorizationRequest['toolName'], string> = {
   read: '读取',
@@ -98,7 +100,7 @@ const NOT_PENDING_MESSAGES: Record<'cancelled' | 'expired' | 'invalidated', stri
 /**
  * 目录外访问的授权：请求持久化、等待用户决定、取消、超时与重启失效。
  *
- * 每次越界的 read / edit / write 调用，以及启动目录或声明路径越界的 bash 调用，都生成一条请求并等待，
+ * 除规则直接放行的普通读取外，越界工具调用生成请求，
  * 等待期间本轮保持运行。bash 的批准绑定工具调用与命令全文，只放行这一次，不记住。
  * 请求只有“待授权”一个非终态，离开待授权的途径互斥且只发生一次：
  * 用户批准或拒绝、用户停止本轮（取消）、等待超时（过期），以及服务重启（启动对账时失效）。
@@ -113,6 +115,7 @@ const NOT_PENDING_MESSAGES: Record<'cancelled' | 'expired' | 'invalidated', stri
  * Agent 的工具、引用与工具返回内容都不能扩大它。
  */
 export class ToolAuthorizationService {
+  private readonly shutdown = new AbortController();
   private readonly waits = new Map<string, PendingWait>();
   private readonly defaultTimeoutMs: number;
   private timeoutMs: number;
@@ -138,14 +141,14 @@ export class ToolAuthorizationService {
 
   /**
    * 授权决定（CoordinatorToolAuthorizer）：先按记住的授权匹配，命中时直接放行；
-   * 否则生成请求并等待，直到用户决定、本轮取消或超时。超时的决定带 endTurn，适配器在该调用结束后中止本轮。
+   * 未命中时先核对单次读取规则，其余请求保存后等待审核或用户决定。超时的决定带 endTurn。
    */
-  readonly authorize = (
+  readonly authorize = async (
     request: CoordinatorToolAuthorizationRequest,
     signal: AbortSignal,
   ): Promise<CoordinatorToolAuthorizationDecision> => {
-    if (signal.aborted) {
-      return Promise.resolve({ allowed: false, reason: `本轮已停止，没有${operationText(request)}。` });
+    if (signal.aborted || this.shutdown.signal.aborted) {
+      return { allowed: false, reason: `本轮已停止，没有${operationText(request)}。` };
     }
 
     const createdAt = this.now();
@@ -180,7 +183,7 @@ export class ToolAuthorizationService {
         grant.grantId,
       );
       this.options.eventStream.publish(remembered.event);
-      return Promise.resolve({ allowed: true });
+      return { allowed: true };
     }
 
     const directory = rememberable ? rememberableDirectory(request.targetPath, this.rememberGuard) : null;
@@ -193,9 +196,40 @@ export class ToolAuthorizationService {
     const started = performance.now();
     let plan: ReviewPlan | undefined;
     try {
-      if (sessionId !== GLOBAL_ASSISTANT_SESSION_ID && pending.commandId) plan = this.options.prepareReview?.(pending, request.reviewInput);
+      if (sessionId !== GLOBAL_ASSISTANT_SESSION_ID && pending.commandId) plan = this.options.prepareReview?.(pending, request.reviewInput, request.resolvedTargets);
     } catch { /* 身份或范围无法核实，保留原人工流程。 */ }
-    const mutation = this.options.repository.create(plan ? { ...pending, review: { state: 'reviewing', profileId: plan.profileId } } : pending);
+    let fallback: ReviewHandoff | undefined;
+    if (plan?.kind === 'read') {
+      const deadline = started + REVIEW_TIMEOUT_MS;
+      const cancellation = AbortSignal.any([signal, this.shutdown.signal]);
+      let result: Omit<ReviewHandoff, 'elapsedMs'> | undefined;
+      let timeout!: () => void;
+      const stopped = new Promise<Omit<ReviewHandoff, 'elapsedMs'>>(resolve => {
+        timeout = () => resolve(plan.timeout());
+      });
+      const timer = setTimeout(timeout, Math.max(0, deadline - performance.now()));
+      cancellation.addEventListener('abort', timeout, { once: true });
+      try {
+        result = await Promise.race([plan.checkRead(), stopped]);
+      } catch {
+        result = plan.unavailable();
+      } finally {
+        clearTimeout(timer);
+        cancellation.removeEventListener('abort', timeout);
+      }
+      const current = this.options.currentCommandId(sessionId) === pending.commandId && plan.current();
+      if (cancellation.aborted) return { allowed: false, reason: `本轮已停止，没有${operationText(request)}。` };
+      if (!current) {
+        result = plan.changed();
+      } else if (performance.now() >= deadline) {
+        result = plan.timeout();
+      } else if (!result) return { allowed: true };
+      fallback = { ...result, elapsedMs: Math.floor(performance.now() - started) };
+      const now = this.now();
+      pending.createdAt = now.toISOString();
+      pending.expiresAt = new Date(now.getTime() + this.timeoutMs).toISOString();
+    }
+    const mutation = this.options.repository.create(plan ? { ...pending, review: fallback ?? { state: 'reviewing', profileId: plan.profileId } } : pending);
     const { requestId } = mutation.request;
 
     // 写入请求与登记等待之间没有 await：决定、取消与超时只会作用于已登记的等待。
@@ -214,33 +248,27 @@ export class ToolAuthorizationService {
       this.waits.set(requestId, wait);
       this.options.eventStream.publish(mutation.event);
       if (signal.aborted) onAbort();
-      else if (plan) this.startReview(mutation.request, wait, plan, started);
+      else if (plan?.kind === 'review') this.startReview(mutation.request, wait, plan, started);
     });
   };
 
-  private startReview(request: ToolAuthorizationRequest, wait: PendingWait, plan: ReviewPlan, started: number): void {
+  private startReview(request: ToolAuthorizationRequest, wait: PendingWait, plan: Extract<ReviewPlan, { kind: 'review' }>, started: number): void {
     const { requestId } = request;
     const controller = new AbortController();
-    const deadline = started + 10_000;
-    const finish = (result?: ReviewOutcome) => {
+    const deadline = started + REVIEW_TIMEOUT_MS;
+    const finish = (result: ReviewOutcome) => {
       if (this.waits.get(requestId) !== wait || controller.signal.aborted) return;
-      const elapsedMs = Math.floor(performance.now() - started);
-      let outcome: ReviewOutcome;
+      const current = plan.current();
+      const now = performance.now();
+      const elapsedMs = Math.floor(now - started);
+      let outcome: ReviewOutcome = result;
+      if (now >= deadline) outcome = plan.timeout();
+      else if (!current) outcome = plan.changed();
       try {
-        if (performance.now() >= deadline || !result) {
-          outcome = { state: 'error', model: plan.model(), reason: result ? '审核超时。' : '审核超时、模型不可用或结果无效。' };
-        } else if (!plan.current()) {
-          outcome = { state: 'asked', model: plan.model(), reason: '审核配置或执行上下文已变化。' };
-        } else outcome = result;
-      } catch {
-        outcome = { state: 'error', model: plan.model(), reason: '无法确认当前审核配置。' };
-      }
-      try {
-        if (outcome.state === 'allowed' && performance.now() < deadline) {
+        if (outcome.state === 'allowed') {
           this.resolvePending(requestId, { kind: 'reviewer', review: { ...outcome, elapsedMs } });
         } else {
-          const review = outcome.state === 'allowed' ? { state: 'error' as const, model: outcome.model, reason: '审核超时。' } : outcome;
-          const mutation = this.options.repository.handoff(requestId, { ...review, elapsedMs }, this.now().toISOString());
+          const mutation = this.options.repository.handoff(requestId, { ...outcome, elapsedMs }, this.now().toISOString());
           this.publishResult(mutation);
         }
       } catch (error) {
@@ -256,9 +284,9 @@ export class ToolAuthorizationService {
         wait.stopReview?.();
       }
     };
-    const timer = setTimeout(finish, Math.max(0, deadline - performance.now()));
+    const timer = setTimeout(() => finish(plan.timeout()), Math.max(0, deadline - performance.now()));
     wait.stopReview = () => { clearTimeout(timer); controller.abort(); };
-    void plan.run(controller.signal).then(finish, () => finish());
+    void plan.run(controller.signal).then(finish, () => finish(plan.unavailable()));
   }
 
   /**
@@ -381,6 +409,7 @@ export class ToolAuthorizationService {
    * 仍待授权的请求在下次启动时失效。
    */
   dispose(): void {
+    this.shutdown.abort();
     for (const wait of this.waits.values()) { wait.release(); wait.stopReview?.(); }
     this.waits.clear();
   }

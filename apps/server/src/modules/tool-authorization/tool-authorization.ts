@@ -17,7 +17,7 @@ export type AuthorizationResolution =
 export type ReviewHandoff = Extract<ToolAuthorizationReview, { state: 'asked' | 'error' }>;
 
 /** 新建授权请求所需的字段；状态总是从待授权开始。 */
-export type NewToolAuthorizationRequest = Omit<ToolAuthorizationRequest, 'status' | 'decidedAt' | 'approval' | 'review'> & { review?: Extract<ToolAuthorizationReview, { state: 'reviewing' }> };
+export type NewToolAuthorizationRequest = Omit<ToolAuthorizationRequest, 'status' | 'decidedAt' | 'approval' | 'review'> & { review?: Extract<ToolAuthorizationReview, { state: 'reviewing' }> | ReviewHandoff };
 
 /** 用户选择“本会话内 / 本项目内”时新记住的授权；范围取自请求中保存的 remember。 */
 export type NewToolAuthorizationGrant = Pick<

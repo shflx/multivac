@@ -4,6 +4,20 @@ import type { SqliteAssistantStore } from '../storage/sqlite-assistant-store.js'
 import { toolReviewModelRevision } from './preferences-service.js';
 import type { AssistantTurnCommandService } from './assistant-turn-command-service.js';
 
+export function recentUserIntent(history: ReturnType<AssistantTurnCommandService['currentReviewIntent']>) {
+  const latest = history.at(-1);
+  let text = '';
+  if (latest?.text.trim()) {
+    for (const item of history.slice().reverse()) {
+      const line = `[${item.at}] ${item.text}`;
+      const next = text ? `${line}\n${text}` : line;
+      if (Buffer.byteLength(next) > 4096) break;
+      text = next;
+    }
+  }
+  return { ...(latest ? { latestUserCommandId: latest.commandId } : {}), intent: { kind: 'work' as const, text } };
+}
+
 export function toolReviewContext(request: ToolAuthorizationRequest, profileId: string | null,
   store: Pick<SqliteAssistantStore, 'preferences' | 'sessions' | 'commands' | 'bindings' | 'workspaces' | 'taskRuns' | 'tasks' | 'schedules' | 'subagents'>,
   commands: Pick<AssistantTurnCommandService, 'currentPromptCommandId' | 'currentReviewIntent'> | undefined,
@@ -20,7 +34,7 @@ export function toolReviewContext(request: ToolAuthorizationRequest, profileId: 
       store.bindings.get(sessionId)?.runtimeSessionId !== command.runtimeSessionId) return;
   const workspace = store.workspaces.get(session.workspaceId);
   if (!workspace) return;
-  const base = { profileId, modelRevision: toolReviewModelRevision(store.preferences), runtimeSessionId: command.runtimeSessionId, confirmedRoots: roots(sessionId, workingDirectory),
+  const base = { profileId, modelRevision: toolReviewModelRevision(store.preferences), runtimeSessionId: command.runtimeSessionId, confirmedRoots: [...roots(sessionId, workingDirectory)],
     projectId: workspace.project?.projectId ?? null };
   const run = store.taskRuns.bySession(sessionId);
   if (run) {
@@ -33,5 +47,5 @@ export function toolReviewContext(request: ToolAuthorizationRequest, profileId: 
     return { ...base, owner: `task:${task.taskId}:${run.runId}:${task.toolAutoReviewRevision ?? 0}`, intent: { kind: 'task', text: task.goal, scope: task.scope } };
   }
   if (!session.toolAutoReview?.enabled || ['task-isolated', 'worktree'].includes(workingDirectory.kind)) return;
-  return { ...base, owner: `work:${sessionId}:${session.toolAutoReview.revision}`, intent: { kind: 'work', text: commands.currentReviewIntent() } };
+  return { ...base, owner: `work:${sessionId}:${session.toolAutoReview.revision}`, ...recentUserIntent(commands.currentReviewIntent()) };
 }

@@ -395,6 +395,7 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
         }
         // 发起窗口经请求头携带（与其他写请求一致），记为这一轮的来源，不进入命令本身。
         const receipt = await session.commandService.send(body, {
+          directUser: true,
           windowId: requestWindowId(request),
           localPrompt: !isRemoteRequest(request),
           terminalAccessAllowed: options.remoteAccess !== undefined && terminalEntryDenial(request, options.remoteAccess) === null,

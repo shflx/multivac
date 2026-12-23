@@ -1016,3 +1016,43 @@ test('历史边界已离开分支或旧命令没有边界时，中断恢复不�
     assert.equal(recovered.get('legacy-without-boundary').receipt?.error?.code, 'COMMAND_INTERRUPTED');
   } finally { await target.close(); }
 });
+
+test('审核历史仅在直接消息交接时更新，跨轮保留最近四条并去重重放', async () => {
+  const target = await harness();
+  const direct = { directUser: true };
+  const service = target.commandService;
+  try {
+    await service.send(send('internal', '转述'));
+    assert.deepEqual(service.currentReviewIntent(), []);
+    for (const text of ['旧消息', '排查', '查日志', '继续', '继续查']) {
+      const command = send(`user-${text}`, text);
+      await service.send(command, direct);
+      await service.send(command, direct);
+    }
+    const history = service.currentReviewIntent();
+    assert.deepEqual(history.map(item => item.text), ['排查', '查日志', '继续', '继续查']);
+    assert.ok(history.every(item => Number.isFinite(Date.parse(item.at))));
+  } finally { await target.close(); }
+});
+
+test('steer 和 followUp 在交接时立即并入原话，同文追加保留各自身份', async () => {
+  const barrier = deferred<void>();
+  const target = await harness(0, undefined, { promptCompletionBarrier: barrier.promise });
+  const service = target.commandService;
+  const direct = { directUser: true };
+  const processing = waitForEvents(target.eventStream, 1, event => event.type === 'assistant.run.processing');
+  const prompt = service.send(send('start', '查日志'), direct);
+  try {
+    await processing;
+    const before = service.currentReviewIntent();
+    await service.send(send('one', '别查 B', 'steer'), direct);
+    await service.send(send('two', '别查 B', 'followUp'), direct);
+    assert.deepEqual(before.map(item => item.text), ['查日志']);
+    assert.deepEqual(service.currentReviewIntent().map(({ commandId, text }) => [commandId, text]),
+      [['start', '查日志'], ['one', '别查 B'], ['two', '别查 B']]);
+  } finally {
+    barrier.resolve();
+    await prompt;
+    await target.close();
+  }
+});

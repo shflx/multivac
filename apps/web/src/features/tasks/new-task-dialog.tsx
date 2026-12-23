@@ -148,7 +148,7 @@ export function NewTaskDialog({ projects, initialProjectId, parentTask, onClose,
           : <label className="task-create-acceptance"><input type="checkbox" disabled={busy} checked={topLevelAcceptance} onChange={(event) => setTopLevelAcceptance(event.target.checked)} /><span>完成后需要我验收</span></label>)}
         {acceptanceMode === 'top-level' && <p className="task-create-hint">随顶层任务验收</p>}
         {!humanOnly && acceptance === false && <p className="task-create-hint">无需人工验收时，会检查成果内容非空。</p>}
-        {!humanOnly && <><label className="task-create-acceptance"><input type="checkbox" disabled={busy} checked={toolAutoReview} onChange={(event) => setToolAutoReview(event.target.checked)} /><span>工具自动审核</span></label><p className="task-create-hint">{parentTaskId ? '由父任务会话统一执行时，以父任务的设置为准。' : '读写与命令的授权申请先由工具审核模型判断，只自动批准单次，其余转交你。'}</p></>}
+        {!humanOnly && <><label className="task-create-acceptance"><input type="checkbox" disabled={busy} checked={toolAutoReview} onChange={(event) => setToolAutoReview(event.target.checked)} /><span>工具自动审核</span></label><p className="task-create-hint">{parentTaskId ? '由父任务会话统一执行时，以父任务的设置为准。' : '配置审核模型后，普通文件直接读取；修改文件和执行命令的授权申请先由模型判断，只批准单次；敏感文件和发布命令始终由你确认。'}</p></>}
         {error && <p className="task-create-error" role="alert">{error}</p>}
       </div>
       <footer><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={busy || !canSubmit}>{busy ? <LoaderCircle className="spin" /> : <Plus />}创建任务</button></footer>
