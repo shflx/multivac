@@ -36,7 +36,7 @@ declare function activateMessagedItems(): number;
 - `app_daily_item` 保留 `id/date/completed_at/position/data`；`data.phase` 是未完成阶段，完成时冻结供撤销，`completedAt != null` 优先于阶段。只用 `save` 一处同步索引列与 JSON。按 `completed_at,json_extract(data,'$.phase.state'),date,position,id` 和 `completed_at DESC,id` 建索引。初始 todo；只有首条消息、认领、建任务、继续推进。doing → parked 保存服务端时间和 trim 后非空原因；继续 → doing 清原因。认领进 parked 不展开；**主动转任务**是明确动手，转为 doing。编辑、仅打开、时间、重点、移出最后一个关联、任务状态均不推进。
 - `app_daily_link(type,object_id,item_id,origin,linked_at)`：主键 **(type,object_id)**，`item_id` 外键级联并建索引，类型限三种，`origin=created|claimed` 由服务端填写。终端用 terminalId 而非重开即变的 instanceId。多态目标不设假外键。`app_daily_ignore(type,object_id,ignored_at)` 同样主键，只允许忽略未关联对象，永久排除；认领与忽略在同一写锁内互查，不能同时成立。移出不自动忽略。
 - 保留 `app_daily_session_action`，改主键 `(item_id,session_id)`，保留 action、archived_at 和 pending 索引；移出同步删对应动作。删除事项级联链接和动作，不删目标。目标归档保留归属及历史跳转；关闭终端、软删任务、目标永久缺失保留历史链接，标不可打开，允许显式移出后再转任务。暂时读失败不清链接。已完成和已归档对象的链接同样占用唯一键。
-- `app_daily_command` 仍是不可覆盖的命令账本；新增 `app_daily_event(seq INTEGER PRIMARY KEY,source UNIQUE,item_id,at)` 只记变更来源、可空事项 ID、时间，不存正文。每次命令一个失效事件（批量可空 ID），自动推进以关联和消息身份去重。只在提交后发布无载荷 `daily.changed`，不是重放整个事件表。`application/workbench-events.ts:20–25` 是进程内流，不能替代事务记录。
+- `app_daily_command` 仍是不可覆盖的命令账本，已记录变更，不另建事件表。只在提交后发布无载荷 `daily.changed`，重连补读事实。
 
 **舍弃方案**：`DailyItem & {links:Ref[]; status:string}` 配 `save(item)` 会令多窗口争抢对象依赖扫描 JSON、执行变化冲掉编辑版本、每次读取都要排除陈旧状态。另建「统一工作」镜像表配三套事件同步则给每类事实两个作者，还需恢复离线水位；现有批量投影足够，均不采用。
 
@@ -44,13 +44,13 @@ declare function activateMessagedItems(): number;
 
 `modules/daily/repository.ts:9–34` 的旧迁移原样保留。在 `storage/sqlite-assistant-store.ts:396–403,543,631–639,671–695` 末尾追加版本和按该索引执行的同步转换。沿用已有库 `VACUUM INTO` 备份和 `BEGIN IMMEDIATE`，成功才记版本。建表/索引用 IF NOT EXISTS；按列和主键布局判断旧结构，按缺 phase 判断旧行；完成后重跑不改时间、版本或重建已移出的关联。不要在启动构造器或 GET 偷跑迁移。
 
-1. 先读旧行、动作和链接来源。`daily-parser.ts:23–30,55–74` 只换类别，日期继承 `daily-app.tsx:226` 的今天或 null，也可显式解析；分析同样有 fallback（`modules/daily/preview-dates.ts:115`）。旧开发栏按 **createdAt** 展示（`daily-development.tsx:152`），`repository.ts:67–71` 对 bug 根本不按 date 筛选。没有字段能还原默认与手选日期的区别。**所有旧 bug 的活动 date、time 置 null**，未动手的归「之后 / 有空再说」；原非空排期仅留在存储私有 `legacySchedule`（更新保留，不进 DTO），不猜今天，也不丢显式日期。独立 deadline、标题、项目、便签、图片引用、来源、重点、创建及完成时间、位置不变；普通事项排期不动。
+1. 先读旧行、动作和链接来源。`daily-parser.ts:23–30,55–74` 只换类别，日期继承 `daily-app.tsx:226` 的今天或 null，也可显式解析；分析同样有 fallback（`modules/daily/preview-dates.ts:115`）。旧开发栏按 **createdAt** 展示（`daily-development.tsx:152`），`repository.ts:67–71` 对 bug 根本不按 date 筛选。没有字段能还原默认与手选日期的区别。仅当旧 bug 的 time 为 null 且 date 等于 createdAt 在服务端本地时区的日历日时，将 date 置 null，未动手的归「之后 / 有空再说」。迁移函数可注入时区；其余日期、时间原样保留，按普通事项展示。原值只靠升级备份恢复。独立 deadline、标题、项目、便签、图片引用、来源、重点、创建及完成时间、位置不变；普通事项排期不动。
 2. 旧 `sessionId` → created 会话链接（包括预占但尚无注册行的 ID），旧 `taskId` → created 任务链接，时间缺失时用 createdAt，转任务用 completedAt 优先。保留旧转换的完成状态、归档标记和未结动作，**不**根据任务现状重新结算。未完成且绑定会话有真实用户消息才置 doing；否则 todo。已完成有任务或消息者冻结 doing，其余 todo。迁移行 revision 加一。重复目标若同主可核对复用，异主或动作错配整版回滚报 ID，不能 `OR IGNORE` 丢归属。
 3. 移除 JSON 旧键，先删旧 `app_daily_view`、`app_daily_session` 表达式索引，再 `DROP COLUMN kind`，不重建被外键引用的父表。动作表用新表复制、核对行数、替换；校验外键、链接数、图片 ID 和完成数。旧回执保留原指纹和历史，不拿它回填事实；重放时旧形状只白名单映射为当时的基础快照，绝不透传 JSON。旧带 kind 请求不再接收，前后端同版更新、旧窗口提示刷新；命令 ID 仍占用。回退靠停服恢复升级备份，不把多关联反压成单值。
 
 ## 2. 写入、并发和会话生命周期
 
-`adapters/http/daily-routes.ts:128–155` 只做身份、大小、严格 schema（禁额外字段）、错误与响应投影。新增 `application/daily-service.ts` 组织命令和提交后通知，`modules/daily/repository.ts` 唯一写日常表。每个写请求有 commandId；`V={id,revision,commandId}`。指纹含操作名和完整规范参数（包括目标、原因、图片顺序、确认），先验权限再查回执，命中同参直接返回、异参 409；新写事务内再查回执，`require` 复核 revision、状态、项目存在性和对象资格，成功一次加一，新建为 1。事实、动作、回执、事件一起提交；冲突回 409 + 可见 current，参数错误 400，不可用 503。未知响应保留原输入和命令重试，不用旧回执覆盖新快照。
+`adapters/http/daily-routes.ts:128–155` 只做身份、大小、严格 schema（禁额外字段）、错误与响应投影。新增 `application/daily-service.ts` 组织命令和提交后通知，`modules/daily/repository.ts` 唯一写日常表。每个写请求有 commandId；`V={id,revision,commandId}`。指纹含操作名和完整规范参数（包括目标、原因、图片顺序、确认），先验权限再查回执，命中同参直接返回、异参 409；新写事务内再查回执，`require` 复核 revision、状态、项目存在性和对象资格，成功一次加一，新建为 1。日常事实、动作、回执一起提交；冲突回 409 + 可见 current，参数错误 400，不可用 503。未知响应保留原输入和命令重试，不用旧回执覆盖新快照。
 
 |入口（均在 `/api/daily` 下）|请求及效果|
 |---|---|
@@ -64,11 +64,11 @@ declare function activateMessagedItems(): number;
 **能原子写。** `application/task-service.ts:233–282` 已在 `facts.transaction` 内写任务、领取附件、记事件与回执、调用 `writeRelatedFacts`，返回后才通知；重放不调回调。但旧 `repository.ts:180–201` 闭包捕获外部仓储，并非显式事务承诺。改 `modules/tasks/task-facts.ts:5–23`、`storage/sqlite-task-facts.ts:9–23`、`sqlite-assistant-store.ts:583–588`：由 store 在构造 facts 时提供同连接的窄 `daily` 写端口（仅 `finishTaskCreation`），create 的第四参改 `(task, dailyFromTransaction) => void`，从 transaction 的形参取；普通创建不传回调。不要从回调再调 `command`，`storage/sqlite-transaction.ts:3–15` 不支持嵌套。
 
 - 预读日常回执和草稿/事项，复用原 title、goal 与原话拼接和任务校验。废弃 `daily-routes.ts:104–116` 提交后吞错复制。事务外按图片 ID 读真实日常图片，用 `TaskAttachmentService.upload({draftId},…)` 暂存到本次尝试独占随机草稿；全就绪才传 attachmentDraftId。失败不建两对象，清理未领用暂存；未知先核对领用和回执，不删已绑定附件。无图跳过。异步后再查日常回执；并发输家只清自己的未领用草稿。
-- 派生独立命名空间的任务 commandId（指纹含日常操作和 commandId）；同步进入 create，回调内复核日常指纹、版本和无任务链接，插入或更新事项、链接、回执与事件；任一步抛错两边回滚。返回后按日常回执取 ID；只见任务回执却没有日常回执是异常，409 核对，禁止补建或启动。录入路径永不启动；原转换面板若明确选「创建并启动」，仍须提交成功后单独走原启动和附件门禁，失败只重试启动。
+- 派生独立命名空间的任务 commandId（指纹含日常操作和 commandId）；同步进入 create，回调内复核日常指纹、版本和无任务链接，插入或更新事项、链接与日常回执；任一步抛错两边回滚。返回后按日常回执取 ID；只见任务回执却没有日常回执是异常，409 核对，禁止补建或启动。录入路径永不启动；原转换面板若明确选「创建并启动」，仍须提交成功后单独走原启动和附件门禁，失败只重试启动。
 
 ### 首条消息与归档
 
-- 选择**可靠对账**，不让消息派发依赖日常写入。`assistant-turn-command-service.ts:289–299,524–544` 先 handed 再捕获新 `role=user`；accepted、handed、草稿、progressHint 都不是消息证明，终态 runtime_entry_id 还可能是最后一条助手消息（:337–345）。迁移和增量共用判据：普通工作会话的 `assistant_command_receipt(kind='send',dispatch_mode='prompt')` 关联 `assistant_prompt_anchor.user_runtime_entry_id IS NOT NULL`（`storage/sqlite-assistant-command-repository.ts:65–77`）。在 anchor 落库后触发合并扫描，启动及现有 2 秒 reconcile 兜底（`bootstrap/application.ts:1799–1806`）；只扫 created 会话链接中仍 todo 的未完成项，短事务用 EXISTS 条件更新、加版本记事件，重跑为空。认领已直接推进。对缺锚旧库或崩溃窗口，在启动恢复和消息 settled 后后台按注册绑定只读核实历史有 user（不按文本猜、不启动模型），将确认结果写入会话侧稀疏表 `assistant_user_message_seen(session_id PRIMARY KEY)`（本版本建表，只插入核实为真的缺锚 ID，不伪造消息锚点），与锚点 EXISTS 取并集，复核当前链接；不可读保留待核对、退避重试，不在查询里读 Pi。已完成期间首次发送不自动撤销，恢复 todo 后同样对账。
+- 选择**可靠对账**，不让消息派发依赖日常写入。`assistant-turn-command-service.ts:289–299,524–544` 先 handed 再捕获新 `role=user`；accepted、handed、草稿、progressHint 都不是消息证明，终态 runtime_entry_id 还可能是最后一条助手消息（:337–345）。迁移和增量共用判据：普通工作会话的 `assistant_command_receipt(kind='send',dispatch_mode='prompt')` 关联 `assistant_prompt_anchor.user_runtime_entry_id IS NOT NULL`（`storage/sqlite-assistant-command-repository.ts:65–77`）。在 anchor 落库后触发合并扫描，启动及现有 2 秒 reconcile 兜底（`bootstrap/application.ts:1799–1806`）；只扫 created 会话链接中仍 todo 的未完成项，短事务用 EXISTS 条件更新、加版本并在提交后通知，重跑为空。认领已直接推进。缺锚的旧会话不补查历史，事项保持 todo，下一次发送留下锚点后自然推进。已完成期间首次发送不自动撤销，恢复 todo 后同样对账。
 - `reserveSession` 改为在同一事务预占 created 链接、加版本并记 commandId→sessionId，重试复用同一 ID；`daily-routes.ts:72–97` 继续 `whileOpening/openWithDraft`，重试先核对链接和已注册会话，不重写草稿或重复播种图片。预占未成显示未就绪，可用原身份继续；移出或删除后迟到调用不补链。`storage/sqlite-session-registry-repository.ts:48,62,148` 改按 link EXISTS 算 dailyBound，认领、移出、删除后同步失效工作区列表，保留 `workspace-session-service.ts:421,446` 和 `workspace/session-reset.ts:21` 重置保护。
 - `complete(V,completed:true,confirmRunning?)` 写前同步再查运行事实；在跑或无法排除在跑时，未确认返回可识别 409，不落成功回执，确认后新 ID 提交。手机统一先确认「完成不会停止仍在进行的工作」，不借错误泄露状态。只写完成时间，给**当时** created 会话逐个排 archive，不停任何工作，不为完成后新开的会话立即排归档。撤销清 completedAt，回冻结阶段，取消尚未执行的归档；仅恢复自动归档且 archivedAt 仍匹配的会话。
 - `application/daily-session-lifecycle.ts:31–55` 所有读取、提交、清理改双键；执行前复核归属、来源、当前完成态和动作，打开中、忙碌、清理未通过继续等待；经现有 archive 回调原子记归档时间。手动归档不认领，已恢复或再次手动归档不覆盖；旧动作不得影响新绑定。删除或移出不恢复也不归档。
@@ -113,13 +113,13 @@ declare function activateMessagedItems(): number;
 
 同分支按下列逻辑提交，契约破坏性变化整组发布，不运行混版服务。
 
-1. **统一事项和迁移**。`daily.ts`、`daily-reference.ts`、repository、sqlite-assistant-store/session-registry、preview、引用与工具消费者、界面 parser/view/tags/基础行和开发栏。替换所有旧字段调用（含转换返回 ID、生命周期双键），不保留双写。跑 `sqlite-assistant-store.test.ts` 两处表清单、旧库有图 bug/已转/空与有消息/动作/重跑/冲突回滚和备份；`daily-preview`、`session-policies`、`internal-tools-http`、`daily-parser/daily-view` 定向用例。同步更新 `daily-reference-images`、`pi-context-capabilities`、`pi-message-history`、`workspace-session-runtime/workspace-sessions`、`session-controller` 中相关夹具或文案。
+1. **统一事项和迁移**。`daily.ts`、`daily-reference.ts`、repository、sqlite-assistant-store/session-registry、preview、引用与工具消费者、界面 parser/view/tags/基础行和开发栏。替换所有旧字段调用（含转换返回 ID、生命周期双键），不保留双写。跑 `sqlite-assistant-store.test.ts` 两处表清单、旧库有图 bug/跨时区默认日期与非默认日期/带时间/已转/空、缺锚与有消息/动作/重跑/冲突回滚和备份；`daily-preview`、`session-policies`、`internal-tools-http`、`daily-parser/daily-view` 定向用例。同步更新 `daily-reference-images`、`pi-context-capabilities`、`pi-message-history`、`workspace-session-runtime/workspace-sessions`、`session-controller` 中相关夹具或文案。
 2. **工作读取与手机边界**。依赖 1；`daily-query.ts`、三类 storage 投影、terminal-service、daily-routes、remote-policy、bootstrap/server、session-read 和 API。测超过一页才命中、跨日/夏令时七天、旧未读与已读、宿主/历史 Run 排除、未知、批量 SQL 次数、远程和本机手机成功/冲突无泄露及终端门禁。
-3. **命令与恢复**。依赖 1，事务端口、首消息和 lifecycle 可与 2 并行，认领与完成接 2 的判据后合并。`daily-service`、task-facts/TaskService、repository、daily-routes、bootstrap/application、workbench 事件链。跑 `daily.test.ts`、`daily-convert.test.ts`：两窗口抢占、异参重放、附件失败、回调中抛错、响应丢失、首次发送崩溃重启、多会话忙碌/手动归档/撤销/移出、手机禁止路径。
+3. **命令与恢复**。依赖 1，事务端口、首消息和 lifecycle 可与 2 并行，认领与完成接 2 的判据后合并。`daily-service`、task-facts/TaskService、repository、daily-routes、bootstrap/application、workbench 事件链。跑 `daily.test.ts`、`daily-convert.test.ts`：两窗口抢占、异参重放、附件失败、回调中抛错、响应丢失、缺锚后再次发送、首次发送崩溃重启、仅提交后无载荷通知、多会话忙碌/手动归档/撤销/移出、手机禁止路径。
 4. **界面串联**。组件和样式可在 1 后按契约并行，接入依赖 2、3。跑受影响包类型检查、状态归并与快捷键单测；`tests/e2e/{daily-app,daily-reference,narrow-viewport}.spec.ts` 移植原型 `check.mjs` 的取消保留、目标唯一、菜单焦点、1099/1100、手机不横滚等断言，按 shots 对比，不以 mock 证明筛选。
 
 ### 代码走查结论、偏差与风险
 
 - **实测**：文中 TypeBox 骨架以 TypeScript 5.9.2、strict、NodeNext、noEmit 在内存编译，0 诊断；未运行未实现的业务测试。**实查**：任务回调位于提交前，消息派发早于用户锚点，旧开发日期有默认值，阅读水位仅本浏览器可见。**推演**：录入附件后版本冲突 → 回调抛错回滚两边；提交后断网 → 重试日常回执不二次创建；锚点后崩溃 → 启动只推进仍匹配的 todo，已收起或完成不被覆盖。原子性依赖显式同连接端口和回调异常向外传播，必须以故障注入验证，不是现有测试已证明的保证。
-- **三个主要风险**：① 旧日期和缺锚历史无法无损推断意图，靠备份、私有排期及只读补证；② 跨任务事务、外部附件和归档的竞态，靠事务内复核、先暂存、双键动作和重放测试；③ 浏览器已读与终端动态状态不在 SQLite，同步延迟或越权会误报，靠完整筛选、门禁、未知降级和重连刷新。
+- **三个主要风险**：① 旧日期和缺锚历史无法无损推断意图，靠备份、仅清同日无时间的默认值及下次发送的锚点；② 跨任务事务、外部附件和归档的竞态，靠事务内复核、先暂存、双键动作和重放测试；③ 浏览器已读与终端动态状态不在 SQLite，同步延迟或越权会误报，靠完整筛选、门禁、未知降级和重连刷新。
 - **现实限制**：旧代码无终端进展正文接口可安全复用，活动探针也非持久事实，不能承诺恢复离线期间每次等待；仅用可证实元数据。会话新浏览器可能再显未读。原型按数组末项和示例状态判断，不是事实来源。无新增模型调用、管理页、主动添加关联、评分、百分比、子事项、工时、自动归类、提醒、任务自动验收或执行控制。
