@@ -11,11 +11,14 @@ const failure = Type.Object({ error: Type.Object({ code: Type.String(), message:
 export class Rejected extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
-const invalid = () => new Error('无法核对白板响应。');
+export class Unconfirmed extends Error {
+  constructor(readonly status: number) { super('无法核对白板响应。'); }
+}
+const invalid = (status: number) => new Unconfirmed(status);
 const errors: JsonRequestErrors = {
   unreadable: invalid, invalid,
   failed: (body, status) => status < 500 && Check(failure, body)
-    ? new Rejected(body.error.code, body.error.message) : invalid(),
+    ? new Rejected(body.error.code, body.error.message) : invalid(status),
 };
 const timeout = () => AbortSignal.timeout(30000);
 export type Content = { scene: WhiteboardScene; files: Record<string, Blob> };
@@ -28,9 +31,9 @@ export async function digest(blob: Blob) {
 async function image(id: string) {
   const response = await fetch(`${root}/images/${id}`, { signal: timeout() });
   if (response.status === 404) return null;
-  if (!response.ok) throw invalid();
+  if (!response.ok) throw invalid(response.status);
   const blob = await response.blob();
-  if (await digest(blob) !== id) throw invalid();
+  if (await digest(blob) !== id) throw invalid(response.status);
   return blob;
 }
 

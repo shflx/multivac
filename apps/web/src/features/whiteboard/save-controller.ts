@@ -1,12 +1,32 @@
 import { newCommandId } from '../../data/command-id.js';
-import { Rejected, whiteboardApi, type Content } from '../../data/whiteboard-api.js';
+import { Rejected, Unconfirmed, whiteboardApi, type Content } from '../../data/whiteboard-api.js';
 import { openStore, type Draft, type Pending, type View } from './draft-store.js';
 
 type Head = Awaited<ReturnType<typeof whiteboardApi.read>>;
 type Store = Awaited<ReturnType<typeof openStore>>;
 export type Intent = { kind: 'clear' } | { kind: 'restore'; pointId: string } | ({ kind: 'replace' } & Content);
-type Sync = { tag: 'clean' | 'dirty' | 'sending' | 'unknown' } | { tag: 'failed'; message: string }
+type Sync = { tag: 'clean' | 'dirty' | 'sending' }
+  | { tag: 'unknown'; reason: string }
+  | { tag: 'failed'; reason: string; message: string }
   | { tag: 'conflict'; latest: Head };
+
+function syncReason(error: unknown) {
+  if (error instanceof TypeError) return '网络连接失败';
+  if (error instanceof DOMException && error.name === 'TimeoutError') return '同步超时';
+  if (error instanceof Unconfirmed) {
+    if (error.status >= 500) return '服务错误';
+    if (error.status === 401 || error.status === 403) return '没有白板访问权限';
+  }
+  if (error instanceof Rejected) {
+    switch (error.code) {
+      case 'LOGIN_REQUIRED':
+      case 'ACCESS_DENIED': return '没有白板访问权限';
+      case 'SCOPE_CHANGED': return '白板数据根已切换';
+      case 'INVALID_WHITEBOARD': return '白板格式或引用无效';
+    }
+  }
+  return '未能同步';
+}
 
 export class SaveController {
   sync: Sync = { tag: 'clean' };
@@ -29,7 +49,7 @@ export class SaveController {
     this.draft = store.draft ?? { ...head, edit: 0, pending: null };
     this.stored = this.draft.edit;
     if (store.draft) {
-      this.sync = this.draft.pending ? { tag: 'unknown' } : this.draft.revision === head.revision
+      this.sync = this.draft.pending ? { tag: 'unknown', reason: '未能同步' } : this.draft.revision === head.revision
         ? { tag: 'dirty' } : { tag: 'conflict', latest: head };
     }
   }
@@ -99,17 +119,18 @@ export class SaveController {
 
   private async read() {
     const latest = await this.api.read();
-    if (latest.scope !== this.scope) throw new Error('白板数据根已切换，请刷新。');
+    if (latest.scope !== this.scope) throw new Rejected('SCOPE_CHANGED', '白板数据根已切换，请刷新。');
     return latest;
   }
 
   private async commit(pending: Pending, check?: 'retry' | 'open') {
     const { request, files, edit } = pending;
+    const reason = this.sync.tag === 'unknown' ? this.sync.reason : '未能同步';
     this.sync = { tag: 'sending' };
     this.draft = { ...this.draft, pending };
     this.changed();
     if (!await this.persist()) {
-      this.sync = { tag: 'unknown' };
+      this.sync = { tag: 'unknown', reason };
       this.changed();
       return;
     }
@@ -127,7 +148,7 @@ export class SaveController {
             return;
           }
         } else if (check === 'open') {
-          this.sync = { tag: 'unknown' };
+          this.sync = { tag: 'unknown', reason };
           return;
         }
       }
@@ -145,13 +166,13 @@ export class SaveController {
     } catch (error) {
       if (error instanceof Rejected && posting) {
         this.draft = { ...this.draft, pending: null };
-        this.sync = { tag: 'failed', message: error.message };
+        this.sync = { tag: 'failed', reason: syncReason(error), message: error.message };
         if (request.kind !== 'save') {
           this.notice = error.message;
           if (request.expectedRevision === this.draft.revision) this.sync = { tag: 'clean' };
         }
         if (error.code === 'REVISION_CONFLICT' || request.expectedRevision !== this.draft.revision) await this.refresh();
-      } else this.sync = { tag: 'unknown' };
+      } else this.sync = { tag: 'unknown', reason: syncReason(error) };
     } finally { this.changed(); }
     await this.persist();
   }
@@ -164,7 +185,11 @@ export class SaveController {
 
   async refresh() {
     const before = this.draft;
-    if (before.pending || this.sync.tag === 'sending') return;
+    if (before.pending) {
+      if (this.sync.tag === 'unknown' && !this.localError) await this.retry(true);
+      return;
+    }
+    if (this.sync.tag === 'sending') return;
     try {
       const head = await this.read();
       if (before !== this.draft || head.revision <= before.revision) return;
