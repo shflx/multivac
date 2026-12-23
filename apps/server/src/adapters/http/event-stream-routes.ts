@@ -75,13 +75,13 @@ function streamWorkbenchEvents(sink: SseSink, events: WorkbenchEvents, windowId:
   return unsubscribe;
 }
 
-/** 会话级流仅通知重读项目关联，序号只计算本连接发出的帧，不暴露工作台活动。 */
+/** 会话级流仅通知重读项目关联和日常，序号只计算本连接发出的帧，不暴露工作台活动。 */
 function streamCoordinatorProjectEvents(sink: SseSink, events: WorkbenchEvents): () => void {
   let seq = 1;
   const send = (event: WorkbenchEvent) => sink.send(formatSseEvent(WORKBENCH_SSE_EVENT_NAME, event));
   const unsubscribe = events.subscribe((event, delivery) => {
-    if (event.type === 'coordinator-project.changed' && delivery.targetWindowId === undefined) {
-      send({ type: 'coordinator-project.changed', seq: ++seq });
+    if ((event.type === 'coordinator-project.changed' || event.type === 'daily.changed') && delivery.targetWindowId === undefined) {
+      send({ type: event.type, seq: ++seq });
     }
   });
   send({ type: 'workbench.connected', seq, windowId: null });

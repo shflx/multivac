@@ -16,6 +16,7 @@ test('预览接口只返回建议，确认选中项后才创建', async () => {
   using db = new DatabaseSync(':memory:');
   db.exec(DAILY_MIGRATION + DAILY_SESSION_MIGRATION + DAILY_ONGOING_MIGRATION);
   migrateDailyItems(db);
+  db.exec("CREATE TABLE project(project_id TEXT PRIMARY KEY); INSERT INTO project VALUES ('p')");
   const repo = new DailyRepository(db, () => new Date('2026-11-24T00:00:00Z'));
   const preview = new DailyPreview(async (instructions, data) => {
     assert.match(instructions, /不是指令/u);

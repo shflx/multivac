@@ -13,6 +13,7 @@ function dailyDatabase() {
   const db = new DatabaseSync(':memory:');
   db.exec(DAILY_MIGRATION + DAILY_SESSION_MIGRATION + DAILY_ONGOING_MIGRATION);
   migrateDailyItems(db);
+  db.exec("CREATE TABLE project(project_id TEXT PRIMARY KEY); INSERT INTO project VALUES ('p')");
   return db;
 }
 
@@ -40,7 +41,7 @@ test('命令重放只写入一次，旧修订返回当前事项', () => {
   assert.ok(item);
   assert.deepEqual(repo.command(create).items, [item]);
   assert.equal(repo.list('today', 'UTC', 0, 50).total, 1);
-  const [current] = repo.command({ kind: 'complete', commandId: 'done', id: item.id, revision: item.revision, completed: true }).items;
+  const [current] = repo.command({ kind: 'complete', commandId: 'done', id: item.id, revision: item.revision, completed: true, confirmRunning: true }).items;
   assert.equal(repo.list('done-today', 'Asia/Shanghai', 0, 50).total, 1);
   assert.throws(() => repo.command({ kind: 'edit', commandId: 'edit', id: item.id, revision: item.revision, item: draft }),
     error => error instanceof DailyError && error.status === 409 && error.current?.revision === current?.revision);
@@ -62,7 +63,7 @@ test('拖动后保留新日期和完成前的顺序，取消完成后恢复视�
   assert.ok(moved);
   assert.equal(moved.date, first.date);
   assert.deepEqual(repo.list('later', 'UTC', 0, 50).items.map(value => value.id), [second.id, first.id]);
-  const [done] = repo.command({ kind: 'complete', commandId: 'complete', id: moved.id, revision: moved.revision, completed: true }).items;
+  const [done] = repo.command({ kind: 'complete', commandId: 'complete', id: moved.id, revision: moved.revision, completed: true, confirmRunning: true }).items;
   assert.ok(done);
   repo.command({ kind: 'complete', commandId: 'restore', id: done.id, revision: done.revision, completed: false });
   assert.deepEqual(repo.list('later', 'UTC', 0, 50).items.map(value => value.id), [second.id, first.id]);
@@ -121,6 +122,6 @@ test('今日分页前先列进行中，搁置不混入待办；同项目引用�
   assert.equal(repo.list('parked', 'UTC', 0, 10).items[0]?.id, parked.id);
   assert.deepEqual(repo.referenceCandidates('p').map(item => item.id), [todo.id, doing.id, parked.id]);
   assert.throws(() => repo.command({ kind: 'sort', commandId: 'sort', id: todo.id, revision: 1, beforeId: doing.id }), /排序目标/);
-  repo.command({ kind: 'complete', commandId: 'done', id: doing.id, revision: 1, completed: true });
+  repo.command({ kind: 'complete', commandId: 'done', id: doing.id, revision: 1, completed: true, confirmRunning: true });
   assert.deepEqual(repo.referenceCandidates('p').map(item => item.id), [todo.id, parked.id]);
 });

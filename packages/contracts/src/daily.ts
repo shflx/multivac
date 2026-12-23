@@ -93,12 +93,25 @@ export const DailyCommandSchema = Type.Union([
   Type.Object({ kind: Type.Literal('create'), commandId: id, items: Type.Array(DailyDraftSchema, { minItems: 1, maxItems: 100 }) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('edit'), item: DailyDraftSchema }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('memo'), memo: nullable(Type.String({ maxLength: 10000 })) }, { additionalProperties: false }),
-  Type.Object({ ...version, kind: Type.Literal('complete'), completed: Type.Boolean() }, { additionalProperties: false }),
+  Type.Object({ ...version, kind: Type.Literal('park'), reason: Type.Optional(Type.String({ maxLength: 500 })) }, { additionalProperties: false }),
+  Type.Object({ ...version, kind: Type.Literal('resume') }, { additionalProperties: false }),
+  Type.Object({ ...version, kind: Type.Literal('complete'), completed: Type.Boolean(), confirmRunning: Type.Optional(Type.Boolean()) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('sort'), date: Type.Optional(nullable(day)), beforeId: nullable(id) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('delete') }, { additionalProperties: false }),
 ]);
 export type DailyCommand = Static<typeof DailyCommandSchema>;
-export const DailyReceiptSchema = Type.Object({ items: Type.Array(DailyItemSchema) });
+export const DailyReceiptSchema = Type.Object({ items: Type.Array(DailyItemSchema) }, { additionalProperties: false });
+export type DailyReceipt = Static<typeof DailyReceiptSchema>;
+const candidate = { commandId: id, ref: DailyRefSchema, zone, readCursor: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })) };
+export const DailyLinkCommandSchema = Type.Union([
+  Type.Object({ kind: Type.Literal('claim'), ...candidate, target: Type.Union([
+    Type.Object({ new: Type.Literal(true), title: fields.title, projectId: fields.projectId }, { additionalProperties: false }),
+    Type.Object({ id, revision: version.revision }, { additionalProperties: false }),
+  ]) }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal('ignore'), ...candidate }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal('unlink'), ...version, ref: DailyRefSchema }, { additionalProperties: false }),
+]);
+export type DailyLinkCommand = Static<typeof DailyLinkCommandSchema>;
 
 export function dailyDate(at: Date, zone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);

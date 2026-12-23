@@ -187,6 +187,7 @@ export const WorkbenchPreferencesChangedEventSchema = Type.Object({
 }, { additionalProperties: false });
 
 export const WorkbenchEventSchema = Type.Union([
+  Type.Object({ type: Type.Literal('daily.changed'), seq: Seq }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('terminal.changed'), seq: Seq, workspaceId: Type.String() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('speech-settings.changed'), seq: Seq }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('web-settings.changed'), seq: Seq }, { additionalProperties: false }),

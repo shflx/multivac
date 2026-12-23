@@ -1,9 +1,10 @@
+import type { DailyQuery } from '../../application/daily-query.js';
 import { SqliteDailyWork } from '../../storage/sqlite-daily-work.js';
 import { checkSchema } from '../validation.js';
 import { readDailyReceipt } from './migration.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
+import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyLinkCommand, type DailyReceipt, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
 import { runInTransaction } from '../../storage/sqlite-transaction.js';
 import { databaseReadVersion } from '../../storage/sqlite-statement-cache.js';
@@ -43,7 +44,7 @@ export interface DailySessionAction {
 }
 
 export class DailyError extends Error {
-  constructor(message: string, readonly status = 400, readonly current?: DailyItem) { super(message); }
+  constructor(message: string, readonly status = 400, readonly current?: DailyItem, readonly code?: 'DAILY_CONFIRM_RUNNING') { super(message); }
 }
 
 const dailyFormatters = new Map<string, { format: Intl.DateTimeFormat; directIso: boolean }>();
@@ -170,7 +171,14 @@ export class DailyRepository {
     return item;
   }
 
+  private requireProject(projectId: string | null) {
+    if (projectId && !this.db.prepare('SELECT 1 FROM project WHERE project_id=?').get(projectId)) {
+      throw new DailyError('项目不存在，请重新选择。');
+    }
+  }
+
   private validate(input: DailyDraft): DailyDraft {
+    this.requireProject(input.projectId);
     if (!input.title.trim() || (input.date !== null && !validDailyDate(input.date)) || (input.deadline && !validDailyDate(input.deadline.date))) {
       throw new DailyError('请检查标题和日期。');
     }
@@ -209,6 +217,7 @@ export class DailyRepository {
   }
 
   requireConvertible(input: DailyConvert): DailyItem | DailyDraft {
+    this.requireProject(input.projectId);
     if (input.kind === 'createWithTask') {
       if (input.draft.projectId && input.draft.projectId !== input.projectId) throw new DailyError('请沿用事项所属项目。');
       return this.validate(input.draft);
@@ -240,12 +249,53 @@ export class DailyRepository {
     this.record(input.commandId, jsonSha256Fingerprint(input), [saved], taskId);
   }
 
-  command(input: DailyCommand): { items: DailyItem[] } {
-    return runInTransaction(this.db, () => {
-      const fingerprint = jsonSha256Fingerprint(input);
+  command(input: DailyCommand | DailyLinkCommand, query?: DailyQuery, committed?: () => void): DailyReceipt {
+    const fingerprint = jsonSha256Fingerprint(input);
+    const result = runInTransaction(this.db, () => {
       const replay = this.replay(input.commandId, fingerprint);
-      return replay ? { items: replay.items } : this.record(input.commandId, fingerprint, this.apply(input));
+      if (replay) return { items: replay.items, changed: false };
+      const items = this.apply(input, query);
+      this.record(input.commandId, fingerprint, items);
+      return { items, changed: true };
     });
+    if (result.changed) committed?.();
+    return { items: result.items };
+  }
+
+  private link(input: DailyLinkCommand, query: DailyQuery, now: string): DailyItem[] {
+    const { ref } = input;
+    const objectId = ref.type === 'task' ? ref.taskId : ref.type === 'session' ? ref.sessionId : ref.terminalId;
+    if (input.kind === 'unlink') {
+      const item = this.require(input.id, input.revision);
+      const removed = this.db.prepare('DELETE FROM app_daily_link WHERE type=? AND object_id=? AND item_id=?')
+        .run(ref.type, objectId, item.id);
+      if (!removed.changes) throw new DailyError('关联已变化，请刷新。', 409, item);
+      if (ref.type === 'session') this.clearSessionAction(item.id, objectId);
+      return [this.save({ ...item, revision: item.revision + 1 })];
+    }
+    if (!query.isUnassigned(ref, input.zone, input.readCursor)) {
+      const current = input.kind === 'claim' && 'id' in input.target ? this.get(input.target.id) : undefined;
+      throw new DailyError('对象已不在未归入列表。', 409, current);
+    }
+    if (input.kind === 'ignore') {
+      this.db.prepare('INSERT INTO app_daily_ignore VALUES (?,?,?)').run(ref.type, objectId, now);
+      return [];
+    }
+    let item: DailyItem;
+    if ('id' in input.target) {
+      const current = this.require(input.target.id, input.target.revision);
+      if (current.completedAt) throw new DailyError('只能归入未完成的事项。', 409, current);
+      this.requireProject(current.projectId);
+      item = this.save({ ...current, revision: current.revision + 1,
+        phase: current.phase.state === 'parked' ? current.phase : { state: 'doing' } });
+    } else {
+      const { title, projectId } = input.target;
+      const draft = this.validate({ title, projectId, date: null, time: null, deadline: null, important: false, source: null });
+      item = this.save({ ...draft, id: randomUUID(), revision: 1, createdAt: now, completedAt: null,
+        position: this.nextPosition(), phase: { state: 'doing' } });
+    }
+    this.db.prepare("INSERT INTO app_daily_link VALUES (?,?,?,'claimed',?)").run(ref.type, objectId, item.id, now);
+    return [item];
   }
 
   pendingSessionActions(itemId?: string): DailySessionAction[] {
@@ -302,8 +352,12 @@ export class DailyRepository {
     runInTransaction(this.db, () => this.db.exec('DELETE FROM app_daily_ignore; DELETE FROM app_daily_command; DELETE FROM app_daily_item; DELETE FROM app_daily_image;'));
   }
 
-  private apply(input: DailyCommand): DailyItem[] {
+  private apply(input: DailyCommand | DailyLinkCommand, query?: DailyQuery): DailyItem[] {
     const now = this.now().toISOString();
+    if (input.kind === 'claim' || input.kind === 'ignore' || input.kind === 'unlink') {
+      if (!query) throw new DailyError('该操作仅限本机桌面。', 403);
+      return this.link(input, query, now);
+    }
     if (input.kind === 'create') {
       const start = this.nextPosition();
       return input.items.map((draft, index) => this.save({ ...this.validate(draft), id: randomUUID(), revision: 1,
@@ -317,10 +371,22 @@ export class DailyRepository {
         if (input.memo?.trim()) item.memo = input.memo;
         else delete item.memo;
         return [this.save(item)];
+      case 'park': {
+        if (current.completedAt || current.phase.state !== 'doing') throw new DailyError('只能收起进行中的事项。', 409, current);
+        const reason = input.reason?.trim();
+        return [this.save({ ...item, phase: { state: 'parked', since: now, ...(reason ? { reason } : {}) } })];
+      }
+      case 'resume':
+        if (current.completedAt || current.phase.state !== 'parked') throw new DailyError('只能继续已收起的事项。', 409, current);
+        return [this.save({ ...item, phase: { state: 'doing' } })];
       case 'complete': {
-        const saved = this.save({ ...item, completedAt: input.completed ? item.completedAt ?? now : null });
-        if (input.completed && !current.completedAt) this.queueSessionArchive(saved);
-        if (!input.completed && current.completedAt) this.queueSessionRestore(saved);
+        if (input.completed === !!current.completedAt) throw new DailyError('完成状态已变化。', 409, current);
+        if (input.completed && !input.confirmRunning && query?.running(item.id) !== false) {
+          throw new DailyError('完成不会停止仍在进行的工作。', 409, current, 'DAILY_CONFIRM_RUNNING');
+        }
+        const saved = this.save({ ...item, completedAt: input.completed ? now : null });
+        if (input.completed) this.queueSessionArchive(saved);
+        else this.queueSessionRestore(saved);
         return [saved];
       }
       case 'sort': return [this.sort(item, input.date === undefined ? item.date : input.date, input.beforeId)];

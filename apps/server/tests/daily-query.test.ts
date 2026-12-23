@@ -10,6 +10,8 @@ import { DailyPageSchema, DailyUnassignedPageSchema, shiftDailyDate, type DailyD
 import { createDailyRequestHandler } from '../src/adapters/http/daily-routes.js';
 import { RemoteAccess } from '../src/adapters/http/remote-access.js';
 import { markRemoteRequest, remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { DailyService } from '../src/application/daily-service.js';
+import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { DailyQuery } from '../src/application/daily-query.js';
 import { DailyError, DailyRepository } from '../src/modules/daily/repository.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
@@ -63,7 +65,7 @@ test('七天窗口按完成所在地日历跨夏令时，早期续载固定排�
   const since = shiftDailyDate('2026-03-11', -6);
   for (now of [old, '2026-03-05T07:59:59.999Z', '2026-03-05T08:00:00.000Z', '2026-03-11T06:59:59.999Z', today]) {
     const item = daily.command({ kind: 'create', commandId: now, items: [draft] }).items[0]!;
-    daily.command({ kind: 'complete', commandId: `done-${now}`, id: item.id, revision: 1, completed: true });
+    daily.command({ kind: 'complete', commandId: `done-${now}`, id: item.id, revision: 1, completed: true, confirmRunning: true });
   }
   const recent = daily.list('done', zone, 0, 1, since);
   assert.deepEqual([recent.total, recent.nextOffset, recent.hasEarlier], [3, 1, true]);
@@ -92,7 +94,7 @@ test('未归入在完整集合按阅读水位和宿主关系过滤后计数分�
   reads.push({ sessionId: 'seen-today', cursor: 1000 });
   task('parent'); task('child', today, 'parent'); task('deleted', today);
   const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
-  daily.command({ kind: 'complete', id: item.id, commandId: 'done', revision: 1, completed: true });
+  daily.command({ kind: 'complete', id: item.id, commandId: 'done', revision: 1, completed: true, confirmRunning: true });
   db.prepare(`INSERT INTO app_daily_link VALUES ('session','linked',?,'created',?)`).run(item.id, old);
   db.exec(`INSERT INTO task_run VALUES ('past','parent','history',1,'{}');
     UPDATE task SET record_json=json_set(record_json,'$.deletedAt','2026-03-11') WHERE task_id='deleted';
@@ -217,7 +219,11 @@ test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不
     const error = await conflict.json();
     assert.deepEqual(error.error.current, item);
     assert.ok(!JSON.stringify(error).includes('private-terminal'));
-    for (const path of ['/unassigned', '/page', '/session', '/convert', '/reference-candidates']) {
+    const confirmation = await post('', { kind: 'complete', commandId: 'ask', revision: 1, id: item.id, completed: true }, headers);
+    assert.equal(confirmation.status, 409);
+    assert.deepEqual(await confirmation.json(), { error: { code: 'DAILY_CONFIRM_RUNNING', current: item, message: '完成不会停止仍在进行的工作。' } });
+    assert.equal((await post('', { kind: 'ignore', commandId: 'no', ref: { type: 'task', taskId: 't' }, zone: 'UTC' }, headers)).status, 400);
+    for (const path of ['/links', '/unassigned', '/page', '/session', '/convert', '/reference-candidates']) {
       assert.equal(remoteRouteAllowed('POST', `/api/daily${path}`), false);
       assert.equal((await post(path, input, headers)).status, 403);
     }
@@ -241,4 +247,67 @@ test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不
   assert.ok(Check(DailyUnassignedPageSchema, candidates));
   assert.deepEqual(candidates.items.map(row => row.title), ['Claude Code']);
   assert.deepEqual(candidates.targets, [{ id: item.id, title: item.title, revision: 1 }]);
+  const ref = { type: 'terminal', terminalId: 'candidate' };
+  const claim = { kind: 'claim', commandId: 'take', target: { id: item.id, revision: 1 }, zone: 'UTC', ref };
+  const responses = await Promise.all([post('/links', claim), post('/links', { ...claim, commandId: 'race' })]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+  const winner = responses.findIndex(r => r.status === 200);
+  const receipt = await responses[winner]!.json();
+  assert.deepEqual((await responses[1 - winner]!.json()).error.current, receipt.items[0]);
+  assert.equal((await post('/links', { ...claim, commandId: winner ? 'race' : 'take', zone: 'Asia/Shanghai' })).status, 409);
+  for (const identity of ['x-test-remote', 'sec-ch-ua-mobile']) {
+    const headers = { [identity]: '?1' };
+    for (const kind of ['park', 'resume']) {
+      const itemNow = daily.get(item.id)!;
+      const command = { kind, id: item.id, commandId: identity + kind, revision: itemNow.revision };
+      const response = await post('', command, headers);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { items: [daily.get(item.id)] });
+      assert.deepEqual(await (await post('', command, headers)).json(), { items: [daily.get(item.id)] });
+    }
+  }
+});
+
+test('认领与忽略互斥，收起后保留阶段，确认完成不停工作，只在提交后通知', t => {
+  const { db, daily, query, session, task } = fixture(t);
+  session('running', today, false);
+  task('one', today);
+  const events = new WorkbenchEvents();
+  const changes: unknown[] = [];
+  events.subscribe(event => changes.push([event, db.isTransaction]));
+  const service = new DailyService(daily, events);
+  const ref = { type: 'session', sessionId: 'running' } as const;
+  const claim = { kind: 'claim', commandId: 'claim', ref, zone: 'UTC', target: { new: true, title: '事项', projectId: null } } as const;
+  const item = service.command(claim, query).items[0]!;
+  const id = item.id;
+  assert.deepEqual([item.phase.state, item.date, item.revision], ['doing', null, 1]);
+  assert.deepEqual(service.command(claim, query), { items: [item] });
+  assert.throws(() => service.command({ ...claim, commandId: 'other' }, query), { status: 409 });
+  const ignore = { kind: 'ignore', commandId: 'skip', zone: 'UTC', ref } as const;
+  assert.throws(() => service.command(ignore, query), { status: 409 });
+  assert.deepEqual(changes, [[{ type: 'daily.changed', seq: 1 }, false]]);
+  const park = { kind: 'park', commandId: 'park', id, revision: 1, reason: ' 等待 ' } as const;
+  const parked = service.command(park, query).items[0]!;
+  assert.deepEqual(parked.phase, { state: 'parked', since: today, reason: '等待' });
+  assert.throws(() => service.command({ ...park, reason: '修改' }, query), { status: 409 });
+  const more = service.command({ ...claim, commandId: 'more', target: { id, revision: 2 }, ref: { type: 'task', taskId: 'one' } }, query);
+  assert.deepEqual(more.items[0]?.phase, parked.phase);
+  const complete = { kind: 'complete', commandId: 'complete', id, revision: 3, completed: true } as const;
+  assert.throws(() => service.command(complete, query), { status: 409, code: 'DAILY_CONFIRM_RUNNING' });
+  assert.equal(changes.length, 3);
+  service.command({ ...complete, commandId: 'confirmed', confirmRunning: true }, query);
+  assert.equal(query.running(id), true);
+  assert.deepEqual(daily.pendingSessionActions(), []);
+  service.command({ ...complete, commandId: 'undo', completed: false, revision: 4 }, query);
+  const removed = service.command({ kind: 'unlink', commandId: 'unlink', id, revision: 5, ref }, query);
+  assert.deepEqual(removed.items[0]?.phase, parked.phase);
+  assert.equal(query.isUnassigned(ref, 'UTC'), true);
+  assert.deepEqual(service.command(ignore, query), { items: [] });
+  assert.throws(() => service.command({ ...claim, commandId: 'again' }, query), { status: 409 });
+  service.command({ kind: 'resume', commandId: 'resume', id, revision: 6 }, query);
+  assert.deepEqual(daily.get(id)?.phase, { state: 'doing' });
+  const remove = { kind: 'delete', commandId: 'remove', id, revision: 7 } as const;
+  service.command(remove, query);
+  assert.deepEqual(service.command(remove, query), { items: [] });
+  assert.deepEqual(daily.work.links([id]), []);
 });

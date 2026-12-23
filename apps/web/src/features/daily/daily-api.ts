@@ -1,13 +1,15 @@
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
-import { DailyUnassignedPageSchema, type DailyUnassignedInput, DailyItemSchema, DailyConvertReceiptSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyView } from '@multivac/contracts';
+import { DailyUnassignedPageSchema, type DailyUnassignedInput, DailyItemSchema, DailyConvertReceiptSchema, DailyReferenceCandidatesSchema, DailyImageSchema, DailyPageSchema, DailyReceiptSchema, DailyPreviewSchema, DailyOpenSessionResultSchema, type DailyImage, type DailyItem, type DailyConvert, type DailyPreviewInput, type DailyCommand, type DailyLinkCommand, type DailyView } from '@multivac/contracts';
 import { requestJson, type JsonRequestErrors } from '../../data/http.js';
 
 const DailyProjectsResponseSchema = Type.Object({
   projects: Type.Array(Type.Object({ projectId: Type.String(), name: Type.String() })),
 });
 
-const DailyErrorSchema = Type.Object({ error: Type.Object({ message: Type.String(), current: Type.Optional(DailyItemSchema) }) });
+const DailyErrorSchema = Type.Object({ error: Type.Object({ message: Type.String(), code: Type.Optional(Type.String()), current: Type.Optional(DailyItemSchema) }) });
+
+export class DailyConfirmationRequired extends Error {}
 
 export class DailyConflict extends Error {
   constructor(message: string, readonly current: DailyItem) { super(message); }
@@ -18,7 +20,8 @@ const errors: JsonRequestErrors = {
   invalid: () => new Error('日常服务的响应格式无效。'),
   failed: (body, status) => {
     if (!Check(DailyErrorSchema, body)) return new Error(`日常请求失败（${status}）。`);
-    const { message, current } = body.error;
+    const { message, current, code } = body.error;
+    if (status === 409 && code === 'DAILY_CONFIRM_RUNNING') return new DailyConfirmationRequired(message);
     return status === 409 && current ? new DailyConflict(message, current) : new Error(message);
   },
 };
@@ -54,6 +57,12 @@ export async function dailyProjects(signal?: AbortSignal) {
 
 export function dailyCommand(command: DailyCommand) {
   return requestJson('/api/daily', DailyReceiptSchema, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command),
+  }, errors);
+}
+
+export function dailyLinkCommand(command: DailyLinkCommand) {
+  return requestJson('/api/daily/links', DailyReceiptSchema, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command),
   }, errors);
 }

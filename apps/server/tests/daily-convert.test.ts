@@ -213,7 +213,7 @@ test('待归档随事项撤销，归档记录和自动恢复依据共同提交',
     store.sessions.insertIfAbsent({ sessionId, title: item.title, kind: 'work', workspaceId: 'default', createdAt: at,
       workingDirectory: { kind: 'session-temp', path: root } });
     const complete = (revision: number, completed: boolean) => store.daily.command({
-      kind: 'complete', commandId: `complete-${revision}`, id: item.id, revision, completed,
+      kind: 'complete', commandId: `complete-${revision}`, id: item.id, revision, completed, confirmRunning: true,
     });
     complete(1, true);
     assert.equal(store.daily.pendingSessionActions()[0]?.action, 'archive');

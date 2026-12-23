@@ -1,13 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import type { DailyConvert, DailyConvertReceipt } from '@multivac/contracts';
+import type { DailyCommand, DailyLinkCommand, DailyConvert, DailyConvertReceipt } from '@multivac/contracts';
 import { DailyError, type DailyRepository } from '../modules/daily/repository.js';
 import type { DailyImageService } from '../modules/daily/daily-images.js';
 import { jsonSha256Fingerprint } from '../modules/fingerprint.js';
 import type { TaskAttachmentService } from './task-attachment-service.js';
 import type { TaskService } from './task-service.js';
 
+import type { WorkbenchEventPublisher } from './workbench-events.js';
+import type { DailyQuery } from './daily-query.js';
+import type { DailySessionLifecycle } from './daily-session-lifecycle.js';
+
 export class DailyService {
-  constructor(private readonly daily: DailyRepository) {}
+  constructor(private readonly daily: DailyRepository, private readonly events?: WorkbenchEventPublisher,
+    private readonly sessions?: DailySessionLifecycle) {}
+
+  command(input: DailyCommand | DailyLinkCommand, query?: DailyQuery) {
+    return this.daily.command(input, query, () => {
+      this.events?.publish({ type: 'daily.changed' });
+      if (input.kind === 'complete') this.sessions?.reconcileSafely(input.id);
+    });
+  }
 
   async convert(input: DailyConvert, tasks: TaskService, images?: DailyImageService,
     attachments?: TaskAttachmentService): Promise<DailyConvertReceipt> {
@@ -36,6 +48,7 @@ export class DailyService {
         undefined, undefined, (task, daily) => daily.finishTaskCreation(input, task.taskId));
       const receipt = this.daily.conversionReceipt(input);
       if (!receipt) throw new DailyError('任务创建结果无法核对。', 409);
+      this.events?.publish({ type: 'daily.changed' });
       return receipt;
     } finally {
       if (draftId) await attachments?.discardTemporaryDraft(draftId);

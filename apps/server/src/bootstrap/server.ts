@@ -250,7 +250,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const scheduleRoutes = options.schedules ? createScheduleRequestHandler(options.schedules) : undefined;
   const notificationRoutes = options.notificationChannels ? createNotificationChannelRequestHandler(options.notificationChannels) : undefined;
   const terminalAccess = options.remoteAccess ?? new RemoteAccess({ enabled: false, token: '', origin: '', host: '127.0.0.1' });
-  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily, options.dailyPreview, options.tasks, options.workspaceSessionService, options.dailyImages, options.taskAttachments, options.images, options.dailySessions, options.projectService, terminalAccess, options.terminals) : undefined;
+  const dailyRoutes = options.daily ? createDailyRequestHandler(options.daily, options.dailyPreview, options.tasks, options.workspaceSessionService, options.dailyImages, options.taskAttachments, options.images, options.dailySessions, options.projectService, terminalAccess, options.terminals, options.workbenchEvents) : undefined;
   const noteSuggestionRoutes = options.noteSuggestions ? createNoteSuggestionsRequestHandler(options.noteSuggestions) : undefined;
   const noteAssistantRoutes = options.noteAssistant ? createNoteAssistantRequestHandler(options.noteAssistant) : undefined;
   const noteImageRoutes = options.noteImages ? createNoteImagesRequestHandler(options.noteImages) : undefined;

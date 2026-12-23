@@ -3,11 +3,12 @@ import { ChevronRight } from 'lucide-react';
 import { dailyDate, type DailyItem, type DailyView, type WorkspaceSession } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useNarrowViewport } from '../../app/narrow-viewport.js';
+import { useConfirm } from '../../components/confirm-card.js';
 import { PageSkeleton } from '../../components/page-skeleton.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { projectsOf } from '../projects/project-directories.js';
 import { useOptionalWorkspaces } from '../workspace/workspace-sessions-provider.js';
-import { dailyCommand, dailyPage, dailyProjects, openDailySession } from './daily-api.js';
+import { DailyConfirmationRequired, dailyCommand, dailyPage, dailyProjects, openDailySession } from './daily-api.js';
 import { seedImageDraft } from '../assistant/image-draft.js';
 import { ConvertPanel } from './daily-convert.js';
 import { DailyEntry } from './daily-entry.js';
@@ -41,6 +42,7 @@ async function readView(view: DailyView, zone: string, signal: AbortSignal, done
 export function DailyApp({ active, onOpenTask, onOpenSession }: {
   active: boolean; onOpenTask?: (id: string) => void; onOpenSession?: (session: WorkspaceSession) => Promise<boolean>;
 }) {
+  const confirm = useConfirm();
   const narrow = useNarrowViewport();
   const remote = useRemoteConversation();
   const [view, setView] = useState<DailyTabId>('today');
@@ -108,7 +110,15 @@ export function DailyApp({ active, onOpenTask, onOpenSession }: {
   const mutate: DailyMutate = async command => {
     setError('');
     try { await dailyCommand(command); return true; }
-    catch (error) { setError(error instanceof Error ? error.message : String(error)); return false; }
+    catch (error) {
+      if (command.kind === 'complete' && error instanceof DailyConfirmationRequired) {
+        const retry = { ...command, commandId: newCommandId(), confirmRunning: true };
+        return await confirm({ title: '确认完成这件事？', description: error.message, confirmLabel: '确认完成',
+          action: () => dailyCommand(retry) });
+      }
+      setError(error instanceof Error ? error.message : String(error));
+      return false;
+    }
     finally { setRefresh(value => value + 1); }
   };
 
