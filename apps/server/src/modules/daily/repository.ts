@@ -2,7 +2,7 @@ import type { DailyQuery } from '../../application/daily-query.js';
 import { SqliteDailyWork, userMessage } from '../../storage/sqlite-daily-work.js';
 import { checkSchema } from '../validation.js';
 import { readDailyReceipt } from './migration.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { DailyItemSchema, dailyDate, validDailyDate, type DailyCommand, type DailyLinkCommand, type DailyReceipt, type DailyOpenSession, type DailyConvert, type DailyConvertReceipt, type DailyDraft, type DailyImage, type DailyItem, type DailyReferenceLabel, type DailyView } from '@multivac/contracts';
 import { jsonSha256Fingerprint } from '../fingerprint.js';
@@ -45,6 +45,15 @@ export interface DailySessionAction {
 
 export class DailyError extends Error {
   constructor(message: string, readonly status = 400, readonly current?: DailyItem, readonly code?: 'DAILY_CONFIRM_RUNNING') { super(message); }
+}
+
+// 网络重试可重排对象键，但图片和批量录入的数组顺序属于命令身份。
+function commandFingerprint(input: unknown): string {
+  const json = JSON.stringify(input, (_, value: unknown) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  });
+  return `v2:${createHash('sha256').update(json).digest('hex')}`;
 }
 
 const dailyFormatters = new Map<string, { format: Intl.DateTimeFormat; directIso: boolean }>();
@@ -154,7 +163,7 @@ export class DailyRepository {
 
   reserveSession(input: DailyOpenSession) {
     const { id, revision, commandId } = input;
-    const fingerprint = jsonSha256Fingerprint(['session', input]);
+    const fingerprint = commandFingerprint(['session', input]);
     return runInTransaction(this.db, () => {
       const replay = this.replay(commandId, fingerprint, id);
       if (replay) {
@@ -228,10 +237,12 @@ export class DailyRepository {
     return sorted[index]!;
   }
 
-  private replay(id: string, fingerprint: string, itemId?: string) {
+  private replay(id: string, fingerprint: string, itemId?: string, legacyInput?: DailyCommand | DailyLinkCommand) {
     const saved = this.db.prepare('SELECT fingerprint, receipt FROM app_daily_command WHERE id = ?').get(id);
     if (!saved) return null;
-    if (saved.fingerprint !== fingerprint) throw new DailyError('命令已用于其他操作。', 409, itemId ? this.get(itemId) : undefined);
+    // 旧账本没有保存请求，只能按当时的原始字段顺序核对，不重写历史。
+    const expected = legacyInput && !String(saved.fingerprint).startsWith('v2:') ? jsonSha256Fingerprint(legacyInput) : fingerprint;
+    if (saved.fingerprint !== expected) throw new DailyError('命令已用于其他操作。', 409, itemId ? this.get(itemId) : undefined);
     return readDailyReceipt(String(saved.receipt));
   }
 
@@ -255,7 +266,7 @@ export class DailyRepository {
   }
 
   conversionReceipt(input: DailyConvert): DailyConvertReceipt | null {
-    const receipt = this.replay(input.commandId, jsonSha256Fingerprint(input), input.kind === 'convert' ? input.id : undefined);
+    const receipt = this.replay(input.commandId, commandFingerprint(input), input.kind === 'convert' ? input.id : undefined);
     if (!receipt) return null;
     if (!receipt.createdTaskId || receipt.items.length !== 1) throw new DailyError('任务创建结果无法核对。', 409);
     return { items: receipt.items, createdTaskId: receipt.createdTaskId };
@@ -270,14 +281,14 @@ export class DailyRepository {
       : { ...draft, id: randomUUID(), position: this.nextPosition(), createdAt: this.now().toISOString(), completedAt: null, revision: 1 };
     const saved = this.save({ ...item, projectId: input.projectId, phase: { state: 'doing' } });
     this.addCreatedLink(saved.id, 'task', taskId);
-    this.record(input.commandId, jsonSha256Fingerprint(input), [saved], { createdTaskId: taskId });
+    this.record(input.commandId, commandFingerprint(input), [saved], { createdTaskId: taskId });
   }
 
   command(input: DailyCommand | DailyLinkCommand, query?: DailyQuery, committed?: () => void): DailyReceipt {
-    const fingerprint = jsonSha256Fingerprint(input);
+    const fingerprint = commandFingerprint(input);
     const result = runInTransaction(this.db, () => {
       const itemId = 'id' in input ? input.id : input.kind === 'claim' && 'id' in input.target ? input.target.id : undefined;
-      const replay = this.replay(input.commandId, fingerprint, itemId);
+      const replay = this.replay(input.commandId, fingerprint, itemId, input);
       if (replay) return { items: replay.items, changed: false };
       const items = this.apply(input, query);
       this.record(input.commandId, fingerprint, items);

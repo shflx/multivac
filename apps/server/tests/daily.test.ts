@@ -40,6 +40,7 @@ test('命令重放只写入一次，旧修订返回当前事项', () => {
   const [item] = repo.command(create).items;
   assert.ok(item);
   assert.deepEqual(repo.command(create).items, [item]);
+  assert.deepEqual(repo.command({ items: [{ ...draft }], commandId: 'add', kind: 'create' }).items, [item]);
   assert.equal(repo.list('today', 'UTC', 0, 50).total, 1);
   const [current] = repo.command({ kind: 'complete', commandId: 'done', id: item.id, revision: item.revision, completed: true, confirmRunning: true }).items;
   assert.equal(repo.list('done-today', 'Asia/Shanghai', 0, 50).total, 1);
