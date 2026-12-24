@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectTerminal } from '@multivac/contracts';
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, startTerminal } from './test-state.js';
 /** 按终端行读取，避免定位文本片段引入 innerText 的额外换行。 */
 const output = async (page: Page) => (await page.locator('.terminal-view .xterm-rows > div').allTextContents()).join('\n');
 for (const cli of ['claude', 'codex'] as const) test(`真实已登录 ${cli}：交互输入、刷新与第二窗口接回`, async ({ page, request, context }) => {
@@ -17,6 +17,7 @@ for (const cli of ['claude', 'codex'] as const) test(`真实已登录 ${cli}：�
   await group.locator('.rail-folder-open').click(); await group.getByRole('button', { name: `在「${cli} 实机验收」新建会话或终端`, exact: true }).click();
   const responsePromise = page.waitForResponse(response => new URL(response.url()).pathname === '/api/terminals' && response.request().method() === 'POST');
   await page.getByRole('menuitem', { name: new RegExp(cli === 'claude' ? '^Claude Code' : '^Codex') }).click();
+  await startTerminal(page);
   const response = await responsePromise; expect(response.status()).toBe(200); const { terminal } = await response.json();
   try {
     await expect(page.locator('.terminal-view')).toHaveAttribute('data-connection', 'connected');

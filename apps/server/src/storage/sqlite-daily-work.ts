@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { HumanRequestSchema, TaskStatusSchema, TerminalStatusSchema, normalizeSessionProgressHint, type DailyRef } from '@multivac/contracts';
+import { HumanRequestSchema, TaskStatusSchema, TerminalStatusSchema, normalizeSessionProgressHint, terminalIsActive, type DailyRef } from '@multivac/contracts';
 import { Type } from 'typebox';
 import { checkSchema } from '../modules/validation.js';
 import { SESSION_SELECT } from './sqlite-session-registry-repository.js';
@@ -19,6 +19,7 @@ function scope(type: DailyRef['type'], column: string, ids?: Selection) {
     NOT EXISTS(SELECT 1 FROM app_daily_ignore WHERE type='${type}' AND object_id=${column})`;
 }
 const args = (ids?: Selection) => Array.isArray(ids) ? [JSON.stringify(ids)] : ids ? [ids] : [];
+const presetLabels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 const text = (value: unknown) => typeof value === 'string' ? value : null;
 
 export class SqliteDailyWork {
@@ -35,9 +36,10 @@ export class SqliteDailyWork {
   }
 
   targets() {
-    return this.db.prepare(`SELECT id,json_extract(data,'$.title') AS title,json_extract(data,'$.revision') AS revision
+    return this.db.prepare(`SELECT id,json_extract(data,'$.title') AS title,json_extract(data,'$.revision') AS revision,
+      json_extract(data,'$.createdAt') AS created
       FROM app_daily_item WHERE completed_at IS NULL ORDER BY position,id`).all()
-      .map(row => ({ id: String(row.id), title: String(row.title), revision: Number(row.revision) }));
+      .map(row => ({ id: String(row.id), title: String(row.title), revision: Number(row.revision), createdAt: String(row.created) }));
   }
 
   sessions(ids?: Selection) {
@@ -89,6 +91,7 @@ export class SqliteDailyWork {
 
   terminals(ids?: Selection) {
     return this.db.prepare(`SELECT t.terminal_id,json_extract(record_json,'$.instanceId') AS instance,
+      json_extract(record_json,'$.title') AS title,
       json_extract(record_json,'$.preset.kind') AS preset,json_extract(record_json,'$.status') AS status,
       json_extract(record_json,'$.lastActivityAt') AS activity,json_extract(record_json,'$.unread') AS unread,
       json_extract(record_json,'$.notificationCount') AS notifications FROM workspace_terminal t
@@ -96,8 +99,10 @@ export class SqliteDailyWork {
         AND ${scope('terminal', 't.terminal_id', ids)}`).all(...args(ids)).map(row => {
       if (!checkSchema(TerminalStatusSchema, row.status)) throw new Error('终端状态无效。');
       return { terminalId: String(row.terminal_id), instance: String(row.instance), status: row.status,
-        title: row.preset === 'claude' ? 'Claude Code' : row.preset === 'codex' ? 'Codex' : 'Antigravity',
+        // 未命名的终端以预设代号为标题，换成易读的产品名。
+        title: !row.title || row.title === row.preset ? presetLabels[String(row.preset)]! : String(row.title),
         activityAt: String(row.activity), unread: !!row.unread || Number(row.notifications) > 0 };
-    });
+    // 已结束的终端没有待处理的工作，不进未归入；已有的关联仍要读到，才能回看。
+    }).filter(row => Array.isArray(ids) || terminalIsActive(row.status));
   }
 }

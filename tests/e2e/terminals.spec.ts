@@ -1,6 +1,6 @@
 import type { ProjectTerminal } from '@multivac/contracts';
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspaceLayout } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspaceLayout, startTerminal } from './test-state.js';
 const view = (page: Page) => page.locator('.terminal-view');
 async function command(page: Page, text: string) {
   await view(page).locator('.xterm-helper-textarea').focus(); await page.keyboard.insertText(text); await page.keyboard.press('Enter');
@@ -32,6 +32,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   const createMenu = page.getByRole('menu', { name: '新建' });
   for (const name of [/^会话/, /^Claude Code/, /^Codex/, /^自定义命令…/]) await expect(createMenu.getByRole('menuitem', { name })).toBeVisible();
   await createMenu.getByRole('menuitem', { name: /^空白终端/ }).click();
+  await startTerminal(page);
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   const [record] = await list();
   expect(record!.projectId).toBeNull();
@@ -70,6 +71,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   await ensureWorkspaceRail(page);
   await projectGroup.getByRole('button', { name: '在「终端分组项目」新建会话或终端' }).click();
   await createMenu.getByRole('menuitem', { name: /^空白终端/ }).click();
+  await startTerminal(page);
   await expect(projectGroup.locator('.rail-folder')).toHaveClass(/active/);
   await expect(projectGroup.locator('[data-terminal-id]')).toHaveCount(1);
   await expect(daily.locator('[data-terminal-id]')).toHaveCount(1);
@@ -106,6 +108,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   const dialog = page.getByRole('dialog', { name: '新建终端' });
   await expect(dialog.getByRole('radio', { name: '自定义命令' })).toBeChecked();
   await expect(dialog.getByLabel('终端目录')).toHaveCount(0);
+  await dialog.getByLabel('终端名称').fill('自定义');
   await dialog.getByLabel('终端命令').fill('/bin/echo DAILY-CUSTOM');
   await dialog.getByRole('button', { name: '启动', exact: true }).click();
   await expect.poll(() => output(page)).toContain('DAILY-CUSTOM');
@@ -125,8 +128,8 @@ test('真实shell：新建、echo、改名、刷新、第二窗口、断网输�
   const group = page.locator(`[data-workspace-id="${project.projectId}"]`);
   await group.locator('.rail-folder-open').click();
   await group.getByRole('button', { name: '在「终端验收」新建会话或终端', exact: true }).click();
-  // 只有一个项目目录时，预设直接启动，不经创建卡。
   await page.getByRole('menuitem', { name: /^空白终端/ }).click();
+  await startTerminal(page);
   await expect(view(page)).toBeVisible(); await expect(view(page)).toHaveAttribute('data-owner', 'true');
   await expect(view(page).getByRole('button', { name: `终端目录：不受管控 ${project.directories[0].path}` })).toBeVisible();
   await command(page, "printf '\\nBROWSER-%s\\n' ECHO");
@@ -186,6 +189,7 @@ test('终端创建卡：长目录不撑出卡片，命令解析错误保留输�
   await page.getByRole('menuitem', { name: /^自定义命令…/ }).click();
   const dialog = page.getByRole('dialog', { name: '新建终端' });
   await expect(dialog.getByRole('radio', { name: '自定义命令' })).toBeChecked();
+  await dialog.getByLabel('终端名称').fill('自定义');
   await dialog.getByLabel('终端命令').fill("/bin/sh -c 'broken");
   await dialog.getByLabel('保存为常用命令').check();
   await expect(dialog.getByLabel('保存为常用命令')).toBeChecked();
@@ -267,6 +271,7 @@ test('Antigravity：从侧栏启动 agy，在侧栏与快速跳转显示活动�
   const daily = page.locator('[data-workspace-id="default"]');
   await daily.getByRole('button', { name: '在「默认工作区」新建会话或终端' }).click();
   await page.getByRole('menuitem', { name: /^Antigravity/ }).click();
+  await startTerminal(page, 'agy 验收');
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   await expect.poll(() => output(page)).toContain('AGY-E2E-READY');
   const row = daily.locator('.rail-item[data-terminal-id]');
