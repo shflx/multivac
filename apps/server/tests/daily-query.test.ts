@@ -119,6 +119,18 @@ test('未归入在完整集合按阅读水位和宿主关系过滤后计数分�
   assert.throws(() => query.unassigned(input), error => error instanceof DailyError && error.status === 503);
 });
 
+test('已结束终端遗留的未读不算等你：今天的排在末尾，更早的不进未归入', t => {
+  const { db, query, terminal, session } = fixture(t);
+  for (const id of ['ended-today', 'ended-old', 'unread']) terminal(id, 'codex');
+  session('waiting');
+  db.exec(`UPDATE workspace_terminal SET record_json=json_set(record_json,'$.unread',json('true'),'$.notificationCount',2);
+    UPDATE workspace_terminal SET record_json=json_set(record_json,'$.status','exited') WHERE terminal_id LIKE 'ended-%';
+    UPDATE workspace_terminal SET record_json=json_set(record_json,'$.lastActivityAt','${old}') WHERE terminal_id IN ('ended-old','unread')`);
+  const rows = query.unassigned(input).items;
+  assert.deepEqual(rows.map(row => [row.label, row.attention]), [['等你查看', 'view'], ['等你查看', 'view'], ['已结束', null]]);
+  assert.ok(rows[2]?.type === 'terminal' && rows[2].terminalId === 'ended-today');
+});
+
 test('按当前实例读取 AI 终端，关联批量合并、选取最新任务事件和新结果；未知不等于停止', t => {
   const { daily, db, query, terminal, session, task } = fixture(t);
   for (const kind of ['blank', 'custom', 'codex', 'antigravity', 'claude']) terminal(kind, kind, kind === 'claude' ? 'active' : kind);

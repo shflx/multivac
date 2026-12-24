@@ -84,7 +84,7 @@ declare function activateMessagedItems(): number;
 |对象|服务端事实、未归入范围|显示与进展|
 |---|---|---|
 |会话|复用 `sqlite-session-registry-repository.ts:57–90,144–161` 的活动、navigationRun 和 progressHint 投影。只取有用户消息的未归档 work；按关系排除 reading_discussion、app_note_discussion、subagent_run、schedule_occurrence.sessionId、**任意历史 task_run.session_id**，不能只看 cwd 或 parentSessionId。|processing 表示处理中，已结束且浏览器未读为等你查看，否则已查看；可证实为空显示尚未发送，缺运行资料不猜。进展仅用已有 hint（`application/session-progress.ts:77–92`），不调用摘要。|
-|终端|仅允许本机桌面门禁通过后批读 workspace_terminal，排 closedAt、blank/custom，仅 Claude、Codex、Antigravity；按当前 instanceId 套 `terminal-service.ts:62–89` 的实时 agentActivity。活动用 lastActivityAt，不用进程存活代替 AI。|processing 在跑，waiting 或非处理中 unread/notificationCount 为等你查看，idle 空闲，已退出显示已结束；活跃但缺探针为未知。只显示预设名和活动短语，无正文进展，不读屏、转录、目录、命令或 PID。|
+|终端|仅允许本机桌面门禁通过后批读 workspace_terminal，排 closedAt、blank/custom，仅 Claude、Codex、Antigravity；按当前 instanceId 套 `terminal-service.ts:62–89` 的实时 agentActivity。活动用 lastActivityAt，不用进程存活代替 AI。|processing 在跑，waiting 或非处理中 unread/notificationCount 为等你查看，idle 空闲，已退出显示已结束，遗留未读不算等你；活跃但缺探针为未知。只显示预设名和活动短语，无正文进展，不读屏、转录、目录、命令或 PID。|
 |任务|未归入仅 parent_id IS NULL 且无 deletedAt；活动取创建、更新、最近事件时间最大值。复用 `task.ts:142–146` taskViewStatus 和 pending 人工请求；实际执行另查当前 Run，未确认停止作完成确认保护，不把排队、暂停或 recovery 冒充处理。|review 等你验收，waiting 等你查看；运行中的 Run 才显示 AI 处理中，其他保留未启动、排队、暂停、完成、取消等。进展取最新 task_event.summary（`storage/sqlite-task-repository.ts:29–35`，`internal-tools/task-query-tools.ts:57`），不用目标、nextStep 或模型推测。|
 
 **合并展示**：读模型按页批查 link，按类型分组，用 `json_each` ID 集合或分块 IN，复用会话 SELECT、终端运行时 Map、任务事件 `(task_id,event_id)` 末行及批量请求/Run。未归入查全量轻量候选，排除条件下推 SQL，历史 Run 补 session_id 非部分索引。无逐行 HTTP/详情读取、无运行时初始化；读失败的链接保留，标未知。完成校验同源，不能信客户端 running。

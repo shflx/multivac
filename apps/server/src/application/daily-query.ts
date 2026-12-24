@@ -37,7 +37,8 @@ export class DailyQuery {
         const activity = status === 'running' ? service.agentActivity(instance) : 'unknown';
         const ended = !terminalIsActive(status);
         const running = ended ? false : activity === 'unknown' ? null : activity === 'processing';
-        const waiting = !running && (activity === 'waiting' || unread);
+        // 结束后遗留的未读只是历史输出，不再算等你处理，否则旧终端会一直排在最前。
+        const waiting = !ended && !running && (activity === 'waiting' || unread);
         return { attentionAt: activityAt, progressAt: null, work: { ...available, type, terminalId, title, activityAt,
           progress: null, running, attention: waiting ? 'view' : null,
           label: ended ? '已结束' : running ? 'AI 处理中' : waiting ? '等你查看' : running === null ? '状态未知' : '空闲' } };
