@@ -37,7 +37,7 @@ export class DailyQuery {
         const activity = status === 'running' ? service.agentActivity(instance) : 'unknown';
         const ended = !terminalIsActive(status);
         const running = ended ? false : activity === 'unknown' ? null : activity === 'processing';
-        // 结束后遗留的未读只是历史输出，不再算等你处理，否则旧终端会一直排在最前。
+        // 结束后遗留的未读只是历史输出，不再算等你处理。
         const waiting = !ended && !running && (activity === 'waiting' || unread);
         return { attentionAt: activityAt, progressAt: null, work: { ...available, type, terminalId, title, activityAt,
           progress: null, running, attention: waiting ? 'view' : null,
@@ -80,7 +80,20 @@ export class DailyQuery {
       compare(b.activityAt ?? '', a.activityAt ?? '') || compare(key(a), key(b)));
     const items = rows.slice(offset, offset + limit);
     return { items, total: rows.length, nextOffset: offset + items.length < rows.length ? offset + items.length : null,
-      targets: this.source.targets() };
+      targets: this.targets() };
+  }
+
+  /** 归入菜单把最近还在推进的事放前面：取关联工作的最近活动，没有关联时取记下的时间。 */
+  private targets(): DailyUnassignedPage['targets'] {
+    const rows = this.source.targets();
+    if (!rows.length) return [];
+    const recent = new Map(rows.map(row => [row.id, row.createdAt]));
+    for (const { itemId, projection } of this.linked(rows.map(row => row.id), [])) {
+      const at = projection?.work.activityAt;
+      if (at && at > recent.get(itemId)!) recent.set(itemId, at);
+    }
+    return rows.sort((a, b) => compare(recent.get(b.id)!, recent.get(a.id)!))
+      .map(({ id, title, revision }) => ({ id, title, revision }));
   }
 
   private linked(ids: string[], reads: Reads) {

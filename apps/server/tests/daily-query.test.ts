@@ -52,7 +52,7 @@ function fixture(t: TestContext) {
   }
   function terminal(id: string, kind: string, instanceId = id) {
     db.prepare(`INSERT INTO workspace_terminal VALUES (?,'default',?)`).run(id, JSON.stringify({ instanceId, preset: { kind },
-      status: 'running', lastActivityAt: today, directory: '/private/secret', title: 'secret' }));
+      status: 'running', lastActivityAt: today, directory: '/private/secret', title: kind }));
   }
   return { db, daily, query, session, task, terminal };
 }
@@ -119,16 +119,26 @@ test('未归入在完整集合按阅读水位和宿主关系过滤后计数分�
   assert.throws(() => query.unassigned(input), error => error instanceof DailyError && error.status === 503);
 });
 
-test('已结束终端遗留的未读不算等你：今天的排在末尾，更早的不进未归入', t => {
-  const { db, query, terminal, session } = fixture(t);
-  for (const id of ['ended-today', 'ended-old', 'unread']) terminal(id, 'codex');
-  session('waiting');
-  db.exec(`UPDATE workspace_terminal SET record_json=json_set(record_json,'$.unread',json('true'),'$.notificationCount',2);
-    UPDATE workspace_terminal SET record_json=json_set(record_json,'$.status','exited') WHERE terminal_id LIKE 'ended-%';
-    UPDATE workspace_terminal SET record_json=json_set(record_json,'$.lastActivityAt','${old}') WHERE terminal_id IN ('ended-old','unread')`);
-  const rows = query.unassigned(input).items;
-  assert.deepEqual(rows.map(row => [row.label, row.attention]), [['等你查看', 'view'], ['等你查看', 'view'], ['已结束', null]]);
-  assert.ok(rows[2]?.type === 'terminal' && rows[2].terminalId === 'ended-today');
+test('已结束的终端不进未归入，已有关联仍显示已结束且不算等你；命名的终端显示名称', t => {
+  const { daily, db, query, terminal } = fixture(t);
+  for (const id of ['ended', 'linked', 'open']) terminal(id, 'codex');
+  db.exec(`UPDATE workspace_terminal SET record_json=json_set(record_json,'$.unread',json('true'),'$.title','修登录');
+    UPDATE workspace_terminal SET record_json=json_set(record_json,'$.status','exited') WHERE terminal_id<>'open'`);
+  const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
+  db.prepare(`INSERT INTO app_daily_link VALUES ('terminal','linked',?,'claimed',?)`).run(item.id, old);
+  assert.deepEqual(query.unassigned(input).items.map(row => [row.title, row.label]), [['修登录', '等你查看']]);
+  assert.equal(query.isUnassigned({ type: 'terminal', terminalId: 'ended' }, 'UTC'), false);
+  assert.deepEqual(query.desktop([item]).links[item.id]!.map(row => [row.label, row.attention]), [['已结束', null]]);
+});
+
+test('归入菜单按关联工作的最近活动排序，没有关联时按记下时间', t => {
+  const { daily, db, query, session } = fixture(t);
+  const items = daily.command({ kind: 'create', commandId: 'add', items: ['旧', '新记', '在推进'].map(title => ({ ...draft, title })) }).items;
+  const created = db.prepare(`UPDATE app_daily_item SET data=json_set(data,'$.createdAt',?) WHERE id=?`);
+  [old, '2026-03-05T00:00:00.000Z', old].forEach((at, index) => created.run(at, items[index]!.id));
+  session('active', today);
+  db.prepare(`INSERT INTO app_daily_link VALUES ('session','active',?,'claimed',?)`).run(items[2]!.id, old);
+  assert.deepEqual(query.unassigned(input).targets.map(row => row.title), ['在推进', '新记', '旧']);
 });
 
 test('按当前实例读取 AI 终端，关联批量合并、选取最新任务事件和新结果；未知不等于停止', t => {
