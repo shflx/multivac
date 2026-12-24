@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, selectWorkspaceLayout, selectWorkspace, expectTurnRunning, expectTurnSettled, workspaceLayout } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, selectWorkspaceLayout, selectWorkspace, expectTurnRunning, expectTurnSettled, workspaceLayout, startTerminal } from './test-state.js';
 
 interface CreatedProject {
   project: { projectId: string; name: string; directories: Array<{ kind: string; path: string }> };
@@ -416,6 +416,7 @@ test('重置会话不影响另一栏终端的位置、连接和输出', async ({
   const daily = workspaceRail(page).locator('[data-workspace-id="default"]');
   await daily.getByRole('button', { name: '在「默认工作区」新建会话或终端' }).click();
   await page.getByRole('menu', { name: '新建' }).getByRole('menuitem', { name: /^空白终端/u }).click();
+  await startTerminal(page);
   const terminal = page.locator('.terminal-view');
   await expect(terminal).toHaveAttribute('data-connection', 'connected');
   const terminalId = await terminal.getAttribute('data-terminal-id');

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout } from './test-state.js';
+import { ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout, startTerminal } from './test-state.js';
 
 test('终端与会话换位、从侧栏换回，不重建 xterm 或重连', async ({ page, request }) => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
@@ -13,6 +13,7 @@ test('终端与会话换位、从侧栏换回，不重建 xterm 或重连', asyn
   const group = page.locator('[data-workspace-id="default"]');
   await group.getByRole('button', { name: '在「默认工作区」新建会话或终端' }).click();
   await page.getByRole('menuitem', { name: /^空白终端/ }).click();
+  await startTerminal(page);
   const view = page.locator('.terminal-view');
   await expect(view).toHaveAttribute('data-connection', 'connected');
   const input = await view.locator('.xterm-helper-textarea').elementHandle();

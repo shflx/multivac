@@ -83,7 +83,7 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
   const [columns, setColumns] = useState<Record<string, TerminalColumns>>(rememberedColumns);
   const [created, setCreated] = useState<TerminalContextValue['created']>(null);
   const [revealed, setRevealed] = useState<TerminalContextValue['revealed']>(null);
-  const [creating, setCreating] = useState<{ workspace: Workspace; kind: TerminalPreset['kind']; error?: string } | null>(null);
+  const [creating, setCreating] = useState<{ workspace: Workspace; kind: TerminalPreset['kind'] } | null>(null);
 
   useEffect(() => {
     if (remote || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return;
@@ -116,15 +116,8 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
     setCreated(current => ({ workspaceId: terminalWorkspaceId(record), terminalId: record.terminalId, sequence: (current?.sequence ?? 0) + 1 }));
   }, [select]);
 
-  /** 预设在唯一目录中直接启动；自定义命令、多个目录或启动失败时打开创建卡。 */
-  const create = useCallback((workspace: Workspace, kind: TerminalPreset['kind'] = 'blank') => {
-    if (kind === 'custom' || (workspace.project?.directories.length ?? 0) > 1) { setCreating({ workspace, kind }); return; }
-    const preset: TerminalPreset = kind === 'blank' ? { kind } : { kind, argv: [] };
-    // 默认工作区不传目录，由服务端选择。项目的唯一目录也是服务端的默认值。
-    void createTerminal({ workspaceId: workspace.workspaceId, preset, size: { cols: 80, rows: 24 } })
-      .then(opened)
-      .catch((cause: unknown) => setCreating({ workspace, kind, error: cause instanceof Error ? cause.message : '终端启动失败。' }));
-  }, [opened]);
+  /** 与新建会话一致，先打开创建卡命名再启动。 */
+  const create = useCallback((workspace: Workspace, kind: TerminalPreset['kind'] = 'blank') => setCreating({ workspace, kind }), []);
 
   const columnsOf = useCallback((workspaceId: string) => columns[workspaceId] ?? {}, [columns]);
   const replaceColumns = useCallback((workspaceId: string, next: TerminalColumns) => {
@@ -147,25 +140,28 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
 
   return <Context.Provider value={{ available, loaded, terminals, historyRows, error, selectionOf, select, create, refresh, columnsOf, replaceColumns, place, placeFirst, unplace, created, reveal, revealed }}>
     {children}
-    {creating && <TerminalCreation workspace={creating.workspace} initialKind={creating.kind} initialError={creating.error ?? ''} onCancel={() => setCreating(null)} onCreated={record => { opened(record); setCreating(null); }} />}
+    {creating && <TerminalCreation workspace={creating.workspace} initialKind={creating.kind} onCancel={() => setCreating(null)} onCreated={record => { opened(record); setCreating(null); }} />}
   </Context.Provider>;
 }
 
 const KINDS: readonly TerminalPreset['kind'][] = ['blank', 'claude', 'codex', 'antigravity', 'custom'];
 
-/** 创建卡：选择预设与目录；coding agent 预设可追加参数，自定义命令写成一行。 */
-function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCreated }: {
-  workspace: Workspace; initialKind: TerminalPreset['kind']; initialError: string; onCancel(): void; onCreated(record: ProjectTerminal): void;
+/** 创建卡：填写名称，选择预设与目录；coding agent 预设可追加参数，自定义命令写成一行。 */
+function TerminalCreation({ workspace, initialKind, onCancel, onCreated }: {
+  workspace: Workspace; initialKind: TerminalPreset['kind']; onCancel(): void; onCreated(record: ProjectTerminal): void;
 }) {
   const { preferences } = usePreferences();
   const directories = workspace.project?.directories ?? [];
   const saved = preferences?.terminalCommandPresets ?? [];
   const [kind, setKind] = useState<TerminalPreset['kind']>(initialKind);
   const [directory, setDirectory] = useState(directories[0]?.path ?? '');
+  const [name, setName] = useState('');
   const [command, setCommand] = useState('');
   const [savePreset, setSavePreset] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(initialError);
+  const [error, setError] = useState('');
+
+  const title = name.trim();
 
   async function submit() {
     setBusy(true); setError('');
@@ -181,7 +177,7 @@ function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCr
       if (savePreset && preset.kind === 'custom' && !saved.some(item => joinCommandLine([item.command.executable, ...item.command.argv]) === joinCommandLine([preset.executable, ...preset.argv]))) {
         await updatePreferences({ terminalCommandPresets: [...saved, { presetId: newCommandId(), title: joinCommandLine([preset.executable, ...preset.argv]).slice(0, 80), command: preset }] });
       }
-      onCreated(await createTerminal({ workspaceId: workspace.workspaceId, ...(directory ? { directory } : {}), preset, size: { cols: 80, rows: 24 } }));
+      onCreated(await createTerminal({ workspaceId: workspace.workspaceId, title, ...(directory ? { directory } : {}), preset, size: { cols: 80, rows: 24 } }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : '终端启动失败。'); setBusy(false); }
   }
 
@@ -191,7 +187,7 @@ function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCr
     icon={SquareTerminal}
     wide
     confirmLabel="启动"
-    confirmDisabled={kind === 'custom' && !command.trim()}
+    confirmDisabled={!title || (kind === 'custom' && !command.trim())}
     busy={busy}
     error={error}
     onConfirm={() => void submit()}
@@ -205,13 +201,16 @@ function TerminalCreation({ workspace, initialKind, initialError, onCancel, onCr
         </button>)}
       </div>
       <dl className="confirm-card-fields terminal-creation-fields">
+        <div><dt>名称</dt><dd>
+          <input type="text" aria-label="终端名称" autoFocus value={name} maxLength={80} placeholder="例如：排查登录问题" onChange={event => setName(event.target.value)} />
+        </dd></div>
         {directories.length > 1 && <div><dt>目录</dt><dd>
           <TaskFilter label="目录" name="终端目录" icon={Folder} appearance="field" className="compact-select" value={directory}
             options={directories.map((dir, index) => ({ id: dir.path, label: `${index === 0 ? '主目录 · ' : ''}${dir.path}` }))}
             onChange={setDirectory} />
         </dd></div>}
         {kind === 'custom' && <div><dt>命令</dt><dd>
-          <input aria-label="终端命令" autoFocus value={command} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="例如 npm run dev" onChange={event => setCommand(event.target.value)} />
+          <input aria-label="终端命令" value={command} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="例如 npm run dev" onChange={event => setCommand(event.target.value)} />
           {saved.length > 0 && <div className="terminal-saved" aria-label="已保存的命令">
             {saved.map(item => <Tooltip key={item.presetId} content={joinCommandLine([item.command.executable, ...item.command.argv])}><button type="button" onClick={() => setCommand(joinCommandLine([item.command.executable, ...item.command.argv]))}>{item.title}</button></Tooltip>)}
           </div>}

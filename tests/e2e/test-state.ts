@@ -80,6 +80,15 @@ export async function openCreationDialog(page: Page): Promise<void> {
   if (await menu.isVisible()) await menu.getByRole('menuitem', { name: /^会话/ }).click();
 }
 
+/** 在创建卡中填写名称并启动终端。 */
+export async function startTerminal(page: Page, name = '终端'): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: '新建终端' });
+  await expect(dialog.getByLabel('终端名称')).toBeFocused();
+  await dialog.getByLabel('终端名称').fill(name);
+  await dialog.getByRole('button', { name: '启动', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 export const workspaceRail = (page: Page) => page.getByRole('complementary', { name: '工作区会话导航', includeHidden: true });
 export const currentWorkspaceGroup = (page: Page) => workspaceRail(page).locator('.rail-group').filter({ has: page.locator('.rail-folder.active') });
 /** 应用顶栏中的工作区布局：聚焦按钮与并排栏数，侧栏隐藏时仍可用。 */

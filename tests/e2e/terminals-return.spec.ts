@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openPanel, resetE2eState, ensureWorkspaceRail } from './test-state.js';
+import { openPanel, resetE2eState, ensureWorkspaceRail, startTerminal } from './test-state.js';
 
 /** 在导航前开始采样，避免等到 connected 才观察时漏掉回放帧。 */
 async function returnFrames(page: Page, id: string, navigate: () => Promise<void>) {
@@ -30,6 +30,7 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
   for (const count of [1, 2]) {
     await daily.getByRole('button', { name: '在「默认工作区」新建会话或终端' }).click();
     await page.getByRole('menuitem', { name: agy ? /^Antigravity/ : /^空白终端/ }).click();
+    await startTerminal(page);
     await expect(views).toHaveCount(count);
     await expect(views.last()).toHaveAttribute('data-connection', 'connected');
     if (agy) await expect(views.last()).toContainText('AGY-E2E-READY');
@@ -78,6 +79,7 @@ test('快照写入中断后显示已收到的画面，重连后恢复显示', as
   const daily = page.locator('[data-workspace-id="default"]');
   await daily.getByRole('button', { name: '在「默认工作区」新建会话或终端' }).click();
   await page.getByRole('menuitem', { name: /^空白终端/ }).click();
+  await startTerminal(page);
   const view = page.locator('.terminal-view');
   await expect(view).toHaveAttribute('data-connection', 'connected');
   await view.locator('textarea').focus();
