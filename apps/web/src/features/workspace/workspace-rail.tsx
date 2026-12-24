@@ -4,12 +4,13 @@ import { terminalAction } from '../../data/terminal-api.js';
 import { Archive, Bell, Check, Clock3, Columns2, Command, Folder, FolderInput, FolderOpen, MessageSquare, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { normalizeWorkspaceSessionTitle, terminalIsActive, terminalWorkspaceId, TERMINAL_TITLE_MAX_LENGTH, WORKSPACE_SESSION_TITLE_MAX_LENGTH, RECENT_WORKSPACE_ID, recentSessions, type ProjectTerminal, type TerminalPreset, type Workspace, type WorkspaceSession } from '@multivac/contracts';
+import { normalizeWorkspaceSessionTitle, terminalIsActive, terminalWorkspaceId, TERMINAL_TITLE_MAX_LENGTH, DEFAULT_WORKSPACE_ID, WORKSPACE_SESSION_TITLE_MAX_LENGTH, RECENT_WORKSPACE_ID, recentSessions, type ProjectTerminal, type TerminalPreset, type Workspace, type WorkspaceSession } from '@multivac/contracts';
 import { SessionStatusBadge } from '../assistant/session-status-badge.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { NewProjectCard } from '../projects/new-project-card.js';
 import { confirmArchive } from './archive-confirm.js';
+import { useRailLocate } from './use-rail-locate.js';
 import { validProjectWorkspaceId, workspaceName } from './workspaces.js';
 import { useWorkspaceSessions } from './workspace-sessions-provider.js';
 
@@ -64,11 +65,18 @@ function writeExpandedWorkspaces(ids: readonly string[]): void {
   }
 }
 
+/** 由外壳直接给出的状态，不经现场组件转发，因此可能比导航内容早一拍。 */
+interface WorkspaceRailShellState {
+  /** 侧栏对用户是否可见。 */
+  visible: boolean;
+  shellWorkspaceId: string;
+}
+
 /** 更新只重渲染这个宿主，避免反过来触发现场组件发布导航的循环。 */
-export function WorkspaceRailHost({ controllerRef }: { controllerRef: RefObject<WorkspaceRailController | null> }) {
+export function WorkspaceRailHost({ controllerRef, ...shell }: WorkspaceRailShellState & { controllerRef: RefObject<WorkspaceRailController | null> }) {
   const [props, setProps] = useState<WorkspaceRailProps | null>(null);
   useImperativeHandle(controllerRef, () => ({ update: setProps }), []);
-  return props ? <WorkspaceRail {...props} /> : null;
+  return props ? <WorkspaceRail {...props} {...shell} /> : null;
 }
 
 /** 鼠标默认聚焦可能先把边缘的按钮滚入视口；在默认动作之前聚焦，避免切换时闪跳。 */
@@ -86,7 +94,7 @@ export function railFallbackFocus(rail: ParentNode | null | undefined): HTMLElem
 }
 
 /** 分组与会话共同标识一行；同一会话出现在多个集合时不会串改名状态。 */
-export function WorkspaceRail(props: WorkspaceRailProps) {
+export function WorkspaceRail(props: WorkspaceRailProps & WorkspaceRailShellState) {
   const terminals = useTerminals();
   const [createMenu, setCreateMenu] = useState<{ workspaceId: string; top: number; left: number; trigger: HTMLElement } | null>(null);
   const [terminalMenu, setTerminalMenu] = useState<{ terminal: ProjectTerminal; workspaceId: string; top: number; left: number; trigger: HTMLElement } | null>(null);
@@ -95,9 +103,15 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
   const { sessions, rename, archive } = useWorkspaceSessions();
   const confirm = useConfirm();
   const [expanded, setExpanded] = useState<string[]>(readExpandedWorkspaces);
+  // 打开侧栏时自动展开的项目：只在本窗口的内存中有效，不计入用户主动展开的记录。
+  const [autoExpanded, setAutoExpanded] = useState<readonly string[]>([]);
+  const isExpanded = (id: string) => expanded.includes(id) || autoExpanded.includes(id);
   const toggleExpanded = (id: string) => {
+    const collapse = isExpanded(id);
+    setAutoExpanded((current) => current.filter((item) => item !== id));
     setExpanded((current) => {
-      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+      const others = current.filter((item) => item !== id);
+      const next = collapse ? others : [...others, id];
       writeExpandedWorkspaces(next);
       return next;
     });
@@ -122,6 +136,18 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
     viewRef.current = view;
     if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current[view] ?? 0;
   }, [view]);
+  const { shellWorkspaceId } = props;
+  // 放在恢复滚动位置之后，定位以恢复后的位置为起点。
+  const locate = useRailLocate({
+    scrollRef,
+    visible: props.visible,
+    workspaceId: shellWorkspaceId,
+    targetListed: props.workspaceId === shellWorkspaceId && shellWorkspaceId !== DEFAULT_WORKSPACE_ID
+      && props.workspaces.some((item) => item.workspaceId === shellWorkspaceId),
+    targetExpanded: isExpanded(shellWorkspaceId),
+    dataReady: sessions !== null && terminals.settled,
+    expandTarget: () => setAutoExpanded((current) => [...current, shellWorkspaceId]),
+  });
   const [creatingProject, setCreatingProject] = useState(false);
   const [menu, setMenu] = useState<{ key: string; session: WorkspaceSession; top: number; left: number; trigger: HTMLElement } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -199,8 +225,11 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
     void confirm({ title: `关闭「${terminal.title}」`, description: '这会结束该终端进程及已归属的后代进程，然后关闭终端。', tone: 'danger', confirmLabel: '结束并关闭', action: done });
   }
 
-  return <aside className="workspace-rail" aria-label="工作区会话导航" ref={root}>
-    <div className="rail-scroll" ref={scrollRef} onScroll={(event) => { scrollTops.current[viewRef.current] = event.currentTarget.scrollTop; }}>
+  return <aside className="workspace-rail" aria-label="工作区会话导航" ref={root} onPointerDownCapture={locate.cancel} onClickCapture={locate.cancel}>
+    <div className="rail-scroll" ref={scrollRef} onScroll={(event) => {
+      scrollTops.current[viewRef.current] = event.currentTarget.scrollTop;
+      locate.handleScroll(event.currentTarget.scrollTop);
+    }}>
       {(view === 'recent' ? [{ workspaceId: RECENT_WORKSPACE_ID, name: '最近' }] : props.workspaces).map((workspace) => {
         const id = workspace.workspaceId;
         const current = id === props.workspaceId;
@@ -214,7 +243,7 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
           ...workspaceTerminals.map(terminal => ({ type: 'terminal' as const, terminal, at: terminal.lastActivityAt })),
         ].sort((a, b) => b.at.localeCompare(a.at));
         // 最近不可折叠；项目默认折叠，点整行只管展开收起，不切换当前工作区。
-        const open = logical || expanded.includes(id);
+        const open = logical || isExpanded(id);
         return <section className="rail-group" key={id} data-workspace-id={id}>
           <div className={`rail-folder${current ? ' active' : ''}`}>
             {logical ? <h2 className="rail-folder-heading">

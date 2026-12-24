@@ -261,7 +261,7 @@ export function WorkspaceShell({
           onMouseEnter={railPeeking ? clearPeekClose : undefined}
           onMouseLeave={railPeeking ? scheduleClosePeek : undefined}
         >
-          <WorkspaceRailHost controllerRef={railControllerRef} />
+          <WorkspaceRailHost controllerRef={railControllerRef} visible={active && !taskSessionId && railVisible} shellWorkspaceId={workspaceId} />
         </div>
         {!railVisible && (
           <div className="workspace-rail-edge" onMouseEnter={openPeek} onClick={openPeek} aria-hidden="true" />

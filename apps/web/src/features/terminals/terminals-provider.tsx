@@ -23,6 +23,8 @@ interface TerminalContextValue {
   /** 仅在本窗口保留主动上翻的实例及其首行索引。 */
   historyRows: Map<string, number>;
   available: boolean; loaded: boolean; terminals: ProjectTerminal[]; error: string;
+  /** 首次列表读取已有结果（含失败），或本窗口不会加载终端。 */
+  settled: boolean;
   /** 聚焦查看的终端；放在并排栏位中且处于并排时只表示选中。 */
   selectionOf(workspaceId: string): TerminalSelection | null;
   select(workspaceId: string, value: TerminalSelection | null): void;
@@ -61,10 +63,13 @@ function rememberedColumns(): Record<string, TerminalColumns> {
 export function TerminalsProvider({ children }: { children: ReactNode }) {
   const remote = useRemoteConversation();
   const { workspaces } = useWorkspaces();
-  const [available, setAvailable] = useState(false);
+  const skipQuery = remote || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const [supported, setSupported] = useState<boolean | null>(null);
+  const available = supported === true;
   const [terminals, setTerminals] = useState<ProjectTerminal[]>([]);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const settled = skipQuery || supported === false || loaded || !!error;
   const [historyRows] = useState(() => new Map<string, number>());
   useEffect(() => {
     for (const id of historyRows.keys()) {
@@ -86,11 +91,11 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
   const [creating, setCreating] = useState<{ workspace: Workspace; kind: TerminalPreset['kind'] } | null>(null);
 
   useEffect(() => {
-    if (remote || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return;
+    if (skipQuery) return;
     let live = true;
-    void terminalAvailable().then(value => { if (live) setAvailable(value); }).catch(() => {});
+    void terminalAvailable().catch(() => false).then(value => { if (live) setSupported(value); });
     return () => { live = false; };
-  }, [remote]);
+  }, [skipQuery]);
   useEffect(() => { try { sessionStorage.setItem(TERMINAL_SELECTIONS_KEY, JSON.stringify(Object.fromEntries(selections))); } catch { /* 不影响当前窗口。 */ } }, [selections]);
   useEffect(() => { try { sessionStorage.setItem(COLUMNS_KEY, JSON.stringify(columns)); } catch { /* 不影响当前窗口。 */ } }, [columns]);
 
@@ -138,7 +143,7 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
     return kept.length === entries.length ? current : { ...current, [workspaceId]: Object.fromEntries(kept) };
   }), []);
 
-  return <Context.Provider value={{ available, loaded, terminals, historyRows, error, selectionOf, select, create, refresh, columnsOf, replaceColumns, place, placeFirst, unplace, created, reveal, revealed }}>
+  return <Context.Provider value={{ available, loaded, settled, terminals, historyRows, error, selectionOf, select, create, refresh, columnsOf, replaceColumns, place, placeFirst, unplace, created, reveal, revealed }}>
     {children}
     {creating && <TerminalCreation workspace={creating.workspace} initialKind={creating.kind} onCancel={() => setCreating(null)} onCreated={record => { opened(record); setCreating(null); }} />}
   </Context.Provider>;
