@@ -100,7 +100,7 @@ function CycleControl({ clock, cycleError, store }: { clock: ClockSample | null;
         onClick={() => { if (!view) void store.refreshCycle(); else if (open) close(false); else setOpen(true); }}>
         {view && phase !== 'off' && <svg className="focus-cycle-ring" viewBox="0 0 28 28" aria-hidden="true">
           <circle className="track" cx="14" cy="14" r={RING_RADIUS} />
-          <circle className="bar" cx="14" cy="14" r={RING_RADIUS} strokeDasharray={RING_LENGTH} strokeDashoffset={RING_LENGTH * view.progress} />
+          <circle className="bar" cx="14" cy="14" r={RING_RADIUS} strokeDasharray={RING_LENGTH} strokeDashoffset={RING_LENGTH * (1 - view.progress)} />
         </svg>}
         <Glyph className="focus-cycle-glyph">{GLYPHS[phase]}</Glyph>
       </button>
