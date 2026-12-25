@@ -71,7 +71,7 @@ npm start
 
 生产继续读取历史数据、会话登记目录及 Pi 认证。开发首次启动独立初始化，不复制生产数据，也不读取 Pi 全局认证文件；请在开发页面「管理 → 模型」中单独配置。若通过模型环境变量配置认证，需在两个启动环境分别设置。
 
-`MULTIVAC_DATA_DIR`、`MULTIVAC_WORK_ROOT`、`MULTIVAC_PORT` 的显式值优先于默认值。自定义开发 API 示例：`MULTIVAC_PORT=4418 npm run dev`，Vite 会同步代理到 4418。数据目录与工作根须互不包含，开发不得指向默认生产目录或 Pi 全局目录。外部挂载仍使用指定目录和原授权流程；两个实例明确挂载同一目录时会共享其中的文件。
+`MULTIVAC_DATA_DIR`、`MULTIVAC_WORK_ROOT`、`MULTIVAC_PORT` 的显式值优先于默认值。自定义开发 API 示例：`MULTIVAC_PORT=4418 npm run dev`，Vite 会同步代理到 4418。开发页面端口默认 5173，与其他 Vite 项目冲突时可用 `MULTIVAC_WEB_PORT=5273 npm run dev` 修改。数据目录与工作根须互不包含，开发不得指向默认生产目录或 Pi 全局目录。外部挂载仍使用指定目录和原授权流程；两个实例明确挂载同一目录时会共享其中的文件。
 
 完整路径清单、优先级、兼容行为、故障诊断及验证步骤见 [运行配置与双实例说明](docs/runtime-configuration.md)。其他配置项见 [.env.example](.env.example)。
 

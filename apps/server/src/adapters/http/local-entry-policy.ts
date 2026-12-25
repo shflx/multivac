@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http';
+import { DEFAULT_MULTIVAC_WEB_PORT } from '../../runtime-config.js';
 
 const LOCAL_HOSTS = ['127.0.0.1', 'localhost', '[::1]'] as const;
 const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -10,9 +11,9 @@ export interface LocalEntry {
 }
 
 /** 完整入口白名单：生产只使用当前 API 端口；开发另登记保留 Host 的 Vite 代理入口。 */
-export function localEntries(mode: 'development' | 'production', port: number): LocalEntry[] {
+export function localEntries(mode: 'development' | 'production', port: number, webPort = DEFAULT_MULTIVAC_WEB_PORT): LocalEntry[] {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('本机入口端口无效。');
-  return [...new Set(mode === 'development' ? [port, 5173] : [port])].flatMap(entryPort => LOCAL_HOSTS.map(host => {
+  return [...new Set(mode === 'development' ? [port, webPort] : [port])].flatMap(entryPort => LOCAL_HOSTS.map(host => {
     const origin = new URL(`http://${host}:${entryPort}`).origin;
     return { hostOrigin: origin, browserOrigin: origin };
   }));

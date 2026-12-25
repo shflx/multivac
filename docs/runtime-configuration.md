@@ -8,18 +8,18 @@
 | 内部数据 | `~/.multivac` | `~/.multivac-dev` | `MULTIVAC_DATA_DIR` |
 | 工作文件根 | `~/Multivac` | `~/Multivac-dev` | `MULTIVAC_WORK_ROOT` |
 | API | `4317` | `4318` | `MULTIVAC_PORT` |
-| Vite | 不使用 | `5173` | 由 Vite 参数配置 |
+| Vite | 不使用 | `5173` | `MULTIVAC_WEB_PORT` |
 | 执行器 | `pi` | `pi` | `MULTIVAC_HARNESS`（`MULTIVAC_FAKE_ASSISTANT=1` 等同 `fake`）；未登记的名称拒绝启动 |
 
 `npm start` 要求生产模式；`npm run dev` 与 server 工作区的 `dev` 要求开发模式。显式模式与入口冲突会报错。直接执行服务入口且未指定模式时，保留生产默认值。
 
 解析集中在 `apps/server/src/runtime-config.ts`。启动器解析后，将模式、绝对数据路径、绝对工作根和实际端口传给 API 与 Vite；业务启动同样使用该解析器。显式目录和端口优先于默认值，空字符串按未设置处理。为保留旧行为，数据目录的相对路径按启动 cwd 解析；建议使用绝对路径。工作根必须是绝对路径。
 
-端口必须为 1 至 65535 的十进制整数；拒绝尾缀、小数和越界值。开发 API 不得占用默认 Vite 端口 5173。占用中的监听端口由操作系统拒绝，不自动切换至另一服务。数据目录与工作根必须互不包含，核对字面与已有祖先的真实路径；开发目录还不得与默认生产数据、生产工作根或 Pi 全局目录重叠。配置解析不创建目录。
+端口必须为 1 至 65535 的十进制整数；拒绝尾缀、小数和越界值。开发 API 端口不得与 Vite 端口相同。占用中的监听端口由操作系统拒绝，不自动切换至另一服务。数据目录与工作根必须互不包含，核对字面与已有祖先的真实路径；开发目录还不得与默认生产数据、生产工作根或 Pi 全局目录重叠。配置解析不创建目录。
 
 实例身份由模式和数据目录真实路径生成，不包含凭据，端口变化不改变身份。默认生产数据目录保留 `multivac_remote` Cookie 名，以兼容历史配置；其他实例使用带实例身份的 Cookie 名。鉴权只读取、签发和清除本实例的名称，另一实例 Cookie 不影响本机身份判断。Cookie 仍为 HttpOnly、SameSite=Strict、Path=/，HTTPS 登录继续设置 Secure；不设置跨域 Domain。token 轮换、退出和重启只撤销当前服务内的登录及连接。
 
-开发 Vite 默认 5173，`/api` 的 HTTP、事件流和升级代理统一指向解析后的开发 API，保留浏览器 Host 与原有事件流断开转发处理。显式 `MULTIVAC_PORT` 同时作用于服务与代理；单独启动 web 工作区也默认使用开发配置。Vite 端口占用会报错，不自动换端口。E2E 专用的 `MULTIVAC_E2E_API_PORT` 保持兼容，但与 `MULTIVAC_PORT` 同时指定且不一致时拒绝启动；Playwright 显式传入测试目标端口。
+开发 Vite 默认 5173，可用 `MULTIVAC_WEB_PORT` 修改，服务端本机入口白名单随之更新（直接给 Vite 传 `--port` 不会更新白名单）；`/api` 的 HTTP、事件流和升级代理统一指向解析后的开发 API，保留浏览器 Host 与原有事件流断开转发处理。显式 `MULTIVAC_PORT` 同时作用于服务与代理；单独启动 web 工作区也默认使用开发配置。Vite 端口占用会报错，不自动换端口。E2E 专用的 `MULTIVAC_E2E_API_PORT` 保持兼容，但与 `MULTIVAC_PORT` 同时指定且不一致时拒绝启动；Playwright 显式传入测试目标端口。
 
 持久状态位置（`<data>` 表示本实例数据目录）：
 

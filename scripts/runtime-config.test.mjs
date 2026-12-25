@@ -20,6 +20,7 @@ try {
     assert.equal(development.dataDir, join(home, '.multivac-dev'));
     assert.equal(development.workRoot, join(home, 'Multivac-dev'));
     assert.equal(development.port, 4318);
+    assert.equal(development.webPort, 5173);
     assert.notEqual(development.cookieName, production.cookieName);
     assert.equal(resolve({}, 'development').mode, 'development');
   });
@@ -51,6 +52,15 @@ try {
         assert.throws(() => resolve({ MULTIVAC_MODE: 'development', [variable]: join(home, protectedName) }), /开发目录/u);
       }
     }
+  });
+  await test('开发页面端口可配置，并传给子进程', () => {
+    const config = resolve({ MULTIVAC_MODE: 'development', MULTIVAC_WEB_PORT: '5273' });
+    assert.equal(config.webPort, 5273);
+    assert.deepEqual(resolve(runtimeEnvironment(config, {})), config);
+    assert.equal(resolve({ MULTIVAC_MODE: 'development', MULTIVAC_WEB_PORT: '5273', MULTIVAC_PORT: '5173' }).port, 5173);
+    assert.throws(() => resolve({ MULTIVAC_MODE: 'development', MULTIVAC_WEB_PORT: '4318' }), /Vite/u);
+    assert.throws(() => resolve({ MULTIVAC_MODE: 'development', MULTIVAC_WEB_PORT: 'abc' }), /MULTIVAC_WEB_PORT/u);
+    assert.doesNotThrow(() => resolve({ MULTIVAC_WEB_PORT: 'abc' }));
   });
   await test('真实路径和未创建路径的已有祖先也参与冲突校验', () => {
     mkdirSync(join(home, '.multivac'));

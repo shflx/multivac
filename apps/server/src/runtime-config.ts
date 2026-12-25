@@ -12,6 +12,7 @@ export class WorkRootConfigurationError extends Error {
 
 export const DEFAULT_MULTIVAC_PORT = 4317;
 export const DEFAULT_MULTIVAC_DEV_PORT = 4318;
+export const DEFAULT_MULTIVAC_WEB_PORT = 5173;
 
 export type MultivacMode = 'development' | 'production';
 export interface MultivacRuntimeConfig {
@@ -19,6 +20,8 @@ export interface MultivacRuntimeConfig {
   dataDir: string;
   workRoot: string;
   port: number;
+  /** 开发页面（Vite）端口；生产模式不使用。 */
+  webPort: number;
   /** 稳定身份仅由模式与数据目录派生，不包含凭据。 */
   instanceId: string;
   cookieName: string;
@@ -32,9 +35,13 @@ export function resolveMode(value: string | undefined, required?: MultivacMode):
 }
 
 export function resolvePort(value: string | undefined, mode: MultivacMode = 'production'): number {
-  const normalized = value?.trim() || String(mode === 'development' ? DEFAULT_MULTIVAC_DEV_PORT : DEFAULT_MULTIVAC_PORT);
+  return parsePort(value, mode === 'development' ? DEFAULT_MULTIVAC_DEV_PORT : DEFAULT_MULTIVAC_PORT, 'MULTIVAC_PORT');
+}
+
+function parsePort(value: string | undefined, fallback: number, name: string): number {
+  const normalized = value?.trim() || String(fallback);
   const port = /^\d+$/u.test(normalized) ? Number(normalized) : Number.NaN;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('MULTIVAC_PORT 必须是 1 至 65535 的整数。');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`${name} 必须是 1 至 65535 的整数。`);
   return port;
 }
 
@@ -80,6 +87,10 @@ export function resolveRuntimeConfig(
   if (workValue && !isAbsolute(workValue)) throw new WorkRootConfigurationError('MULTIVAC_WORK_ROOT 必须是绝对路径。');
   const workRoot = resolve(workValue || join(home, mode === 'development' ? 'Multivac-dev' : 'Multivac'));
   const port = resolvePort(environment.MULTIVAC_PORT, mode);
+  // 生产模式没有独立页面端口，忽略该变量。
+  const webPort = mode === 'development'
+    ? parsePort(environment.MULTIVAC_WEB_PORT, DEFAULT_MULTIVAC_WEB_PORT, 'MULTIVAC_WEB_PORT')
+    : DEFAULT_MULTIVAC_WEB_PORT;
   if ([dataDir, workRoot].some(path => path.includes('\0') || dirname(path) === path)) throw new Error('数据目录与工作根必须是有效的非根目录。');
   if (runtimePathsOverlap(dataDir, workRoot)) throw new WorkRootConfigurationError('MULTIVAC_DATA_DIR 与 MULTIVAC_WORK_ROOT 必须互不包含。');
   if (mode === 'development') {
@@ -88,16 +99,17 @@ export function resolveRuntimeConfig(
         throw new Error('开发目录不得与默认生产目录或 Pi 全局目录重叠。请使用独立目录。');
       }
     }
-    if (port === 5173) throw new Error('开发 API 端口不得占用 Vite 的 5173 端口。');
+    if (port === webPort) throw new Error(`开发 API 端口不得占用 Vite 的 ${webPort} 端口。`);
   }
   const instanceId = createHash('sha256').update(`${mode}\0${canonicalRuntimePath(dataDir)}`).digest('hex').slice(0, 24);
   const legacyProduction = mode === 'production' && canonicalRuntimePath(dataDir) === canonicalRuntimePath(join(home, '.multivac'));
-  return Object.freeze({ mode, dataDir, workRoot, port, instanceId,
+  return Object.freeze({ mode, dataDir, workRoot, port, webPort, instanceId,
     cookieName: legacyProduction ? 'multivac_remote' : `multivac_remote_${instanceId}` });
 }
 
 /** 启动器向 API 与 Vite 传递同一份有效配置，避免子进程重新推断。 */
 export function runtimeEnvironment(config: MultivacRuntimeConfig, environment: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return { ...environment, MULTIVAC_MODE: config.mode, MULTIVAC_DATA_DIR: config.dataDir,
-    MULTIVAC_WORK_ROOT: config.workRoot, MULTIVAC_PORT: String(config.port) };
+    MULTIVAC_WORK_ROOT: config.workRoot, MULTIVAC_PORT: String(config.port),
+    ...(config.mode === 'development' ? { MULTIVAC_WEB_PORT: String(config.webPort) } : {}) };
 }

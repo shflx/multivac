@@ -5,7 +5,7 @@ import { resolveRuntimeConfig, runtimeEnvironment } from '../apps/server/src/run
 
 const config = resolveRuntimeConfig(process.env, 'development');
 const environment = runtimeEnvironment(config);
-console.log(`Multivac ${config.mode}: API ${config.port}, 数据 ${config.dataDir}, 工作根 ${config.workRoot}`);
+console.log(`Multivac ${config.mode}: API ${config.port}, 页面 http://127.0.0.1:${config.webPort}, 数据 ${config.dataDir}, 工作根 ${config.workRoot}`);
 
 const children = [];
 
