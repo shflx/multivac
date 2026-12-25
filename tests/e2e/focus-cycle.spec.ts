@@ -277,6 +277,34 @@ test('专注中授权立即计数，会话未读与普通事项等到处理才�
   await expect(page.locator('.run-indicator')).toBeVisible();
 });
 
+test('有任务运行时切换阶段，顶栏相邻按钮位置不变', async ({ page, request }) => {
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'focus-layout', title: '布局会话' } })).ok()).toBeTruthy();
+  await page.goto('/');
+  await openPanel(page, 'workspace');
+  const indicator = page.locator('button.run-indicator');
+  // 保留亚像素坐标，取整会漏掉半像素偏移。
+  const positions = () => Promise.all(['.workspace-layout-switch', '.focus-cycle-button', '.shell-inbox']
+    .map(selector => page.locator(selector).evaluate(element => element.getBoundingClientRect().x)));
+
+  expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBeTruthy();
+  try {
+    const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '持续运行的任务', goal: '核对资料' } })).json();
+    expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: task.revision, action: 'start' } })).ok()).toBeTruthy();
+    await expect(indicator).toHaveClass(/\bok\b/);
+    await expect(trigger(page)).toHaveAccessibleName(/^处理/);
+    const before = await positions();
+
+    for (const [phase, name] of [['focus', '专注'], ['rest', '休息'], ['harvest', '处理']] as const) {
+      await control(request, { action: 'enter', phase });
+      await expect(trigger(page)).toHaveAccessibleName(new RegExp(`^${name}`));
+      await expect(indicator).toBeVisible({ visible: phase === 'harvest' });
+      expect(await positions(), `${name}时的横坐标`).toEqual(before);
+    }
+  } finally {
+    await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
+  }
+});
+
 test('专注中隐藏终端铃铛，进入处理后显示', async ({ page, request }) => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'bell-reader', title: '正在阅读的会话' } })).ok()).toBeTruthy();

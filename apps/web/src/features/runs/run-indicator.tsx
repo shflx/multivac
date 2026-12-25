@@ -18,11 +18,11 @@ export function RunIndicator({ onViewRuns, onOpenSession, onOpenTask }: Navigati
   const root = useRef<HTMLDivElement>(null), popover = useRef<HTMLDivElement>(null);
   const id = useId();
   const quiet = useFocusQuiet();
-  // 静默时只隐藏入口并保持原宽度，相邻按钮不移位；已打开的弹层不受影响。
+  // 静默时只隐藏入口并保持原宽度（含小数，取整会让相邻按钮移位）；已打开的弹层不受影响。
   useLayoutEffect(() => {
     const element = root.current;
     if (!quiet || !element) return;
-    element.style.width = `${element.offsetWidth}px`;
+    element.style.width = `${element.getBoundingClientRect().width}px`;
     return () => { element.style.width = ''; };
   }, [quiet]);
   function close(restore = true) { setOpen(false); if (restore) root.current?.querySelector<HTMLButtonElement>('.run-indicator')?.focus(); }
