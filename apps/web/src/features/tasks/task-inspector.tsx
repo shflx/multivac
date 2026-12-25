@@ -193,13 +193,11 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
     </div>
     {!timeline.entries.length && !timeline.untimed.length && !detail.nextEventBefore && subagentsSettled && <p className="task-muted">暂无进展</p>}
     {/* 时间线：正文在左、时间在右；长说明默认两行，可逐条展开。子智能体委派按创建时间插在对应位置。 */}
-    {!!timeline.entries.length && <ol className={`task-events ${page ? 'scrollable' : ''}`}>{timeline.entries.map((entry) => entry.kind === 'event' ? eventRow(entry.event)
+    {(!!timeline.entries.length || !!nextEventBefore) && <ol className={`task-events ${page ? 'scrollable' : ''}`}>{timeline.entries.map((entry) => entry.kind === 'event' ? eventRow(entry.event)
       : <li key={`subagents:${entry.group.key}`} className={`task-event-subagents ${subagentTone(entry.group.items)}`}>
         <div className="task-event-body"><SubagentGroupCard items={entry.group.items} onOpen={openSubagent} /></div>
         <time dateTime={entry.at}>{formatEventTime(entry.at)}</time>
       </li>)}{nextEventBefore && <li ref={eventsEnd} className="task-events-more" role="status">{loadingEarlier ? '正在读取更早进展…' : '继续滚动读取更早进展'}</li>}</ol>}
-    {/* 已读取的记录可能都是执行过程记录而被过滤，此时没有列表可滚动，直接提供读取入口。 */}
-    {page && !timeline.entries.length && detail.nextEventBefore && <button type="button" className="inline-link" disabled={loadingEarlier} onClick={earlier}>{loadingEarlier ? '读取中…' : '读取更早进展'}</button>}
     {/* 没有可用创建时间的委派无法判断先后，单独列出而不推测位置。 */}
     {timeline.untimed.length > 0 && <section className="task-subagents-untimed" aria-label="未记录时间的委派">
       <p className="task-muted">以下委派没有记录创建时间，未排入进展。</p>

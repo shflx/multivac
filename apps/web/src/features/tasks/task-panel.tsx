@@ -242,6 +242,9 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     setProgressLoading(taskId); setDetailError('');
     try {
       const page = await store.detail(taskId, before);
+      if (page.nextEventBefore !== null && (!page.events.length || page.nextEventBefore >= before)) {
+        throw new Error('进展分页未正常推进，请重试。');
+      }
       setDetail((current) => current?.task.taskId === taskId && current.nextEventBefore === before
         ? { ...current, events: [...current.events, ...page.events], nextEventBefore: page.nextEventBefore } : current);
     } catch (failure) {

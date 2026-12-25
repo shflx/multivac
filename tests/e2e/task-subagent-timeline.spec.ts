@@ -152,3 +152,21 @@ test('任务完整详情把委派排入进展时间轴，状态、失败与只�
   await page.setViewportSize({ width: 390, height: 760 });
   await expect(page.getByRole('heading', { name: '管理请在桌面使用' })).toBeVisible();
 });
+
+test('任务完整详情首批进展全部被过滤时自动读取更早进展', async ({ page, request }) => {
+  await resetE2eState(request);
+  const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '过滤进展验证', goal: '读取进展' } })).json();
+  await page.route(`**/api/tasks/${task.taskId}`, async route => {
+    const response = await route.fetch();
+    const detail = await response.json();
+    const nextEventBefore = detail.events[0].eventId + 1;
+    const events = Array.from({ length: 100 }, (_, index) => ({ ...detail.events[0], eventId: nextEventBefore + 99 - index, kind: 'assistant.tool.ended' }));
+    await route.fulfill({ response, json: { ...detail, events, nextEventBefore } });
+  });
+  await page.goto('/');
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
+  await expandTaskDetail(page);
+  await expect(page.locator('.task-events li').first()).toContainText('创建');
+});
