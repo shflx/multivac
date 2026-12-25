@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, LoaderCircle } from 'lucide-react';
+import { useFocusQuiet } from '../tasks/task-requests-provider.js';
 import { useProcesses, useRuns } from './runs-provider.js';
 import { activeRunStates, runStateLabel, runSummary } from './run-presentation.js';
 import { runIndicatorView } from './run-indicator-state.js';
@@ -16,6 +17,14 @@ export function RunIndicator({ onViewRuns, onOpenSession, onOpenTask }: Navigati
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null), popover = useRef<HTMLDivElement>(null);
   const id = useId();
+  const quiet = useFocusQuiet();
+  // 静默时只隐藏入口并保持原宽度，相邻按钮不移位；已打开的弹层不受影响。
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (!quiet || !element) return;
+    element.style.width = `${element.offsetWidth}px`;
+    return () => { element.style.width = ''; };
+  }, [quiet]);
   function close(restore = true) { setOpen(false); if (restore) root.current?.querySelector<HTMLButtonElement>('.run-indicator')?.focus(); }
   useEffect(() => {
     if (idleStatic) setOpen(false);
@@ -33,7 +42,7 @@ export function RunIndicator({ onViewRuns, onOpenSession, onOpenTask }: Navigati
     window.addEventListener('keydown', escape, true);
     return () => { document.removeEventListener('pointerdown', outside); window.removeEventListener('keydown', escape, true); };
   }, [open]);
-  return <div className="run-indicator-root" ref={root} onBlur={(event) => {
+  return <div className={`run-indicator-root${quiet ? ' quiet' : ''}`} ref={root} onBlur={(event) => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
     {idleStatic ? (

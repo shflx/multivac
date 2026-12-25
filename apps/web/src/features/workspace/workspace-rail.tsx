@@ -12,6 +12,7 @@ import { NewProjectCard } from '../projects/new-project-card.js';
 import { confirmArchive } from './archive-confirm.js';
 import { useRailLocate } from './use-rail-locate.js';
 import { validProjectWorkspaceId, workspaceName } from './workspaces.js';
+import { useFocusQuiet } from '../tasks/task-requests-provider.js';
 import { useWorkspaceSessions } from './workspace-sessions-provider.js';
 
 /** 现场组件只更新导航的展示与操作，侧边栏自身由工作区外壳持续挂载。 */
@@ -101,6 +102,8 @@ export function WorkspaceRail(props: WorkspaceRailProps & WorkspaceRailShellStat
   const createMenuRef = useRef<HTMLDivElement>(null);
   const terminalMenuRef = useRef<HTMLDivElement>(null);
   const { sessions, rename, archive } = useWorkspaceSessions();
+  // 专注与休息时收起活动与新输出提示；需要留意的终端状态仍显示。
+  const quiet = useFocusQuiet();
   const confirm = useConfirm();
   const [expanded, setExpanded] = useState<string[]>(readExpandedWorkspaces);
   // 打开侧栏时自动展开的项目：只在本窗口的内存中有效，不计入用户主动展开的记录。
@@ -298,11 +301,11 @@ export function WorkspaceRail(props: WorkspaceRailProps & WorkspaceRailShellStat
                       <span className="nav-label rail-terminal-title">{terminal.title}</span>
                       {logical && <small className="nav-label rail-owner" title={ownerName}>{ownerName}</small>}
                       <TerminalBadge preset={terminal.preset} />
-                      {terminal.notificationCount > 0 && <span className="rail-terminal-bell" title={`终端发出了 ${terminal.notificationCount} 次通知`} aria-label="终端发出了通知"><Bell /></span>}
+                      {!quiet && terminal.notificationCount > 0 && <span className="rail-terminal-bell" title={`终端发出了 ${terminal.notificationCount} 次通知`} aria-label="终端发出了通知"><Bell /></span>}
                       {state && <span className={`rail-terminal-alert${terminal.status === 'stopping' ? ' pending' : ''}`} role="img" title={state} aria-label={state} />}
                       <span className="rail-status-slot">
-                        <TerminalActivityBadge activity={terminal.agentActivity} />
-                        {terminal.unread && !terminal.notificationCount && terminal.agentActivity !== 'processing' && terminal.agentActivity !== 'waiting' && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
+                        {!quiet && <TerminalActivityBadge activity={terminal.agentActivity} />}
+                        {!quiet && terminal.unread && !terminal.notificationCount && terminal.agentActivity !== 'processing' && terminal.agentActivity !== 'waiting' && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
                       </span>
                       {slot >= 0 && <small className="rail-slot">{slot + 1}</small>}
                     </button>

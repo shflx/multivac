@@ -10,6 +10,7 @@ import { DailyQuote } from './daily-quote.js';
 import { InboxDrawer, InboxView, MobileInboxView } from '../features/tasks/inbox-view.js';
 import { InboxButton } from '../features/tasks/inbox-button.js';
 import { useTaskRequests } from '../features/tasks/task-requests-provider.js';
+import { FocusCycleButton } from '../features/focus-cycle/focus-cycle-button.js';
 import { RunIndicator } from '../features/runs/run-indicator.js';
 import { CapabilitiesPage } from '../features/mcp/capabilities-page.js';
 import { Pin } from 'lucide-react';
@@ -791,6 +792,7 @@ export function App() {
               <div className="shell-actions">
                 <div ref={setWorkspaceLayoutSlot} className="shell-layout-slot" />
                 <RunIndicator onViewRuns={() => void openManagementPage('runs')} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} />
+                <FocusCycleButton />
                 <InboxButton open={inboxOpen} inboxVisible={inboxOpen || (showManagement && currentPage === 'inbox')} visibleSessionIds={visibleSessionIds} onClick={openInboxDrawer} />
                 {navigationError && <span role="alert" className="shell-navigation-error">{navigationError}</span>}
                 {showAuthorizationAttention && (

@@ -274,7 +274,7 @@ export class TaskRequestsStore {
     }
   };
   /** inboxOnly：只经 Inbox 接口读取与决定，用于读不到任务请求列表的远程入口；决定仍由服务端委托原业务服务。readsClock：仅本机桌面读取循环时钟。 */
-  constructor(private readonly inboxOnly = false, private readonly readsClock = false) {
+  constructor(private readonly inboxOnly = false, readonly readsClock = false) {
     try {
       const saved: unknown = typeof sessionStorage === 'undefined' ? null : JSON.parse(sessionStorage.getItem('inbox-drafts') ?? 'null');
       if (saved && typeof saved === 'object') for (const [id, entry] of Object.entries(saved)) {

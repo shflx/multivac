@@ -2,6 +2,7 @@ import { DEFAULT_WORKSPACE_ID, RECENT_WORKSPACE_ID, normalizeWorkspaceSessionTit
 import { Plus, RotateCcw, Search, X, ListTodo, type LucideIcon } from 'lucide-react';
 import { useTerminals } from '../features/terminals/terminals-provider.js';
 import { PRESET_LABELS, railStatus, TerminalActivityBadge, TerminalBadge } from '../features/terminals/terminal-presentation.js';
+import { useFocusQuiet } from '../features/tasks/task-requests-provider.js';
 import { useTasks } from '../features/tasks/tasks-provider.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { newCommandId } from '../data/command-id.js';
@@ -115,6 +116,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
 function QuickPalette({ items, commands, recent, title, scope, error, onClose, target, onName, onCreated }: {
   target: Workspace | undefined; onName: (workspace: Workspace) => void; onCreated: (session: WorkspaceSession) => void;
   items: JumpItem[]; commands: JumpItem[]; recent: JumpItem[]; title: string; scope: string; error: string; onClose: () => void }) {
+  const quiet = useFocusQuiet();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -255,8 +257,8 @@ function QuickPalette({ items, commands, recent, title, scope, error, onClose, t
                 <TerminalBadge preset={item.terminal.preset} />
                 {railStatus(item.terminal) && <span className="rail-terminal-alert" title={railStatus(item.terminal)} aria-label={railStatus(item.terminal)} role="img" />}
                 <span className="palette-status-slot">
-                  <TerminalActivityBadge activity={item.terminal.agentActivity} />
-                  {item.terminal.unread && item.terminal.agentActivity !== 'processing' && item.terminal.agentActivity !== 'waiting' && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
+                  {!quiet && <TerminalActivityBadge activity={item.terminal.agentActivity} />}
+                  {!quiet && item.terminal.unread && item.terminal.agentActivity !== 'processing' && item.terminal.agentActivity !== 'waiting' && <span className="rail-terminal-dot" title="有新输出" aria-label="有新输出" />}
                 </span>
               </>}
             </span>

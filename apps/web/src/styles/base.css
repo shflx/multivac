@@ -8903,6 +8903,8 @@ html { overscroll-behavior-x: none; }
 
 /* 顶栏按活跃任务与进程展示；列表与摘要复用服务端筛选后的事实。 */
 .run-indicator-root { position: relative; }
+.run-indicator-root.quiet { flex: none; }
+.run-indicator-root.quiet > .run-indicator { visibility: hidden; }
 .run-indicator { display: inline-flex; align-items: center; width: auto; height: 30px; gap: 6px; padding: 0 8px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .run-indicator.idle { color: var(--faint); cursor: default; user-select: none; }
 .icon-button.run-indicator[aria-expanded="true"],
