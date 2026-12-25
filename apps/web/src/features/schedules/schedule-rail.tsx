@@ -4,6 +4,7 @@ import { Bell, Bot, CalendarClock, ChevronLeft, ChevronRight, CircleAlert, Globe
 import { InfoTip } from '../../components/info-tip.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { agentName, useAgents } from '../agents/use-agents.js';
+import { useTaskRequests } from '../tasks/task-requests-provider.js';
 import { TaskIconButton } from '../tasks/task-icon-button.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { ScheduleEditor } from './schedule-editor.js';
@@ -223,6 +224,9 @@ function ActiveOccurrence({ occurrence, schedule, locked, onStop, onSession, onI
   occurrence: ScheduleOccurrence; schedule: Schedule; locked: boolean;
   onStop: () => void; onSession: (id: string) => void; onInbox: (id: string | null) => void;
 }) {
+  const { items } = useTaskRequests();
+  // 等待中的执行尚无通知，按执行身份定位原请求；它可能还没纳入 Inbox 列表。
+  const requestId = items.find(item => item.status === 'pending' && item.scheduleInput?.occurrenceId === occurrence.occurrenceId)?.id;
   const meta = OCCURRENCE_STATES[occurrence.status];
   const note = occurrence.status === 'reconcile' ? '执行结果或停止事实尚未确认，安排保持占用。请打开原会话核对；系统不会重放本次或开始新一轮。'
     : occurrence.status === 'waiting' ? '需要你的回应才能继续，等待时间计入本轮时长额度。'
@@ -235,7 +239,7 @@ function ActiveOccurrence({ occurrence, schedule, locked, onStop, onSession, onI
     </div>
     {(occurrence.reason || note) && <p>{occurrence.reason || note}</p>}
     <div className="schedule-active-actions">
-      {occurrence.status === 'waiting' && <button type="button" className="secondary-button compact" onClick={() => onInbox(occurrence.notificationId)}><Inbox aria-hidden="true" />去 Inbox 处理</button>}
+      {occurrence.status === 'waiting' && <button type="button" className="secondary-button compact" onClick={() => onInbox(requestId ?? occurrence.notificationId)}><Inbox aria-hidden="true" />去 Inbox 处理</button>}
       {occurrence.sessionId && <button type="button" className="secondary-button compact" onClick={() => onSession(occurrence.sessionId!)}><MessageSquare aria-hidden="true" />{occurrence.status === 'reconcile' ? '进入会话核对' : '查看执行会话'}</button>}
       {['pending', 'running', 'waiting'].includes(occurrence.status) && <button type="button" className="secondary-button compact danger" disabled={locked} onClick={onStop}><Square aria-hidden="true" />停止本次</button>}
     </div>
