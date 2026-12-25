@@ -1,6 +1,6 @@
 import type { McpAuthorizationService } from './mcp-authorization-service.js';
 import { checkSchema as Check } from '../modules/validation.js';
-import { compareInboxItems, InboxQuerySchema, InboxDecisionSchema, UpdateInboxStateSchema, UNKNOWN_CHANGE_ORIGIN, type InboxDecision, type McpCallDecision, type InboxItem, type InboxQuery, type InboxList, type UpdateInboxState, type WorkbenchChangeOrigin } from '@multivac/contracts';
+import { compareInboxItems, InboxQuerySchema, InboxDecisionSchema, UpdateInboxStateSchema, UNKNOWN_CHANGE_ORIGIN, type InboxDecision, type McpCallDecision, type InboxItem, type InboxQuery, type InboxList, type InboxViewPage, type FocusCycle, type UpdateInboxState, type WorkbenchChangeOrigin } from '@multivac/contracts';
 import type { InboxStateRepository } from '../modules/tasks/inbox-state.js';
 import type { ReminderRepository } from '../modules/tasks/reminder.js';
 import type { HumanRequestService } from './human-request-service.js';
@@ -15,6 +15,13 @@ export type InboxSourceDescriber = (source: { taskId: string | null; sessionId: 
 export type InboxBatchSourceDescriber = (sources: readonly { taskId: string | null; sessionId: string | null }[]) => string[];
 
 const DEFAULT_INBOX_STATE = { revision: 0, seen: false, draft: '' } as const;
+
+function deferred(item: InboxItem): boolean {
+  if (item.kind === 'authorization' || item.kind === 'mcp') return false;
+  const notice = item.notification;
+  // 旧提醒没有 source；新安排的 Agent 结果即使带旧 ID 也不立即提示。
+  return !(notice?.source === 'reminder' || (notice?.source === undefined && notice?.reminderId));
+}
 
 /** 统一投影原服务事实，授权镜像不生成第二个决定对象。 */
 export class InboxService {
@@ -141,18 +148,50 @@ export class InboxService {
     return items;
   }
 
-  /** 与 Inbox 计数使用同一投影。通知服务只读取身份，不获取标题或详情。 */
+  /** 通知服务始终读取完整待处理身份，不受循环的展示资格影响。 */
   pendingIds(): Set<string> {
     return new Set(this.collect(true, false).filter(item => item.status === 'pending').map(item => item.id));
   }
+
+  deferredPendingIds(): ReadonlySet<string> {
+    return new Set(this.collect(true, false).filter(item => item.status === 'pending' && deferred(item)).map(item => item.id));
+  }
+
+  viewPage(query: Pick<InboxQuery, 'offset' | 'limit'>,
+    { cycle, captured }: { cycle: FocusCycle; captured: ReadonlySet<string> }): InboxViewPage {
+    const all = this.collect(false, true).sort(compareInboxItems);
+    const via = new Map<string, 'pull' | 'live'>();
+    let hasUnpulled = false;
+    const pending = all.filter(item => {
+      if (item.status !== 'pending') return false;
+      if (!deferred(item)) via.set(item.id, 'live');
+      else if (captured.has(item.id)) via.set(item.id, 'pull');
+      else if (cycle.phase === 'off') via.set(item.id, 'live');
+      else { hasUnpulled = true; return false; }
+      return true;
+    });
+    const page = this.paginate(query, all, pending);
+    const meta = { revision: cycle.revision, lastPulledAt: cycle.lastPulledAt };
+    return {
+      ...page,
+      visible: page.items.flatMap(({ id }) => {
+        const source = via.get(id);
+        return source ? [{ id, via: source }] : [];
+      }),
+      pull: cycle.phase === 'off' ? { ...meta, enabled: false, hasUnpulled: false } : { ...meta, enabled: true, hasUnpulled },
+    };
+  }
+
   page(query: InboxQuery = {}): InboxList {
     if (!Check(InboxQuerySchema, query)) throw new TaskServiceError('INVALID_REQUEST', 'Inbox 查询无效。');
     const pendingOnly = query.status !== 'all';
     const all = this.collect(pendingOnly, true).sort(compareInboxItems);
-    const pending = pendingOnly ? all : all.filter((item) => item.status === 'pending');
-    const filtered = query.taskId
-      ? (pendingOnly ? all : all).filter((item) => item.taskId === query.taskId && (query.status === 'all' || item.status === 'pending'))
-      : pendingOnly ? all : all;
+    const pending = pendingOnly ? all : all.filter(item => item.status === 'pending');
+    const filtered = query.taskId ? all.filter(item => item.taskId === query.taskId && (!pendingOnly || item.status === 'pending')) : all;
+    return this.paginate(query, filtered, pending);
+  }
+
+  private paginate(query: InboxQuery, filtered: InboxItem[], pending: InboxItem[]): InboxList {
     const offset = query.offset ?? 0;
     const sliced = filtered.slice(offset, offset + (query.limit ?? 100));
     const items = this.attachSourceLabels(sliced);
