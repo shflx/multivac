@@ -65,6 +65,7 @@ import { READING_PAGE_TOOLS } from '../application/internal-tools/reading-page-t
 import { SessionGitService } from '../application/session-git-service.js';
 import { GitReadService, workingGitBoundary } from '../application/git-read-service.js';
 import { TaskGitService } from '../application/task-git-service.js';
+import { FocusCycleService } from '../application/focus-cycle-service.js';
 import { InboxService } from '../application/inbox-service.js';
 import { ScheduleScheduler } from '../application/schedule-scheduler.js';
 import { ScheduleService } from '../application/schedule-service.js';
@@ -1693,6 +1694,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     new PrivateWechatStore(join(paths.dataDir, 'notification-secrets', 'wechat')));
   wechatNotifications.initialize();
   const notificationDelivery = new NotificationDeliveryService(store.notificationChannels, [new WechatNotificationAdapter(wechatNotifications)]);
+  const focusCycle = new FocusCycleService(store.focusCycle, () => inbox.deferredPendingIds(), workbenchEvents);
+  focusCycle.start();
   notificationDelivery.start(workbenchEvents, () => inbox.pendingIds());
   const scheduleAgent: ScheduleAgentExecution = new ScheduleAgentExecution(store.schedules, {
     async prepare(item, sessionId) {
@@ -1770,7 +1773,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const testRequestHandler = environment.MULTIVAC_E2E_CONTROL === '1' && fakeHarness && adapter === fakeHarness.adapter
     ? createFakeAssistantTestRequestHandler({
         ...createE2eControls({
-          terminals, store, tasks, taskExecution, managedProcesses, subagents, agents, toolAuthorization, proposals,
+          focusCycle, terminals, store, tasks, taskExecution, managedProcesses, subagents, agents, toolAuthorization, proposals,
           workspaceSessions: workspaceSessionService, projects: projectService, workingDirectories, tempDirectoryCleaner,
           preferences: preferencesService, modelAccess: modelAccessService, modelSettings: modelSettingsService,
           fakeAccessBackend: fakeHarness.accessBackend, failedFakePrompts: fakeHarness.failedPrompts,
@@ -1855,6 +1858,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     noteAssistant,
     noteSuggestions,
     inbox,
+    focusCycle,
     images,
     managedProcesses, runs, tasks, agents, taskAttachments, taskExecution, humanRequests, artifacts,
     stopSessionProcesses,
@@ -1905,6 +1909,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     workPaths,
     ready: ready.then(async () => { await initialAttachmentCleanup; await managedProcesses.recover(); await mcpManagement.discoverReadyAccounts(); subagents.reconcileStops(); reconcileNativeLeases(); taskScheduler.reconcileProcessExits(); }),
     close() {
+      focusCycle.stop();
       stopWhiteboardMaintenance();
       for (const id of sessionRuntimes.sessionIds()) sessionRuntimes.get(id)?.commands.workBudget?.close();
       const subagentsStopped = Promise.all(store.subagents.unsettled().map(record => subagents.stop(record.run.id, '应用正在退出。')));

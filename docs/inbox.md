@@ -1,11 +1,13 @@
 # Inbox 契约与验收矩阵
 
-Inbox 是既有人工请求、工具授权及提醒通知的统一投影，不是第二套任务系统。顶栏数字表示服务端完整待处理总数；详情实际可见时才消除未查看点，查看不减少待处理数。业务决定通过原服务完成，响应丢失先读取原请求对账；每窗口复用一条全局 SSE。
+Inbox 是既有人工请求、工具授权及提醒通知的统一投影，不是第二套任务系统。顶栏、管理页和手机数字均表示服务端全量待处理中当前可见的数量；详情实际可见时才消除未查看点，查看不减少待处理数。业务决定通过原服务完成，响应丢失先读取原请求对账；每窗口复用一条全局 SSE。
 
 ## 身份与事实
 
 统一 ID：人工请求使用原 requestId；目录授权使用 `authorization:<原授权 ID>`，任务中的授权镜像与普通会话授权只计一次。来源保留 taskId、sessionId、固定 artifactVersionId；没有任务的会话不虚构任务。
-排序：阻塞工作优先、创建时间升序、ID 升序。服务端过滤后分页，计数读取完整集合，不以历史上限或当前页代替总数。
+排序：阻塞工作优先、创建时间升序、ID 升序。服务端过滤后分页，计数在分页前计算，不以历史上限或当前页代替总数。
+
+专注循环默认按处理 10、专注 40、休息 5 分钟循环。开启期间，工具与 MCP 授权、定时提醒实时出现；澄清、验收、恢复和定时安排的 Agent 结果等到拉取。首次初始化、每次进入处理及关闭时自动拉取，关闭后实时更新。拉取记录当时的待处理身份而非创建时间，已处理或失效的事项立即退出待处理，未拉取不影响直链、任务详情、Multivac 完整查询与微信数量提醒。
 
 pending 表示当前可决定；answered 保存决定回执；invalidated/expired 表示原决定入口失效。过期授权不再计待处理，需回原会话重新发起真实工具调用，旧请求不可复活。
 
@@ -45,11 +47,12 @@ pending 表示当前可决定；answered 保存决定回执；invalidated/expire
 
 ## 当前实现与验证边界
 
+- 界面：`GET /api/inbox?view=cycle&status=all` 保留完整分页，`visible` 标记本页可见待处理及来源，计数为全局可见值，`pull` 提供拉取状态。`POST /api/inbox/pull` 只接受 `revision`。本机桌面通过 `GET/POST /api/focus-cycle` 读取或控制循环。控制和拉取共用修订号，冲突或结果未知时重读，不自动重发。
 - 查询：`GET /api/inbox` 默认待处理，`status=all` 含历史；`GET /api/inbox/:id` 返回原事实与用户状态。SQLite migration 26 保存查看、草稿与命令身份。
 - 用户状态：`POST /api/inbox/:id/state` 按独立 revision 保存；多窗口冲突保留本窗口输入，只有用户主动“保留本窗口草稿并重试保存”才重新基于最新版本保存。未完成保存的输入在本标签页会话存储中备份。
 - 决定：`POST /api/inbox/:id/decision` 委托原业务服务。目录授权按原请求互斥；人工请求沿用任务命令账本。
 - Multivac：`list_inbox`、`get_inbox_request`、`respond_inbox_request`；仅全局助手可转交明确的用户决定。
-- 远程：白名单开放 `GET /api/inbox`、`GET /api/inbox/:id`、`GET /api/inbox/:id/artifact` 及 `POST /api/inbox/:id/state|decision`；人工请求决定在远程同样经 Inbox 决定入口委托原服务。`session`/`project` 授权决定由服务端拒绝。远程事件流不含 Inbox 变更，页面可见时定时对账。
+- 远程：白名单开放 `POST /api/inbox/pull`、`GET /api/inbox`、`GET /api/inbox/:id`、`GET /api/inbox/:id/artifact` 及 `POST /api/inbox/:id/state|decision`；人工请求决定在远程同样经 Inbox 决定入口委托原服务。`session`/`project` 授权决定由服务端拒绝。远程事件流不含 Inbox 变更，页面可见时定时对账。
 - 成果：Inbox 详情经 `GET /api/inbox/:id/artifact` 读取请求绑定的固定版本，不接受任意 versionId。
 - 来源：`multivac://inbox/<id>` 按真实对象核对；不可用或已归档来源不显示可用会话入口。成果在原请求内读取准确 versionId，普通会话授权没有虚构 taskId。
 - 原生后台任务工具隔离仍仅在 macOS 验证；普通 bash 不是沙箱。恢复操作只在停止与工具标记已核对后可用，不能替代外部副作用核对。

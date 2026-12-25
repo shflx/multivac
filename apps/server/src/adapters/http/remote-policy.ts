@@ -23,6 +23,7 @@ export function remoteRouteAllowed(method: string, path: string): boolean {
     '/api/assistant/proposals', '/api/events', '/api/inbox', '/api/daily', '/api/daily/projects'].includes(path)) return true;
   if (method === 'POST' && ['/api/daily', '/api/daily/preview', '/api/daily/images'].includes(path)) return true;
   if (method === 'GET' && /^\/api\/daily\/images\/[a-f0-9]{64}$/u.test(path)) return true;
+  if (method === 'POST' && path === '/api/inbox/pull') return true;
   const inbox = /^\/api\/inbox\/([^/]+)(?:\/(state|decision|artifact))?$/u.exec(path);
   if (inbox) {
     if (!validRequestId(inbox[1]!)) return false;

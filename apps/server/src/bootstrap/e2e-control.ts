@@ -1,3 +1,4 @@
+import type { FocusCycleService } from '../application/focus-cycle-service.js';
 import type { TerminalService } from '../application/terminal-service.js';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -20,6 +21,7 @@ import type { SqliteAssistantStore } from '../storage/sqlite-assistant-store.js'
 
 /** Fake E2E 控制需要的已装配对象；只在显式开启 E2E 控制时使用。 */
 export interface E2eControlParts {
+  focusCycle: FocusCycleService;
   terminals?: TerminalService;
   store: SqliteAssistantStore;
   tasks: TaskService;
@@ -71,7 +73,9 @@ export function createE2eControls(parts: E2eControlParts) {
       for (const record of parts.store.subagents.unsettled()) await parts.subagents?.stop(record.run.id, '测试重置。');
       parts.subagents?.reconcileStops();
       parts.store.subagents.resetForTest();
-      parts.store.resetTasksForTest();
+      parts.focusCycle.stop();
+      try { parts.store.resetTasksForTest(); }
+      finally { parts.focusCycle.start(); }
       parts.store.daily.resetForTest();
       parts.agents.resetForTest();
       parts.failedFakePrompts.clear();

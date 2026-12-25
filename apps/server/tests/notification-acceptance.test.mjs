@@ -8,6 +8,8 @@ import { SqliteNotificationChannelRepository } from '../src/storage/sqlite-notif
 import { ReminderService } from '../src/application/reminder-service.js';
 import { ReminderScheduler } from '../src/application/reminder-scheduler.js';
 import { NotificationDeliveryService } from '../src/application/notification-delivery-service.js';
+import { FocusCycleService } from '../src/application/focus-cycle-service.js';
+import { FOCUS_CYCLE_MIGRATION, SqliteFocusCycleRepository } from '../src/storage/sqlite-focus-cycle-repository.js';
 import { InboxService } from '../src/application/inbox-service.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { WechatBindingService, WECHAT_CHANNEL_ID } from '../src/application/wechat-binding-service.js';
@@ -97,8 +99,10 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
       return { outcome: 'unknown', diagnostic: '测试模拟已收到但响应丢失' };
     },
   }], now);
-  function add(id) {
-    const request = { requestId: id, kind: 'clarification', status: 'pending', question: `私有名称 ${id}`, createdAt: now(), updatedAt: now() };
+  f.db.exec(FOCUS_CYCLE_MIGRATION);
+  const focus = new FocusCycleService(new SqliteFocusCycleRepository(f.db), () => inbox.deferredPendingIds(), events, () => clock);
+  function add(id, kind = 'clarification') {
+    const request = { requestId: id, kind, status: 'pending', question: `私有名称 ${id}`, createdAt: now(), updatedAt: now() };
     requests.push(request);
     events.publish({ type: 'request.changed', request, origin });
   }
@@ -106,13 +110,16 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
   try {
     await f.login();
     let channel = f.enable(WECHAT_CHANNEL_ID);
+    focus.start();
+    focus.execute({ revision: 1, action: 'enter', phase: 'focus' });
     worker.start(events, () => inbox.pendingIds());
     events.publish({ type: 'proposal.changed', origin });
     await worker.tick();
     assert.equal(batches().length, 0);
     add('secret/path'); clock += 300;
     add('secret-command'); clock += 300;
-    add('private-review');
+    add('private-review', 'review');
+    assert.equal(inbox.viewPage({}, focus.current()).pendingCount, 0);
     events.publish({ type: 'inbox.changed', id: 'private-review', origin });
     await worker.tick();
     assert.equal(sent.length, 0);
@@ -124,6 +131,15 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
     assert.deepEqual(sent, ['Multivac 有 3 项待处理，请回到 Multivac 处理。']);
     assert.equal(batches()[0].state, 'unknown');
     assert.equal(inbox.page().pendingCount, 3);
+
+    focus.execute({ action: 'pull', revision: 2 });
+    assert.equal(inbox.viewPage({}, focus.current()).pendingCount, 3);
+    clock += 2400000;
+    focus.tick();
+    assert.equal(focus.current().cycle.phase, 'harvest');
+    await worker.tick();
+    assert.equal(batches().length, 1);
+    assert.equal(sent.length, 1);
 
     // 回复只更新微信上下文，Inbox 的决定和查看状态仍以原服务为准。
     f.queue.push({ ret: 0, msgs: [{ message_id: '1', from_user_id: 'self', to_user_id: 'bot', message_type: 1, context_token: 'fixture-context', item_list: [{ type: 1, text_item: { text: '知道了' } }] }], get_updates_buf: 'cursor' });
@@ -143,5 +159,5 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
     assert.equal(sent.length, 1);
     assert.equal(batches().length, 2);
     assert.equal(batches()[0].state, 'cancelled');
-  } finally { await worker.close(); f.close(); }
+  } finally { focus.stop(); await worker.close(); f.close(); }
 });

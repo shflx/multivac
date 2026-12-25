@@ -113,6 +113,37 @@ test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒�
   } finally { await f.close(); }
 });
 
+test('只有本机桌面能读写循环；手机和已登录同源远程只可拉取', async () => {
+  const f = await fixture();
+  try {
+    const local = `http://127.0.0.1:${f.port}`;
+    const remote = f.remote((await f.login()).cookie);
+    const mobile = { origin: local, 'sec-ch-ua-mobile': '?1' };
+    const view = '/api/inbox?view=cycle&status=all';
+    const path = '/api/inbox/pull';
+    const command = { action: 'disable', revision: 1 };
+    for (const headers of [remote, mobile, { origin: local, 'user-agent': 'iPhone' }]) {
+      assert.equal((await http(f.port, '/api/focus-cycle', 'GET', undefined, headers)).status, 403);
+      assert.equal((await http(f.port, '/api/focus-cycle', 'POST', command, headers)).status, 403);
+    }
+    assert.equal((await http(f.port, path, 'POST', { revision: 1 }, f.remote())).status, 401);
+    assert.equal((await http(f.port, path, 'POST', { revision: 1 }, { ...remote, origin: 'https://other.example' })).status, 403);
+    assert.equal((await http(f.port, path, 'POST', command, remote)).status, 400);
+    for (const [index, headers] of [remote, mobile].entries()) {
+      const task = f.app.tasks.create({ commandId: `create-${index}`, title: '移动端', goal: '核对' }).task;
+      f.app.humanRequests.create(task.taskId, 'clarification', '问题', `ask-${index}`);
+      const before = (await http(f.port, view, 'GET', undefined, headers)).body;
+      assert.equal(before.pull.hasUnpulled, true);
+      assert.deepEqual(Object.keys(before.pull).sort(), ['enabled', 'hasUnpulled', 'lastPulledAt', 'revision']);
+      assert.equal(before.pendingCount, index);
+      assert.deepEqual((await http(f.port, path, 'POST', { revision: before.pull.revision }, headers)).body, { revision: index + 2 });
+      const after = (await http(f.port, view, 'GET', undefined, headers)).body;
+      assert.equal(after.pendingCount, index + 1);
+      assert.deepEqual(after, (await http(f.port, view)).body);
+    }
+  } finally { await f.close(); }
+});
+
 test('语音设置限本机，远程登录后只开放状态和转写', async () => {
   const f = await fixture();
   try {
@@ -327,6 +358,9 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
     const open = () => { const stream = openEventStream(f.port, `/api/events?after=${start}&windowId=remote-window`, headers); streams.push(stream); return stream; };
     const one = open(); const two = open(); assert.equal((await one.response).status, 200); assert.equal((await two.response).status, 200);
     const local = openEventStream(f.port, `/api/events?after=${start}&windowId=local-window`); streams.push(local); await local.response;
+    assert.equal((await http(f.port, '/api/focus-cycle', 'POST', { action: 'disable', revision: 1 },
+      { origin: `http://127.0.0.1:${f.port}` })).status, 200);
+    await local.waitFor(messages => messages.some(item => item.data.type === 'focus-cycle.changed'));
     await produce('remote-other', 'outside-live');
     await http(f.port, '/api/sessions/remote-other', 'PATCH', { title: '工作台变更' });
     await local.waitFor(messages => messages.some(item => item.event === WORKBENCH_SSE_EVENT_NAME && item.data.type === 'session.changed'));

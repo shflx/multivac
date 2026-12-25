@@ -35,6 +35,8 @@ import { createNoteAssistantRequestHandler } from '../adapters/http/note-assista
 import type { NoteAssistantService } from '../application/note-assistant-service.js';
 import { createNotesRequestHandler } from '../adapters/http/notes-routes.js';
 import type { NotesService } from '../application/notes-service.js';
+import type { FocusCycleService } from '../application/focus-cycle-service.js';
+import { createFocusCycleHandler } from '../adapters/http/focus-cycle-routes.js';
 import type { InboxService } from '../application/inbox-service.js';
 import type { UsageStatisticsService } from '../application/usage-statistics-service.js';
 import { createUsageRequestHandler } from '../adapters/http/usage-routes.js';
@@ -197,6 +199,7 @@ export interface MultivacHttpServerOptions {
   agents?: AgentService;
   taskExecution?: TaskExecutionService;
   humanRequests?: HumanRequestService;
+  focusCycle?: FocusCycleService;
   inbox?: InboxService;
   artifacts?: ArtifactService;
   service: AssistantSessionService;
@@ -267,7 +270,8 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const agentRoutes = options.agents ? createAgentRequestHandler(options.agents) : undefined;
   const taskAttachmentRoutes = options.taskAttachments ? createTaskAttachmentHandler(options.taskAttachments) : undefined;
   const taskRoutes = options.tasks ? createTaskRequestHandler(options.tasks, options.taskExecution, options.humanRequests, options.runs) : undefined;
-  const inboxRoutes = options.inbox ? createInboxHandler(options.inbox, options.artifacts) : undefined;
+  const focusRoutes = options.focusCycle ? createFocusCycleHandler(options.focusCycle, terminalAccess) : undefined;
+  const inboxRoutes = options.inbox ? createInboxHandler(options.inbox, options.artifacts, options.focusCycle) : undefined;
   const humanRequestRoutes = options.humanRequests ? createHumanRequestHandler(options.humanRequests) : undefined;
   const artifactRoutes = options.artifacts ? createArtifactHandler(options.artifacts) : undefined;
   const assistantRoutes = createAssistantRequestHandler({ ...options, remoteAccess: terminalAccess });
@@ -341,7 +345,8 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   register('runs', wrap(taskRoutes));
   register('subagents', wrap(subagentRoutes));
   register('agents', wrap(agentRoutes));
-  register('inbox', wrap(inboxRoutes));
+  register('focus-cycle', wrap(focusRoutes));
+  register('inbox', wrap(focusRoutes), wrap(inboxRoutes));
   register('task-requests', wrap(humanRequestRoutes));
   register('artifacts', wrap(artifactRoutes));
   register('model-access', wrap(modelAccessRoutes));
