@@ -62,9 +62,6 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
   // 原位锚点：浮层挂到 body，借锚点找到来源视图所在的外壳与隐藏状态。
   const anchor = useRef<HTMLSpanElement>(null), [inShell, setInShell] = useState(false);
   const narrow = useNarrowViewport(), framed = inShell && !narrow;
-  const scrollRef = useRef<HTMLDivElement>(null), followRef = useRef(false);
-  const [page, setPage] = useState<SubagentProcessPage | null>(null), [error, setError] = useState('');
-  const [loaded, setLoaded] = useState(100);
   const running = !item.stopConfirmed;
 
   useLayoutEffect(() => {
@@ -88,32 +85,6 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
     return () => observer.disconnect();
   }, [framed]);
 
-  useEffect(() => {
-    let disposed = false, request: AbortController | null = null;
-    async function read() {
-      request?.abort(); const controller = new AbortController(); request = controller;
-      try {
-        const items: SubagentProcessPage['items'] = []; let result: SubagentProcessPage | null = null;
-        for (let offset = 0; offset < loaded; offset += 100) {
-          result = await fetchJson(`/api/subagents/${encodeURIComponent(item.id)}/process?offset=${offset}&limit=100`, { signal: controller.signal }, SubagentProcessPageSchema);
-          items.push(...result.items); if (result.nextOffset === null) break;
-        }
-        if (!disposed && !controller.signal.aborted && result) { setPage({ ...result, items }); setError(''); }
-      } catch (error) { if (!disposed && !controller.signal.aborted) setError(error instanceof Error ? error.message : '过程读取失败。'); }
-    }
-    void read(); const timer = running ? setInterval(() => void read(), 1500) : null;
-    return () => { disposed = true; request?.abort(); if (timer) clearInterval(timer); };
-  }, [item.id, running, loaded]);
-
-  // 运行中贴近底部时跟随新过程；用户上翻阅读后不再拉回。
-  useLayoutEffect(() => {
-    const scroll = scrollRef.current;
-    if (scroll && followRef.current) scroll.scrollTop = scroll.scrollHeight;
-  }, [page]);
-
-  const timeline = subagentTimeline(item, page?.items ?? []);
-  const outcome = subagentOutcome(item);
-
   return <><span ref={anchor} hidden />{createPortal(
     <div className={`subagent-session${framed ? ' framed' : ''}`} ref={root} role="dialog" aria-modal={framed ? undefined : true} aria-label="子智能体会话"
       onPointerDown={framed ? undefined : event => event.stopPropagation()}
@@ -129,21 +100,7 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
       </header>
 
       <section className="assistant-conversation" aria-label="子智能体过程">
-        <ScrollArea className="message-scroll" viewportRef={scrollRef} viewportTabIndex={0} fade onScroll={event => {
-          const scroll = event.currentTarget;
-          followRef.current = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= FOLLOW_THRESHOLD_PX;
-        }}>
-          <div className="message-stream">
-            {error && <p className="subagent-session-state" role="alert">{error}</p>}
-            {!page && !error && <p className="subagent-session-state loading-reveal" role="status">正在读取过程…</p>}
-            {page && !page.available && <p className="subagent-session-state" role="status">过程暂时不可读；未重新启动执行。</p>}
-            {timeline.input && <DelegationInput entry={timeline.input} item={item} />}
-            {timeline.trace && <ToolExecutionGroup records={timeline.records} trace={timeline.trace} replyVisible={!!timeline.reply} />}
-            {timeline.reply && <Reply entry={timeline.reply} item={item} />}
-            {outcome && <p className={`subagent-outcome ${item.status}`} role="status"><CircleAlert aria-hidden="true" />{outcome}</p>}
-            {page?.nextOffset !== null && page?.nextOffset !== undefined && <button type="button" className="load-earlier" onClick={() => setLoaded(loaded + 100)}>读取后续过程</button>}
-          </div>
-        </ScrollArea>
+        <ProcessStream key={item.id} item={item} />
 
         <div className="assistant-composer task-readonly">
           <p className="task-session-notice">
@@ -155,4 +112,98 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
     </div>,
     document.body,
   )}</>;
+}
+
+const PROCESS_UNAVAILABLE = '过程暂时不可读；未重新启动执行。';
+
+type ProcessRead = { page: SubagentProcessPage | null; offset: number };
+type ProcessState =
+  | (ProcessRead & { status: 'reading' })
+  | (ProcessRead & { status: 'failed'; error: string; running: boolean })
+  | { status: 'ready'; page: SubagentProcessPage; running: boolean };
+
+async function readProcess(id: string, { page, offset }: ProcessRead, signal: AbortSignal): Promise<SubagentProcessPage> {
+  // 续读只取下一页；轮询按原有深度刷新，整批成功后再替换，避免半途失败丢掉后面的记录。
+  const items = offset > 0 && page ? [...page.items] : [];
+  const loaded = page?.items.length ?? 0;
+  for (;;) {
+    const result = await fetchJson(`/api/subagents/${encodeURIComponent(id)}/process?offset=${offset}&limit=100`, { signal }, SubagentProcessPageSchema);
+    if (!result.available && loaded > 0) throw new Error(PROCESS_UNAVAILABLE);
+    const next = result.nextOffset;
+    if ((!result.items.length && (loaded > 0 || next !== null)) ||
+      (next !== null && (next !== offset + result.items.length || next >= result.total))) {
+      throw new Error('过程分页未正常推进，请重试。');
+    }
+    items.push(...result.items);
+    if (next === null || next >= loaded) return { ...result, items };
+    offset = next;
+  }
+}
+
+function ProcessStream({ item }: { item: SubagentListItem }) {
+  const scrollRef = useRef<HTMLDivElement>(null), endRef = useRef<HTMLParagraphElement>(null), followRef = useRef(false);
+  const [state, setState] = useState<ProcessState>({ status: 'reading', offset: 0, page: null });
+  const running = !item.stopConfirmed;
+  const { page } = state;
+
+  useEffect(() => {
+    if (state.status !== 'ready') {
+      if (state.status === 'failed' && !running && !state.running) return;
+      const controller = new AbortController();
+      // 失败后只轮询已读范围；续读错误和重试位置保留到手动重试。
+      const offset = state.status === 'failed' ? 0 : state.offset;
+      const read = () => void readProcess(item.id, { page: state.page, offset }, controller.signal).then(result => {
+        if (controller.signal.aborted) return;
+        if (state.status === 'failed' && state.offset > 0) setState({ ...state, page: result, running });
+        else setState({ status: 'ready', page: result, running });
+      }, error => {
+        if (!controller.signal.aborted) setState({ ...state, status: 'failed', running, error: error instanceof Error ? error.message : '过程读取失败。' });
+      });
+      const timer = state.status === 'failed' && running ? setTimeout(read, 1500) : undefined;
+      if (!timer) read();
+      return () => { clearTimeout(timer); controller.abort(); };
+    }
+
+    // 仅空闲时调度；同一帧到达的轮询与交叉通知只有一个能取得本次快照。
+    const start = (offset: number) => setState(current => current === state ? { status: 'reading', offset, page: state.page } : current);
+    if (state.running !== running) { start(0); return; }
+    const timer = running ? setTimeout(() => start(0), 1500) : undefined;
+    const next = state.page.nextOffset;
+    if (next === null || !endRef.current) return () => clearTimeout(timer);
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) start(next);
+    }, { root: scrollRef.current, rootMargin: '0px 0px 120px' });
+    observer.observe(endRef.current);
+    return () => { clearTimeout(timer); observer.disconnect(); };
+  }, [item.id, running, state]);
+
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (scroll && state.status === 'ready' && followRef.current) scroll.scrollTop = scroll.scrollHeight;
+  }, [state]);
+
+  const timeline = subagentTimeline(item, page?.items ?? []);
+  const outcome = subagentOutcome(item);
+  return (
+    <ScrollArea className="message-scroll" viewportRef={scrollRef} viewportTabIndex={0} fade onScroll={event => {
+      const scroll = event.currentTarget;
+      if (scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop > FOLLOW_THRESHOLD_PX) followRef.current = false;
+      else if (page?.nextOffset === null) followRef.current = true;
+    }}>
+      <div className="message-stream">
+        {!page && state.status === 'reading' && <p className="subagent-session-state loading-reveal" role="status">正在读取过程…</p>}
+        {page && !page.available && <p className="subagent-session-state" role="status">{PROCESS_UNAVAILABLE}</p>}
+        {timeline.input && <DelegationInput entry={timeline.input} item={item} />}
+        {timeline.trace && <ToolExecutionGroup records={timeline.records} trace={timeline.trace} replyVisible={!!timeline.reply} />}
+        {timeline.reply && <Reply entry={timeline.reply} item={item} />}
+        {outcome && <p className={`subagent-outcome ${item.status}`} role="status"><CircleAlert aria-hidden="true" />{outcome}</p>}
+        {state.status === 'failed' ? <>
+          <p className="subagent-session-state" role="alert">{state.error}</p>
+          <button type="button" className="load-earlier" onClick={() => setState({ ...state, status: 'reading' })}>重试读取过程</button>
+        </> : page?.nextOffset != null && <p ref={endRef} className="subagent-session-state" role="status">
+          {state.status === 'reading' ? '正在读取后续过程…' : '继续滚动读取后续过程'}
+        </p>}
+      </div>
+    </ScrollArea>
+  );
 }

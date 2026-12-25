@@ -479,3 +479,148 @@ test('任务会话暂停恢复后两轮委派并入各自轨迹，重连与重�
   await expect(traces).toHaveCount(2);
   await expect(traces.last().locator('.run-trace-tool.linked.succeeded')).toHaveCount(1);
 });
+
+test('只读过程折叠后连续补页，滚动接近末尾再续读', async ({ page, request }, testInfo) => {
+  const { panel, cards, view } = await startParallelDelegations(page, request);
+  await expect(panel.locator('.collaboration-bar')).toContainText('2 项完成');
+  await openAllTraces(panel);
+  const offsets: number[] = [];
+  await page.route('**/api/subagents/*/process?*', route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    offsets.push(offset);
+    const items = Array.from({ length: Math.min(100, 401 - offset) }, (_, index) => {
+      const id = offset + index;
+      if (id === 0) return { id: String(id), role: 'user', text: '核对来源' };
+      if (id === 299) return { id: String(id), role: 'assistant', text: '中间结果\n\n'.repeat(80) };
+      if (id === 399) return { id: String(id), role: 'assistant', text: '继续核对\n\n'.repeat(90) };
+      if (id === 400) return { id: String(id), role: 'assistant', text: '全部核对完成' };
+      return { id: String(id), role: 'thinking', text: `核对第 ${id} 项` };
+    });
+    return route.fulfill({ json: { items, total: 401, nextOffset: offset < 400 ? offset + 100 : null, available: true } });
+  });
+  await cards.first().click();
+  await expect(view).toContainText('核对来源');
+  const scroll = view.locator('.message-scroll > .scroll-area-viewport');
+  await expect(view.locator('.chat-row.assistant')).toContainText('中间结果');
+  await page.screenshot({ path: testInfo.outputPath('process.png') });
+  expect(offsets).toEqual([0, 100, 200]);
+  const position = await scroll.evaluate(el => { el.scrollTop = el.scrollHeight - el.clientHeight - 60; return el.scrollTop; });
+  await expect(view.locator('.chat-row.assistant')).toContainText('继续核对');
+  expect(offsets).toEqual([0, 100, 200, 300]);
+  expect(await scroll.evaluate(el => el.scrollTop)).toBe(position);
+  await page.setViewportSize({ width: 1440, height: 1700 });
+  await expect(view.locator('.chat-row.assistant')).toContainText('全部核对完成');
+  expect(offsets).toEqual([0, 100, 200, 300, 400]);
+});
+
+async function keepDelegationsRunning(page: Page, onStopped?: () => void) {
+  let running = true;
+  await page.route(/\/api\/subagents\?/, async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (running) {
+      for (const item of body.items) Object.assign(item, { stopConfirmed: false, status: 'running', endedAt: null });
+    } else onStopped?.();
+    await route.fulfill({ response, json: body });
+  });
+  return () => { running = false; };
+}
+
+test('运行中的过程收起后续读，异常分页暂停并保留已读内容，慢请求不被轮询打断', async ({ page, request }) => {
+  await keepDelegationsRunning(page);
+  const { panel, cards, view } = await startParallelDelegations(page, request);
+  await openAllTraces(panel);
+  const first = Array.from({ length: 100 }, (_, index) => index === 0
+    ? { id: '0', role: 'user', text: '保留委派输入' }
+    : { id: String(index), role: 'tool', toolCallId: String(index), toolName: 'read', phase: 'input', text: '{}' });
+  let attempts = 0;
+  await page.route('**/api/subagents/*/process?*', async route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    if (!offset) {
+      if (attempts) first[0]!.text = '保留委派输入，已刷新';
+      return route.fulfill({ json: { items: first, total: 101, nextOffset: 100, available: true } });
+    }
+    attempts++;
+    if (attempts === 1) return route.fulfill({ json: { items: [], total: 101, nextOffset: null, available: true } });
+    if (attempts === 2) return route.fulfill({ json: { items: first.slice(1, 2), total: 101, nextOffset: 100, available: true } });
+    if (attempts === 3) return route.fulfill({ status: 500, json: { error: { code: 'INVALID_REQUEST', message: '过程暂时不可读' } } });
+    if (attempts === 4) await new Promise(resolve => setTimeout(resolve, 1800));
+    const items = [{ id: '100', role: 'assistant', text: attempts === 4 ? '慢页读取完成' : '轮询刷新完成' }];
+    return route.fulfill({ json: { items, total: 101, nextOffset: null, available: true } });
+  });
+  await cards.first().click();
+  await expect(view.locator('.run-trace[open] .run-trace-tool')).toHaveCount(99);
+  expect(attempts).toBe(0);
+  await view.locator('.run-trace > summary').click();
+  const retry = view.getByRole('button', { name: '重试读取过程' });
+  for (const count of [1, 2, 3]) {
+    await expect(view.getByRole('alert')).toBeVisible();
+    if (count < 3) await expect(view.getByRole('alert')).toContainText('分页未正常推进');
+    await expect(view).toContainText('保留委派输入');
+    if (count === 1) {
+      await expect(view).toContainText('已刷新');
+      await expect(view.getByRole('alert')).toContainText('分页未正常推进');
+    }
+    expect(attempts).toBe(count);
+    await retry.click();
+  }
+  await expect(view).toContainText('慢页读取完成');
+  await expect(view).toContainText('轮询刷新完成');
+  await expect(view.locator('.run-trace-tool')).toHaveCount(99);
+});
+
+test('运行中的过程首读失败、刷新不可读后恢复，结束时补读最终结果', async ({ page, request }) => {
+  let stopped = false;
+  const finish = await keepDelegationsRunning(page, () => { stopped = true; });
+  const { panel, cards, view } = await startParallelDelegations(page, request);
+  await openAllTraces(panel);
+  let reads = 0;
+  await page.route('**/api/subagents/*/process?*', route => {
+    reads++;
+    if (reads === 1) return route.abort();
+    if (!stopped && (reads === 3 || reads > 4)) return route.fulfill({ json: { items: [], total: 0, nextOffset: null, available: false } });
+    const items = [{ id: '0', role: 'assistant', text: stopped ? '最终结果' : reads === 2 ? '上次结果' : '自动恢复' }];
+    return route.fulfill({ json: { items, total: 1, nextOffset: null, available: true } });
+  });
+  await cards.first().click();
+  await expect(view.getByRole('alert')).toBeVisible();
+  await expect(view).toContainText('上次结果');
+  await expect(view.getByRole('alert')).toHaveText('过程暂时不可读；未重新启动执行。');
+  await expect(view).toContainText('上次结果');
+  await expect(view).toContainText('自动恢复');
+  await expect(view.getByRole('alert')).toBeVisible();
+  finish();
+  await expect(panel.locator('.collaboration-bar')).toContainText('2 项完成', { timeout: 8000 });
+  await expect(view).toContainText('最终结果');
+  await expect(view.getByRole('alert')).toHaveCount(0);
+});
+
+test('运行中的过程仅在真实末尾跟随，跨页追加仍跟随', async ({ page, request }) => {
+  await keepDelegationsRunning(page);
+  const { panel, cards, view } = await startParallelDelegations(page, request);
+  await openAllTraces(panel);
+  let total = 200, refreshed = false, loaded = false;
+  await page.route('**/api/subagents/*/process?*', route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    if (!offset && loaded) refreshed = true;
+    if (offset === 100) loaded = true;
+    const items = Array.from({ length: Math.min(100, total - offset) }, (_, index) => {
+      const id = offset + index;
+      if (id === 99) return { id: String(id), role: 'assistant', text: '首页\n\n'.repeat(45) };
+      if (id === 199) return { id: String(id), role: 'assistant', text: (refreshed ? '刷新结果' : '分页结果') + '\n\n正文'.repeat(100) };
+      if (id === 200) return { id: String(id), role: 'assistant', text: '追加结果\n\n'.repeat(150) };
+      return { id: String(id), role: 'thinking', text: ' ' };
+    });
+    return route.fulfill({ json: { items, total, nextOffset: offset + 100 < total ? offset + 100 : null, available: true } });
+  });
+  await cards.first().click();
+  await expect(view).toContainText('继续滚动读取后续过程');
+  const scroll = view.locator('.message-scroll > .scroll-area-viewport');
+  const position = await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop; });
+  await expect(view.locator('.chat-row.assistant')).toContainText('刷新结果');
+  expect(await scroll.evaluate(el => el.scrollTop)).toBe(position);
+  await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  total = 201;
+  await expect(view.locator('.chat-row.assistant')).toContainText('追加结果');
+  await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+});
