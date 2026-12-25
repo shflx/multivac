@@ -9,6 +9,19 @@
 
 关闭最后一个窗口后，服务、运行中的任务和工作区终端仍可运行。点 Dock 图标可重开窗口。按 `⌘Q` 后确认退出，App 会等待服务停止；超时不会强制杀死服务。
 
+## 从源码启动（不打包）
+
+需要 Node.js 22.19 或更高版本。在仓库根目录执行：
+
+```bash
+npm ci
+node node_modules/electron/install.js
+npm run build
+MULTIVAC_DESKTOP_NODE="$(which node)" npm run start -w @multivac/desktop
+```
+
+`MULTIVAC_DESKTOP_NODE` 是运行本地服务所用 Node.js 的绝对路径。这样启动的桌面端使用生产数据 `~/.multivac` 和 `~/Multivac`，端口默认 `4317`；启动前先停止占用它们的 `npm start` 服务或已安装的 App。代码更新后需重新执行 `npm run build`。
+
 ## 手机访问与启动环境
 
 手机访问默认关闭。先退出 App，然后从终端选择本次启动开启：

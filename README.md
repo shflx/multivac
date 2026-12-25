@@ -36,7 +36,7 @@ Git 默认只在本地提交。用户明确要求推送时，有权限的父会�
 
 ## macOS 桌面版
 
-Apple Silicon Mac 可使用 Multivac DMG 安装 App。安装后的 App 内置 Node.js，从 Finder 或 Dock 打开即可启动服务。切换前先停止旧服务。参见 [安装、切换及打包验证](apps/desktop/README.md)。
+Apple Silicon Mac 可使用 Multivac DMG 安装 App。安装后的 App 内置 Node.js，从 Finder 或 Dock 打开即可启动服务。切换前先停止旧服务。参见 [安装、切换及打包验证](apps/desktop/README.md)。不打包、直接从源码启动桌面端见 [从源码启动](apps/desktop/README.md#从源码启动不打包)。
 
 ## 本地运行
 
