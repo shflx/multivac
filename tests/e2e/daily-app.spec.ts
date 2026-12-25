@@ -1,6 +1,6 @@
 import { truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { dailyDate, shiftDailyDate, type WorkspaceSession } from '@multivac/contracts';
 import { currentWorkspaceGroup, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
@@ -598,9 +598,9 @@ test('录入时直接创建任务：没写项目先补选，取消保留输入�
 });
 
 /** 经真实会话轮次造出「等你查看」的工作；不传事项时留在未归入。 */
-async function finishedSession(request: APIRequestContext, title: string, itemId?: string) {
+async function finishedSession(request: APIRequestContext, title: string, itemId?: string, workspaceId?: string) {
   const sessionId = crypto.randomUUID();
-  expect((await request.post(`${api}/sessions`, { data: { sessionId, title } })).status()).toBe(201);
+  expect((await request.post(`${api}/sessions`, { data: { sessionId, title, workspaceId } })).status()).toBe(201);
   expect((await request.post(`${api}/sessions/${sessionId}/turns`, { data: {
     commandId: crypto.randomUUID(), assistantSessionId: sessionId, text: title, contextRefs: [],
   } })).ok()).toBeTruthy();
@@ -682,6 +682,38 @@ test('焦点不在便签内时按 Esc 只关闭便签，不离开日常', async 
   await page.keyboard.press('Escape');
   await expect(memo).toBeHidden();
   await expect(page.getByRole('textbox', { name: '写下事项' })).toBeVisible();
+});
+
+test('未归入新建一件事：失败可重试，会话和任务的项目刷新后仍显示', async ({ page, request }) => {
+  await resetE2eState(request);
+  const response = await request.post(`${api}/projects`, { data: { name: '春季计划' } });
+  const { workspace } = await response.json();
+  await finishedSession(request, '项目讨论', undefined, workspace.workspaceId);
+  await finishedSession(request, '日常讨论');
+  expect((await request.post(`${api}/tasks`, { data: {
+    commandId: crypto.randomUUID(), title: '整理任务', goal: '整理', projectId: workspace.project.projectId,
+  } })).ok()).toBeTruthy();
+  await openDailyApp(page);
+  const doing = page.getByRole('region', { name: '进行中' });
+  const create = (title: string) => doing.locator('.daily-link-row').filter({ hasText: title })
+    .getByRole('button', { name: '新建一件事' });
+  const row = (title: string) => doing.locator('.daily-ongoing-item').filter({ has: page.locator('.daily-title', { hasText: title }) });
+  await doing.getByRole('button', { name: '未归入 3' }).click();
+  await page.route('**/api/daily/links', route => route.fulfill({ status: 503, json: { error: { message: '暂时无法归入' } } }), { times: 1 });
+  await create('项目讨论').click();
+  await expect(page.getByRole('alert').filter({ hasText: '暂时无法归入' })).toBeVisible();
+  for (const title of ['项目讨论', '整理任务', '日常讨论']) {
+    await create(title).click();
+    await expect(row(title)).toBeVisible();
+  }
+  async function checkProjects() {
+    for (const title of ['项目讨论', '整理任务']) await expect(row(title).locator('.daily-tag.project')).toHaveText('春季计划');
+    await expect(row('日常讨论')).toBeVisible();
+    await expect(row('日常讨论').locator('.daily-tag.project')).toHaveCount(0);
+  }
+  await checkProjects();
+  await openDailyApp(page);
+  await checkProjects();
 });
 
 test('进行中：唯一目标直接打开，多个等你时只展开，未归入可归到已有事项', async ({ page, request }) => {

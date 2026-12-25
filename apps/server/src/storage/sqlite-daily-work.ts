@@ -25,6 +25,20 @@ const text = (value: unknown) => typeof value === 'string' ? value : null;
 export class SqliteDailyWork {
   constructor(private readonly db: DatabaseSync, readonly now: () => Date) {}
 
+  sourceProjectId(ref: DailyRef): string | null {
+    const existing = (source: string, id: string) =>
+      text(this.db.prepare(`SELECT project_id FROM project WHERE project_id=(${source})`).get(id)?.project_id);
+    switch (ref.type) {
+      case 'session':
+        return existing(`SELECT w.project_id FROM assistant_session_registry s
+          JOIN workspace w ON w.workspace_id=s.workspace_id WHERE s.session_id=?`, ref.sessionId);
+      case 'task':
+        return existing('SELECT project_id FROM task WHERE task_id=?', ref.taskId);
+      case 'terminal':
+        return existing(`SELECT json_extract(record_json,'$.projectId') FROM workspace_terminal WHERE terminal_id=?`, ref.terminalId);
+    }
+  }
+
   links(ids: string[]) {
     return this.db.prepare(`SELECT item_id,type,object_id,linked_at FROM app_daily_link
       WHERE item_id IN (SELECT value FROM json_each(?)) ORDER BY linked_at,type,object_id`).all(JSON.stringify(ids)).map(row => {

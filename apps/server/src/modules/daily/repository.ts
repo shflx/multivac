@@ -325,7 +325,7 @@ export class DailyRepository {
       item = this.save({ ...current, revision: current.revision + 1,
         phase: current.phase.state === 'parked' ? current.phase : { state: 'doing' } });
     } else {
-      const { title, projectId } = input.target;
+      const { title, projectId = this.work.sourceProjectId(ref) } = input.target;
       const draft = this.validate({ title, projectId, date: null, time: null, deadline: null, important: false, source: null });
       item = this.save({ ...draft, id: randomUUID(), revision: 1, createdAt: now, completedAt: null,
         position: this.nextPosition(), phase: { state: 'doing' } });

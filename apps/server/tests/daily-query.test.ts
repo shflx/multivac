@@ -47,8 +47,9 @@ function fixture(t: TestContext) {
     event.run(id, id, id, 'assistant.command.handed_to_pi', at);
     if (ended) event.run(`${id}-end`, id, id, 'assistant.run.succeeded', at);
   }
-  function task(id: string, at = old, parent: string | null = null) {
-    db.prepare(`INSERT INTO task VALUES (?,NULL,NULL,?,'idle',1,?,?)`).run(id, parent, at, JSON.stringify({ title: id, updatedAt: at }));
+  function task(id: string, at = old, parent: string | null = null, projectId: string | null = null) {
+    db.prepare(`INSERT INTO task VALUES (?,?,NULL,?,'idle',1,?,?)`)
+      .run(id, projectId, parent, at, JSON.stringify({ title: id, updatedAt: at, projectId }));
   }
   function terminal(id: string, kind: string, instanceId = id) {
     db.prepare(`INSERT INTO workspace_terminal VALUES (?,'default',?)`).run(id, JSON.stringify({ instanceId, preset: { kind },
@@ -299,6 +300,59 @@ test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { items: [daily.get(item.id)] });
       assert.deepEqual(await (await post('', command, headers)).json(), { items: [daily.get(item.id)] });
+    }
+  }
+});
+
+test('未归入新建按认领时的来源项目持久化，重放不重新推断', t => {
+  const { db, daily, query, session, task, terminal } = fixture(t);
+  session('s'); terminal('a', 'codex');
+  db.exec(`INSERT INTO project VALUES ('p','项目','','','');
+    INSERT INTO workspace VALUES ('p',NULL,'p',''), ('before','普通工作区',NULL,'');
+    UPDATE assistant_session_registry SET workspace_id='before';
+    UPDATE workspace_terminal SET workspace_id='p', record_json=json_set(record_json,'$.projectId','p')`);
+  task('t', today, null, 'p');
+  assert.equal(query.unassigned(input).total, 3);
+  db.exec(`UPDATE assistant_session_registry SET workspace_id='p'`);
+  for (const ref of [{ type: 'session', sessionId: 's' }, { type: 'task', taskId: 't' }, { type: 'terminal', terminalId: 'a' }] as const) {
+    const claim = { kind: 'claim', commandId: ref.type, ref, zone: 'UTC', target: { new: true, title: ref.type } } as const;
+    const receipt = daily.command(claim, query);
+    assert.equal(daily.get(receipt.items[0]!.id)?.projectId, 'p', ref.type);
+    if (ref.type === 'session') db.exec(`UPDATE assistant_session_registry SET workspace_id='default'`);
+    assert.deepEqual(daily.command(claim, query), receipt);
+  }
+});
+
+test('未归入新建时无项目或项目已不存在，保存为空', t => {
+  const { db, daily, query, session, task, terminal } = fixture(t);
+  session('s'); task('t', today); terminal('a', 'codex');
+  db.exec(`PRAGMA foreign_keys=OFF;
+    UPDATE workspace_terminal SET workspace_id='gone', record_json=json_set(record_json,'$.projectId','gone');
+    PRAGMA foreign_keys=ON`);
+  terminal('b', 'codex');
+  for (const ref of [{ type: 'session', sessionId: 's' }, { type: 'task', taskId: 't' },
+    { type: 'terminal', terminalId: 'a' }, { type: 'terminal', terminalId: 'b' }] as const) {
+    const item = daily.command({ kind: 'claim', commandId: JSON.stringify(ref), ref, zone: 'UTC',
+      target: { new: true, title: ref.type } }, query).items[0]!;
+    assert.equal(daily.get(item.id)?.projectId, null);
+  }
+});
+
+test('认领不覆盖新建时显式选择的项目或已有事项的项目', t => {
+  const { db, daily, query, task } = fixture(t);
+  db.exec(`INSERT INTO project VALUES ('p','来源','','',''), ('other','其他','','','')`);
+  task('invalid', today, null, 'p');
+  assert.throws(() => daily.command({ kind: 'claim', commandId: 'invalid', ref: { type: 'task', taskId: 'invalid' },
+    zone: 'UTC', target: { new: true, title: '事项', projectId: 'gone' } }, query), /项目不存在/);
+  for (const projectId of [null, 'other']) {
+    for (const existing of [false, true]) {
+      const taskId = `${projectId}-${existing}`;
+      task(taskId, today, null, 'p');
+      const claim = { kind: 'claim', commandId: taskId, ref: { type: 'task', taskId }, zone: 'UTC' } as const;
+      const target = { new: true, title: '事项', projectId } as const;
+      const item = existing && daily.command({ kind: 'create', commandId: `add-${taskId}`, items: [{ ...draft, projectId }] }).items[0]!;
+      const result = daily.command({ ...claim, target: item ? { id: item.id, revision: item.revision } : target }, query);
+      assert.equal(daily.get(result.items[0]!.id)?.projectId, projectId);
     }
   }
 });

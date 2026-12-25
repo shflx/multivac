@@ -55,7 +55,7 @@ declare function activateMessagedItems(): number;
 |入口（均在 `/api/daily` 下）|请求及效果|
 |---|---|
 |POST 根路径|保留 create/edit/memo/sort/complete/delete；加 `park(V,reason?)`、`resume(V)`，只允许对应前态。sort 仅 todo，目标也复核，去 kind 条件，不重排 doing/parked。|
-|POST `/links`，仅桌面|`claim(commandId,ref,target,zone,readCursor?)`，target 为 `{new:true,title,projectId}` 或 `{id,revision}`。事务复核仍属未归入，按稳定 ID 认领；新建无排期 doing，已有须未完成，保留其项目和 parked。`ignore(commandId,ref,zone,readCursor?)` 同门禁；`unlink(V,ref)` 验归属，移出不改阶段。无现存事项时没有虚构 revision，目标用当前资格和唯一键防抢占。|
+|POST `/links`，仅桌面|`claim(commandId,ref,target,zone,readCursor?)`，target 为 `{new:true,title,projectId?}` 或 `{id,revision}`；新建省略项目时取认领时来源的有效项目（无或已删除则为空），`null` 明确不关联，ID 明确选择。事务复核仍属未归入，按稳定 ID 认领；新建无排期 doing，已有须未完成，保留其项目和 parked。`ignore(commandId,ref,zone,readCursor?)` 同门禁；`unlink(V,ref)` 验归属，移出不改阶段。无现存事项时没有虚构 revision，目标用当前资格和唯一键防抢占。|
 |POST `/convert`，仅桌面|严格联合 `convert(V,projectId,title)` / `createWithTask(commandId,draft,projectId,title)`。单条、有效项目；已有项目沿用，无项目补选并写回事项。未完成且不存在任何 task 链接才能转；认领任务不受「转一次」限制。回 `{items,createdTaskId}`。只登记 idle，不归档、不完成，后续编辑不同步。|
 |POST `/session`，仅桌面|`V` 明确新建；已有对象用稳定 ID 普通导航，不通过再建实现打开。菜单有已有会话时可选打开或新建。保留原草稿、首次图片和工作区流程。|
 

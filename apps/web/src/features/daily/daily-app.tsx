@@ -162,7 +162,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
     unlink: (item, work) => changeLink({ ...version(item), kind: 'unlink', ref: workRef(work) }),
     claim: (work, target) => target
       ? changeLink({ kind: 'claim', ...candidate(work), target: { id: target.id, revision: target.revision } }, `已归入「${target.title}」`)
-      : changeLink({ kind: 'claim', ...candidate(work), target: { new: true, title: work.title.slice(0, 200), projectId: null } }),
+      : changeLink({ kind: 'claim', ...candidate(work), target: { new: true, title: work.title.slice(0, 200) } }),
     ignore: work => changeLink({ kind: 'ignore', ...candidate(work) }, '已忽略，工作本身不受影响'),
   };
 

@@ -105,7 +105,8 @@ export type DailyReceipt = Static<typeof DailyReceiptSchema>;
 const candidate = { commandId: id, ref: DailyRefSchema, zone, readCursor: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })) };
 export const DailyLinkCommandSchema = Type.Union([
   Type.Object({ kind: Type.Literal('claim'), ...candidate, target: Type.Union([
-    Type.Object({ new: Type.Literal(true), title: fields.title, projectId: fields.projectId }, { additionalProperties: false }),
+    // 省略时跟随认领时的来源项目，null 明确不关联，ID 明确选择项目。
+    Type.Object({ new: Type.Literal(true), title: fields.title, projectId: Type.Optional(fields.projectId) }, { additionalProperties: false }),
     Type.Object({ id, revision: version.revision }, { additionalProperties: false }),
   ]) }, { additionalProperties: false }),
   Type.Object({ kind: Type.Literal('ignore'), ...candidate }, { additionalProperties: false }),
