@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { InboxItem, WorkspaceSession } from '@multivac/contracts';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, pullInbox, resetE2eState } from './test-state.js';
 import { existsSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -35,13 +35,14 @@ test('Inbox 抽屉共享持久草稿、保留待处理计数，窄屏回应后�
   const { request: human } = await ask.json();
   const fresh = await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json();
   await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: 'inbox-pause', revision: fresh.task.revision, action: 'pause' } });
+  await pullInbox(request);
   await page.goto('/');
   const trigger = page.getByRole('button', { name: 'Inbox，1 项待处理', exact: true });
   await expect(trigger).toBeVisible(); await trigger.click();
   const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole('img', { name: '未查看', exact: true })).toHaveCount(1);
-  await drawer.getByRole('button', { name: /^采用哪份资料？/u }).click();
+  await drawer.locator('.inbox-item').filter({ hasText: '采用哪份资料？' }).click();
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/inbox/${human.requestId}`)).json()).item.state.seen).toBe(true);
   await expect(trigger).toHaveText(/1/);
   await drawer.getByRole('textbox', { name: '回应', exact: true }).fill('仅采用已授权项目资料');
@@ -55,7 +56,7 @@ test('Inbox 抽屉共享持久草稿、保留待处理计数，窄屏回应后�
   await trigger.click();
   await page.keyboard.press('Escape'); await expect(drawer).not.toBeVisible(); await expect(trigger).toBeFocused();
   await page.reload(); await trigger.click();
-  await drawer.getByRole('button', { name: /^采用哪份资料？/u }).click();
+  await drawer.locator('.inbox-item').filter({ hasText: '采用哪份资料？' }).click();
   await expect(drawer.getByRole('textbox', { name: '回应', exact: true })).toHaveValue('仅采用已授权项目资料');
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileInbox = page.getByRole('region', { name: 'Inbox', exact: true });
@@ -81,6 +82,7 @@ test('Inbox 验收绑定工作会话完成说明并保留修改回执', async ({
   const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: 'review-create', title: '核对报告', goal: '核对证据', acceptance: true } })).json();
   const summary = '报告已完成，需要用户核对来源日期。';
   await sendFromSession(page, title, `内部工具：complete_task ${JSON.stringify({ taskId: task.taskId, revision: task.revision, summary })}`);
+  await pullInbox(request);
   await page.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
   await drawer.getByRole('button', { name: /成果验收/u }).click();
@@ -105,6 +107,7 @@ test('Inbox 恢复重做使用新会话并保留真实目录变更', async ({ pa
   const original = before.runs[0]; const path = join(original.directory.path, 'preserved.txt');
   writeFileSync(path, '已有用户变更');
   expect((await request.post(`${fakeApiRoot}/api/__e2e/inbox/recovery`, { data: { taskId: task.taskId } })).ok()).toBeTruthy();
+  await pullInbox(request);
   await page.goto('/'); await page.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true }); await drawer.locator('.inbox-item').click();
   await expect(drawer.getByRole('button', { name: '确认恢复方式', exact: true })).toBeDisabled();
@@ -169,6 +172,7 @@ test('Inbox 长正文独立滚动，展开保留草稿，处理后自动顺延',
     const response = await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/requests`, { data: { commandId: `layout-ask-${index}`, question } });
     expect(response.ok()).toBeTruthy();
   }
+  await pullInbox(request, 2);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Inbox 2', exact: true }).click();
@@ -180,7 +184,7 @@ test('Inbox 长正文独立滚动，展开保留草稿，处理后自动顺延',
   await detail.getByRole('textbox', { name: '回应', exact: true }).fill('仅采用已授权资料摘要');
   await expect(submit).toBeEnabled();
   const before = await submit.boundingBox();
-  const scroll = detail.locator('.inbox-detail-scroll');
+  const scroll = detail.locator('.inbox-detail-scroll-wrap .scroll-area-viewport');
   await detail.getByText(firstTitle, { exact: true }).click();
   await scroll.press('End');
   await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
@@ -210,10 +214,11 @@ test('Inbox 重新进入管理页只显示剩余待处理事项，全部处理�
     const { task } = await created.json();
     expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/requests`, { data: { commandId: `reenter-ask-${index}`, question } })).ok()).toBeTruthy();
   }
+  await pullInbox(request, 2);
   await page.goto('/');
   await page.getByRole('button', { name: 'Inbox，2 项待处理', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
-  await drawer.getByRole('button', { name: /^重新进入前已处理的问题/u }).click();
+  await drawer.locator('.inbox-item').filter({ hasText: questions[0] }).click();
   await drawer.getByRole('textbox', { name: '回应', exact: true }).fill('第一项已回应');
   await drawer.getByRole('button', { name: '提交回应', exact: true }).click();
   const drawerDetail = drawer.getByRole('region', { name: '请求详情' });
@@ -230,7 +235,7 @@ test('Inbox 重新进入管理页只显示剩余待处理事项，全部处理�
   await navigation.getByRole('button', { name: '任务', exact: true }).click();
   await enterInbox();
   const list = management.getByRole('region', { name: '待处理事项' });
-  await expect(list.getByRole('button')).toHaveCount(1);
+  await expect(list.locator('.inbox-item')).toHaveCount(1);
   await expect(detail.getByText(questions[1], { exact: true })).toBeVisible();
   await detail.getByRole('textbox', { name: '回应', exact: true }).fill('第二项已回应');
   await detail.getByRole('button', { name: '提交回应', exact: true }).click();
@@ -238,7 +243,7 @@ test('Inbox 重新进入管理页只显示剩余待处理事项，全部处理�
   await navigation.getByRole('button', { name: '任务', exact: true }).click();
   await enterInbox();
   await expect(detail.getByRole('heading', { name: '全部处理完毕', exact: true })).toBeVisible();
-  await expect(list.getByRole('button')).toHaveCount(0);
+  await expect(list.locator('.inbox-item')).toHaveCount(0);
   await expect(detail.getByText(questions[1], { exact: true })).toHaveCount(0);
 });
 
@@ -279,6 +284,7 @@ test('Inbox 一次验收整体、后台成果和工作会话完成说明', async
   expect(items[0].taskId).toBe(root.taskId);
   expect((await request.get(`${fakeApiRoot}/api/inbox/${items[0].id}/artifact?child=${root.taskId}`)).status()).toBe(404);
 
+  await pullInbox(request);
   await page.goto('/');
   await page.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Inbox', exact: true });

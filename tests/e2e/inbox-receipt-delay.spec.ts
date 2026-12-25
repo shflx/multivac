@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import type { InboxItem, InboxList } from '@multivac/contracts';
-import { fakeApiRoot, resetE2eState } from './test-state.js';
+import type { InboxItem, InboxViewPage } from '@multivac/contracts';
+import { fakeApiRoot, pullInbox, resetE2eState } from './test-state.js';
 
 for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 后续历史分页挂起时立即显示真实回执并可处理下一项`, async ({ page, request }, info) => {
   await resetE2eState(request);
@@ -14,6 +14,7 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 
     const { task: fresh } = await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json();
     expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: `delay-pause-${i}`, revision: fresh.revision, action: 'pause' } })).ok()).toBeTruthy();
   }
+  await pullInbox(request, 2);
   let hold = false, held = false, active = 0, maxActive = 0;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -23,13 +24,15 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 
     try {
       const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
       if (hold && offset === 100) { held = true; await gate; }
-      const original = await request.get(`${fakeApiRoot}/api/inbox?status=all&limit=100&offset=0`);
-      const facts = await original.json() as InboxList;
+      const original = await request.get(`${fakeApiRoot}/api/inbox?view=cycle&status=all&limit=100&offset=0`);
+      const facts = await original.json() as InboxViewPage;
       const base = facts.items.find(item => item.id === ids[0])!;
       const history: InboxItem[] = Array.from({ length: 101 }, (_, i) => ({ ...base, id: `history-${i}`, title: `历史回应 ${i}`, revision: 2, status: 'answered',
         human: { ...base.human!, requestId: `history-${i}`, revision: 2, status: 'answered', decision: 'answer', answer: '历史已保存' }, state: { revision: 0, draft: '', seen: true } }));
       const items = [...facts.items, ...history];
-      await route.fulfill({ json: { ...facts, items: items.slice(offset, offset + 100), total: items.length, nextOffset: offset + 100 < items.length ? offset + 100 : null } });
+      // 展示资格只随本页条目返回；待处理事项都在首页，历史回执不参与展示。
+      const visible = offset === 0 ? facts.visible : [];
+      await route.fulfill({ json: { ...facts, visible, items: items.slice(offset, offset + 100), total: items.length, nextOffset: offset + 100 < items.length ? offset + 100 : null } });
     } finally { active--; }
   });
   if (remote) {

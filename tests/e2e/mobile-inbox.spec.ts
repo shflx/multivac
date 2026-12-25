@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openCreationDialog, openPanel, resetE2eState } from './test-state.js';
+import { openCreationDialog, openPanel, pullInbox, resetE2eState } from './test-state.js';
 
 /** 仅替换登录身份；Inbox 的读取、草稿和决定均走真实服务。真实 Cookie 与门禁另由 HTTP 回归覆盖。 */
 async function remoteLogin(page: Page, width = 390) {
@@ -61,10 +61,10 @@ test('局域网 HTTP 缺少 randomUUID 时仍可经手机 Inbox 单次授权', a
   } finally { await phone.close(); }
 });
 
-test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且重新进入清空', async ({ page, context }, info) => {
+test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且重新进入清空', async ({ page, context, request }, info) => {
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.getByRole('button', { name: '新建任务', exact: true }).first().click();
   const create = page.getByRole('dialog', { name: '创建任务', exact: true });
   await create.getByLabel('任务名称', { exact: true }).fill('手机验收任务');
   await create.getByLabel('目标说明', { exact: true }).fill('核对手机端修改意见');
@@ -79,6 +79,7 @@ test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且�
   const panel = page.getByRole('region').filter({ has: page.getByRole('heading', { name: '手机验收来源', exact: true }) }).last();
   await panel.getByLabel('Multivac 草稿').fill(`内部工具：complete_task ${JSON.stringify({ taskId: task.taskId, revision: task.revision, summary: '已整理报告，请核对来源日期。' })}`);
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
+  await pullInbox(request);
   const phone = await context.newPage();
   try {
     await remoteLogin(phone, 320);
@@ -117,6 +118,9 @@ test('远程 Inbox 空状态在桌面两种视口保持可关闭', async ({ page
     // 从键盘打开时核对焦点返回。WebKit 的鼠标点击不会聚焦按钮。
     await trigger.press('Enter'); await expect(desktopDrawer).toContainText('全部处理完毕');
     await page.screenshot({ path: info.outputPath(`05-empty-${width}.png`), animations: 'disabled' });
+    // 键盘打开后焦点所在按钮会显示提示，第一次 Esc 只收起提示。
+    await expect(page.getByRole('tooltip')).toBeVisible();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.keyboard.press('Escape'); await expect(desktopDrawer).toBeHidden(); await expect(trigger).toBeFocused();
   }
 });

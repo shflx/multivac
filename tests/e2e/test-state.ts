@@ -9,6 +9,13 @@ export async function resetE2eState(request: APIRequestContext): Promise<void> {
   }
 }
 
+/** 专注循环默认开启，新事项等待拉取；先等服务端出现指定数量的待处理事项，再像用户手动拉取一样纳入。 */
+export async function pullInbox(request: APIRequestContext, pending = 1): Promise<void> {
+  await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/inbox`)).json()).pendingCount).toBe(pending);
+  const { cycle } = await (await request.get(`${fakeApiRoot}/api/focus-cycle`)).json();
+  expect((await request.post(`${fakeApiRoot}/api/inbox/pull`, { data: { revision: cycle.revision } })).ok()).toBeTruthy();
+}
+
 /** 面板跳转中的三个面板，按顺序对应数字键 1–3。 */
 const PANEL_KEYS = { home: '1', workspace: '2', management: '3' } as const;
 

@@ -102,13 +102,11 @@ test('顶栏布局：聚焦再按回到并排，数字切换栏数，只在普�
   const order = await header.locator('.shell-actions > *').evaluateAll((nodes) => nodes.map((node) => node.className));
   expect(order.findIndex((name) => name.includes('shell-layout-slot'))).toBeLessThan(order.findIndex((name) => name.includes('shell-inbox')));
   const focus = layout.getByRole('button', { name: '聚焦当前会话' });
-  await expect(focus).toHaveAttribute('title', '聚焦当前会话');
   await expect(layout.getByRole('radio', { name: '并排 2 栏' })).toHaveText('2');
   await expect(layout.getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   await focus.click();
   await expect(focus).toHaveAttribute('aria-pressed', 'true');
-  await expect(focus).toHaveAttribute('title', '返回并排 2 栏');
   await expect(layout.getByRole('radio', { checked: true })).toHaveCount(0);
   await expect(page.locator('.conversation-panel')).toHaveCount(1);
   await focus.click();
@@ -120,7 +118,7 @@ test('顶栏布局：聚焦再按回到并排，数字切换栏数，只在普�
 
   // 窄窗口：布局与全局操作都保持完整尺寸，不被压缩。
   await page.setViewportSize({ width: 820, height: 700 });
-  const widths = async () => header.locator('.workspace-layout-switch, .run-indicator, .shell-inbox, .shortcut-help-trigger').evaluateAll((nodes) =>
+  const widths = async () => header.locator('.workspace-layout-switch, .run-indicator, .focus-cycle-button, .shell-inbox, .shortcut-help-trigger').evaluateAll((nodes) =>
     nodes.map((node) => ({ width: node.getBoundingClientRect().width, scroll: node.scrollWidth, right: node.getBoundingClientRect().right })));
   for (const item of await widths()) {
     expect(item.scroll).toBeLessThanOrEqual(Math.ceil(item.width));
