@@ -11,7 +11,8 @@ const notification: InboxItem = { id: 'notification:r1:1', kind: 'notification',
   state: { revision: 0, seen: false, draft: '' } };
 const response = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 const page = (item: InboxItem) => ({ items: [item], total: 1, pendingCount: item.status === 'pending' ? 1 : 0,
-  unseenCount: item.status === 'pending' && !item.state.seen ? 1 : 0, nextOffset: null });
+  unseenCount: item.status === 'pending' && !item.state.seen ? 1 : 0, nextOffset: null,
+  visible: item.status === 'pending' ? [{ id: item.id, via: 'live' }] : [], pull: { revision: 1, lastPulledAt: 0, enabled: true, hasUnpulled: false } });
 
 test('查询不自动查看，查看与确认计数分别变化；新窗口读取相同事实', async t => {
   let current = notification;

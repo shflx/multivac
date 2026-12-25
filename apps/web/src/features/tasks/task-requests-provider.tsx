@@ -1,15 +1,44 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Type } from 'typebox';
-import { InboxItemSchema, InboxListSchema, InboxStateSchema, type InboxItem, type InboxList, type InboxDecision, HumanRequestSchema, HumanRequestListSchema, type HumanRequestList, type HumanRequest, type DecideHumanRequest } from '@multivac/contracts';
+import { compareInboxItems, DesktopClockSchema, FocusWriteResultSchema, InboxItemSchema, InboxStateSchema, InboxViewPageSchema, type FocusControl, type InboxItem, type InboxViewPage, type PullMeta, type InboxDecision, HumanRequestSchema, HumanRequestListSchema, type HumanRequestList, type HumanRequest, type DecideHumanRequest } from '@multivac/contracts';
 import { AssistantApiError, fetchJson } from '../../data/assistant-api.js';
 import { newCommandId } from '../../data/command-id.js';
+import type { ClockSample } from '../focus-cycle/focus-clock.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 
 const ResponseSchema = Type.Object({ request: HumanRequestSchema }, { additionalProperties: false });
-interface RequestState { items: readonly InboxItem[]; inboxError: string; loaded: boolean; pendingCount: number; unseenCount: number; error: string; requests: readonly HumanRequest[]; drafts: Readonly<Record<string, string>>; pending: ReadonlySet<string>; uncertainDecisions: ReadonlySet<string>; errors: Readonly<Record<string, string>>; arrival: InboxArrival }
-/** 本页面首次读到之后新出现的待处理条目；seq 每次有新增时递增，一次刷新内的多条合并为一次。 */
+/** 本页面首次读到之后新出现的实时待处理条目；seq 每次有新增时递增，一次刷新内的多条合并为一次。 */
 export interface InboxArrival { seq: number; items: readonly InboxItem[] }
-const EMPTY: RequestState = { items: [], inboxError: '', loaded: false, pendingCount: 0, unseenCount: 0, error: '', requests: [], drafts: {}, pending: new Set(), uncertainDecisions: new Set(), errors: {}, arrival: { seq: 0, items: [] } };
+/** 一次拉取新纳入列表的条数，只用于读屏播报。 */
+export interface PullNotice { seq: number; added: number }
+/** 面板发起的循环操作；版本由 store 按发起时所见状态补上。 */
+export type FocusAction = FocusControl extends infer Control ? Control extends FocusControl ? Omit<Control, 'revision'> : never : never;
+
+interface RequestState {
+  /** 完整请求事实，供任务详情、会话内请求卡和直接链接使用；Inbox 列表与数字只取 visiblePending。 */
+  items: readonly InboxItem[];
+  visiblePending: readonly InboxItem[];
+  pendingCount: number; unseenCount: number;
+  inboxError: string; loaded: boolean; arrival: InboxArrival;
+  pullMeta: PullMeta | null; pulling: boolean; pullError: string; pullNotice: PullNotice;
+  clock: ClockSample | null; cycleError: string;
+  error: string; requests: readonly HumanRequest[]; drafts: Readonly<Record<string, string>>; pending: ReadonlySet<string>;
+  uncertainDecisions: ReadonlySet<string>; errors: Readonly<Record<string, string>>;
+}
+const EMPTY: RequestState = {
+  items: [], visiblePending: [], pendingCount: 0, unseenCount: 0, inboxError: '', loaded: false, arrival: { seq: 0, items: [] },
+  pullMeta: null, pulling: false, pullError: '', pullNotice: { seq: 0, added: 0 }, clock: null, cycleError: '',
+  error: '', requests: [], drafts: {}, pending: new Set(), uncertainDecisions: new Set(), errors: {},
+};
+
+type Via = InboxViewPage['visible'][number]['via'];
+interface Projection { items: InboxItem[]; visible: Map<string, Via>; pull: PullMeta }
+/** 分页期间内容变化时最多连读的轮数，避免持续变化时一直占用分页链。 */
+const PROJECTION_ATTEMPTS = 3;
+const isConflict = (error: unknown) => error instanceof AssistantApiError && error.status === 409;
+const messageOf = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
+const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
 export class TaskRequestsStore {
   private state: RequestState = EMPTY;
   private readonly listeners = new Set<() => void>();
@@ -21,8 +50,15 @@ export class TaskRequestsStore {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private saving = new Map<string, Promise<void>>();
   private commands = new Map<string, { fingerprint: string; commandId: string }>();
-  /** 本页面见过的待处理条目；首次读取只作为基线，重连或刷新补回的旧条目不算新增。 */
-  private knownPending: Set<string> | null = null;
+  /** 服务端给出的展示资格；新到的待处理条目没有资格时不进列表。 */
+  private visible = new Map<string, Via>();
+  /** 本页面见过的可见条目；首次读取只作为基线，重连或刷新补回的旧条目不算新增。 */
+  private knownVisible: Set<string> | null = null;
+  /** 所见过的最新循环版本；更旧的迟到响应一律丢弃。 */
+  private revision = 0;
+  private cycleRead = 0;
+  /** 尚未结束的循环操作；结果为新版本，失败为 null，后续排队操作随之作废。 */
+  private controlling: Promise<number | null> | null = null;
   private command(id: string, input: unknown): string {
     const fingerprint = JSON.stringify(input);
     const previous = this.commands.get(id);
@@ -31,15 +67,16 @@ export class TaskRequestsStore {
     this.commands.set(id, { fingerprint, commandId });
     return commandId;
   }
-  applyInbox = (item: InboxItem) => {
-    const existing = this.state.items.find((value) => value.id === item.id);
+  private mergeInbox(base: RequestState, item: InboxItem): RequestState {
+    const existing = base.items.find((value) => value.id === item.id);
     const state = existing && existing.state.revision > item.state.revision ? existing.state : item.state;
     const current = existing && (existing.revision > item.revision || (existing.status !== 'pending' && item.status === 'pending')) ? existing : item;
     const merged = { ...current, state };
-    if (merged.human) this.apply(merged.human);
-    this.replace({ ...this.state, items: [...this.state.items.filter((value) => value.id !== item.id), merged],
-      drafts: this.dirty.has(item.id) ? this.state.drafts : { ...this.state.drafts, [item.id]: state.draft } });
-  };
+    const next = merged.human ? this.mergeRequest(base, merged.human) : base;
+    return { ...next, items: [...next.items.filter((value) => value.id !== item.id), merged],
+      drafts: this.dirty.has(item.id) ? next.drafts : { ...next.drafts, [item.id]: state.draft } };
+  }
+  applyInbox = (item: InboxItem) => { this.replace(this.mergeInbox(this.state, item)); };
   refreshInbox = (): Promise<void> => {
     this.inboxRefreshAgain = true;
     if (this.inboxRefresh) return this.inboxRefresh;
@@ -56,28 +93,125 @@ export class TaskRequestsStore {
   }
   private async readInbox(): Promise<void> {
     try {
-      let offset: number | null = 0;
-      const items: InboxItem[] = [];
-      let counts = { pendingCount: 0, unseenCount: 0 };
-      do {
-        const page: InboxList = await fetchJson(`/api/inbox?status=all&limit=100&offset=${offset}`, undefined, InboxListSchema);
-        items.push(...page.items); offset = page.nextOffset;
-        counts = { pendingCount: page.pendingCount, unseenCount: page.unseenCount };
-      } while (offset !== null);
-      for (const item of items) this.applyInbox(item);
-      this.replace({ ...this.state, ...counts, loaded: true, inboxError: '', arrival: this.detectArrival() });
+      const { items, visible, pull } = await this.readProjection();
+      this.visible = visible;
+      this.revision = pull.revision;
+      const merged = items.reduce((state, item) => this.mergeInbox(state, item), this.state);
+      this.replace({ ...merged, loaded: true, inboxError: '', pullMeta: pull, pullError: pull.hasUnpulled ? this.state.pullError : '',
+        ...this.detectNew(merged.items) });
+      if (this.readsClock && this.state.clock && this.state.clock.cycle.revision < pull.revision) void this.refreshCycle();
     } catch (error) {
-      this.replace({ ...this.state, inboxError: error instanceof Error ? error.message : 'Inbox 未读取。' });
+      this.replace({ ...this.state, inboxError: messageOf(error, 'Inbox 未读取。') });
       throw error;
     }
   }
-  private detectArrival(): InboxArrival {
-    const pending = this.state.items.filter((item) => item.status === 'pending');
-    const known = this.knownPending;
-    const fresh = known ? pending.filter((item) => !known.has(item.id)) : [];
-    this.knownPending = new Set([...(known ?? []), ...pending.map((item) => item.id)]);
-    return fresh.length ? { seq: this.state.arrival.seq + 1, items: fresh } : this.state.arrival;
+  private async readProjection(): Promise<Projection> {
+    for (let attempt = 0; attempt < PROJECTION_ATTEMPTS; attempt++) {
+      const projection = await this.readPages();
+      if (projection) return projection;
+    }
+    throw new Error('Inbox 内容正在变化，请重新读取。');
   }
+  /** 分页先暂存；各页不是同一时刻的内容，或早于已知版本时返回 null 重读，不发布拼接结果。 */
+  private async readPages(): Promise<Projection | null> {
+    const items = new Map<string, InboxItem>();
+    const visible = new Map<string, Via>();
+    let first: InboxViewPage | null = null;
+    let offset: number | null = 0;
+    do {
+      const page: InboxViewPage = await fetchJson(`/api/inbox?view=cycle&status=all&limit=100&offset=${offset}`, undefined, InboxViewPageSchema);
+      first ??= page;
+      if (page.total !== first.total || page.pendingCount !== first.pendingCount || page.unseenCount !== first.unseenCount
+        || page.pull.revision !== first.pull.revision) return null;
+      for (const item of page.items) items.set(item.id, item);
+      for (const { id, via } of page.visible) visible.set(id, via);
+      offset = page.nextOffset;
+    } while (offset !== null);
+    if (items.size !== first.total || visible.size !== first.pendingCount || first.pull.revision < this.revision) return null;
+    return { items: [...items.values()], visible, pull: first.pull };
+  }
+  /** 按来源分流首次可见的条目：实时到达触发提示，拉取纳入的只播报条数。 */
+  private detectNew(items: readonly InboxItem[]): Pick<RequestState, 'arrival' | 'pullNotice'> {
+    const known = this.knownVisible;
+    const fresh = known ? items.filter((item) => item.status === 'pending' && this.visible.has(item.id) && !known.has(item.id)) : [];
+    this.knownVisible = new Set([...(known ?? []), ...this.visible.keys()]);
+    const live = fresh.filter((item) => this.visible.get(item.id) === 'live');
+    const added = fresh.length - live.length;
+    const { arrival, pullNotice } = this.state;
+    return {
+      arrival: live.length ? { seq: arrival.seq + 1, items: live } : arrival,
+      pullNotice: added ? { seq: pullNotice.seq + 1, added } : pullNotice,
+    };
+  }
+
+  /** 拉取积压事项；成功返回 true。结果未知时只重读，不自动重发。 */
+  pull = async (): Promise<boolean> => {
+    const { pullMeta, pulling } = this.state;
+    if (!pullMeta?.hasUnpulled || pulling) return false;
+    this.replace({ ...this.state, pulling: true, pullError: '' });
+    try {
+      const result = await fetchJson('/api/inbox/pull', postJson({ revision: pullMeta.revision }), FocusWriteResultSchema);
+      this.noteRevision(result.revision);
+      await this.refreshInbox().catch(() => undefined);
+      return true;
+    } catch (error) {
+      await this.refreshInbox().catch(() => undefined);
+      if (!isConflict(error) && this.state.pullMeta?.hasUnpulled) this.replace({ ...this.state, pullError: messageOf(error, '拉取失败，请重试。') });
+      return false;
+    } finally {
+      this.replace({ ...this.state, pulling: false });
+    }
+  };
+
+  /** 记录已提交的循环版本，使此前发出的读取结果不再生效。 */
+  noteRevision = (revision: number) => { this.revision = Math.max(this.revision, revision); };
+  refreshCycle = async (): Promise<void> => {
+    if (!this.readsClock) return;
+    const read = ++this.cycleRead;
+    const started = performance.now();
+    try {
+      const clock = await fetchJson('/api/focus-cycle', undefined, DesktopClockSchema);
+      if (read !== this.cycleRead || clock.cycle.revision < this.revision) return;
+      this.noteRevision(clock.cycle.revision);
+      this.replace({ ...this.state, clock: { ...clock, sampledAt: (started + performance.now()) / 2 }, cycleError: '' });
+      if (this.state.pullMeta && this.state.pullMeta.revision < clock.cycle.revision) void this.refreshInbox().catch(() => undefined);
+    } catch (error) {
+      if (read === this.cycleRead) this.replace({ ...this.state, cycleError: messageOf(error, '专注循环未读取。') });
+    }
+  };
+  /** 依次提交循环操作：排队的操作基于前一次成功结果，任一失败则停止并读取最新状态。 */
+  control = (action: FocusAction): Promise<void> => {
+    const base = this.state.clock?.cycle.revision;
+    if (!base) return Promise.resolve();
+    const previous = this.controlling;
+    let failure = '';
+    const run = (async () => {
+      const revision = previous ? await previous : base;
+      if (revision === null) return null;
+      try {
+        const result = await fetchJson('/api/focus-cycle', postJson({ ...action, revision }), FocusWriteResultSchema);
+        this.noteRevision(result.revision);
+        return result.revision;
+      } catch (error) {
+        if (!isConflict(error)) failure = messageOf(error, '操作结果未知，请核对。');
+        return null;
+      }
+    })();
+    this.controlling = run;
+    return (async () => {
+      await run;
+      await this.refreshCycle();
+      void this.refreshInbox().catch(() => undefined);
+      if (this.controlling === run) this.controlling = null;
+      if (failure) this.replace({ ...this.state, cycleError: failure });
+    })();
+  };
+  /** 专注与休息时导航不主动提示；首次读到时钟前也不抢先亮出。 */
+  quiet = (): boolean => {
+    const { clock, cycleError } = this.state;
+    if (!clock) return this.readsClock && !cycleError;
+    return clock.cycle.phase === 'focus' || clock.cycle.phase === 'rest';
+  };
   private stateWrite = async (id: string, input: { seen?: true; draft?: string }) => {
     const item = this.state.items.find((value) => value.id === id);
     if (!item) return;
@@ -139,8 +273,8 @@ export class TaskRequestsStore {
       void this.refreshInbox().catch(() => undefined);
     }
   };
-  /** inboxOnly：只经 Inbox 接口读取与决定，用于读不到任务请求列表的远程入口；决定仍由服务端委托原业务服务。 */
-  constructor(private readonly inboxOnly = false) {
+  /** inboxOnly：只经 Inbox 接口读取与决定，用于读不到任务请求列表的远程入口；决定仍由服务端委托原业务服务。readsClock：仅本机桌面读取循环时钟。 */
+  constructor(private readonly inboxOnly = false, private readonly readsClock = false) {
     try {
       const saved: unknown = typeof sessionStorage === 'undefined' ? null : JSON.parse(sessionStorage.getItem('inbox-drafts') ?? 'null');
       if (saved && typeof saved === 'object') for (const [id, entry] of Object.entries(saved)) {
@@ -154,17 +288,26 @@ export class TaskRequestsStore {
   }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   snapshot = () => this.state;
-  private replace(state: RequestState) { this.state = state; for (const listener of this.listeners) listener(); }
-  apply = (request: HumanRequest) => {
-    const existing = this.state.requests.find((item) => item.requestId === request.requestId);
-    if (existing && (existing.revision > request.revision || (existing.status !== 'pending' && request.status === 'pending'))) return;
+  private replace(state: RequestState) {
+    this.state = state.items === this.state.items ? state : { ...state, ...this.project(state.items) };
+    for (const listener of this.listeners) listener();
+  }
+  /** 列表与数字同源：服务端给出展示资格，条目离开待处理时立即移出并扣数。 */
+  private project(items: readonly InboxItem[]): Pick<RequestState, 'visiblePending' | 'pendingCount' | 'unseenCount'> {
+    const visiblePending = items.filter((item) => item.status === 'pending' && this.visible.has(item.id)).sort(compareInboxItems);
+    return { visiblePending, pendingCount: visiblePending.length, unseenCount: visiblePending.filter((item) => !item.state.seen).length };
+  }
+  private mergeRequest(base: RequestState, request: HumanRequest): RequestState {
+    const existing = base.requests.find((item) => item.requestId === request.requestId);
+    if (existing && (existing.revision > request.revision || (existing.status !== 'pending' && request.status === 'pending'))) return base;
     const merged = existing?.stopConfirmed && !request.stopConfirmed ? { ...request, stopConfirmed: true } : request;
     // 请求事件和决定回执直接更新当前条目，历史分页不能阻塞已确认结果。
-    const items = this.state.items.map((item) => item.human?.requestId === merged.requestId
+    const items = base.items.map((item) => item.human?.requestId === merged.requestId
       && item.revision <= merged.revision && (item.status === 'pending' || merged.status !== 'pending')
       ? { ...item, human: merged, revision: merged.revision, status: merged.status, updatedAt: merged.updatedAt } : item);
-    this.replace({ ...this.state, items, requests: [...this.state.requests.filter((item) => item.requestId !== request.requestId), merged] });
-  };
+    return { ...base, items, requests: [...base.requests.filter((item) => item.requestId !== request.requestId), merged] };
+  }
+  apply = (request: HumanRequest) => { this.replace(this.mergeRequest(this.state, request)); };
   refresh = async () => {
     const read = ++this.read;
     try {
@@ -209,12 +352,27 @@ export class TaskRequestsStore {
 }
 const Context = createContext<TaskRequestsStore | null>(null);
 const noSubscription = () => () => undefined;
+/** 与服务端移动入口判断一致：移动设备不能读取或控制循环，也不显示图标。 */
+function isMobileDevice(): boolean {
+  const { userAgentData, userAgent } = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+  return userAgentData?.mobile === true || /Android|iPhone|iPad|iPod|Mobile/iu.test(userAgent);
+}
 export function TaskRequestsProvider({ children }: { children: ReactNode }) {
-  const [store] = useState(() => new TaskRequestsStore());
-  useEffect(() => { void store.refresh().catch(() => undefined); void store.refreshInbox().catch(() => undefined); }, [store]);
+  const [store] = useState(() => new TaskRequestsStore(false, !isMobileDevice()));
+  useEffect(() => {
+    void store.refresh().catch(() => undefined);
+    void store.refreshInbox().catch(() => undefined);
+    void store.refreshCycle();
+    // 后台标签页的定时器会被限流，回到前台时重新采样时钟。
+    const onVisible = () => { if (document.visibilityState === 'visible') void store.refreshCycle(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [store]);
   useWorkbenchEvents((event) => {
     if (event.type === 'request.changed') store.apply(event.request);
-    if (['inbox.changed', 'request.changed', 'workbench.connected', 'task.changed'].includes(event.type)) void store.refreshInbox().catch(() => undefined);
+    if (event.type === 'focus-cycle.changed') store.noteRevision(event.revision);
+    if (event.type === 'focus-cycle.changed' || event.type === 'workbench.connected') void store.refreshCycle();
+    if (['focus-cycle.changed', 'inbox.changed', 'request.changed', 'workbench.connected', 'task.changed'].includes(event.type)) void store.refreshInbox().catch(() => undefined);
     if (event.type === 'workbench.connected' || event.type === 'task.changed') void store.refresh().catch(() => undefined);
   });
   return <Context.Provider value={store}>{children}</Context.Provider>;
@@ -236,4 +394,9 @@ export function useTaskRequests() {
   const store = useContext(Context);
   const state = useSyncExternalStore(store?.subscribe ?? noSubscription, store?.snapshot ?? (() => EMPTY));
   return { ...state, store };
+}
+/** 导航与运行指示是否静默；只在结果变化时重绘，不随倒计时或草稿更新。 */
+export function useFocusQuiet(): boolean {
+  const store = useContext(Context);
+  return useSyncExternalStore(store?.subscribe ?? noSubscription, store?.quiet ?? (() => false));
 }

@@ -7,6 +7,12 @@ import type { InboxItem } from '@multivac/contracts';
 const request = (id: string, status: HumanRequest['status'] = 'pending'): HumanRequest => ({ requestId: id, taskId: 'task', runId: null, sessionId: null, kind: 'clarification', revision: 1, status, question: '采用哪份资料？', artifactVersionId: null, authorizationRequestId: null, decision: null, answer: '', reason: '', createdAt: '', updatedAt: '' });
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 
+/** Inbox 单页响应：每个待处理条目都具有实时展示资格。 */
+const inboxPage = (items: InboxItem[], total = items.length, nextOffset: number | null = null, unseenCount = total) => response({
+  items, total, pendingCount: total, unseenCount, nextOffset, visible: items.map(({ id }) => ({ id, via: 'live' })),
+  pull: { revision: 1, lastPulledAt: 0, enabled: true, hasUnpulled: false },
+});
+
 test('请求超过百条仍读取到旧待处理请求，失败保留草稿和已知事实并允许重试', async (t) => {
   const offsets: number[] = [];
   let fail = false;
@@ -73,7 +79,7 @@ test('未编辑时的保存不会锁住后续输入，编辑期间远端更新�
   let sentRevision = -1;
   t.mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
     if (init?.method === 'POST') { sentRevision = JSON.parse(String(init.body)).revision; return response({ error: { code: 'TASK_CONFLICT', message: '另一窗口修改了草稿' } }, 409); }
-    return response({ items: [{ ...item, state: { revision: 2, draft: '其他窗口', seen: true } }], total: 1, pendingCount: 1, unseenCount: 0, nextOffset: null });
+    return inboxPage([{ ...item, state: { revision: 2, draft: '其他窗口', seen: true } }], 1, null, 0);
   });
   store.draft(item.id, '本窗口输入');
   store.applyInbox({ ...item, state: { revision: 2, draft: '其他窗口', seen: true } });
@@ -95,7 +101,7 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '本机'}成功�
   t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return response(remote ? { item: { ...item, revision: 2, status: 'answered', human: answered } } : { request: answered });
     if (url.includes('offset=100')) { laterPage = true; await gate; return response({ error: { code: 'INTERNAL_ERROR', message: '历史读取失败' } }, 503); }
-    return response({ items: [item, ...Array.from({ length: 99 }, (_, i) => inboxItem(`history-${i}`))], total: 101, pendingCount: 101, unseenCount: 101, nextOffset: 100 });
+    return inboxPage([item, ...Array.from({ length: 99 }, (_, i) => inboxItem(`history-${i}`))], 101, 100);
   });
   const store = new TaskRequestsStore(remote); store.applyInbox(item);
   let finished = false;
@@ -125,7 +131,7 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '本机'}决定�
       return response({ error: { code: 'TASK_CONFLICT', message: '请核对决定' } }, 409);
     }
     await gate;
-    return response(_url.includes('/api/inbox') ? { items: [item], total: 1, pendingCount: 1, unseenCount: 1, nextOffset: null } : { requests: [item.human], total: 1, nextOffset: null });
+    return _url.includes('/api/inbox') ? inboxPage([item]) : response({ requests: [item.human], total: 1, nextOffset: null });
   });
   const store = new TaskRequestsStore(remote); store.applyInbox(item); store.draft(item.id, '保留输入');
   let finished = false;
@@ -156,7 +162,8 @@ for (const remote of [false, true]) test(`${remote ? '远程轮询' : '事件和
     if (offset === 0) round++;
     if (round === 1 && offset === 100) await gate;
     active--;
-    return response({ items: offset === 0 ? Array.from({ length: 100 }, (_, i) => inboxItem(`page-${i}`)) : [inboxItem(round === 1 ? 'old' : 'latest')], total: 101, pendingCount: round === 1 ? 101 : 102, unseenCount: round === 1 ? 101 : 7, nextOffset: offset === 0 ? 100 : null });
+    return inboxPage(offset === 0 ? Array.from({ length: 100 }, (_, i) => ({ ...inboxItem(`page-${i}`), state: { revision: round, draft: '', seen: round > 1 && i >= 6 } }))
+      : [inboxItem(round === 1 ? 'old' : 'latest')], 101, offset === 0 ? 100 : null, round === 1 ? 101 : 7);
   });
   const store = new TaskRequestsStore(remote);
   const initial = store.refreshInbox();
@@ -167,7 +174,7 @@ for (const remote of [false, true]) test(`${remote ? '远程轮询' : '事件和
   assert.deepEqual(offsets, [0, 100, 0, 100]);
   assert.equal(maxActive, 1);
   assert.equal(store.snapshot().items.some(item => item.id === 'latest'), true);
-  assert.equal(store.snapshot().pendingCount, 102);
+  assert.equal(store.snapshot().pendingCount, 101);
   assert.equal(store.snapshot().unseenCount, 7);
   assert.equal(store.snapshot().loaded, true);
 });
@@ -182,7 +189,7 @@ test('分页失败不提交半份事实，可重试且保留本窗口草稿和�
     const offset = Number(new URL(url, 'http://localhost').searchParams.get('offset'));
     read++;
     if (offset === 100 && fail) { await gate; throw new Error('分页失败'); }
-    return response({ items: offset === 0 ? [{ ...item, state: { revision: 3, draft: '远端草稿', seen: true } }] : [inboxItem('latest')], total: 101, pendingCount: 101, unseenCount: 9, nextOffset: offset === 0 ? 100 : null });
+    return inboxPage(offset === 0 ? [{ ...item, state: { revision: 3, draft: '远端草稿', seen: true } }] : [inboxItem('latest')], 2, offset === 0 ? 100 : null, 1);
   });
   const store = new TaskRequestsStore(); store.applyInbox(item); store.draft(item.id, '本窗口草稿');
   const first = store.refreshInbox(); await turn(); release(); await assert.rejects(first, /分页失败/);
@@ -193,7 +200,7 @@ test('分页失败不提交半份事实，可重试且保留本窗口草稿和�
   assert.equal(read, 4);
   assert.equal(store.snapshot().inboxError, '');
   assert.equal(store.snapshot().drafts[item.id], '本窗口草稿');
-  assert.equal(store.snapshot().pendingCount, 101);
+  assert.equal(store.snapshot().pendingCount, 2);
   await store.saveDraft(item.id);
 });
 
@@ -204,7 +211,7 @@ test('失败分页期间收到的补读要求仍会执行，重连可继续核�
   t.mock.method(globalThis, 'fetch', async () => {
     calls++;
     if (calls === 1) { await gate; throw new Error('断线'); }
-    return response({ items: [inboxItem(`latest-${calls}`)], total: 1, pendingCount: 1, unseenCount: 0, nextOffset: null });
+    return inboxPage([inboxItem(`latest-${calls}`)]);
   });
   const store = new TaskRequestsStore();
   const initial = store.refreshInbox();
