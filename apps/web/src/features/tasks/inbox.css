@@ -20,6 +20,10 @@
 .inbox-header h2 { margin: 0; font-size: var(--t-md); font-weight: 600; }
 .inbox-header > span { flex: 1; color: var(--muted); font-size: var(--t-xs); }
 .inbox-pending-count { color: var(--muted); font-size: var(--t-sm); }
+.inbox-header > .ui-tooltip-disabled-wrap { flex: none; }
+.inbox-view .inbox-pull[aria-disabled] { cursor: default; opacity: .5; }
+.inbox-view .inbox-list-header .inbox-pull { width: 28px; height: 28px; margin: -4px -6px -4px 0; }
+.inbox-list:focus { outline: none; }
 .inbox-layout { display: grid; grid-template-columns: minmax(276px, 324px) minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); margin-top: 18px; background: var(--surface); }
 .inbox-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--line); background: var(--surface-subtle); }
 .inbox-list-header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
@@ -200,6 +204,7 @@
 
 .inbox-header > .inbox-mobile-badge {
   flex: none;
+  margin-left: auto;
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--surface-strong);

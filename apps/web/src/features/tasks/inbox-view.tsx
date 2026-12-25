@@ -6,8 +6,9 @@ import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Maximize2, X, ChevronLeft, ChevronRight } from 'lucide-react';
-import { compareInboxItems, type InboxItem } from '@multivac/contracts';
+import type { InboxItem } from '@multivac/contracts';
 import { useRemoteConversation } from '../assistant/remote-context.js';
+import { InboxPullButton } from './inbox-pull-button.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { useTasks } from './tasks-provider.js';
 import { INBOX_LABELS, InboxRequestDetail, formatInboxTitle, inboxReceipt } from './inbox-request-detail.js';
@@ -49,6 +50,23 @@ function SourceLabel({ name, className }: { name: SourceName; className: string 
 function Completion() {
   return <div className="inbox-completion"><CheckCircle2 aria-hidden="true" /><h3>全部处理完毕</h3><p>新的决策请求会显示在这里。</p></div>;
 }
+/** 列表打开时在列表内播报拉取条数；模态抽屉外的播报读屏无法读到，未打开时由顶栏入口播报。 */
+function usePullAnnouncement(active: boolean): string {
+  const { pullNotice } = useTaskRequests();
+  const seen = useRef(pullNotice.seq);
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (pullNotice.seq === seen.current) return;
+    seen.current = pullNotice.seq;
+    if (active) setText(`新增 ${pullNotice.added} 项`);
+  }, [active, pullNotice]);
+  useEffect(() => {
+    if (!text) return;
+    const timer = window.setTimeout(() => setText(''), 3000);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  return text;
+}
 function age(createdAt: string) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 60000));
   if (minutes < 1) return '刚刚';
@@ -81,20 +99,23 @@ const REMOTE_SOURCE: InboxSource = { name: item => ({ title: item.sourceLabel ??
 /** 抽屉与管理页共用请求事实与决定，只有证据正文滚动，操作栏保持可见。 */
 function InboxPanel({ active, compact = false, mobile = false, selected, onSelect, detailOpen, onDetail, scroll, choices, onClose, onExpand, source }: Omit<InboxViewProps, 'onSource'> & { source: InboxSource }) {
   const state = useTaskRequests();
-  const allPending = state.items.filter(item => item.status === 'pending').sort(compareInboxItems);
+  // 列表、筛选、翻页与下一项只取已纳入的条目；直接打开的请求仍从完整事实中查找。
+  const { visiblePending } = state;
   const [filter, setFilter] = useState<'all' | 'blocking' | 'notification'>('all');
-  const blockingCount = allPending.filter(item => item.blocksWork).length;
-  const notificationCount = allPending.filter(item => item.kind === 'notification').length;
-  const showFilter = !mobile && blockingCount > 0 && blockingCount < allPending.length;
+  const blockingCount = visiblePending.filter(item => item.blocksWork).length;
+  const notificationCount = visiblePending.filter(item => item.kind === 'notification').length;
+  const showFilter = !mobile && blockingCount > 0 && blockingCount < visiblePending.length;
   const activeFilter = showFilter ? filter : 'all';
   const list = activeFilter === 'blocking'
-    ? allPending.filter(item => item.blocksWork)
+    ? visiblePending.filter(item => item.blocksWork)
     : activeFilter === 'notification'
-      ? allPending.filter(item => item.kind === 'notification')
-      : allPending;
+      ? visiblePending.filter(item => item.kind === 'notification')
+      : visiblePending;
   const [receipt, setReceipt] = useState('');
   const detail = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listSection = useRef<HTMLElement>(null);
+  const announcement = usePullAnnouncement(active);
   const prevListIds = useRef<string[]>([]);
   const shouldFocus = useRef(false);
   const titleId = useId();
@@ -177,7 +198,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   const renderFilterBar = () => (
     showFilter ? (
       <div className="inbox-filter-bar" role="tablist" aria-label="筛选待处理事项">
-        <button type="button" role="tab" aria-selected={activeFilter === 'all'} onClick={() => setFilter('all')}>全部 <span>{allPending.length}</span></button>
+        <button type="button" role="tab" aria-selected={activeFilter === 'all'} onClick={() => setFilter('all')}>全部 <span>{visiblePending.length}</span></button>
         <button type="button" role="tab" aria-selected={activeFilter === 'blocking'} onClick={() => setFilter('blocking')}>等待决定 <span>{blockingCount}</span></button>
         {notificationCount > 0 && <button type="button" role="tab" aria-selected={activeFilter === 'notification'} onClick={() => setFilter('notification')}>通知 <span>{notificationCount}</span></button>}
       </div>
@@ -203,6 +224,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
             <span className={mobile && !detailOpen ? 'inbox-mobile-badge' : undefined}>{state.pendingCount} 项待处理</span>
           </>
         )}
+        {!detailOpen && <InboxPullButton list={listSection} />}
         {onExpand && (
           <Tooltip content="展开到管理页">
             <button type="button" className="icon-button" aria-label="展开到管理" onClick={onExpand}><Maximize2 /></button>
@@ -215,17 +237,20 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
         )}
       </header>
     )}
+    <span className="sr-only" aria-live="polite">{announcement}</span>
+    {state.pullError && <div role="alert" className="inbox-error">{state.pullError}</div>}
     {state.inboxError && <div role="alert" className="inbox-error">{state.inboxError}<button className="inline-link" onClick={() => void state.store?.refreshInbox().catch(() => undefined)}>重新读取</button></div>}
     {!state.loaded && !state.inboxError ? <PageSkeleton variant={compact ? 'list' : 'split'} label="正在读取 Inbox…" /> : <>
     {mobile && <div role="status" className={receipt ? 'mobile-inbox-receipt' : 'sr-only'}>{receipt}</div>}
     <div className="inbox-layout">
-      <section className="inbox-list" aria-label="待处理事项" hidden={compact && detailOpen}>
+      <section ref={listSection} className="inbox-list" aria-label="待处理事项" tabIndex={-1} hidden={compact && detailOpen}>
         {!compact && (
           <header className="inbox-list-header">
             <div className="inbox-list-heading">
               <strong>待处理</strong>
               <small>{state.pendingCount}</small>
             </div>
+            <InboxPullButton list={listSection} />
           </header>
         )}
         {renderFilterBar()}

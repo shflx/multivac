@@ -90,7 +90,7 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
   const narrow = useNarrowViewport();
   const root = useRef<HTMLDivElement>(null);
   useMobileKeyboard(root, narrow);
-  const { items } = useTaskRequests();
+  const { visiblePending } = useTaskRequests();
   const [open, setOpen] = useState(false);
   const [dailyOpen, setDailyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -99,9 +99,8 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
   const scroll = useRef<Record<string, number>>({});
   const choices = useRef<Record<string, string>>({});
   function show(): void {
-    // 新一次进入时收起已处理回执；保留待处理项。
-    const item = items.find(value => value.id === selected);
-    if (item?.status !== 'pending') { setSelected(null); setDetailOpen(false); }
+    // 新一次进入时收起已处理回执；保留仍在列表中的待处理项。
+    if (!visiblePending.some(value => value.id === selected)) { setSelected(null); setDetailOpen(false); }
     setDailyOpen(false);
     setSettingsOpen(false);
     setOpen(true);

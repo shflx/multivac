@@ -419,10 +419,9 @@ export function App() {
     setSidebarDock(dock);
   }
 
-  /** 新一次进入 Inbox 时收起已处理回执；保留待处理项。 */
+  /** 新一次进入 Inbox 时收起已处理回执；保留仍在列表中的待处理项。 */
   function clearResolvedInboxSelection(): void {
-    const item = inbox.items.find(value => value.id === inboxSelected);
-    if (item?.status !== 'pending') {
+    if (!inbox.visiblePending.some(value => value.id === inboxSelected)) {
       setInboxSelected(null);
       setInboxDetail(false);
     }
