@@ -34,6 +34,7 @@ export * from './reading.js';
 export * from './notes.js';
 export * from './note-assistant.js';
 export * from './note-suggestions.js';
+export * from './focus-cycle.js';
 export * from './inbox.js';
 export * from './reminder.js';
 export * from './notification-channel.js';

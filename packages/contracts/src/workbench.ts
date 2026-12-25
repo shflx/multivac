@@ -1,3 +1,4 @@
+import { FocusRevisionSchema } from './focus-cycle.js';
 import { Type } from 'typebox';
 import { PreferencesSchema } from './preferences.js';
 import { TaskSchema, TaskGroupSchema } from './task.js';
@@ -201,6 +202,8 @@ export const WorkbenchEventSchema = Type.Union([
   Type.Object({ type: Type.Literal('mcp.changed'), seq: Seq, serviceId: Type.String() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('reading.changed'), seq: Seq, bookId: Type.String() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('schedules.changed'), seq: Seq, origin: WorkbenchChangeOriginSchema, id: Type.String() }, { additionalProperties: false }),
+  Type.Object({ type: Type.Literal('focus-cycle.changed'), seq: Seq, origin: WorkbenchChangeOriginSchema,
+    revision: FocusRevisionSchema, pulled: Type.Boolean() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('inbox.changed'), seq: Seq, origin: WorkbenchChangeOriginSchema, id: Type.String() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('request.changed'), seq: Seq, origin: WorkbenchChangeOriginSchema, request: HumanRequestSchema }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('process.changed'), seq: Seq, origin: WorkbenchChangeOriginSchema }, { additionalProperties: false }),

@@ -1,3 +1,4 @@
+import { FocusRevisionSchema, FocusTimeSchema } from './focus-cycle.js';
 import { ScheduleInputRequestSchema } from './schedule.js';
 import { Type } from 'typebox';
 import { InboxNotificationSchema } from './reminder.js';
@@ -40,6 +41,27 @@ export const InboxListSchema = Type.Object({
   nextOffset: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
 }, { additionalProperties: false });
 export type InboxList = Type.Static<typeof InboxListSchema>;
+
+export const InboxViewQuerySchema = Type.Object({
+  view: Type.Literal('cycle'), status: Type.Literal('all'),
+  offset: InboxQuerySchema.properties.offset, limit: InboxQuerySchema.properties.limit,
+}, { additionalProperties: false });
+const pullFields = { revision: FocusRevisionSchema, lastPulledAt: FocusTimeSchema };
+export const PullMetaSchema = Type.Union([
+  Type.Object({ ...pullFields, enabled: Type.Literal(false), hasUnpulled: Type.Literal(false) }, { additionalProperties: false }),
+  Type.Object({ ...pullFields, enabled: Type.Literal(true), hasUnpulled: Type.Boolean() }, { additionalProperties: false }),
+]);
+export const InboxViewPageSchema = Type.Object({
+  ...InboxListSchema.properties,
+  visible: Type.Array(Type.Object({
+    id: Id, via: Type.Union([Type.Literal('live'), Type.Literal('pull')]),
+  }, { additionalProperties: false }), { maxItems: 100 }),
+  pull: PullMetaSchema,
+}, { additionalProperties: false });
+export type InboxViewQuery = Type.Static<typeof InboxViewQuerySchema>;
+export type InboxViewPage = Type.Static<typeof InboxViewPageSchema>;
+export type PullMeta = Type.Static<typeof PullMetaSchema>;
+
 export const UpdateInboxStateSchema = Type.Object({
   revision: Type.Integer({ minimum: 0 }), seen: Type.Optional(Type.Literal(true)),
   draft: Type.Optional(Type.String({ maxLength: 4000 })),
