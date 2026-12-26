@@ -43,7 +43,7 @@ export class WorkTurnBudget {
     const { maxMillis, maxOutputBytes } = balance.limit;
     const duration = maxMillis < 3_600_000 ? `${maxMillis / 60_000} 分钟` : `${maxMillis / 3_600_000} 小时`;
     const limit = time ? `时长额度已用尽（上限 ${duration}）` : `输出额度已用尽（上限 ${maxOutputBytes / 1024 / 1024} MB）`;
-    const error = { code: time ? 'WORK_TURN_TIME_LIMIT' : 'WORK_TURN_OUTPUT_LIMIT', message: `工作会话本轮${limit}。` };
+    const error = { code: time ? 'WORK_TURN_TIME_LIMIT' : 'WORK_TURN_OUTPUT_LIMIT', message: `本轮${limit}。` };
     // 先认领终态，再异步中止，避免在子级记账或 Pi 事件回调中重入停止链路。
     const stopped = Promise.resolve().then(() => this.abort(commandId)).catch(() => false);
     this.turn = { state: 'stopping', commandId, error, stopped };

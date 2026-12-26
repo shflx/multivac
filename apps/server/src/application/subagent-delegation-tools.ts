@@ -15,6 +15,12 @@ const guide = '将自包含的简单工作委派给一个可委派智能体，�
 /** 同一原因连续失败达到该次数后，要求模型停止重试委派。 */
 const REPEATED_FAILURE_LIMIT = 3;
 
+function delegationBlock(agent: Agent) {
+  if (agent.fixed) return '固定智能体不可委派。';
+  if (!agent.delegable) return '该智能体未开启委派。';
+  if (!agent.description.trim()) return '该智能体缺少描述，不可委派。';
+}
+
 /** 委派意图由运行仓储按原工具调用幂等保存；其它工具继续使用现有业务账本。 */
 export class SubagentDelegationTools implements CoordinatorInternalTools {
   constructor(private readonly base: CoordinatorInternalTools, private readonly execution: () => SubagentExecution,
@@ -22,7 +28,7 @@ export class SubagentDelegationTools implements CoordinatorInternalTools {
     private readonly guard: CoordinatorToolGuard, private readonly coordinator = false) {}
   private readonly failures = new Map<string, { reason: string; count: number }>();
   private delegable(): Agent[] {
-    return this.enabled() ? this.candidates().filter(agent => agent.delegable && !agent.fixed && agent.description.trim()) : [];
+    return this.enabled() ? this.candidates().filter(agent => !delegationBlock(agent)) : [];
   }
   get nativeSearch() { return this.base.nativeSearch; }
   get specs(): readonly InternalToolSpec[] {
@@ -37,14 +43,23 @@ export class SubagentDelegationTools implements CoordinatorInternalTools {
   private validateDelegation(args: unknown) {
     const name = 'delegate_to_subagent';
     if (!this.specs.some(spec => spec.name === name)) return { ok: false as const, reason: '当前宿主没有可用的委派工具。' };
-    if (this.coordinator) return Check(CoordinatorDelegationSchema, args) ? { ok: true as const, value: args } : { ok: false as const, reason: '全局委派参数不符合要求。' };
-    if (!Check(DelegateToSubagentSchema, args)) return { ok: false as const, reason: '委派参数不符合要求。' };
-    // 模型常把智能体名称当作 agentId；名称唯一对应一个候选时按其 agentId 委派，否则列出可用 agentId。
-    const candidates = this.delegable();
-    if (candidates.some(agent => agent.agentId === args.agentId)) return { ok: true as const, value: args };
-    const named = candidates.filter(agent => agent.name.trim().toLowerCase() === args.agentId.trim().toLowerCase());
-    if (named.length === 1) return { ok: true as const, value: { ...args, agentId: named[0]!.agentId } };
-    return { ok: false as const, reason: `没有 agentId 为「${args.agentId}」的可委派智能体。agentId 须取候选的 agentId 字段，可用：${candidates.map(agent => `${agent.agentId}（${agent.name}）`).join('、')}。` };
+    if (!Check(this.coordinator ? CoordinatorDelegationSchema : DelegateToSubagentSchema, args)) {
+      return { ok: false as const, reason: this.coordinator ? '全局委派参数不符合要求。' : '委派参数不符合要求。' };
+    }
+    const { agentId } = args;
+    if (agentId == null) return { ok: true as const, value: args };
+    // 全局点名时也核对不可委派的智能体，避免将其 ID 误当作其他候选的名称。
+    const agents = this.coordinator ? this.candidates() : this.delegable();
+    const exact = agents.find(agent => agent.agentId === agentId);
+    const named = agents.filter(agent => agent.name.trim().toLowerCase() === agentId.trim().toLowerCase());
+    const selected = exact ?? (named.length === 1 ? named[0] : undefined);
+    if (selected) {
+      const reason = delegationBlock(selected);
+      if (reason) return { ok: false as const, reason };
+      return { ok: true as const, value: { ...args, agentId: selected.agentId } };
+    }
+    const available = this.delegable().map(agent => `${agent.agentId}（${agent.name}）`).join('、');
+    return { ok: false as const, reason: `没有 agentId 为「${agentId}」的可委派智能体。agentId 须取候选的 agentId 字段，可用：${available || '无'}。` };
   }
   async invoke(invocation: CoordinatorInternalToolInvocation, signal: AbortSignal): Promise<InternalToolOutcome> {
     if (invocation.toolName === 'delegate_to_subagent') return this.trackFailure(invocation.assistantSessionId, await this.delegate(invocation, signal));

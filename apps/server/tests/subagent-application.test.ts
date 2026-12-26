@@ -291,7 +291,7 @@ test('无输出到期中止主会话，旧定时器不能停止下一轮', async
     const result = (await pending).body;
     assert.equal(result.terminalOutcome, 'failed');
     assert.equal(result.error.code, 'WORK_TURN_TIME_LIMIT');
-    assert.match(result.error.message, /时长.*6 小时.*已停止.*新消息.*偏好/);
+    assert.match(result.error.message, /^本轮时长额度已用尽.*6 小时.*已停止.*新消息.*偏好/);
     assert.equal(db.prepare("SELECT output_bytes FROM subagent_parent_budget WHERE command_id='silent'").get()?.output_bytes, 0);
   } finally { t.mock.timers.reset(); adapter.releasePromptCompletionBarrier(); db.close(); await f.close(); }
 });
@@ -310,7 +310,7 @@ test('正文增量用尽已登记的输出额度，停止原因随回执和历�
     const result = (await pending).body;
     assert.equal(result.terminalOutcome, 'failed');
     assert.equal(result.error.code, 'WORK_TURN_OUTPUT_LIMIT');
-    assert.match(result.error.message, /输出.*4 MB.*已停止.*新消息.*偏好/);
+    assert.match(result.error.message, /^本轮输出额度已用尽.*4 MB.*已停止.*新消息.*偏好/);
     assert.deepEqual((await f.send('输出')).body, result);
     assert.match(JSON.stringify((await f.http('/api/sessions/parent/session')).body), /WORK_TURN_OUTPUT_LIMIT/);
     assert.equal((await f.send('继续', 'next')).body.terminalOutcome, 'succeeded');
@@ -364,6 +364,8 @@ test('全局委派按本轮点名或关联选项目，远程、缺省项目、�
     assert.match(await send('invalid-agent', { agentId: 'coordinator' }), /不可委派|不存在/);
     assert.equal(page().total, 0);
     const preferred = (await f.app.agents.create({ commandId: 'preferred', name: '项目审查', description: '独立审查' })).agent;
+    assert.match(await send('unknown', { agentId: 'MissingAgent' }), /可用：.*general（/);
+    assert.match(await send('disabled-id', { agentId: preferred.agentId }), /未开启委派/);
     const patch = await fetch(`http://127.0.0.1:${address.port}/api/preferences`, {
       method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ defaultTaskAgentId: preferred.agentId }),
     });
@@ -372,20 +374,23 @@ test('全局委派按本轮点名或关联选项目，远程、缺省项目、�
     assert.equal(page().total, 0);
     await f.app.agents.update(preferred.agentId, { commandId: 'enable', revision: preferred.revision, patch: { delegable: true } });
     await send('default', {});
-    await send('explicit', { projectId: b.projectId, agentId: 'general', mode: 'execute', writeScope: ['probe'],
+    await send('nullable', { agentId: null });
+    assert.deepEqual(page().items.map(item => item.run.agent.agentId), [preferred.agentId, preferred.agentId]);
+    const reviewer = (await f.app.agents.create({ commandId: 'reviewer', name: 'Reviewer', description: '审查', delegable: true })).agent;
+    await send('explicit', { projectId: b.projectId, agentId: 'reviewer', mode: 'execute', writeScope: ['probe'],
       context: `bash执行：${JSON.stringify({ command: 'printf ok > probe', mode: 'foreground' })}` });
     assert.equal(await readFile(join(b.directories[0].path, 'probe'), 'utf8'), 'ok');
-    assert.equal(page().total, 2);
+    assert.equal(page().total, 3);
     for (const project of [a, b]) {
       const record = page().items.find(item => item.run.targetProject?.projectId === project.projectId);
       assert.equal(record?.workingDirectory.path, project.directories[0].path);
       assert.equal(record?.run.status, 'succeeded', record?.run.summary);
-      assert.equal(record.run.agent.agentId, project === a ? preferred.agentId : 'general');
+      assert.equal(record.run.agent.agentId, project === a ? preferred.agentId : reviewer.agentId);
     }
     assert.equal((await f.http(COORDINATOR_PROJECT_PATH)).body.project.projectId, a.projectId);
     assert.deepEqual((await f.http('/api/sessions')).body, before);
     await rm(a.directories[0].path, { recursive: true });
     assert.match(await send('unavailable', { projectId: null, agentId: null }), /主目录不可用/);
-    assert.equal(page().total, 2);
+    assert.equal(page().total, 3);
   } finally { await f.close(); }
 });
