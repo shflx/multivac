@@ -16,6 +16,7 @@ test('关系分页共享对象与完整统计，不改变主面板成员、数�
   const children = Array.from({ length: 110 }, (_, index) => task(`child-${index}`, { parentTaskId: main.taskId }));
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     const query = new URL(url, 'http://localhost').searchParams;
+    if (query.has('statuses')) return response({ tasks: [], total: 0, nextOffset: null });
     if (!query.has('parentTaskId')) return response({ tasks: [main], relations: { main: summary }, total: 800, nextOffset: 100 });
     const offset = Number(query.get('offset'));
     return response({ tasks: children.slice(offset, offset + 50), total: 110, nextOffset: offset + 50 < 110 ? offset + 50 : null });
@@ -27,7 +28,7 @@ test('关系分页共享对象与完整统计，不改变主面板成员、数�
   const query = new TaskRelationQuery(store, { parentTaskId: 'main' });
   await query.refresh(); await query.refresh(true); await query.refresh(true);
   assert.equal(query.snapshot().ids.length, 110); assert.equal(query.snapshot().total, 110); assert.equal(query.snapshot().nextOffset, null);
-  assert.deepEqual(store.snapshot().panelIds, panel.panelIds); assert.equal(store.snapshot().total, 800); assert.equal(store.snapshot().nextOffset, 100);
+  assert.deepEqual(store.snapshot().pages, panel.pages); assert.equal(store.snapshot().pages.unfinished.total, 800); assert.equal(store.snapshot().pages.unfinished.nextOffset, 100);
   assert.equal(store.snapshot().tasks.length, 111);
   assert.deepEqual(store.snapshot().relations.main?.children, summary.children);
   await query.refresh(); assert.equal(query.snapshot().ids.length, 110);
@@ -108,7 +109,7 @@ test('同一事件水位的迟到查询不覆盖较新聚合与更高版本对�
   await store.query({ ids: ['root'], excludeIds: [] });
   resolve(response({ tasks: [root], relations: { root: summary }, total: 1, nextOffset: null })); await old;
   assert.equal(store.snapshot().tasks[0]?.revision, 2); assert.equal(store.snapshot().relations.root?.children.done, 100);
-  assert.deepEqual(store.snapshot().panelIds, ['root']); assert.equal(store.snapshot().total, 1);
+  assert.deepEqual(store.snapshot().pages.unfinished.ids, ['root']); assert.equal(store.snapshot().pages.unfinished.total, 1);
 });
 
 test('显式打开关系对象的迟到详情不夺回新对象或已关闭的选择', async (t) => {

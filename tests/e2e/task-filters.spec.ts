@@ -11,9 +11,11 @@ test('任务筛选菜单支持键盘、关闭与焦点恢复，筛选移除选�
   await page.goto('/');
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await expect(page.locator('.task-group')).toHaveCount(4);
+  await expect(page.locator('.task-group')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: '待开始' }).locator('.task-list-row')).toHaveCount(2);
   await expect(page.getByRole('button', { name: /^任务状态筛选/ })).toHaveCount(0);
   await page.getByRole('button', { name: '查看任务：项目任务', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: '任务详情' })).toBeFocused();
   const project = page.getByRole('button', { name: '任务项目筛选：全部项目', exact: true });
   await project.focus();
   await page.keyboard.press('ArrowDown');
@@ -80,7 +82,7 @@ test('暂停任务归入待开始，实时取消后移到已完成并保留详�
   expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: task.revision, action: 'cancel' } })).ok()).toBeTruthy();
   // 状态以服务端为准：取消后任务离开待开始，归入默认折叠的已完成分组。
   await expect(page.getByRole('complementary', { name: '任务详情' })).toContainText('已取消');
-  await expect(page.getByRole('region', { name: '待开始', exact: true })).not.toContainText('可暂停任务');
+  await expect(page.getByRole('region', { name: '待开始', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '已完成', exact: true }).getByRole('button', { name: /已完成/ })).toContainText('1');
 });
 

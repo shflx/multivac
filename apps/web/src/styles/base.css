@@ -440,10 +440,7 @@ body > .task-filter-menu { z-index: 1000; }
 .task-actions .task-cancel-action { color: var(--danger); }
 .task-status { color: var(--muted); }
 /* 列表末尾：仅在还有未加载分页时居中展示加载更多。 */
-.task-list-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; margin: 18px 0 24px; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
-.task-list-footer:not(:has(.task-list-footer-actions)) { margin: 0; }
-.task-list-footer-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.task-list-footer > p { margin: 0; }
+.task-list-footer { display: flex; justify-content: center; margin: 18px 0 24px; }
 .task-list-footer .secondary-button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: var(--t-xs); font-weight: 500; }
 .task-list-footer svg { width: 14px; height: 14px; }
 .task-panel-error { padding: 8px 24px 0; color: var(--danger); font-size: var(--t-sm); }

@@ -14,7 +14,7 @@ import { RunStateBadge, activeRunStates, recentToolAge, runElapsed } from '../ru
 import { ProcessRailDetail, ProcessRailList, useProcessStop } from '../runs/process-rail.js';
 import { useSchedules } from '../schedules/use-schedules.js';
 import { ScheduleEditorHost, ScheduleRailDetail, ScheduleRailList } from '../schedules/schedule-rail.js';
-import { useTasks } from './tasks-provider.js';
+import { useTasks, type PanelRange } from './tasks-provider.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { TaskInspectorContent } from './task-inspector.js';
 import { TaskFilter } from './task-filter.js';
@@ -49,11 +49,12 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   active: boolean; focus?: TaskPanelFocus | null;
   onOpenSession: (id: string) => void; onInbox: (id: string | null) => void; onSelectionChange?: (id: string | null) => void;
 }) {
-  const { store, tasks: cachedTasks, panelIds, selected, total, nextOffset, loading, error, openVersion, relations } = useTasks();
+  const { store, tasks: cachedTasks, pages, selected, loading, error, openVersion, relations } = useTasks();
   const { requests, error: requestError, store: requestStore } = useTaskRequests();
   const runs = useRuns();
   const { store: processes } = useProcesses();
   const taskById = new Map(cachedTasks.map((task) => [task.taskId, task]));
+  const panelIds = [...new Set([...pages.unfinished.ids, ...pages.finished.ids])];
   const tasks = panelIds.flatMap((id) => { const task = taskById.get(id); return task ? [task] : []; });
   const confirm = useConfirm();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -186,7 +187,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   ];
   // 筛选后不再可见的任务收起详情；执行中的行来自运行快照，同样算可见。
   const visibleSelected = !selected || opening || matching.some((task) => task.taskId === selected) || running.some((entry) => entry.id === selected);
-  useEffect(() => { if (!visibleSelected) store?.select(null); }, [visibleSelected, store]);
+  useEffect(() => { if (!loading && !visibleSelected) store?.select(null); }, [loading, visibleSelected, store]);
   const projectName = (task: Task) => workspaces?.find((workspace) => workspace.project?.projectId === task.projectId)?.name ?? (task.projectId ? '项目已失效' : '日常');
   const hasPending = (task: Task) => requests.some((request) => request.taskId === task.taskId && request.status === 'pending');
   // 摘要只补充行上尚未表达的信息：待验收与待授权已由动作说明，执行中只看下一步，常规过程说明留在详情。
@@ -272,10 +273,10 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
       action: () => store!.remove(task, commandId),
     });
   }
-  async function loadMore() {
-    await store!.refresh(true);
+  async function loadMore(more: PanelRange) {
+    await store!.refresh({ more });
     // 最后一页读完后按钮随之消失，焦点交还面板，避免落回页面开头。
-    if (store!.snapshot().nextOffset === null) panelRef.current?.focus({ preventScroll: true });
+    if (store!.snapshot().pages[more].nextOffset === null) panelRef.current?.focus({ preventScroll: true });
   }
 
   function remember(trigger: HTMLElement | null, selector: string) {
@@ -410,7 +411,11 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   };
 
   const tasksReady = !(loading && !tasks.length);
-  const more = nextOffset !== null ? '+' : '';
+  const total = pages.unfinished.total + pages.finished.total;
+  const more = pages.unfinished.nextOffset !== null ? '+' : '';
+  const pagination = (range: PanelRange) => pages[range].nextOffset !== null && <div className="task-list-footer">
+    <button type="button" className="secondary-button compact" disabled={loading} onClick={() => void loadMore(range)}>{loading && <LoaderCircle className="spin" aria-hidden="true" />}加载更多任务</button>
+  </div>;
   const groupBody: Record<RadarGroup, ReactNode> = {
     attention: groups.attention.length ? tree(groups.attention) : null,
     running: running.length ? <div className="task-run-list">{running.map(runningRow)}</div> : null,
@@ -419,12 +424,33 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   };
   const groupCount: Record<RadarGroup, string> = {
     attention: `${groups.attention.length}${more}`, running: runs.data ? String(running.length) : `${running.length}${more}`,
-    upcoming: `${groups.upcoming.length}${more}`, done: `${groups.done.length}${more}`,
+    upcoming: `${groups.upcoming.length}${more}`, done: `${groups.done.length}${pages.finished.nextOffset !== null ? '+' : ''}`,
   };
   const emptyLine = (id: RadarGroup) => {
     // 首次运行快照返回前不能把未知状态说成“没有执行中的任务”。
     if (id === 'running' && !runs.data) return runs.error ? null : <p className="task-group-empty loading-reveal" role="status">正在读取运行状态…</p>;
     return null;
+  };
+
+  const renderGroup = ({ id, label }: typeof RADAR_GROUPS[number]) => {
+    const Icon = GROUP_ICONS[id];
+    const collapsible = id === 'done';
+    const open = !collapsible || doneOpen;
+    const body = groupBody[id];
+    const runningPending = id === 'running' && !runs.data;
+    const runningError = id === 'running' && Boolean(runs.error);
+    if (!body && !runningPending && !runningError && !(collapsible && pages.finished.nextOffset !== null)) return null;
+    return <section key={id} className={`task-group ${id}`} aria-label={label} data-group={id} tabIndex={-1} {...(id === 'running' ? { 'aria-busy': runs.loading } : {})}>
+      <h2 className="task-group-heading">
+        {collapsible ? <button type="button" className="task-group-toggle" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>
+          <Icon aria-hidden="true" />{label}<span className="task-group-count">{groupCount[id]}</span>
+          {doneOpen ? <ChevronDown className="task-group-chevron" aria-hidden="true" /> : <ChevronRight className="task-group-chevron" aria-hidden="true" />}
+        </button> : <><Icon aria-hidden="true" className={id === 'running' && running.length ? 'spin' : undefined} />{label}<span className="task-group-count">{groupCount[id]}</span></>}
+      </h2>
+      {runningError && <p className="task-group-alert" role="alert">{runs.error}<button type="button" className="inline-link" onClick={() => void runs.store.refresh()}>重试读取运行状态</button></p>}
+      {open && (body ?? (runningPending ? emptyLine(id) : null))}
+      {collapsible && open && pagination('finished')}
+    </section>;
   };
 
   if (!store) return null;
@@ -450,7 +476,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     </ManagementPageActions>
     {(notice || error || requestError) && <div className="task-panel-error" role="alert">
       <span>{notice || error || requestError}</span>
-      {error && <button type="button" className="inline-link" disabled={loading} onClick={() => void store.refresh(false, true)}>重试读取任务</button>}
+      {error && <button type="button" className="inline-link" disabled={loading} onClick={() => void store.refresh({ resetCache: true })}>重试读取任务</button>}
       {requestError && <button type="button" className="inline-link" onClick={() => void requestStore?.refresh().catch(() => undefined)}>重试读取请求</button>}
     </div>}
     <div className={`task-panel-layout ${rail.kind !== 'overview' ? 'inspecting' : ''}`}>
@@ -465,32 +491,10 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
               <button type="button" className="secondary-button" onClick={() => { setCreatingParent(null); setCreating(true); }}><Plus size={15} aria-hidden="true" />新建任务</button>
             </div>
           )}
-          {RADAR_GROUPS.map(({ id, label }) => {
-            const Icon = GROUP_ICONS[id];
-            const collapsible = id === 'done';
-            const open = !collapsible || doneOpen;
-            const body = groupBody[id];
-            const runningPending = id === 'running' && !runs.data;
-            const runningError = id === 'running' && Boolean(runs.error);
-            if (!body && !runningPending && !runningError) return null;
-            return <section key={id} className={`task-group ${id}`} aria-label={label} data-group={id} tabIndex={-1} {...(id === 'running' ? { 'aria-busy': runs.loading } : {})}>
-              <h2 className="task-group-heading">
-                {collapsible ? <button type="button" className="task-group-toggle" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>
-                  <Icon aria-hidden="true" />{label}<span className="task-group-count">{groupCount[id]}</span>
-                  {doneOpen ? <ChevronDown className="task-group-chevron" aria-hidden="true" /> : <ChevronRight className="task-group-chevron" aria-hidden="true" />}
-                </button> : <><Icon aria-hidden="true" className={id === 'running' && running.length ? 'spin' : undefined} />{label}<span className="task-group-count">{groupCount[id]}</span></>}
-              </h2>
-              {runningError && <p className="task-group-alert" role="alert">{runs.error}<button type="button" className="inline-link" onClick={() => void runs.store.refresh()}>重试读取运行状态</button></p>}
-              {open && (body ?? (runningPending ? emptyLine(id) : null))}
-            </section>;
-          })}
-          {/* 列表末尾：仅在还有未加载分页时展示加载更多，任务总数保留给辅助技术。 */}
-          <footer className="task-list-footer">
-            {nextOffset !== null && <div className="task-list-footer-actions">
-              <button type="button" className="secondary-button compact" disabled={loading} onClick={() => void loadMore()}>{loading && <LoaderCircle className="spin" aria-hidden="true" />}加载更多任务</button>
-            </div>}
-            <p className="sr-only"><span aria-label="任务数量">当前显示 {matching.length} / {total} 个任务</span>{nextOffset !== null && total > nextOffset && <span>，还有 {total - nextOffset} 个未加载</span>}</p>
-          </footer>
+          {RADAR_GROUPS.map(group => group.id !== 'done' && renderGroup(group))}
+          {pagination('unfinished')}
+          {RADAR_GROUPS.map(group => group.id === 'done' && renderGroup(group))}
+          <p className="sr-only"><span aria-label="任务数量">当前显示 {matching.length} / {total} 个任务</span>{total > matching.length && <span>，还有 {total - matching.length} 个未加载</span>}</p>
         </>}
       </ScrollArea>
       <section ref={railRef} className={`task-rail ${rail.kind}`} aria-label="运行与定时">
