@@ -1,12 +1,11 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { FocusCycle } from '@multivac/contracts';
 import { Tooltip } from '../../components/tooltip.js';
 import { useTaskRequests, type TaskRequestsStore } from '../tasks/task-requests-provider.js';
-import { FOCUS_PHASES, focusView, formatCountdown, parseMinutes, PHASE_LABELS, type ClockSample, type FocusPhase, type FocusView } from './focus-clock.js';
+import { FOCUS_PHASES, focusView, formatCountdown, NEXT_PHASE, parseMinutes, PHASE_LABELS, type ClockSample, type FocusPhase, type FocusView } from './focus-clock.js';
 import './focus-cycle.css';
 
-/** 到零后等待服务端推进的重读间隔；浏览器不自行切换阶段。 */
-const EXPIRED_RETRY_MS = 2_000;
+const CLOCK_DRIFT_MS = 2_000;
 const RING_RADIUS = 12;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
@@ -21,32 +20,32 @@ function Glyph({ className, children }: { className?: string; children: ReactNod
   return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
 }
 
-/** 按采样推算的当前显示，对齐到秒刷新；到零后定时请求最新状态。 */
+/** 按采样推算的当前显示，对齐到秒刷新。 */
 function useFocusView(clock: ClockSample | null, store: TaskRequestsStore): FocusView | null {
   const [, redraw] = useState(0);
-  const view = clock && focusView(clock, performance.now());
-  const expired = view !== null && view.phase !== 'off' && view.seconds === 0;
 
   useEffect(() => {
-    if (!clock || clock.cycle.phase === 'off' || expired) return;
+    if (!clock || clock.cycle.phase === 'off') return;
+    // 单调时钟可能在电脑睡眠时停走；与墙钟明显错位时重新采样。
+    const wallOffset = () => Date.now() - performance.now();
+    let offset = wallOffset();
+    const tick = () => {
+      if (Math.abs(wallOffset() - offset) > CLOCK_DRIFT_MS) { offset = wallOffset(); void store.refreshCycle(); }
+      redraw((value) => value + 1);
+    };
+
     const remaining = clock.cycle.endsAt - clock.serverNow - (performance.now() - clock.sampledAt);
     let interval: ReturnType<typeof setInterval> | undefined;
-    const tick = () => redraw((value) => value + 1);
     const aligned = setTimeout(() => { tick(); interval = setInterval(tick, 1000); }, Math.max(0, remaining % 1000) + 5);
     return () => { clearTimeout(aligned); clearInterval(interval); };
-  }, [clock, expired]);
+  }, [clock, store]);
 
-  useEffect(() => {
-    if (!expired) return;
-    void store.refreshCycle();
-    const retry = setInterval(() => void store.refreshCycle(), EXPIRED_RETRY_MS);
-    return () => clearInterval(retry);
-  }, [expired, store]);
-
-  return view;
+  return clock && focusView(clock, performance.now());
 }
 
-/** 顶栏专注循环：图标颜色表示阶段、外圈表示进度，点击展开面板切换阶段或调整时长。只在读取循环时钟的本机桌面显示。 */
+/** 顶栏专注循环：图标颜色表示阶段、外圈表示进度，点击展开面板切换阶段或调整时长。
+ * 到点后停在当前阶段，图标持续荡开波纹直到用户点开，由用户决定何时进入下一阶段。
+ * 只在读取循环时钟的本机桌面显示。 */
 export function FocusCycleButton() {
   const { clock, cycleError, store } = useTaskRequests();
   return store?.readsClock ? <CycleControl clock={clock} cycleError={cycleError} store={store} /> : null;
@@ -60,8 +59,14 @@ function CycleControl({ clock, cycleError, store }: { clock: ClockSample | null;
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const discard = useRef(false);
+  /** 用户已看到的那次到点，以结束时间区分；延长后再次到点会重新提醒。 */
+  const [seenDue, setSeenDue] = useState<number | null>(null);
   const id = useId();
   const phase = view?.phase ?? 'off';
+  const counting = view && view.phase !== 'off' && !view.due ? view : null;
+  const due = view && view.phase !== 'off' && view.due ? view : null;
+  const endsAt = clock && clock.cycle.phase !== 'off' ? clock.cycle.endsAt : null;
+  const alerting = due !== null && !open && seenDue !== endsAt;
   const label = view?.label ?? (cycleError ? '专注循环未读取，点击重试' : '正在读取专注循环');
 
   const close = (restore: boolean) => { setOpen(false); setEditing(false); if (restore) trigger.current?.focus(); };
@@ -88,19 +93,33 @@ function CycleControl({ clock, cycleError, store }: { clock: ClockSample | null;
     return () => { document.removeEventListener('pointerdown', outside); window.removeEventListener('keydown', escape, true); };
   }, [open]);
 
+  useEffect(() => { if (open && due) setSeenDue(endsAt); }, [open, due !== null, endsAt]);
+
+  // 到点后选定下一步即收起面板；关闭循环或正在调整时长时保留。
+  const wasDue = useRef(false);
+  useEffect(() => {
+    if (wasDue.current && !due && open && !editing && phase !== 'off') close(panel.current?.contains(document.activeElement) ?? false);
+    wasDue.current = due !== null;
+  }, [due !== null]);
+
   // 开启或关闭循环会移除刚点过的按钮，此时把焦点留在面板内；其他情况不移动焦点。
   useEffect(() => { if (document.activeElement === document.body) panel.current?.focus(); }, [phase]);
 
   return <div className="focus-cycle" ref={root} onBlur={(event) => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) close(false);
   }}>
+    {alerting && <div className="focus-cycle-ripples" data-tone={phase} aria-hidden="true">
+      {Array.from({ length: phase === 'focus' ? 2 : 3 }, (_, index) => <i key={index} style={{ '--i': index } as CSSProperties} />)}
+      <i className="loop" />
+    </div>}
+    <span className="sr-only" role="status">{due && `${PHASE_LABELS[due.phase]}时间到，可以开始${PHASE_LABELS[NEXT_PHASE[due.phase]]}`}</span>
     <Tooltip content={label} align="end">
-      <button ref={trigger} type="button" className="focus-cycle-button" data-phase={phase} data-ending={view?.ending || undefined}
+      <button ref={trigger} type="button" className="focus-cycle-button" data-phase={phase} data-tone={phase} data-ending={counting?.ending || undefined} data-due={due !== null || undefined}
         aria-label={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => { if (!view) void store.refreshCycle(); else if (open) close(false); else setOpen(true); }}>
-        {view && phase !== 'off' && <svg className="focus-cycle-ring" viewBox="0 0 28 28" aria-hidden="true">
+        {counting && <svg className="focus-cycle-ring" viewBox="0 0 28 28" aria-hidden="true">
           <circle className="track" cx="14" cy="14" r={RING_RADIUS} />
-          <circle className="bar" cx="14" cy="14" r={RING_RADIUS} strokeDasharray={RING_LENGTH} strokeDashoffset={RING_LENGTH * (1 - view.progress)} />
+          <circle className="bar" cx="14" cy="14" r={RING_RADIUS} strokeDasharray={RING_LENGTH} strokeDashoffset={RING_LENGTH * (1 - counting.progress)} />
         </svg>}
         <Glyph className="focus-cycle-glyph">{GLYPHS[phase]}</Glyph>
       </button>
@@ -117,16 +136,18 @@ function FocusCyclePanel({ view, minutes, error, store, editing, discard, onEdit
   editing: boolean; discard: { readonly current: boolean }; onEdit: () => void; onDone: () => void;
 }) {
   const off = view.phase === 'off';
+  const next = view.phase !== 'off' && view.due ? NEXT_PHASE[view.phase] : null;
   const settings = <MiniButton label="调整时长" tip={editing ? '完成' : '调整时长'} pressed={editing} onClick={editing ? onDone : onEdit}>
     <path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="3" /><circle cx="8" cy="17" r="3" />
   </MiniButton>;
 
   return <>
-    {off ? <div className="focus-cycle-off">
+    {view.phase === 'off' ? <div className="focus-cycle-off">
       <header><strong>{view.label}</strong>{settings}</header>
       <button type="button" className="focus-cycle-enable" onClick={() => void store.control({ action: 'enable' })}>开启</button>
     </div> : <div className="focus-cycle-now">
-      <div className="focus-cycle-time" role="timer" aria-label="剩余时间">{formatCountdown(view.seconds)}</div>
+      {view.due ? <div className="focus-cycle-due"><strong>{PHASE_LABELS[view.phase]}时间到</strong><span>{view.since}</span></div>
+        : <div className="focus-cycle-time" role="timer" aria-label="剩余时间">{formatCountdown(view.seconds)}</div>}
       <div className="focus-cycle-actions">
         <div className="focus-cycle-minis">
           {settings}
@@ -141,8 +162,9 @@ function FocusCyclePanel({ view, minutes, error, store, editing, discard, onEdit
         {editing ? <label data-current={phase === view.phase || undefined}>
           <Glyph>{GLYPHS[phase]}</Glyph>{PHASE_LABELS[phase]}
           <MinutesInput phase={phase} value={minutes[phase]} autoFocus={index === 0} store={store} discard={discard} onDone={onDone} />
-        </label> : <button type="button" aria-current={phase === view.phase ? 'step' : undefined} onClick={() => void store.control({ action: 'enter', phase })}>
-          <Glyph>{GLYPHS[phase]}</Glyph>{PHASE_LABELS[phase]}
+        </label> : <button type="button" aria-current={!next && phase === view.phase ? 'step' : undefined}
+          data-next={phase === next || undefined} data-tone={phase === next ? phase : undefined} onClick={() => void store.control({ action: 'enter', phase })}>
+          <Glyph>{GLYPHS[phase]}</Glyph>{phase === next && '开始'}{PHASE_LABELS[phase]}
         </button>}
       </Fragment>)}
     </div>}

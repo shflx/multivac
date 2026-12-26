@@ -86,13 +86,25 @@ test('首次启动从处理开始倒计时，面板切换阶段，键盘可打�
   expect(errors).toEqual([]);
 });
 
-test('最后一分钟变为琥珀色，到点后自动进入下一阶段', async ({ page, request }, info) => {
+/** 把浏览器读到的服务端时刻拨到到点之后；服务端的到点与延长规则由服务端测试覆盖。 */
+async function readPastDue(page: Page): Promise<() => Promise<void>> {
+  const url = '**/api/focus-cycle';
+  await page.route(url, async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const clock = await response.json();
+    await route.fulfill({ response, json: { ...clock, serverNow: clock.cycle.endsAt + 3 * MINUTE } });
+  });
+  return () => page.unroute(url);
+}
+const rippling = (page: Page) => page.locator('.focus-cycle-ripples');
+
+test('最后一分钟变为琥珀色；到点后停在专注并持续提示，点开后确认才开始休息', async ({ page, request }, info) => {
   test.setTimeout(100_000);
   await control(request, { action: 'setMinutes', phase: 'focus', minutes: 1 });
   await control(request, { action: 'enter', phase: 'focus' });
   await page.goto('/');
   await expect(trigger(page)).toHaveAttribute('data-ending', 'true');
-  await openCycle(page);
   // 颜色用 5 秒渐变完成。
   const warn = await page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement('i'));
@@ -103,8 +115,65 @@ test('最后一分钟变为琥珀色，到点后自动进入下一阶段', async
   });
   await expect(trigger(page)).toHaveCSS('color', warn, { timeout: 8_000 });
   await page.screenshot({ path: info.outputPath('ending.png'), animations: 'disabled' });
-  await expect(trigger(page)).toHaveAccessibleName(/^休息 · 剩 [45] 分钟$/, { timeout: 70_000 });
+
+  const focused = page.locator('textarea:visible').first();
+  await focused.focus();
+  await expect(trigger(page)).toHaveAccessibleName('专注时间到 · 刚刚到点', { timeout: 70_000 });
+  await expect(rippling(page)).toHaveCount(1);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(focused).toBeFocused();
   await expect(trigger(page)).not.toHaveAttribute('data-ending', 'true');
+  await expect(page.locator('.run-indicator')).toBeHidden();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: info.outputPath('due-ripple.png') });
+  // 停留超过一轮循环动画，波纹仍在，阶段不变。
+  await page.waitForTimeout(6_000);
+  expect(await rippling(page).evaluate(node => node.getAnimations({ subtree: true }).filter(item => item.playState === 'running').length)).toBe(1);
+  expect((await readCycle(request)).cycle.phase).toBe('focus');
+
+  await openCycle(page);
+  await expect(rippling(page)).toHaveCount(0);
+  await expect(panel(page).getByText('专注时间到', { exact: true })).toBeVisible();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: info.outputPath('due-panel.png') });
+  await panel(page).getByRole('button', { name: '开始休息', exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(trigger(page)).toBeFocused();
+  await expect(trigger(page)).toHaveAccessibleName(/^休息 · 剩 [45] 分钟$/);
+});
+
+test('到点后关掉面板不再闪，标记保留；延长继续当前阶段，三种到点各指向下一阶段', async ({ page, request }, info) => {
+  await page.goto('/');
+  for (const [phase, name, next] of [['focus', '专注', '休息'], ['rest', '休息', '处理'], ['harvest', '处理', '专注']] as const) {
+    const restore = await readPastDue(page);
+    await control(request, { action: 'enter', phase });
+    await expect(trigger(page)).toHaveAccessibleName(`${name}时间到 · 已到点 3 分钟`);
+    await expect(rippling(page)).toHaveCount(1);
+    await openCycle(page);
+    await expect(panel(page).getByRole('button', { name: `开始${next}`, exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`due-${phase}.png`), animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+    await expect(rippling(page)).toHaveCount(0);
+    await expect(trigger(page)).toHaveAttribute('data-due', 'true');
+
+    await openCycle(page);
+    await restore();
+    await panel(page).getByRole('button', { name: '+5 分钟', exact: true }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(trigger(page)).toHaveAccessibleName(new RegExp(`^${name} · 剩`));
+  }
+});
+
+test('减少动态效果时到点只保留颜色和标记', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await readPastDue(page);
+  await page.goto('/');
+  await expect(trigger(page)).toHaveAttribute('data-due', 'true');
+  const running = () => page.locator('.focus-cycle').evaluate(node => node.getAnimations({ subtree: true }).filter(item => item.playState === 'running').length);
+  expect(await running()).toBe(0);
+  await openCycle(page);
+  expect(await running()).toBe(0);
 });
 
 test('减少动态效果时最后一分钟直接变色且没有呼吸动画', async ({ page, request }) => {

@@ -110,7 +110,7 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
   try {
     await f.login();
     let channel = f.enable(WECHAT_CHANNEL_ID);
-    focus.start();
+    focus.initialize();
     focus.execute({ revision: 1, action: 'enter', phase: 'focus' });
     worker.start(events, () => inbox.pendingIds());
     events.publish({ type: 'proposal.changed', origin });
@@ -135,7 +135,7 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
     focus.execute({ action: 'pull', revision: 2 });
     assert.equal(inbox.viewPage({}, focus.current()).pendingCount, 3);
     clock += 2400000;
-    focus.tick();
+    focus.execute({ action: 'enter', phase: 'harvest', revision: 3 });
     assert.equal(focus.current().cycle.phase, 'harvest');
     await worker.tick();
     assert.equal(batches().length, 1);
@@ -159,5 +159,5 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
     assert.equal(sent.length, 1);
     assert.equal(batches().length, 2);
     assert.equal(batches()[0].state, 'cancelled');
-  } finally { focus.stop(); await worker.close(); f.close(); }
+  } finally { await worker.close(); f.close(); }
 });

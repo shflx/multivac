@@ -6,20 +6,36 @@ export type FocusPhase = Exclude<FocusCycle['phase'], 'off'>;
 
 export const FOCUS_PHASES = ['harvest', 'focus', 'rest'] as const satisfies readonly FocusPhase[];
 export const PHASE_LABELS: Record<FocusPhase, string> = { harvest: '处理', focus: '专注', rest: '休息' };
+export const NEXT_PHASE: Record<FocusPhase, FocusPhase> = { harvest: 'focus', focus: 'rest', rest: 'harvest' };
 
 /** 专注最后一分钟图标转为琥珀色。 */
 const ENDING_SECONDS = 60;
 
-export interface FocusView { phase: FocusCycle['phase']; seconds: number; progress: number; ending: boolean; label: string }
+/** due 表示时间已到、等待用户选择；阶段在用户操作前不变。 */
+export type FocusView =
+  | { phase: 'off'; label: string }
+  | { phase: FocusPhase; due: false; seconds: number; progress: number; ending: boolean; label: string }
+  | { phase: FocusPhase; due: true; since: string; label: string };
 
-/** 由采样推算当前显示；剩余秒数向上取整且不小于零，阶段只由服务端推进。 */
+function sinceText(elapsed: number): string {
+  const minutes = Math.floor(elapsed / 60_000);
+  if (minutes < 1) return '刚刚到点';
+  return minutes < 60 ? `已到点 ${minutes} 分钟` : `已到点 ${Math.floor(minutes / 60)} 小时`;
+}
+
+/** 由采样推算当前显示；剩余秒数向上取整，结束时间已过即为已到点。 */
 export function focusView({ cycle, serverNow, sampledAt }: ClockSample, monotonicNow: number): FocusView {
-  if (cycle.phase === 'off') return { phase: 'off', seconds: 0, progress: 0, ending: false, label: '专注循环已关闭' };
+  if (cycle.phase === 'off') return { phase: 'off', label: '专注循环已关闭' };
   const now = serverNow + monotonicNow - sampledAt;
-  const seconds = Math.max(0, Math.ceil((cycle.endsAt - now) / 1000));
-  const progress = Math.min(1, Math.max(0, (now - cycle.startedAt) / (cycle.endsAt - cycle.startedAt)));
-  return { phase: cycle.phase, seconds, progress, ending: cycle.phase === 'focus' && seconds <= ENDING_SECONDS,
-    label: `${PHASE_LABELS[cycle.phase]} · 剩 ${Math.ceil(seconds / 60)} 分钟` };
+  const name = PHASE_LABELS[cycle.phase];
+  if (now >= cycle.endsAt) {
+    const since = sinceText(now - cycle.endsAt);
+    return { phase: cycle.phase, due: true, since, label: `${name}时间到 · ${since}` };
+  }
+  const seconds = Math.ceil((cycle.endsAt - now) / 1000);
+  const progress = Math.max(0, (now - cycle.startedAt) / (cycle.endsAt - cycle.startedAt));
+  return { phase: cycle.phase, due: false, seconds, progress, ending: cycle.phase === 'focus' && seconds <= ENDING_SECONDS,
+    label: `${name} · 剩 ${Math.ceil(seconds / 60)} 分钟` };
 }
 
 export function formatCountdown(seconds: number): string {

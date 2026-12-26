@@ -15,12 +15,31 @@
 .focus-cycle-button[data-phase='off'] .focus-cycle-glyph { width: 16px; height: 16px; }
 @keyframes focus-cycle-breathe { 50% { opacity: .45; } }
 
+/* 到点：停在当前阶段，底色与圆点保留到用户处理 */
+.focus-cycle [data-tone='focus'] { --tone: var(--info); --tone-bright: var(--info-bright); --tone-soft: var(--info-soft); --tone-line: var(--info-line); --ripple-scale: 1.4; }
+.focus-cycle [data-tone='rest'] { --tone: var(--success); --tone-bright: var(--success-bright); --tone-soft: var(--success-soft); --tone-line: var(--success-line); }
+.focus-cycle [data-tone='harvest'] { --tone: var(--warn); --tone-bright: var(--warn-bright); --tone-soft: var(--warn-soft); --tone-line: var(--warn-line); }
+.focus-cycle-button[data-phase][data-due],
+.focus-cycle-button[data-phase][data-due]:hover { border-color: var(--tone-line); background: var(--tone-soft); color: var(--tone); }
+.focus-cycle-button[data-due] .focus-cycle-glyph { width: 16px; height: 16px; }
+.focus-cycle-button[data-due]::after { content: ''; position: absolute; top: -4px; right: -4px; width: 8px; height: 8px; border: 2px solid var(--surface); border-radius: 50%; background: var(--tone-bright); box-sizing: content-box; }
+
+/* 图标波纹：开场几圈较明显，之后每 3 秒一圈更小更淡；专注到点放慢 */
+.focus-cycle-ripples { position: absolute; z-index: 1; top: 50%; left: 50%; pointer-events: none; }
+.focus-cycle-ripples i { position: absolute; top: -90px; left: -90px; width: 180px; height: 180px; border: 2px solid var(--tone-bright); border-radius: 50%; background: radial-gradient(closest-side, transparent 45%, color-mix(in srgb, var(--tone-bright) 22%, transparent)); opacity: 0; animation: focus-cycle-ripple calc(1500ms * var(--ripple-scale, 1)) cubic-bezier(.2, .6, .3, 1) calc(var(--i) * 420ms * var(--ripple-scale, 1)); }
+.focus-cycle-ripples .loop { animation: focus-cycle-ripple-loop 3s cubic-bezier(.2, .6, .3, 1) 3s infinite; }
+@keyframes focus-cycle-ripple { from { opacity: .85; transform: scale(.16); } to { opacity: 0; transform: none; } }
+@keyframes focus-cycle-ripple-loop { from { opacity: .6; transform: scale(.16); } 60%, to { opacity: 0; transform: scale(.62); } }
+
 /* 面板：外框与运行状态浮层一致 */
 .focus-cycle-panel { position: absolute; z-index: 70; top: calc(100% + 6px); right: 0; width: 232px; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu); font-size: 13px; line-height: 1.5; }
 .focus-cycle-panel:focus { outline: none; }
 .focus-cycle-panel button { font-family: inherit; cursor: pointer; }
 .focus-cycle-now { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 6px; }
 .focus-cycle-time { font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.focus-cycle-due { display: flex; flex-direction: column; white-space: nowrap; }
+.focus-cycle-due strong { font-size: var(--t-lg); font-weight: 600; line-height: 26px; }
+.focus-cycle-due span { color: var(--muted); font-size: var(--t-xs); }
 .focus-cycle-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .focus-cycle-minis { display: flex; gap: 2px; margin-right: -5px; }
 .focus-cycle-mini { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); }
@@ -45,7 +64,24 @@
 .focus-cycle-phases svg { width: 15px; height: 15px; }
 .focus-cycle-phases input { width: 44px; height: 24px; margin-top: 2px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; text-align: center; font-variant-numeric: tabular-nums; }
 
+/* 到点后的下一阶段：按钮边缘每 3 秒荡开一次，悬停即停 */
+.focus-cycle-phases button[data-next],
+.focus-cycle-phases button[data-next]:hover { position: relative; background: var(--tone); color: #fff; font-weight: 600; transition: transform 160ms ease-out, box-shadow 160ms ease-out; }
+.focus-cycle-phases button[data-next]:hover { transform: translateY(-1px); box-shadow: 0 4px 12px color-mix(in srgb, var(--tone) 35%, transparent); }
+.focus-cycle-phases button[data-next]:active { transform: none; }
+.focus-cycle-phases button[data-next]::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; animation: focus-cycle-invite 3s cubic-bezier(.2, .6, .3, 1) 250ms infinite; }
+.focus-cycle-phases button[data-next] svg { animation: focus-cycle-invite-icon 3s ease-in-out 250ms infinite; }
+.focus-cycle-phases button[data-next]:hover::before,
+.focus-cycle-phases button[data-next]:hover svg { animation: none; }
+@keyframes focus-cycle-invite { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone-bright) 60%, transparent); } 50%, to { box-shadow: 0 0 0 11px transparent; } }
+@keyframes focus-cycle-invite-icon { 12% { transform: scale(1.2); } 32%, to { transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   .focus-cycle-button[data-phase][data-ending] { transition: none; }
-  .focus-cycle-button[data-ending] .focus-cycle-ring { animation: none; }
+  .focus-cycle-button[data-ending] .focus-cycle-ring,
+  .focus-cycle-ripples i,
+  .focus-cycle-phases button[data-next]::before,
+  .focus-cycle-phases button[data-next] svg { animation: none; }
+  .focus-cycle-phases button[data-next],
+  .focus-cycle-phases button[data-next]:hover { transition: none; transform: none; }
 }

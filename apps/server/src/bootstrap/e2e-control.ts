@@ -73,9 +73,8 @@ export function createE2eControls(parts: E2eControlParts) {
       for (const record of parts.store.subagents.unsettled()) await parts.subagents?.stop(record.run.id, '测试重置。');
       parts.subagents?.reconcileStops();
       parts.store.subagents.resetForTest();
-      parts.focusCycle.stop();
       try { parts.store.resetTasksForTest(); }
-      finally { parts.focusCycle.start(); }
+      finally { parts.focusCycle.initialize(); }
       parts.store.daily.resetForTest();
       parts.agents.resetForTest();
       parts.failedFakePrompts.clear();

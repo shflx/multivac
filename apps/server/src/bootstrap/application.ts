@@ -1695,7 +1695,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   wechatNotifications.initialize();
   const notificationDelivery = new NotificationDeliveryService(store.notificationChannels, [new WechatNotificationAdapter(wechatNotifications)]);
   const focusCycle = new FocusCycleService(store.focusCycle, () => inbox.deferredPendingIds(), workbenchEvents);
-  focusCycle.start();
+  focusCycle.initialize();
   notificationDelivery.start(workbenchEvents, () => inbox.pendingIds());
   const scheduleAgent: ScheduleAgentExecution = new ScheduleAgentExecution(store.schedules, {
     async prepare(item, sessionId) {
@@ -1909,7 +1909,6 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     workPaths,
     ready: ready.then(async () => { await initialAttachmentCleanup; await managedProcesses.recover(); await mcpManagement.discoverReadyAccounts(); subagents.reconcileStops(); reconcileNativeLeases(); taskScheduler.reconcileProcessExits(); }),
     close() {
-      focusCycle.stop();
       stopWhiteboardMaintenance();
       for (const id of sessionRuntimes.sessionIds()) sessionRuntimes.get(id)?.commands.workBudget?.close();
       const subagentsStopped = Promise.all(store.subagents.unsettled().map(record => subagents.stop(record.run.id, '应用正在退出。')));
