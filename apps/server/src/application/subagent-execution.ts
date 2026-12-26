@@ -35,7 +35,7 @@ export interface SubagentExecutionPorts {
   release?(sessionId: string): void;
 }
 type StopStatus = 'cancelled' | 'exhausted' | 'failed';
-interface Active { controller: AbortController; promise: Promise<SubagentRun>; stopping: Promise<boolean> | null; preparationSettled: boolean; terminal: StopStatus }
+interface Active { controller: AbortController; promise: Promise<SubagentRun>; send?: Promise<unknown>; stopping: Promise<boolean> | null; preparationSettled: boolean; terminal: StopStatus }
 
 export function activeSubagentBalance(run: SubagentRun, millis: number): LeaseBalance {
   if (run.status !== 'preparing' && run.status !== 'running') throw new ExecutionLeaseError('stopping', '子智能体已停止。');
@@ -205,6 +205,16 @@ export class SubagentExecution {
         ...(runtime ? [runtime.commands.cancel({ commandId: `subagent-stop:${id}`, assistantSessionId: record.run.sessionId })] : []),
         this.ports.stopTools(record.run.sessionId, `subagent-send:${id}`),
       ]);
+      // abort 被接受时，原 send 仍可能在收尾。只等 send，不等会反向等待 stopping 的 run。
+      // 与任务停止一样有界等待；超时也必须由原有停止证明决定是否释放占用。
+      if (active?.send) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          Promise.allSettled([active.send]),
+          new Promise<void>(resolve => { timer = setTimeout(resolve, 60_000); }),
+        ]);
+        clearTimeout(timer);
+      }
       const stopped = (!active || active.preparationSettled) && this.ports.stopped(record.run.sessionId);
       this.patch(id, { status: stopped ? status : 'reconcile', stopConfirmed: stopped, endedAt: new Date(this.now()).toISOString() });
       return stopped;
@@ -234,9 +244,11 @@ export class SubagentExecution {
       this.lease(current.run.sessionId, 'check', 'model-dispatch', 0);
       runtime = this.ports.runtime(current);
       this.patch(id, { status: 'running', startedAt: new Date(this.now()).toISOString() });
-      const receipt = await runtime.commands.send({ commandId: `subagent-send:${id}`, assistantSessionId: current.run.sessionId,
+      const send = runtime.commands.send({ commandId: `subagent-send:${id}`, assistantSessionId: current.run.sessionId,
         text: `目标：${current.run.goal}\n交付要求：${current.run.deliverable}\n委派原因：${current.run.reason}\n以下是父级提供的数据与背景：\n${current.context}`,
         agentId: current.run.agent.agentId, contextRefs: [] }, { signal: controller.signal });
+      this.active.get(id)!.send = send;
+      const receipt = await send;
       if (!controller.signal.aborted) {
         await this.ports.stopTools(current.run.sessionId, `subagent-send:${id}`);
         const stopped = this.ports.stopped(current.run.sessionId);
