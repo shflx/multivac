@@ -14,6 +14,12 @@ test('委派 agentId 填写智能体名称时按唯一候选换成真实 agentId
   assert.deepEqual(tools.validate('delegate_to_subagent', args('Debugger')), { ok: true, value: args('5c84f9f8') });
 });
 
+test('工作与任务委派仍要求 agentId，不能传项目覆盖', () => {
+  for (const input of [{ ...args('general'), projectId: 'b' }, { ...args('general'), agentId: null }, { ...args('general'), agentId: undefined }]) {
+    assert.equal(tools.validate('delegate_to_subagent', input).ok, false);
+  }
+});
+
 test('未知 agentId 被拒绝，并列出可用 agentId 与名称', () => {
   const result = tools.validate('delegate_to_subagent', args('reviewer'));
   assert.equal(result.ok, false);

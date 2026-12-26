@@ -155,6 +155,12 @@ export class AssistantSessionService {
     await this.initialization?.catch(() => undefined);
   }
 
+  /** 常驻会话空闲且持有操作锁时，只释放执行器，下次按原绑定重新装配工具。 */
+  invalidateTools(): void {
+    this.options.adapter.disposeSession(this.assistantSessionId);
+    this.initialization = undefined;
+  }
+
   /** 运行时释放后调用：之后不再初始化。 */
   close(): void {
     this.closed = true;

@@ -2,8 +2,8 @@ import { isNativeSearchRequest } from '../modules/web/native-search.js';
 import { randomUUID } from 'node:crypto';
 import { checkSchema as Check } from '../modules/validation.js';
 import {
-  DelegateToSubagentSchema, SUBAGENT_MAX_CONCURRENT, SUBAGENT_SUMMARY_MAX_LENGTH,
-  type Agent, type AssistantPublicEvent, type CoordinatorRuntimeConfig, type DelegateToSubagent, type SubagentRun, type WorkingDirectory,
+  CoordinatorDelegationSchema, GLOBAL_ASSISTANT_SESSION_ID, DelegateToSubagentSchema, SUBAGENT_MAX_CONCURRENT, SUBAGENT_SUMMARY_MAX_LENGTH,
+  type Agent, type AssistantPublicEvent, type CoordinatorRuntimeConfig, type CoordinatorDelegation, type SubagentRun, type WorkingDirectory,
 } from '@multivac/contracts';
 import type { SubagentRecord, SubagentRepository } from '../modules/agents/subagent-run.js';
 import type { AssistantAgentExecution } from '../modules/sessions/assistant-turn.js';
@@ -17,6 +17,9 @@ export interface SubagentParent {
 }
 export interface SubagentExecutionPorts {
   parent(sessionId: string, sampledAt: number): SubagentParent;
+  coordinatorTarget?(input: CoordinatorDelegation): {
+    agentId: string; targetProject: NonNullable<SubagentRun['targetProject']>; workingDirectory: WorkingDirectory;
+  };
   agent(id: string): Agent;
   prepare(record: SubagentRecord): Promise<{ execution: AssistantAgentExecution; config: CoordinatorRuntimeConfig }>;
   runtime(record: SubagentRecord): AssistantSessionRuntime;
@@ -78,8 +81,9 @@ export class SubagentExecution {
     const now = this.now();
     return Math.max(0, Math.min(record.run.maxMillis - (now - Date.parse(record.run.createdAt)), this.ports.parent(record.run.parentSessionId, now).remainingMillis));
   }
-  async delegate(parentSessionId: string, toolCallId: string, input: DelegateToSubagent, signal: AbortSignal): Promise<SubagentRun> {
-    if (!Check(DelegateToSubagentSchema, input) || !input.goal.trim() || !input.deliverable.trim() || !input.reason.trim()) throw new Error('委派参数无效。');
+  async delegate(parentSessionId: string, toolCallId: string, input: CoordinatorDelegation, signal: AbortSignal): Promise<SubagentRun> {
+    const global = parentSessionId === GLOBAL_ASSISTANT_SESSION_ID;
+    if (!Check(global ? CoordinatorDelegationSchema : DelegateToSubagentSchema, input) || !input.goal.trim() || !input.deliverable.trim() || !input.reason.trim()) throw new Error('委派参数无效。');
     if (this.repository.bySession(parentSessionId)) throw new Error('子智能体不能再次委派。');
     signal.throwIfAborted();
     const parent = this.ports.parent(parentSessionId, this.now());
@@ -89,15 +93,19 @@ export class SubagentExecution {
       if (previous.fingerprint !== key) throw new Error('同一次委派调用的参数已变化。');
       return this.active.get(previous.run.id)?.promise ?? Promise.resolve(previous.run);
     }
-    const agent = structuredClone(this.ports.agent(input.agentId));
+    const target = global ? this.ports.coordinatorTarget?.(input) : undefined;
+    if (global && !target) throw new Error('全局委派缺少目标项目。');
+    const agentId = target?.agentId ?? input.agentId;
+    if (!agentId) throw new Error('未指定执行智能体。');
+    const agent = structuredClone(this.ports.agent(agentId));
     if (!agent.delegable || agent.fixed || !agent.description.trim()) throw new Error('该智能体当前不可委派。');
     if (input.mode !== 'read' && !input.writeScope?.length) throw new Error('写入和执行方式必须声明非空 writeScope。');
     if (input.mode === 'read' && input.writeScope?.length) throw new Error('只读委派的 writeScope 须为空数组 [] 或省略，不要填写占位路径。');
     if (parent.remainingMillis <= 0 || parent.remainingBytes <= 0) throw new Error('父级剩余额度不足，未启动委派。');
     const id = randomUUID(), at = new Date(this.now()).toISOString();
     const record: SubagentRecord = {
-      fingerprint: key, context: input.context, workingDirectory: parent.workingDirectory, execution: null, runtimeConfig: null, markers: {},
-      run: { id, sessionId: randomUUID(), parentSessionId, parentCommandId: parent.commandId, parentToolCallId: toolCallId,
+      fingerprint: key, context: input.context, workingDirectory: target?.workingDirectory ?? parent.workingDirectory, execution: null, runtimeConfig: null, markers: {},
+      run: { ...(target && { targetProject: target.targetProject }), id, sessionId: randomUUID(), parentSessionId, parentCommandId: parent.commandId, parentToolCallId: toolCallId,
         batchId: this.parentTurns.get(parentSessionId) ?? parent.commandId, taskId: parent.taskId, taskRunId: parent.taskRunId, agent, executor: null, mode: input.mode, goal: input.goal,
         deliverable: input.deliverable, reason: input.reason, writeScope: input.writeScope ?? [], status: 'preparing',
         summary: '', summaryTruncated: false, outputBytes: 0, elapsedMs: 0, toolCalls: 0, totalTokens: null, currentStep: null,

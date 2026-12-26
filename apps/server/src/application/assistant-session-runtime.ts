@@ -84,7 +84,7 @@ export interface AssistantSessionRuntimeOptions {
   resolveInitialContext?: AssistantTurnCommandServiceOptions['resolveInitialContext'];
   /** 服务端内部工具：按会话种类传入实际开放的集合。 */
   internalTools?: CoordinatorInternalTools;
-  /** 新一轮派发前读取全局关联项目，仅用于任务归属默认值。 */
+  /** 新一轮派发前读取全局关联项目，用于任务与委派的默认项目。 */
   readAssociatedProject?: AssistantTurnCommandServiceOptions['readAssociatedProject'];
   /** 待告诉模型的服务端通知（提议的处理结果）：只给全局 Multivac，在它开始新的一轮时随发送写入。 */
   takeServerNotice?: () => CoordinatorServerNotice | undefined;
@@ -106,6 +106,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
   private readonly lock = new AssistantOperationLock();
   private readonly unsubscribeModelSettings: () => void;
   private disposed = false;
+  private toolsChanged = false;
 
   constructor(
     private readonly dependencies: AssistantSessionRuntimeDependencies,
@@ -220,7 +221,17 @@ export class AssistantSessionRuntime implements SessionRuntime {
           });
         },
       } : {}),
-      validateSelectionForSend: () => { options.beforeSend?.(); return this.selection.prepareForSend(); },
+      validateSelectionForSend: async () => {
+        // 发送互斥区内按原绑定重装常驻会话，运行中追加仍沿用本轮工具。
+        if (this.toolsChanged && !this.isRunning()) {
+          this.toolsChanged = false;
+          this.projector.close();
+          this.session.invalidateTools();
+          await this.session.initialize();
+        }
+        options.beforeSend?.();
+        return this.selection.prepareForSend();
+      },
       withSelectionForSend: (dispatch) => this.selection.withSelectionForSend(() => { options.beforeSend?.(); return dispatch(); }),
       ...(options.prepareText ? { prepareText: options.prepareText } : {}),
       ...(options.resolveContext ? { resolveContext: options.resolveContext } : {}),
@@ -268,6 +279,10 @@ export class AssistantSessionRuntime implements SessionRuntime {
 
   initialize(): Promise<unknown> {
     return this.session.initialize();
+  }
+
+  invalidateTools(): void {
+    this.toolsChanged = true;
   }
 
   withOperationLock<T>(operation: () => T): Promise<T> {

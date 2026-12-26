@@ -1,3 +1,5 @@
+import { markRemoteRequest } from '../src/adapters/http/remote-policy.js';
+import { GLOBAL_ASSISTANT_SESSION_ID, COORDINATOR_PROJECT_PATH } from '@multivac/contracts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -231,7 +233,7 @@ test('实际子级运行时经 Pi 提交通道使用专用 SQLite 账本，真�
   } finally { release(); await pending; await f.close(); }
 });
 
-test('工作会话受理时固定额度；中途修改、重放不重置，下一轮采用新值，全局不登记', async () => {
+test('工作会话受理时固定额度；中途修改、重放不重置，下一轮与全局采用新值', async () => {
   const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false });
   const f = await fixture(adapter);
   const db = new DatabaseSync(f.app.paths.databasePath);
@@ -263,7 +265,8 @@ test('工作会话受理时固定额度；中途修改、重放不重置，下�
     assert.equal(row('second')?.max_bytes, 4_194_304);
     const global = await f.http('/api/assistant/turns', { assistantSessionId: 'global-coordinator', commandId: 'global', text: '全局', contextRefs: [] });
     assert.equal(global.body.terminalOutcome, 'succeeded');
-    assert.equal(row('global'), undefined);
+    assert.equal(row('global')?.max_millis, 1_800_000);
+    assert.ok(Number(row('global')?.output_bytes) > 0);
   } finally { adapter.releasePromptCompletionBarrier(); db.close(); await f.close(); }
 });
 
@@ -332,4 +335,57 @@ test('子级消耗共享输出额度后，父级停止且子级与真实进程�
     assert.ok(f.app.subagents.get(child.id).stopConfirmed);
     assert.ok(f.app.managedProcesses.list(true).every(p => ['exited', 'failed'].includes(p.state)));
   } finally { db.close(); await f.close(); }
+});
+
+test('全局委派按本轮点名或关联选项目，远程、缺省项目、越界及失效配置不启动', async () => {
+  const f = await fixture();
+  const id = GLOBAL_ASSISTANT_SESSION_ID;
+  const page = () => f.app.subagents.repository.page(id, 0, 10);
+  const send = async (commandId: string, args: Record<string, unknown>) => {
+    const text = `内部工具：delegate_to_subagent#${commandId} ${JSON.stringify({ ...input, agentId: undefined, ...args })}`;
+    const response = await f.http('/api/assistant/turns', { assistantSessionId: id, commandId, text, contextRefs: [] });
+    assert.equal(response.body.terminalOutcome, 'succeeded', JSON.stringify(response));
+    return JSON.stringify((await f.http('/api/assistant/session')).body);
+  };
+  try {
+    const a = (await f.http('/api/projects', { name: '甲' })).body.project;
+    const b = (await f.http('/api/projects', { name: '乙' })).body.project;
+    const before = (await f.http('/api/sessions')).body;
+    assert.match(await send('missing', {}), /先确认目标项目/);
+    const address = f.app.server.address();
+    assert.ok(address && typeof address !== 'string');
+    const link = await fetch(`http://127.0.0.1:${address.port}${COORDINATOR_PROJECT_PATH}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId: 'link', projectId: a.projectId, revision: 0 }),
+    });
+    assert.equal(link.status, 200);
+    f.app.server.prependOnceListener('request', markRemoteRequest);
+    assert.match(await send('remote', {}), /仅限本机/);
+    assert.match(await send('outside', { mode: 'write', writeScope: [b.directories[0].path] }), /writeScope 超出/);
+    assert.match(await send('invalid-agent', { agentId: 'coordinator' }), /不可委派|不存在/);
+    assert.equal(page().total, 0);
+    const preferred = (await f.app.agents.create({ commandId: 'preferred', name: '项目审查', description: '独立审查' })).agent;
+    const patch = await fetch(`http://127.0.0.1:${address.port}/api/preferences`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ defaultTaskAgentId: preferred.agentId }),
+    });
+    assert.equal(patch.status, 200);
+    assert.match(await send('disabled-default', {}), /不可委派/);
+    assert.equal(page().total, 0);
+    await f.app.agents.update(preferred.agentId, { commandId: 'enable', revision: preferred.revision, patch: { delegable: true } });
+    await send('default', {});
+    await send('explicit', { projectId: b.projectId, agentId: 'general', mode: 'execute', writeScope: ['probe'],
+      context: `bash执行：${JSON.stringify({ command: 'printf ok > probe', mode: 'foreground' })}` });
+    assert.equal(await readFile(join(b.directories[0].path, 'probe'), 'utf8'), 'ok');
+    assert.equal(page().total, 2);
+    for (const project of [a, b]) {
+      const record = page().items.find(item => item.run.targetProject?.projectId === project.projectId);
+      assert.equal(record?.workingDirectory.path, project.directories[0].path);
+      assert.equal(record?.run.status, 'succeeded', record?.run.summary);
+      assert.equal(record.run.agent.agentId, project === a ? preferred.agentId : 'general');
+    }
+    assert.equal((await f.http(COORDINATOR_PROJECT_PATH)).body.project.projectId, a.projectId);
+    assert.deepEqual((await f.http('/api/sessions')).body, before);
+    await rm(a.directories[0].path, { recursive: true });
+    assert.match(await send('unavailable', { projectId: null, agentId: null }), /主目录不可用/);
+    assert.equal(page().total, 2);
+  } finally { await f.close(); }
 });

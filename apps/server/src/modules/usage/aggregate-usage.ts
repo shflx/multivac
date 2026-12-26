@@ -1,3 +1,4 @@
+import { GLOBAL_ASSISTANT_SESSION_ID } from '@multivac/contracts';
 import type { UsageDays, UsageDaily, UsageGroup, UsageStatistics, UsageTotals } from '@multivac/contracts';
 import type { UsageRecord } from './model-usage.js';
 
@@ -104,11 +105,12 @@ function findDayIndex(boundaries: readonly number[], timestamp: number): number 
 }
 
 /**
- * 子智能体是父级的一次工具调用：统计时归入父会话，来源随父级记为会话或任务执行。
+ * 子智能体是父级的一次工具调用：统计时归入父会话，来源随父级记为全局、会话或任务执行。
  * 账本仍保留子智能体自身的会话与运行 ID，委派卡片据此读取单次消耗。
  */
 function ownedByParent(record: UsageRecord): UsageRecord {
   if (!record.parentSessionId) return record;
+  if (record.parentSessionId === GLOBAL_ASSISTANT_SESSION_ID) return { ...record, sessionId: record.parentSessionId, sessionTitle: 'Multivac', source: 'multivac' };
   return { ...record, sessionId: record.parentSessionId, sessionTitle: '未知会话', source: record.taskRunId ? 'task' : 'session' };
 }
 

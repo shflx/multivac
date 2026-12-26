@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,7 +10,7 @@ import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { startScriptedModel, configureScriptedModel } from './fixtures/scripted-model.js';
 import { testApplicationEnvironment, testDataDir } from './fixtures/test-environment.js';
 
-test('全局项目关联：真实 HTTP、SQLite、Pi 与任务工具保持同一默认归属，不追溯修改旧任务或提议', { timeout: 30_000 }, async () => {
+async function coordinatorFixture(t: test.TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'multivac-coordinator-project-'));
   const model = await startScriptedModel();
   const dataDir = testDataDir(root);
@@ -20,24 +20,35 @@ test('全局项目关联：真实 HTTP、SQLite、Pi 与任务工具保持同一
     defaultProfileId: 'scripted', commands: [],
   }));
   const app = createMultivacApplication({ ...testApplicationEnvironment(root), MULTIVAC_MODE: 'development', MULTIVAC_FAKE_ASSISTANT: '0', MULTIVAC_PROVIDER: 'local-scripted', MULTIVAC_MODEL: 'scripted' });
-  try {
-    await app.ready;
-    await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
-    const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
-    async function json(path: string, method = 'GET', body?: unknown, status = 200) {
-      const response = await fetch(base + path, { method, ...(body === undefined ? {} : {
-        headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-      }) });
-      const result = await response.json();
-      assert.equal(response.status, status, JSON.stringify(result));
-      return result;
-    }
+  t.after(async () => {
+    app.server.closeAllConnections();
+    await new Promise<void>(resolve => app.server.close(() => resolve()));
+    await app.close();
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await app.ready;
+  await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+  async function json(path: string, method = 'GET', body?: unknown, status = 200) {
+    const response = await fetch(base + path, { method, ...(body === undefined ? {} : {
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }) });
+    const result = await response.json();
+    assert.equal(response.status, status, JSON.stringify(result));
+    return result;
+  }
+  let turn = 0;
+  function send() {
+    return json('/api/assistant/turns', 'POST', { assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, commandId: `turn-${++turn}`, text: '任务操作测试', contextRefs: [] });
+  }
+  return { app, model, json, send, dataDir };
+}
+
+test('全局项目关联：真实 HTTP、SQLite、Pi 与任务工具保持同一默认归属，不追溯修改旧任务或提议', { timeout: 30_000 }, async t => {
+    const { app, model, json, send, dataDir } = await coordinatorFixture(t);
     const state = () => json(COORDINATOR_PROJECT_PATH);
     const set = (command: SetCoordinatorProject, status = 200) => json(COORDINATOR_PROJECT_PATH, 'PUT', command, status);
-    let turn = 0;
-    function send() {
-      return json('/api/assistant/turns', 'POST', { assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, commandId: `turn-${++turn}`, text: '任务操作测试', contextRefs: [] });
-    }
     async function invoke(name: 'create_task' | 'propose_create_task', args: TaskProposalPayload) {
       model.script({ toolCalls: [{ name, arguments: args }] }, { text: '处理完毕。' });
       assert.equal((await send()).terminalOutcome, 'succeeded');
@@ -128,11 +139,59 @@ test('全局项目关联：真实 HTTP、SQLite、Pi 与任务工具保持同一
     await invoke('create_task', { ...input('项目失效时显式日常'), projectId: null });
     assert.equal(task('项目失效时显式日常')?.projectId, null);
     assert.ok(app.tasks.list().tasks.every(item => item.status === 'idle' && item.currentRunId === null));
-  } finally {
-    app.server.closeAllConnections();
-    await new Promise<void>(resolve => app.server.close(() => resolve()));
-    await app.close();
-    await model.close();
-    await rm(root, { recursive: true, force: true });
-  }
+});
+
+test('全局项目委派：真实 Pi 核对目录、动态卸载与取消后的改动记录', { timeout: 30_000 }, async t => {
+  const { app, model, json, send } = await coordinatorFixture(t);
+  const project = async (name: string) => (await json('/api/projects', 'POST', { name }, 201)).project;
+  const a = await project('甲'), b = await project('乙'), extra = await project('附加');
+  const primary = a.directories[0].path, other = b.directories[0].path, mounted = extra.directories[0].path;
+  await json(`/api/projects/${a.projectId}`, 'PATCH', { directories: [primary, mounted], defaultConstraints: '遵循甲项目约定' });
+  await writeFile(join(primary, 'AGENTS.md'), '甲目录约定');
+  await writeFile(join(mounted, 'probe'), '附加目录可读');
+  await writeFile(join(other, 'probe'), '乙内容');
+  await writeFile(join(app.workPaths.multivacDir, 'probe'), '父级内容');
+  await app.agents.update('general', { commandId: 'enable', revision: 1, patch: { delegable: true, description: '独立检查项目' } });
+  const delegate = { name: 'delegate_to_subagent', arguments: { projectId: a.projectId, agentId: null, mode: 'write', writeScope: ['result'], goal: '核对', context: '', reason: '独立检查', deliverable: '结论' } };
+  const read = (root: string) => ({ name: 'read', arguments: { path: join(root, 'probe') } });
+  model.script({ toolCalls: [delegate] }, { toolCalls: [read(other), read(app.workPaths.multivacDir), read(mounted)] },
+    { toolCalls: [{ name: 'write', arguments: { path: 'result', content: '保留' } }] },
+    { toolCalls: [read(mounted)] }, { text: '完成' }, { text: '返回' });
+  const pause = model.pauseNextReply();
+  const pending = send();
+  const next = async (gate: typeof pause) => {
+    await gate.received;
+    const following = model.pauseNextReply();
+    gate.release();
+    return following;
+  };
+  const first = await next(pause);
+  const reads = await next(first);
+  const write = await next(reads);
+  await write.received;
+  const requests = model.takeRequests();
+  assert.match(requests[0]!.toolDescriptions.delegate_to_subagent!, /独立检查项目/);
+  assert.match(requests[1]!.systemPrompt, /遵循甲项目约定/);
+  assert.match(requests[1]!.systemPrompt, /甲目录约定/);
+  const results = model.takeToolResults();
+  assert.equal(results.filter(text => text.includes('范围不足')).length, 2, JSON.stringify(results));
+  assert.ok(results.some(text => text.includes('附加目录可读')));
+  await json(`/api/projects/${a.projectId}`, 'PATCH', { directories: [primary] });
+  const removed = await next(write);
+  await removed.received;
+  assert.match(model.takeToolResults().join(''), /范围不足/);
+  await json('/api/assistant/turns/current/cancel', 'POST', { assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, commandId: 'cancel' });
+  removed.release();
+  await pending;
+  const run = app.subagents.repository.page(GLOBAL_ASSISTANT_SESSION_ID, 0, 1).items[0]!.run;
+  assert.equal(run.status, 'cancelled');
+  assert.equal(run.stopConfirmed, true);
+  const db = new DatabaseSync(app.paths.databasePath, { readOnly: true });
+  try {
+    const usage = db.prepare(`SELECT DISTINCT json_extract(record_json, '$.projectId') AS projectId
+      FROM token_usage_request WHERE json_extract(record_json, '$.subagentRunId') = ?`).all(run.id);
+    assert.deepEqual(usage.map(row => row.projectId), [a.projectId]);
+  } finally { db.close(); }
+  assert.deepEqual(run.changedFiles, [await realpath(join(primary, 'result'))]);
+  assert.equal(await readFile(join(primary, 'result'), 'utf8'), '保留');
 });

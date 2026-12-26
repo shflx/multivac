@@ -10,7 +10,7 @@ interface Writer { sessionId: string; parentSessionId: string; path: string | nu
 export class SubagentWriteCoordinator implements CoordinatorToolGuard {
   private readonly writers = new Set<Writer>();
   constructor(private readonly repository: SubagentRepository,
-    private readonly permitted: (parentSessionId: string, path: string) => Promise<boolean>,
+    private readonly permitted: (record: SubagentRecord, path: string) => Promise<boolean>,
     private readonly parentBashActive: (parentSessionId: string) => boolean = () => false) {}
 
   async normalize(record: SubagentRecord): Promise<void> {
@@ -18,7 +18,7 @@ export class SubagentWriteCoordinator implements CoordinatorToolGuard {
     const normalized: string[] = [];
     for (const scope of record.run.writeScope) {
       const path = await resolveRealTargetPath(resolveToolInputPath(scope, record.workingDirectory.path));
-      if (!await this.permitted(record.run.parentSessionId, path)) throw new Error('writeScope 超出父级当前许可目录；委派不发起授权。');
+      if (!await this.permitted(record, path)) throw new Error('writeScope 超出父级当前许可目录；委派不发起授权。');
       normalized.push(path);
     }
     record.run.writeScope = [...new Set(normalized)];

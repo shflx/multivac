@@ -9,6 +9,7 @@ import { AnalysisProjects } from '../modules/analysis/analysis-projects.js';
 import { analysisProjectRoutes } from '../adapters/http/analysis-project-routes.js';
 import { AnalysisError, AnalysisStore } from '../modules/analysis/analysis-store.js';
 import { createAnalysisRequestHandler } from '../adapters/http/analysis-routes.js';
+import type { SubagentRecord } from '../modules/agents/subagent-run.js';
 import { SubagentQueries } from '../application/subagent-queries.js';
 import { resolveTaskAgentModel } from '../application/task-agent-runtime.js';
 import { assertLeaseRequest, ExecutionLeaseError } from '../application/execution-budget-lease.js';
@@ -113,6 +114,7 @@ import {
   DEFAULT_AGENT_ID,
   COORDINATOR_AGENT_ID,
   GLOBAL_ASSISTANT_SESSION_ID,
+  type WorkingDirectory,
   type CoordinatorRuntimeConfig,
   type CoordinatorParentSessionContext,
   type Workspace,
@@ -211,7 +213,9 @@ import type { CoordinatorAdapter } from '../modules/sessions/coordinator-adapter
 
 function runtimeConfig(environment: NodeJS.ProcessEnv): CoordinatorRuntimeConfig {
   return {
-    systemPrompt: '你是 Multivac 的全局助手。',
+    systemPrompt: '你是 Multivac 的全局助手。仅本机轮次可以直接委派项目工作，无需事先确认。优先使用消息点名的项目（不改变关联），否则用关联项目；缺失或有歧义先询问。' +
+      '优先用用户指定的智能体，否则省略 agentId 使用默认任务智能体；不可委派时说明原因，不替换。提问用 read，明确修改用 write，需要运行命令用 execute。' +
+      '委派默认不提交，用户明确要求才本地提交，不推送。失败或取消保留并列出已改文件，不回滚、不自动重试。',
     authorizedContext: [],
     model: {
       source: 'base',
@@ -390,7 +394,31 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const projectId = record ? store.workspaces.get(record.workspaceId)?.project?.projectId ?? null : null;
     return !!store.toolAuthorizations.findGrant({ sessionId: id, projectId, access, targetPath });
   };
-  const writeCoordinator = new SubagentWriteCoordinator(store.subagents, async (id, path) => {
+  // 全局子级以冻结项目为唯一归属，原 cwd 也必须仍在挂载中；其他子级沿用父会话范围。
+  function subagentScope({ run, workingDirectory }: SubagentRecord, purpose: 'access' | 'usage' = 'access') {
+    const { parentSessionId, targetProject } = run;
+    const projectId = targetProject ? targetProject.projectId : sessionProjectId(parentSessionId);
+    // 用量只读取归属，不要求项目或目录仍然可用。
+    const directories = targetProject && purpose === 'access' ? targetDirectories(targetProject.projectId, workingDirectory) : null;
+    return { parentSessionId, projectId, directories, workingDirectory };
+  }
+  function targetDirectories(projectId: string, cwd: WorkingDirectory) {
+    const project = projectService.getProject(projectId);
+    const globalRoot = realpathSync.native(workPaths.multivacDir);
+    const directories = project.directories.flatMap(directory => {
+      try {
+        const root = realpathSync.native(directory.path);
+        if (isPathWithin(globalRoot, root) || isPathWithin(root, globalRoot)) return [];
+        workingDirectories.validate({ kind: directory.kind === 'managed' ? 'project-managed' : 'project-mounted', path: directory.path });
+        return [directory.path];
+      } catch { return []; }
+    });
+    if (!directories.includes(cwd.path)) throw new Error('目标项目主目录不可用或已卸载，不能继续委派。');
+    return directories;
+  }
+  const writeCoordinator = new SubagentWriteCoordinator(store.subagents, async (child, path) => {
+    const { parentSessionId: id, directories } = subagentScope(child);
+    if (directories) return directories.some(root => isPathWithin(realpathSync.native(root), path));
     const record = store.sessions.get(id);
     if (!record?.workingDirectory || record.archivedAt || record.host) return false;
     try {
@@ -436,7 +464,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     bash: { execute: (...args) => managedProcesses.bash.execute(...args) },
   });
   const bashProcesses = subagentBashExecution({ parent: parentBashProcesses, repository: store.subagents, guard: writeCoordinator,
-    scope: projectBashScope({ sessions: store.sessions, workspaces: store.workspaces, projects: store.projects, taskExecutionMode: id => store.taskRuns.bySession(id)?.executionMode ?? null }),
+    scope: projectBashScope({ sessions: store.sessions, workspaces: store.workspaces, projects: store.projects,
+      subagentScope: id => subagentScope(store.subagents.bySession(id)!),
+      taskExecutionMode: id => store.taskRuns.bySession(id)?.executionMode ?? null }),
     execution: () => subagents, bash: { execute: (...args) => managedProcesses.bash.execute(...args) } });
   // 执行器（harness）按启动配置选择；适配器、模型目录与访问后端都由它提供。用量记账在下方创建，调用时才转发。
   const harnessContext: HarnessContext = {
@@ -445,12 +475,18 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     authorizeToolCall: (request, signal) => {
       const child = store.subagents.bySession(request.assistantSessionId);
       if (!child) return toolAuthorization.authorize(request, signal);
-      const parent = store.sessions.get(child.run.parentSessionId);
+      const { parentSessionId, directories } = subagentScope(child);
+      const parent = store.sessions.get(parentSessionId);
       if (request.toolName === 'bash') return Promise.resolve({ allowed: false, reason: '子智能体不发起人工授权，范围外命令请由父级处理。' });
-      return Promise.resolve({ allowed: !!parent && !parent.archivedAt && rememberedAccess(child.run.parentSessionId, request.targetPath, request.toolName === 'read' ? 'read' : 'write'),
+      return Promise.resolve({ allowed: !directories && !!parent && !parent.archivedAt && rememberedAccess(parentSessionId, request.targetPath, request.toolName === 'read' ? 'read' : 'write'),
         reason: '子智能体不发起人工授权，当前范围不足，请由父级处理。' });
     },
-    projectFileScope: (id, directory) => projectFiles(store.subagents.bySession(id)?.run.parentSessionId ?? id, directory),
+    projectFileScope: (id, directory) => {
+      const child = store.subagents.bySession(id);
+      if (!child) return projectFiles(id, directory);
+      const scope = subagentScope(child);
+      return scope.directories ?? projectFiles(scope.parentSessionId, directory);
+    },
     usageRecorder: { begin: (sessionId, runtimeSessionId, model, purpose) => usage.begin(sessionId, runtimeSessionId, model, purpose) },
   };
   const harnessName = selectedHarness(environment);
@@ -478,17 +514,19 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const unsubscribeCredentials = modelAccessService.onCredentialsChanged(() => publishModelSelection(null));
   // 每个会话都注入目录边界扩展，文件工具越界时由授权服务生成请求并等待用户决定。
   const usage = new ModelUsageService(store.usage, sessionId => {
-    const subagent = store.subagents.bySession(sessionId)?.run;
-    const ownerId = subagent?.parentSessionId ?? sessionId;
+    const child = store.subagents.bySession(sessionId);
+    const subagent = child?.run;
+    const scope = child && subagentScope(child, 'usage');
+    const ownerId = scope?.parentSessionId ?? sessionId;
     const session = store.sessions.get(ownerId);
     const run = store.taskRuns.bySession(ownerId);
     const workspace = session ? store.workspaces.get(session.workspaceId) : undefined;
     const global = sessionId === GLOBAL_ASSISTANT_SESSION_ID;
-    const projectId = global ? null : run ? run.projectId : workspace?.project?.projectId ?? null;
+    const projectId = scope ? scope.projectId : global ? null : run ? run.projectId : workspace?.project?.projectId ?? null;
     return { sessionId, ...(subagent ? { parentSessionId: subagent.parentSessionId, ...(subagent.taskRunId ? { taskRunId: subagent.taskRunId } : {}), subagentRunId: subagent.id } : {}),
       sessionTitle: subagent ? `${subagent.agent.name} · ${subagent.reason}` : global ? 'Multivac' : session?.title ?? '未知会话',
-      projectId, projectKnown: global || Boolean(run || workspace),
-      projectName: projectId ? store.projects.get(projectId)?.name ?? null : null,
+      projectId, projectKnown: global || Boolean(subagent?.targetProject || run || workspace),
+      projectName: projectId ? store.projects.get(projectId)?.name ?? subagent?.targetProject?.name ?? null : null,
       source: subagent ? 'subagent' : global ? 'multivac' : run ? 'task' : session ? 'session' : 'unknown' };
   }, undefined, !options.coordinatorAdapter && harness.recordsUsage);
   const adapter = options.coordinatorAdapter ?? harness.adapter;
@@ -562,7 +600,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       cancel: (sessionId, input) => reminders.cancel(sessionId, input), reconcile: (sessionId, commandId) => reminders.reconcile(sessionId, commandId),
     },
     projectResources: { readForSession: (sessionId, resourceId) => {
-      const projectId = sessionProjectId(sessionId);
+      const child = store.subagents.bySession(sessionId);
+      const projectId = child ? subagentScope(child).projectId : sessionProjectId(sessionId);
       if (!projectId) throw new ProjectResourceError(400, '当前会话不属于项目，没有项目资料。');
       return projectResources.read(projectId, resourceId);
     } },
@@ -693,7 +732,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     isRunning: () => coordinator.isRunning(),
     changed: () => workbenchEvents.publish({ type: 'coordinator-project.changed' }),
   });
-  const internalTools = new InternalToolService({
+  const internalTools = delegationTools(new InternalToolService({
     nativeSearch: nativeSearch('session'),
     tools: [...MULTIVAC_INTERNAL_TOOLS, ...webTools, ...(exampleProposals ? [exampleProposeRenameSessionTool] : [])],
     services: {
@@ -724,7 +763,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
           }
         : null;
     },
-  });
+  }), GLOBAL_ASSISTANT_SESSION_ID);
   const commandRepository = store.commands;
   const eventRepository = store.events;
   const baseRuntimeConfig = runtimeConfig(environment);
@@ -812,6 +851,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   // 全局协调会话常驻：启动时恢复，并且只有它可以接续目录中最近的 Pi session。
   // 它在 <工作文件根目录>/multivac/ 中执行，可以直接在其中完成轻工作。
   const coordinator = new AssistantSessionRuntime(runtimeDependencies, {
+    workBudget: workBudget(GLOBAL_ASSISTANT_SESSION_ID),
     resolveBookQuote: async quote => readingService.resolveBookQuote(quote),
     beforeSend: () => managedProcesses.bash.resumeSession(GLOBAL_ASSISTANT_SESSION_ID),
     prepareText: (text,commandId) => { mcp.prepare(GLOBAL_ASSISTANT_SESSION_ID, commandId); return skills.prepareInvocation(GLOBAL_ASSISTANT_SESSION_ID,text,commandId); },
@@ -987,6 +1027,18 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       },
     });
   };
+  function workBudget(id: string): import('../application/work-turn-budget.js').WorkTurnBudgetPorts {
+    return {
+      limits: () => preferencesService.workTurnBudget(),
+      remaining: (commandId, bytes) => store.subagentBudget.remaining(id, commandId, bytes),
+      stopped(commandId) {
+        const busy = adapter.isBusy(id);
+        return busy.ok && !busy.value && taskGit.processesStopped(id) && mcp.stopped(id) && webAccess.stopped(id)
+          && !store.subagents.unsettled(id).some(child => child.run.parentCommandId === commandId)
+          && !store.managedProcesses.unfinished({ sessionId: id }).some(process => process.public.executionId === commandId);
+      },
+    };
+  }
   const sessionRuntimes = new SessionRuntimeRegistry<AssistantSessionRuntime>((record) => {
     const { resolveNewSessionRuntimeConfig, ...policy } = sessionPolicy(record);
     const noteId = store.noteCodec.owner(record.sessionId);
@@ -1000,17 +1052,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         ...policy,
         sessionId: record.sessionId,
         ...(record.kind === 'work' && delegationAllowed(record.sessionId) && !store.taskRuns.bySession(record.sessionId) ? {
-          workBudget: {
-            limits: () => preferencesService.workTurnBudget(),
-            remaining: (commandId, bytes) => store.subagentBudget.remaining(record.sessionId, commandId, bytes),
-            stopped(commandId) {
-              const id = record.sessionId;
-              const busy = adapter.isBusy(id);
-              return busy.ok && !busy.value && taskGit.processesStopped(id) && mcp.stopped(id) && webAccess.stopped(id)
-                && !store.subagents.unsettled(id).some(child => child.run.parentCommandId === commandId)
-                && !store.managedProcesses.unfinished({ sessionId: id }).some(process => process.public.executionId === commandId);
-            },
-          },
+          workBudget: workBudget(record.sessionId),
         } : {}),
         supportsContextManagement: () => !record.host && !store.taskRuns.bySession(record.sessionId),
         kind: 'work',
@@ -1348,7 +1390,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const record = store.sessions.get(id);
     const commands = sessionRuntimes.get(id)?.commands;
     const commandId = commands?.currentPromptCommandId();
-    if (id === GLOBAL_ASSISTANT_SESSION_ID || !record || record.archivedAt || record.host || store.schedules.bySession(id) || store.subagents.bySession(id) || !record.workingDirectory || !commandId) throw new Error('当前宿主或执行轮次不能委派。');
+    if (id === GLOBAL_ASSISTANT_SESSION_ID && !commands?.currentPromptIsLocal()) throw new Error('全局委派仅限本机发起的轮次。');
+    if (!delegationAllowed(id) || !record?.workingDirectory || !commandId) throw new Error('当前宿主或执行轮次不能委派。');
     const run = store.taskRuns.bySession(id);
     let budget;
     if (run) {
@@ -1366,10 +1409,12 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const subagentRuntimes: SubagentSessionRuntimes = new SubagentSessionRuntimes(subagentDependencies, join(paths.workSessionDir, 'subagents'),
     record => new InternalToolService({ nativeSearch: nativeSearch('subagent'), tools: [...WORK_SESSION_TASK_TOOLS.filter(tool => tool.effect === 'query' && SUBAGENT_QUERY_TOOLS.has(tool.name)), ...webTools,
       ...(record.run.mode === 'execute' ? SUBAGENT_GIT_TOOLS : [])],
-      services: { ...internalToolServices, subagentGit: { inspect: (...args) => subagentGit.inspect(...args), commit: (...args) => subagentGit.commit(...args) },
-        projectResources: { readForSession: (_id, resourceId) => internalToolServices.projectResources!.readForSession(record.run.parentSessionId, resourceId) } },
+      services: { ...internalToolServices, subagentGit: { inspect: (...args) => subagentGit.inspect(...args), commit: (...args) => subagentGit.commit(...args) } },
       calls: store.subagentToolCalls, currentTurn: () => ({ commandId: `subagent-send:${record.run.id}`, windowId: null }) }),
-    record => { if (parentContextForSubagent(record.run.parentSessionId).commandId !== record.run.parentCommandId) throw new Error('父级原轮次已停止或变化。'); });
+    record => {
+      const { parentSessionId } = subagentScope(record);
+      if (parentContextForSubagent(parentSessionId).commandId !== record.run.parentCommandId) throw new Error('父级原轮次已停止或变化。');
+    });
   const publishSubagentChanged = (run: import('@multivac/contracts').SubagentRun) =>
     workbenchEvents.publish({ type: 'subagent.changed', parentSessionId: run.parentSessionId, taskId: run.taskId });
   const subagentTitles = new SubagentTitleSummarizer({
@@ -1379,7 +1424,21 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     ...(!options.coordinatorAdapter && harness.summarizeSubagentTitle ? { summarize: harness.summarizeSubagentTitle } : {}),
   });
   const subagents: SubagentExecution = new SubagentExecution(store.subagents, {
-    parent: parentContextForSubagent, agent: id => agents.get(id), normalize: record => writeCoordinator.normalize(record), admit: record => writeCoordinator.admit(record),
+    parent: parentContextForSubagent, agent: id => agents.get(id), normalize: record => writeCoordinator.normalize(record),
+    coordinatorTarget(input) {
+      const projectId = input.projectId ?? coordinatorProject.associatedProject()?.projectId;
+      if (!projectId) throw new Error('请先确认目标项目。');
+      const project = projectService.getProject(projectId);
+      const workingDirectory = workingDirectories.forProject(project);
+      targetDirectories(projectId, workingDirectory);
+      return { targetProject: { projectId, name: project.name }, workingDirectory,
+        agentId: input.agentId ?? preferencesService.defaultTaskAgentId() ?? DEFAULT_AGENT_ID };
+    },
+    admit(record) {
+      const { directories } = subagentScope(record);
+      if (directories && record.run.writeScope.some(path => !directories.some(root => isPathWithin(realpathSync.native(root), path)))) throw new Error('writeScope 已超出项目目录。');
+      writeCoordinator.admit(record);
+    },
     async prepare(record) {
       if (record.run.taskId) taskExecution.nativeLease(record.run.parentSessionId, 'starting', `subagent:${record.run.id}`, 0);
       const agent = record.run.agent, version = modelSettingsService.readVersion();
@@ -1388,15 +1447,15 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       const model = await resolveTaskAgentModel(modelSettingsService, agent, workConfig.model.thinkingLevel) ?? (await resolveSubagentDefaults(modelSettingsService, workConfig)()).model;
       const executor = previewWorkSessionAgent(agent, snapshot, model);
       modelSettingsService.assertReadVersion(version);
-      const parent = store.sessions.get(record.run.parentSessionId)!;
-      const projectId = store.workspaces.get(parent.workspaceId)?.project?.projectId;
+      const { projectId, directories, workingDirectory } = subagentScope(record);
       const conventions = splitTaskConventions({ agentName: agent.name, instructions: agent.instructions,
-        projectConstraints: projectId ? projectService.getProject(projectId).defaultConstraints : '', projectResources: '',
-        agentsFile: readWorkingDirectoryAgentsFile(record.workingDirectory.path) });
+        projectConstraints: projectId ? projectService.getProject(projectId).defaultConstraints : '',
+        projectResources: directories && projectId ? projectResources.context(projectId) : '',
+        agentsFile: readWorkingDirectoryAgentsFile(workingDirectory.path) });
       return { execution: { executor, model, instructions: conventions.dynamic }, config: { ...workConfig,
         systemPrompt: conventions.shared ? `${workConfig.systemPrompt}\n\n${conventions.shared}` : workConfig.systemPrompt,
         authorizedContext: [], model,
-        subagent: { mode: record.run.mode, writeScope: record.run.writeScope } } };
+        subagent: { mode: record.run.mode, writeScope: record.run.writeScope, ...(directories && { projectOnly: true }) } } };
     },
     runtime: record => subagentRuntimes.acquire(record),
     stopTools: (id, commandId) => managedProcesses.bash.stopExecution(id, commandId),
@@ -1446,10 +1505,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   subagents.recover();
   function delegationAllowed(id: string): boolean {
     const record = store.sessions.get(id);
-    return id !== GLOBAL_ASSISTANT_SESSION_ID && !!record && !record.host && !record.archivedAt && !store.schedules.bySession(id) && !store.subagents.bySession(id);
+    return !!record && !record.host && !record.archivedAt && !store.schedules.bySession(id) && !store.subagents.bySession(id);
   }
   function delegationTools(base: import('../modules/sessions/coordinator-adapter.js').CoordinatorInternalTools, id: string) {
-    return new SubagentDelegationTools(base, () => subagents, () => store.agents.list(), () => delegationAllowed(id), writeCoordinator);
+    return new SubagentDelegationTools(base, () => subagents, () => store.agents.list(), () => delegationAllowed(id), writeCoordinator, id === GLOBAL_ASSISTANT_SESSION_ID);
   }
   // 委派工具与候选写进会话创建时的工具说明，之后不再变化；候选变化后释放这些会话的运行时，
   // 运行中的等本轮结束再释放，下次发送按新配置重建。
@@ -1460,6 +1519,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const refreshDelegation = (sessionId: string) => {
     const runtime = sessionRuntimes.get(sessionId);
     if (!runtime) return;
+    if (runtime === coordinator) { coordinator.invalidateTools(); return; }
     if (!runtime.isRunning()) { sessionRuntimes.release(sessionId); return; }
     const timer = setTimeout(() => { stopChecks.delete(timer); refreshDelegation(sessionId); }, 1000); timer.unref(); stopChecks.add(timer);
   };
@@ -1514,7 +1574,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   });
   const subagentGit: SubagentGitService = new SubagentGitService(store.subagents, taskGit.channel, writeCoordinator, taskProtectedPaths,
     (id, phase, marker, bytes) => subagents.lease(id, phase, marker, bytes),
-    id => managedProcesses.hasSuccessfulExit(id));
+    id => managedProcesses.hasSuccessfulExit(id), subagentScope);
   type WebKind = 'session' | 'task' | 'schedule' | 'subagent';
   function webKind(id: string): WebKind {
     return store.subagents.bySession(id) ? 'subagent' : store.taskRuns.bySession(id) ? 'task' : store.schedules.bySession(id) ? 'schedule' : 'session';
@@ -1556,7 +1616,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     lease: (id, phase, marker, bytes) => store.subagents.bySession(id) ? subagents.lease(id, phase, marker, bytes) : store.taskRuns.bySession(id) ? taskExecution.nativeLease(id, phase, marker, bytes) : store.schedules.bySession(id) ? scheduleAgent.lease(id, phase, marker, bytes) : 1024 * 1024,
     boundary: async (id) => {
       const child = store.subagents.bySession(id);
-      if (child) return { ...await workingGitBoundary(child.workingDirectory.path, taskProtectedPaths), identity: child.run.id };
+      if (child) {
+        const { workingDirectory } = subagentScope(child);
+        return { ...await workingGitBoundary(workingDirectory.path, taskProtectedPaths), identity: child.run.id };
+      }
       if (store.taskRuns.bySession(id)) return taskGit.readBoundary(id);
       const record = sessionRegistry.get(id);
       if (!record || record.kind !== 'work' || record.archivedAt || record.host || !record.workingDirectory) throw new TaskServiceError('INVALID_REQUEST', '当前没有可读取 Git 仓库的工作会话。');

@@ -1,3 +1,4 @@
+import { ProjectIdSchema, PROJECT_NAME_MAX_LENGTH } from './project.js';
 import { Type } from 'typebox';
 import { AgentIdSchema, AgentSchema, AssistantExecutorSchema } from './agent.js';
 
@@ -17,6 +18,12 @@ export const DelegateToSubagentSchema = Type.Object({
     description: 'mode=read 传 [] 或省略；mode=write/execute 列出允许写入的路径，至少一项。' })),
 }, { additionalProperties: false });
 export type DelegateToSubagent = Type.Static<typeof DelegateToSubagentSchema>;
+export const CoordinatorDelegationSchema = Type.Object({
+  ...DelegateToSubagentSchema.properties,
+  projectId: Type.Optional(Type.Union([ProjectIdSchema, Type.Null()])),
+  agentId: Type.Optional(Type.Union([AgentIdSchema, Type.Null()])),
+}, { additionalProperties: false });
+export type CoordinatorDelegation = Type.Static<typeof CoordinatorDelegationSchema>;
 export const SubagentStatusSchema = Type.Union([
   Type.Literal('preparing'), Type.Literal('running'), Type.Literal('stopping'),
   Type.Literal('succeeded'), Type.Literal('failed'), Type.Literal('cancelled'),
@@ -28,6 +35,7 @@ export type SubagentStatus = Type.Static<typeof SubagentStatusSchema>;
 export const SubagentRunSchema = Type.Object({
   id: Type.String(), sessionId: Type.String(), parentSessionId: Type.String(), parentCommandId: Type.String(),
   parentToolCallId: Type.String(), batchId: Type.Optional(Type.String()), taskId: Type.Union([Type.String(), Type.Null()]), taskRunId: Type.Union([Type.String(), Type.Null()]),
+  targetProject: Type.Optional(Type.Object({ projectId: ProjectIdSchema, name: Type.String({ minLength: 1, maxLength: PROJECT_NAME_MAX_LENGTH }) }, { additionalProperties: false })),
   agent: AgentSchema, executor: Type.Union([AssistantExecutorSchema, Type.Null()]),
   mode: SubagentModeSchema, title: Type.Optional(Type.String({ maxLength: 80 })), goal: Type.String(), deliverable: Type.String(), reason: Type.String(),
   writeScope: Type.Array(Type.String()), status: SubagentStatusSchema,

@@ -20,7 +20,7 @@ export function subagentBashExecution(options: {
       const execution = options.execution();
       const check = () => { execution.lease(id, 'check', call, 0); };
       check();
-      const plan = options.scope(record.run.parentSessionId, record.workingDirectory, input.cwd);
+      const plan = options.scope(id, record.workingDirectory, input.cwd);
       return await options.bash.execute({ sessionId: id, executionId: `subagent-send:${record.run.id}`, directory: plan.directory,
         ...(record.run.taskId ? { taskId: record.run.taskId, runId: record.run.taskRunId! } : {}) }, call,
       { ...input, requiredWhileRunning: true }, signal, onData, undefined, () => { check(); plan.revalidate(); }, {

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { SubagentRepository } from '../modules/agents/subagent-run.js';
+import type { SubagentRecord, SubagentRepository } from '../modules/agents/subagent-run.js';
 import type { CoordinatorToolGuard } from '../modules/sessions/coordinator-adapter.js';
 import { resolveGitCommitIdentity, type ControlledGit, type ControlledGitChannel, type GitBoundary } from './controlled-git-channel.js';
 import { workingGitBoundary } from './git-read-service.js';
@@ -17,10 +17,11 @@ export class SubagentGitService {
   constructor(private readonly repository: SubagentRepository, private readonly channel: ControlledGitChannel,
     private readonly guard: CoordinatorToolGuard, private readonly protectedPaths: readonly string[],
     private readonly lease: (id: string, phase: ExecutionLeasePhase, marker: string, bytes: number) => number,
-    private readonly verified: (id: string) => boolean) {}
+    private readonly verified: (id: string) => boolean, private readonly checkScope?: (record: SubagentRecord) => void) {}
   private source(id: string) {
     const record = this.repository.bySession(id);
     if (!record || record.run.mode !== 'execute' || record.run.status !== 'running' || record.run.stopConfirmed) throw new Error('只有运行中的执行方式可核对或提交本地改动。');
+    this.checkScope?.(record);
     return record;
   }
   private async boundary(id: string): Promise<GitBoundary> {

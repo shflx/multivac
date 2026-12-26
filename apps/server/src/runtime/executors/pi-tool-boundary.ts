@@ -171,7 +171,8 @@ export async function judgeToolCall(
 
   if (subagent && ['write', 'edit'].includes(toolName) && !subagent.writeScope.some(scope => isPathWithin(scope, targetPath))) return { type: 'block', reason: '写入超出本次 writeScope，调用未执行。' };
 
-  if (isPathWithin(workingDirectory, targetPath)) return { type: 'allow', targetPath };
+  // 项目委派的 cwd 不是独立授权，必须仍属于当前挂载。
+  if (!subagent?.projectOnly && isPathWithin(workingDirectory, targetPath)) return { type: 'allow', targetPath };
 
   if (await isTargetInProjectDirectories(targetPath, projectDirectories)) return { type: 'allow', targetPath };
   return { type: 'outside', toolName: toolName as CoordinatorPathToolName, requestedPath, targetPath };

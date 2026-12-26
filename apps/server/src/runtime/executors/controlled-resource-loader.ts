@@ -100,8 +100,11 @@ class ControlledResourceLoader implements ResourceLoader {
     if (input.beforeCompact) {
       boundary.handlers.set('session_before_compact', [async event => input.beforeCompact?.(event as SessionBeforeCompactEvent)]);
     }
+    const scope = input.toolBoundary.subagent?.projectOnly
+      ? '只可使用目标项目当前挂载的目录，不继承全局目录或授权。默认不提交，用户明确要求才本地提交。失败或取消保留并列出已改文件，不回滚、不自动重试。'
+      : '文件工具逐次核对真实路径与父级当前范围；执行方式的 bash 与父级同规则。';
     const subagentScopeNote = input.toolBoundary.subagent
-      ? `本次方式：${input.toolBoundary.subagent.mode}；文件写入范围：${JSON.stringify(input.toolBoundary.subagent.writeScope)}。文件工具逐次核对真实路径与父级当前范围；执行方式的 bash 与父级同规则，不受 writeScope 路径强制限制，执行独占不提供沙箱。执行验证后本地提交只列出委派相关文件，先核对差异，不使用 git add -A，不推送；无改动不提交；结果未知由父级只读对账。`
+      ? `本次方式：${input.toolBoundary.subagent.mode}；文件写入范围：${JSON.stringify(input.toolBoundary.subagent.writeScope)}。${scope}bash 不受 writeScope 路径强制限制，执行独占不提供沙箱。执行验证后本地提交只列出委派相关文件，先核对差异，不使用 git add -A，不推送；无改动不提交；结果未知由父级只读对账。`
       : undefined;
 
     if (!input.readingOnly) {

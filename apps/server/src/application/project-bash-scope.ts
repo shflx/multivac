@@ -22,18 +22,21 @@ export interface BashCallApproval {
  * 不接收文件独立授权，批准不扩展到子目录或后续调用。
  */
 export function projectBashScope(dependencies: Parameters<typeof projectFileScope>[0] & {
+  subagentScope?: (id: string) => { parentSessionId: string; directories: readonly string[] | null };
   taskExecutionMode?: (sessionId: string) => 'workspace' | 'native-isolated' | null;
   /** 服务端授权记录中已批准的这次调用的启动目录（真实路径），按工具调用与命令全文匹配。 */
   approvedDirectory?: (sessionId: string, toolCallId: string, command: string) => string | undefined;
 }) {
   const projectDirectories = projectFileScope(dependencies);
-  return (sessionId: string, runtimeDirectory: WorkingDirectory, requestedCwd?: string, call?: BashCallApproval): BashDirectoryPlan => {
+  return (id: string, runtimeDirectory: WorkingDirectory, requestedCwd?: string, call?: BashCallApproval): BashDirectoryPlan => {
     if (!isAbsolute(runtimeDirectory.path)) throw new Error('会话工作目录不是有效的绝对路径。');
     if (requestedCwd !== undefined && (typeof requestedCwd !== 'string' || !requestedCwd.trim() || requestedCwd.includes('\0'))) {
       throw new Error('bash cwd 必须是有效的目录路径。');
     }
     const requested = resolve(runtimeDirectory.path, requestedCwd ?? '.');
     const check = () => {
+      const child = dependencies.subagentScope?.(id);
+      const sessionId = child?.parentSessionId ?? id;
       const session = dependencies.sessions.get(sessionId);
       if (session?.archivedAt) throw new Error('会话已归档，未启动命令。');
       if (sessionId !== GLOBAL_ASSISTANT_SESSION_ID && (!session?.workingDirectory ||
@@ -42,12 +45,12 @@ export function projectBashScope(dependencies: Parameters<typeof projectFileScop
       }
       if (session?.host) throw new Error('此宿主没有 bash 执行权限。');
       const taskMode = dependencies.taskExecutionMode?.(sessionId);
-      const ordinary = sessionId !== GLOBAL_ASSISTANT_SESSION_ID && session?.kind === 'work' &&
+      const ordinary = !!child?.directories || sessionId !== GLOBAL_ASSISTANT_SESSION_ID && session?.kind === 'work' &&
         (taskMode === 'workspace' || (!taskMode && !['task-isolated', 'worktree'].includes(runtimeDirectory.kind)));
       // 其他宿主只保留原 cwd，不因新增参数获得项目目录或子目录选择能力。
       if (!ordinary && requested !== resolve(runtimeDirectory.path)) throw new Error('此会话只能在原工作目录执行 bash。');
       const target = existingDirectory(requested);
-      const roots = [runtimeDirectory.path, ...(ordinary ? projectDirectories(sessionId, runtimeDirectory) : [])];
+      const roots = child?.directories ?? [runtimeDirectory.path, ...(ordinary ? projectDirectories(sessionId, runtimeDirectory) : [])];
       const allowed = roots.some(root => {
         try { return isPathWithin(existingDirectory(root), target); }
         catch { return false; } // 失效挂载不授予范围，其他有效来源仍可独立生效。

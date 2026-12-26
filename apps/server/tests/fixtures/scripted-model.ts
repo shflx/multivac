@@ -21,6 +21,7 @@ export interface ScriptedModelRequest {
   model: string;
   reasoningEffort: string | null;
   tools: string[];
+  toolDescriptions: Record<string, string>;
   systemPrompt: string;
   userTexts: string[];
   imageUrls: string[];
@@ -49,12 +50,13 @@ export async function startScriptedModel() {
         model: string;
         reasoning_effort?: string;
         messages: Array<{ role: string; content: unknown }>;
-        tools?: Array<{ function?: { name?: string } }>;
+        tools?: Array<{ function?: { name?: string; description?: string } }>;
       };
       const system = body.messages.find((message) => message.role === 'system' || message.role === 'developer');
       requests.push({
         model: body.model, reasoningEffort: body.reasoning_effort ?? null,
         tools: (body.tools ?? []).flatMap((tool) => tool.function?.name ? [tool.function.name] : []),
+        toolDescriptions: Object.fromEntries((body.tools ?? []).map(({ function: tool }) => [tool?.name, tool?.description])),
         systemPrompt: typeof system?.content === 'string' ? system.content : JSON.stringify(system?.content ?? ''),
         userTexts: body.messages.filter((message) => message.role === 'user').map((message) => contentText(message.content)),
         imageUrls: body.messages.flatMap(message => Array.isArray(message.content) ? message.content.flatMap(part => part?.type === 'image_url' && typeof part.image_url?.url === 'string' ? [part.image_url.url] : []) : []),
