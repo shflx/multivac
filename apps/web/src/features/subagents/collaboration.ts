@@ -223,7 +223,8 @@ export function tokens(count: number) {
 /** 将子智能体委派映射为运行轨迹内的可点击步骤条数据（对齐 RunTrace 统一纵线呈现）。 */
 export function subagentToolLink(item: SubagentListItem, nowMs: number, open: () => void): ToolLink {
   const state = phase(item);
-  const heading = item.title?.trim() || item.goal;
+  const subject = item.title?.trim() || item.goal;
+  const heading = item.targetProject ? `${item.targetProject.name} · ${subject}` : subject;
   // 服务端按 createdAt 计时，只在事件时更新 elapsedMs；停止待核对时不能推算仍在执行。
   const live = item.status === 'running' && !item.stopConfirmed ? nowMs - Date.parse(item.createdAt) : 0;
   const elapsed = clock(Math.max(live, item.elapsedMs));

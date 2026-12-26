@@ -95,7 +95,7 @@ export function SubagentSessionView({ item, onClose }: { item: SubagentListItem;
       }}>
       <header className="subagent-session-header">
         <Tooltip content="返回"><button type="button" className="icon-button" aria-label="关闭子智能体会话" onClick={onClose}><ArrowLeft aria-hidden="true" /></button></Tooltip>
-        <strong className="subagent-session-title" title={`子智能体 ${item.agent.name}`}>{item.agent.name}</strong>
+        <strong className="subagent-session-title" title={`子智能体 ${item.agent.name}`}>{item.agent.name}{item.targetProject && ` · ${item.targetProject.name}`}</strong>
         <span className={`subagent-state ${item.status}`}>{SUBAGENT_STATES[item.status]}</span>
       </header>
 

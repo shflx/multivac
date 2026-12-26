@@ -336,8 +336,8 @@ function AssistantSessionView({
   const isCoordinator = session.sessionId === GLOBAL_ASSISTANT_SESSION_ID;
   const collaborative = variant === 'panel' && !remote && !isCoordinator;
   const taskDetail = useTaskRunDetail(active && collaborative ? taskId : null, session.sessionId);
-  const subagents = useSubagents({ parentSessionId: session.sessionId, active: active && !remote && !isCoordinator, limit: 100, history: collaborative });
-  const children = subagents.page?.items ?? [];
+  const subagents = useSubagents({ parentSessionId: session.sessionId, active: active && !remote, limit: 100, history: collaborative || isCoordinator });
+  const children = remote ? [] : subagents.page?.items ?? [];
   const delegation = collaborative && children.length ? collaboration(children, timeline, session.commandAnchors, taskId ? 'task' : 'work') : null;
   const subagentItems = subagents.page?.items;
   const round = useMemo(() => {
@@ -362,7 +362,7 @@ function AssistantSessionView({
     child.parentToolCallId,
     subagentToolLink(child, subagentNow, () => setOpenedSubagent(child.id)),
   ]));
-  const openedSubagentItem = subagents.page?.items.find(child => child.id === openedSubagent);
+  const openedSubagentItem = children.find(child => child.id === openedSubagent);
   const proposalState = useProposals(isCoordinator);
   const proposals = isCoordinator ? proposalState.proposals ?? [] : [];
   const panelMenuId = useId();

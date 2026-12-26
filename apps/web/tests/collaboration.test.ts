@@ -228,6 +228,16 @@ test('慢返回的旧运行或已离开的会话不能覆盖当前运行', async
   assert.deepEqual(published, [facts('r2')]);
 });
 
+test('全局委派轨迹使用运行记录中的目标项目名并打开对应过程', () => {
+  let opened = '';
+  const item = child('global', { parentSessionId: 'global-coordinator', title: '核对说明', targetProject: { projectId: 'b', name: '项目乙' } });
+  const link = subagentToolLink(item, T0, () => { opened = item.id; });
+  assert.equal(link.text, '项目乙 · 核对说明');
+  assert.match(link.label, /项目乙/);
+  link.open();
+  assert.equal(opened, item.id);
+});
+
 test('subagentToolLink 生成统一轨迹委派步骤条数据：智能体前置，区分成功、运行中与失败摘要', () => {
   const noop = () => {};
   const ok = subagentToolLink(child('ok', { title: '扫描令牌逃逸', elapsedMs: 18_000 }), T0 + 20_000, noop);
