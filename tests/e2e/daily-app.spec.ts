@@ -1007,6 +1007,91 @@ test('会话空闲后再归档，取消完成撤回待办并保留手动归档',
 
 for (const mobile of [false, true]) {
   const layout = mobile ? 'mobile' : 'desktop';
+  const open = async (page: Page) => {
+    if (!mobile) await openPanel(page, 'management');
+    const nav = mobile ? page.getByRole('navigation', { name: '手机导航' }) : page.getByRole('complementary', { name: '管理导航' });
+    await nav.getByRole('button', { name: '日常', exact: true }).click();
+  };
+
+  test(`日常便签关闭时自动保存 (${layout})`, async ({ page, request }, testInfo) => {
+    await resetE2eState(request);
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const date = dailyDate(new Date(), 'UTC');
+    const post = (data: object) => request.post(`${api}/daily`, { data: { ...data, commandId: crypto.randomUUID() } });
+    const seed = await post({ kind: 'create', items: [{ ...draft, date, title: '例会' }, { ...draft, date, title: '资料' }] });
+    const [, second] = (await seed.json()).items;
+    expect((await post({ kind: 'memo', id: second.id, revision: second.revision, memo: '- [ ] 校对\r\n旧笔记' })).ok()).toBeTruthy();
+    const writes: (string | null)[] = [];
+    page.on('request', req => {
+      if (req.method() !== 'POST' || !req.url().endsWith('/api/daily')) return;
+      const command = req.postDataJSON();
+      if (command.kind === 'memo') writes.push(command.memo);
+    });
+    const meeting = page.getByRole('button', { name: '便签 例会' });
+    const files = page.getByRole('button', { name: '便签 资料' });
+    const editor = page.getByRole('textbox', { name: '便签内容' });
+    const close = page.getByRole('button', { name: '关闭便签' });
+    await page.goto('/');
+    await open(page);
+    await meeting.click();
+    await editor.fill('会议笔记');
+    await close.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await expect(meeting).toBeFocused();
+    await meeting.click();
+    await expect(editor).toHaveValue('会议笔记');
+    await close.click();
+    await files.click();
+    await expect(editor).toHaveValue('旧笔记');
+    await close.click();
+    await files.click();
+    expect(writes).toEqual(['会议笔记']);
+    const add = page.getByRole('textbox', { name: '添加子项' });
+    await add.fill('字'.repeat(10000));
+    await close.click();
+    await expect(page.getByRole('alert')).toContainText('请精简后再保存');
+    await expect(add).toHaveValue('字'.repeat(10000));
+    await add.fill('签字');
+    await close.click();
+    await expect(files).toBeFocused();
+    await page.reload();
+    await open(page);
+    await files.click();
+    await expect(page.getByRole('textbox', { name: '子项 2' })).toHaveValue('签字');
+    await expect(editor).toHaveValue('旧笔记');
+    await page.getByRole('button', { name: '清空', exact: true }).click();
+    await close.click();
+    await expect(files).not.toHaveClass(/has-memo/);
+    expect(writes).toEqual(['会议笔记', '- [ ] 校对\n- [ ] 签字\n\n旧笔记', null]);
+    await meeting.click();
+    await expect(editor).toHaveValue('会议笔记');
+    await editor.fill('放弃修改');
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await meeting.click();
+    await expect(editor).toHaveValue('会议笔记');
+
+    const failOnce = () => page.route('**/api/daily', route => route.fulfill({
+      status: 500, json: { error: { message: '暂时无法保存' } },
+    }), { times: 1 });
+    await editor.fill('修改后的笔记');
+    await failOnce();
+    await close.click();
+    await expect(page.getByRole('alert')).toContainText(/暂时无法保存.*重试/);
+    await expect(editor).toHaveValue('修改后的笔记');
+    await page.screenshot({ path: testInfo.outputPath(`${layout}-retry.png`) });
+    await close.click();
+    await expect(meeting).toBeFocused();
+    await meeting.click();
+    await expect(editor).toHaveValue('修改后的笔记');
+    await editor.fill('保存结果未知');
+    await failOnce();
+    await close.click();
+    await expect(page.getByRole('alert')).toContainText('暂时无法保存');
+    await editor.fill('修改后的笔记');
+    await close.click();
+    await expect(meeting).toBeFocused();
+    expect(writes.slice(-2)).toEqual(['保存结果未知', '修改后的笔记']);
+  });
+
   test(`日常便签持久化、快捷键、失败恢复与并发冲突 (${layout})`, async ({ page, request }, testInfo) => {
     await resetE2eState(request);
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
@@ -1015,11 +1100,6 @@ for (const mobile of [false, true]) {
     const seed = await post({ kind: 'create', items: [{ ...draft, date, title: '项目例会' }, { ...draft, date, title: '整理会议资料' }] });
     expect(seed.ok()).toBeTruthy();
     const { id } = (await seed.json()).items[0];
-    const open = async () => {
-      if (!mobile) await openPanel(page, 'management');
-      const nav = mobile ? page.getByRole('navigation', { name: '手机导航' }) : page.getByRole('complementary', { name: '管理导航' });
-      await nav.getByRole('button', { name: '日常', exact: true }).click();
-    };
     // 左上角是 Logo，停在那里会带出它的提示并先占用 Esc；改停在右侧空白处。
     const restPointer = () => page.mouse.move(page.viewportSize()!.width - 2, 400);
     const capture = async (state: string) => {
@@ -1036,7 +1116,7 @@ for (const mobile of [false, true]) {
       await restPointer();
     };
     await page.goto('/');
-    await open();
+    await open(page);
     await expectTip(button, '添加便签');
     await capture('empty');
     await button.click();
@@ -1048,7 +1128,7 @@ for (const mobile of [false, true]) {
     await expect(button).toBeFocused();
     await expectTip(button, memo);
     await page.reload();
-    await open();
+    await open(page);
     await expectTip(button, memo);
     await expect(button).toHaveAccessibleDescription('已有便签');
     await capture('saved');
@@ -1075,12 +1155,16 @@ for (const mobile of [false, true]) {
     await expect(editor).toHaveValue('更新后的计划');
     expect((await post({ kind: 'memo', id, revision: 4, memo: '同事补充了新的议题' })).ok()).toBeTruthy();
     await editor.fill('我的会议记录');
+    const close = page.getByRole('button', { name: '关闭便签' });
     await page.route('**/api/daily', route => route.fulfill({ status: 500, json: { error: { message: '暂时无法保存' } } }), { times: 1 });
     await save.click();
     await expect(page.getByText('暂时无法保存')).toBeVisible();
     await expect(editor).toHaveValue('我的会议记录');
-    await save.click();
+    await close.click();
     await expect(page.getByRole('alert').filter({ hasText: '便签已在别处更新' })).toContainText('同事补充了新的议题');
+    await expect(editor).toHaveValue('我的会议记录');
+    await close.click();
+    await expect(page.getByText(/请选择「采用最新」/)).toBeVisible();
     await expect(editor).toHaveValue('我的会议记录');
     await capture('conflict');
     await page.getByRole('button', { name: mobile ? '采用最新' : '用我的覆盖' }).click();
@@ -1103,7 +1187,7 @@ for (const mobile of [false, true]) {
     await save.click();
     await expect(addedButton).toHaveAccessibleDescription('已有便签');
     await page.reload();
-    await open();
+    await open(page);
     await expectTip(addedButton, note);
     await addedButton.click();
     await expect(editor).toHaveValue(note);

@@ -29,6 +29,7 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
   const [error, setError] = useState('');
 
   const dialog = useRef<HTMLDialogElement>(null);
+  const inFlight = useRef(false);
   const pending = useRef<Extract<DailyCommand, { kind: 'memo' }> | null>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
@@ -46,7 +47,7 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
     ? [...checklist, { id: 'draft', text: newItemText.trim(), done: false }]
     : checklist;
   const serialized = serializeMemoContent(currentChecklist, note);
-  const dirty = (serialized ?? '') !== (base.memo ?? '');
+  const dirty = serialized !== serializeMemoContent(initial.checklist, initial.note);
   const hasContent = checklist.length > 0 || newItemText.trim().length > 0 || note.length > 0;
   const doneCount = checklist.filter(entry => entry.done).length;
   const totalCount = checklist.length;
@@ -97,22 +98,37 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
     noteInput.current?.focus();
   }
 
+  function closeMemo() {
+    if (conflict) {
+      setError('请选择「采用最新」或「用我的覆盖」，也可点「取消」放弃修改。');
+      return;
+    }
+    // 上次请求可能已写入，即使改回原文也要确认保存。
+    if (dirty || pending.current) void save();
+    else onClose();
+  }
+
   async function save() {
-    if (saving) return;
-    const nextChecklist = newItemText.trim()
-      ? [...checklist, { id: newChecklistItemId(), text: newItemText.trim(), done: false }]
-      : checklist;
-    const memo = serializeMemoContent(nextChecklist, note);
-    if (memo && memo.length > MAX_MEMO_LENGTH) {
+    if (saving || inFlight.current) return;
+    if (serialized && serialized.length > MAX_MEMO_LENGTH) {
       setError(`便签内容已超出 ${MAX_MEMO_LENGTH} 字上限，请精简后再保存。`);
       return;
     }
     if (newItemText.trim()) {
-      setChecklist(nextChecklist);
+      setChecklist([...checklist, { id: newChecklistItemId(), text: newItemText.trim(), done: false }]);
       setNewItemText('');
     }
+    inFlight.current = true;
     onSaving(true);
     setError('');
+    try {
+      await persist(serialized);
+    } finally {
+      inFlight.current = false;
+    }
+  }
+
+  async function persist(memo: string | null) {
     const target = conflict ?? base;
     // 自动重试也可能丢失响应，手动重试时复用最后发出的命令。
     let command = pending.current;
@@ -138,7 +154,8 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
             return;
           }
         }
-        setError(failure instanceof Error ? failure.message : '便签保存失败，请重试。');
+        const retry = conflict ? '可再次点击「用我的覆盖」重试。' : '可再次点击关闭或保存重试。';
+        setError(`${failure instanceof Error ? failure.message : '便签保存失败'} ${retry}`);
         onSaving(false);
         return;
       }
@@ -151,7 +168,7 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
       if (!saving) onClose();
     }}
     onClick={event => {
-      if (event.target === dialog.current && !saving && !dirty) onClose();
+      if (event.target === dialog.current && !saving && !dirty && !pending.current) onClose();
     }}>
     <form className="daily-memo-panel" onSubmit={event => { event.preventDefault(); void save(); }} onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
@@ -175,7 +192,7 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
             {base.completedAt && <span className="daily-memo-meta-done">已完成</span>}
           </div>}
         </div>
-        <button type="button" className="daily-memo-close" aria-label="关闭便签" disabled={saving} onClick={onClose}>
+        <button type="button" className="daily-memo-close" aria-label="关闭便签" disabled={saving} onClick={closeMemo}>
           <X size={15} strokeWidth={1.9} aria-hidden="true" />
         </button>
       </header>
