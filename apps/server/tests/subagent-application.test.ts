@@ -60,21 +60,33 @@ test('实际父工具同批并行五个，第六个拒绝，结论有界且子�
   } finally { release(); await f.close(); }
 });
 
-test('实际 execute 子级使用共用 bash 真实写入，取消父级确认子级和进程停止', async () => {
-  const f = await fixture();
-  try {
-    const command = "printf 'child' > child.txt && node -e \"setInterval(()=>{},1000)\"";
-    const pending = f.send(script({ ...input, mode: 'execute', writeScope: ['child.txt'], context: `bash执行：${JSON.stringify({ command, mode: 'foreground' })}` } as any));
-    await until(() => f.app.managedProcesses.list(true).some(p => p.state === 'running'));
-    const record = f.app.subagents.repository.page('parent', 0, 20).items[0]!;
-    assert.equal(await readFile(join(record.workingDirectory.path, 'child.txt'), 'utf8'), 'child');
-    await f.http('/api/sessions/parent/turns/current/cancel', { assistantSessionId: 'parent', commandId: 'cancel' });
-    await pending;
-    await until(() => !f.app.subagents.occupies('parent'));
-    assert.ok(f.app.managedProcesses.list(true).every(p => ['exited', 'failed'].includes(p.state)));
-    assert.equal(f.app.subagents.get(record.run.id).stopConfirmed, true);
-  } finally { await f.close(); }
-});
+for (const parent of ['parent', GLOBAL_ASSISTANT_SESSION_ID]) {
+  test(`${parent}：实际 execute 子级使用共用 bash 真实写入，取消父级确认子级和进程停止`, async () => {
+    const f = await fixture();
+    try {
+      const command = "printf 'child' > child.txt && node -e \"setInterval(()=>{},1000)\"";
+      const global = parent === GLOBAL_ASSISTANT_SESSION_ID;
+      const turns = global ? '/api/assistant/turns' : '/api/sessions/parent/turns';
+      const projectId = global ? (await f.http('/api/projects', { name: '委派取消' })).body.project.projectId : undefined;
+      const args = { ...input, projectId, mode: 'execute', writeScope: ['child.txt'], context: `bash执行：${JSON.stringify({ command, mode: 'foreground' })}` };
+      const pending = f.http(turns, { assistantSessionId: parent, commandId: 'send', text: script(args), contextRefs: [] });
+      await until(() => f.app.managedProcesses.list(true).some(p => p.state === 'running'));
+      const record = f.app.subagents.repository.page(parent, 0, 20).items[0]!;
+      assert.equal(await readFile(join(record.workingDirectory.path, 'child.txt'), 'utf8'), 'child');
+      const cancel = await f.http(`${turns}/current/cancel`, { assistantSessionId: parent, commandId: 'cancel' });
+      const sent = await pending;
+      assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
+      assert.equal(cancel.body.status, 'terminal');
+      assert.equal(cancel.body.terminalOutcome, 'accepted');
+      assert.equal(sent.body.terminalOutcome, 'cancelled');
+      await until(() => !f.app.subagents.occupies(parent));
+      assert.ok(f.app.managedProcesses.list(true).every(p => ['exited', 'failed'].includes(p.state)));
+      const child = f.app.subagents.get(record.run.id);
+      assert.equal(child.status, 'cancelled');
+      assert.equal(child.stopConfirmed, true);
+    } finally { await f.close(); }
+  });
+}
 
 test('只读子级没有嵌套、MCP、Skill、人工或成果工具', async () => {
   const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false, promptScenarioResolver: () => 'internalTools' });
