@@ -14,7 +14,7 @@
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test --test-concurrency=2 tests/*.test.ts tests/*.test.mjs",
     "test:coordinator": "tsx --test --test-concurrency=2 tests/*.test.ts tests/*.test.mjs",
-    "test:pi-smoke": "MULTIVAC_PI_SMOKE=1 tsx --test tests/pi-coordinator-smoke.test.ts",
+    "test:pi-smoke": "node --import tsx --test tests/pi-coordinator-smoke.test.ts",
     "start": "node dist/main.js --mode=production"
   },
   "dependencies": {
@@ -26,7 +26,6 @@
     "fast-xml-parser": "5.11.2",
     "fflate": "0.8.3",
     "mdast-util-from-markdown": "2.0.3",
-    "node-pty": "1.1.0",
     "pdfjs-dist": "6.4.299",
     "qrcode": "1.5.4",
     "sharp": "0.35.5",
@@ -41,5 +40,8 @@
     "@types/yauzl": "3.4.0",
     "tsx": "4.20.5",
     "typescript": "5.9.2"
+  },
+  "optionalDependencies": {
+    "node-pty": "1.1.0"
   }
 }

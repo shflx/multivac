@@ -8,7 +8,7 @@ import { COORDINATOR_THINKING_LEVELS } from '@multivac/contracts';
 import { optionalEnvironmentValue } from '../src/environment.js';
 import { PiCoordinatorAdapter } from '../src/runtime/executors/pi-coordinator-adapter.js';
 
-const smokeEnabled = process.env.MULTIVAC_PI_SMOKE === '1';
+const smokeEnabled = process.env.MULTIVAC_PI_SMOKE === '1' || process.env.npm_lifecycle_event === 'test:pi-smoke';
 
 test('Multivac 真实 Pi 运行时最小 smoke', { skip: !smokeEnabled }, async () => {
   const provider = optionalEnvironmentValue(process.env.MULTIVAC_PROVIDER);

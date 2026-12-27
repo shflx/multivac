@@ -1,3 +1,4 @@
+import { terminalUnavailable } from '../src/host/pty.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import type { ProjectTerminal } from '@multivac/contracts';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
-test('真实应用：正常退出先停止终端再关库，重新启动清空遗留运行状态且不恢复画面', { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, async () => {
+test('真实应用：正常退出先停止终端再关库，重新启动清空遗留运行状态且不恢复画面', { skip: terminalUnavailable() !== null }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-terminal-app-'));
   const environment = testApplicationEnvironment(root);
   const app = createMultivacApplication(environment); let closed = false;
@@ -38,7 +39,7 @@ test('真实应用：正常退出先停止终端再关库，重新启动清空�
 });
 
 
-test('真实应用：无项目时创建和列出日常终端，工作根变更后仍在原目录重开', { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, async () => {
+test('真实应用：无项目时创建和列出日常终端，工作根变更后仍在原目录重开', { skip: terminalUnavailable() !== null }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-daily-terminal-app-'));
   const environment = testApplicationEnvironment(root);
   const size = { cols: 80, rows: 24 };
