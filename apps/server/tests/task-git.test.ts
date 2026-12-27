@@ -45,7 +45,7 @@ async function fixture(legacy = false) {
     close: () => rm(root, { recursive: true, force: true }) };
 }
 
-test('真实受控 Git 可查看并提交恢复后的任务 worktree，主分支与无关暂存内容保持原样', { skip: process.platform !== 'darwin' }, async () => {
+test('真实受控 Git 可查看并提交恢复后的任务 worktree，主分支与无关暂存内容保持原样', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
   const f = await fixture();
   try {
     await writeFile(join(f.directory, 'code.txt'), 'task change\n');
@@ -73,7 +73,7 @@ test('真实受控 Git 可查看并提交恢复后的任务 worktree，主分支
   } finally { await f.close(); }
 });
 
-test('旧纯摘要 worktree 仍能恢复、查看和提交，分支名称保持原样', { skip: process.platform !== 'darwin' }, async () => {
+test('旧纯摘要 worktree 仍能恢复、查看和提交，分支名称保持原样', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
   const f = await fixture(true);
   try {
     await writeFile(join(f.directory, 'code.txt'), 'legacy change\n');
@@ -84,7 +84,7 @@ test('旧纯摘要 worktree 仍能恢复、查看和提交，分支名称保持�
   } finally { await f.close(); }
 });
 
-test('真实受控 Git 不执行 hooks、签名、外部过滤器或 diff 命令', { skip: process.platform !== 'darwin' }, async () => {
+test('真实受控 Git 不执行 hooks、签名、外部过滤器或 diff 命令', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
   const f = await fixture();
   try {
     const marker = join(f.directory, 'external-executed');
@@ -107,7 +107,7 @@ test('真实受控 Git 不执行 hooks、签名、外部过滤器或 diff 命令
   } finally { await f.close(); }
 });
 
-test('真实受控 Git 拒绝越界路径、符号链接、篡改的仓库指针和非任务分支', { skip: process.platform !== 'darwin' }, async () => {
+test('真实受控 Git 拒绝越界路径、符号链接、篡改的仓库指针和非任务分支', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
   const f = await fixture();
   try {
     for (const path of ['../source/code.txt', '/etc/passwd', '.git', '.', 'hooks/../code.txt']) {
@@ -130,7 +130,7 @@ test('真实受控 Git 拒绝越界路径、符号链接、篡改的仓库指针
   } finally { await f.close(); }
 });
 
-test('真实受控 Git 不继承服务端 Git 环境，并在输出额度耗尽或取消时结算租约', { skip: process.platform !== 'darwin' }, async () => {
+test('真实受控 Git 不继承服务端 Git 环境，并在输出额度耗尽或取消时结算租约', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
   const f = await fixture();
   const old = process.env.GIT_TRACE;
   process.env.GIT_TRACE = join(f.directory, 'inherited-trace');
@@ -161,7 +161,7 @@ test('真实受控 Git 不继承服务端 Git 环境，并在输出额度耗尽�
   }
 });
 
-test('任务会话实际注入受控 Git：真实提交记入共享额度，重放不重复提交，暂停后拒绝执行', { skip: process.platform !== 'darwin' }, async () => {
+test('任务会话实际注入受控 Git：真实提交记入共享额度，重放不重复提交，暂停后拒绝执行', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
   const f = await fixture();
   const environment = { ...testApplicationEnvironment(f.root), HOME: f.root, XDG_CONFIG_HOME: join(f.root, 'xdg') };
   const globalConfig = join(f.root, '.gitconfig');
@@ -272,14 +272,14 @@ test('任务会话实际注入受控 Git：真实提交记入共享额度，重�
   } finally { adapter.releasePromptCompletionBarrier(); await app.taskExecution.idle(); await app.close(); await f.close(); }
 });
 
-test('真实受控 Git 拒绝通过仓库 include 配置读取元数据范围之外的文件', { skip: process.platform !== 'darwin' }, async () => {
+test('真实受控 Git 拒绝通过仓库 include 配置读取元数据范围之外的文件', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
   const f = await fixture();
   try {
     const outside = join(f.root, 'private-config');
     await writeFile(outside, '[filter "private-canary"]\n clean = /usr/bin/false\n');
     await f.git(f.source, ['config', 'include.path', outside]);
     await assert.rejects(f.service.inspect('session', {}, signal()), error => {
-      assert.match((error as Error).message, /Operation not permitted/);
+      assert.match((error as Error).message, /Operation not permitted|不允许仓库引用额外配置文件/);
       assert.doesNotMatch((error as Error).message, /private-canary/);
       return true;
     });

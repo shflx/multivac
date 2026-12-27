@@ -42,7 +42,7 @@ async function fixture() {
     close: async () => { await channel.dispose(); await rm(root, { recursive: true, force: true }); } };
 }
 
-const native = { skip: process.platform !== 'darwin' };
+const native = { skip: !['darwin', 'linux'].includes(process.platform) };
 test('只读 Git 从分支对象读取历史、文件和差异，保留工作树、暂存区与所有引用', native, async () => {
   const f = await fixture();
   try {
@@ -129,7 +129,7 @@ test('只读 Git 禁用外部 diff 与配置越界，不继承 Git 环境', nati
     await writeFile(outside, '[filter "private-canary"]\n clean = /usr/bin/false\n');
     await f.git(f.source, ['config', 'include.path', outside]);
     await assert.rejects(f.query({ operation: 'branches' }), error => {
-      assert.match((error as Error).message, /Operation not permitted/); assert.doesNotMatch((error as Error).message, /private-canary/); return true;
+      assert.match((error as Error).message, /Operation not permitted|不允许仓库引用额外配置文件/); assert.doesNotMatch((error as Error).message, /private-canary/); return true;
     });
   } finally { if (old === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = old; await f.close(); }
 });
@@ -138,7 +138,7 @@ test('只读通道在操作系统层拒绝写入，不创建索引锁或修改�
   const f = await fixture();
   try {
     const refs = await f.git(f.source, ['show-ref']);
-    await assert.rejects(f.channel.run('session', signal(), { readOnly: true, boundary: () => workingGitBoundary(f.source, []), lease: () => 1024 * 1024 }, git => git(['update-ref', 'refs/heads/not-allowed', 'HEAD'])), /Operation not permitted|Permission denied/);
+    await assert.rejects(f.channel.run('session', signal(), { readOnly: true, boundary: () => workingGitBoundary(f.source, []), lease: () => 1024 * 1024 }, git => git(['update-ref', 'refs/heads/not-allowed', 'HEAD'])), /Operation not permitted|Permission denied|Read-only file system/);
     assert.equal(await f.git(f.source, ['show-ref']), refs);
     await assert.rejects(readFile(join(f.source, '.git', 'index.lock')), { code: 'ENOENT' });
   } finally { await f.close(); }

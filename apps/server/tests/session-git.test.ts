@@ -10,7 +10,7 @@ import { SessionGitService } from '../src/application/session-git-service.js';
 import { SessionFilesService } from '../src/application/session-files-service.js';
 import { createSessionGitRequestHandler } from '../src/adapters/http/session-git-routes.js';
 
-const native = { skip: process.platform !== 'darwin' };
+const native = { skip: !['darwin', 'linux'].includes(process.platform) };
 const signal = new AbortController().signal;
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'git-browser-'));

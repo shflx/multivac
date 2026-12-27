@@ -86,9 +86,9 @@ async function fixture(worktree = false) {
   };
 }
 
-const mac = { skip: process.platform !== 'darwin' };
+const native = { skip: !['darwin', 'linux'].includes(process.platform) };
 
-test('Pi 工具入口使用 worktree 身份，只提交一次并保留无关暂存；并发参数冲突且重启重放回执', mac, async () => {
+test('Pi 工具入口使用 worktree 身份，只提交一次并保留无关暂存；并发参数冲突且重启重放回执', native, async () => {
   const f = await fixture(true);
   try {
     await f.writeGlobalConfig('name = Global Test\nemail = global@localhost');
@@ -130,7 +130,7 @@ test('Pi 工具入口使用 worktree 身份，只提交一次并保留无关暂�
   } finally { await f.close(); }
 });
 
-test('子 Agent 工具按字段合并仓库和全局 Git 身份', mac, async () => {
+test('子 Agent 工具按字段合并仓库和全局 Git 身份', native, async () => {
   const f = await fixture();
   try {
     const tools = f.create(); f.state.verified = true;
@@ -145,7 +145,7 @@ test('子 Agent 工具按字段合并仓库和全局 Git 身份', mac, async () 
 });
 
 for (const [field, configured] of [['user.name', 'user.email'], ['user.email', 'user.name']] as const) {
-  test(`子 Agent 工具在暂存前拒绝缺少 ${field} 的提交`, mac, async () => {
+  test(`子 Agent 工具在暂存前拒绝缺少 ${field} 的提交`, native, async () => {
     const f = await fixture();
     try {
       const tools = f.create(); f.state.verified = true;
@@ -169,7 +169,7 @@ for (const [field, configured] of [['user.name', 'user.email'], ['user.email', '
   });
 }
 
-test('真实 SQLite 登记失败时不进入提交服务，不执行 Git', mac, async () => {
+test('真实 SQLite 登记失败时不进入提交服务，不执行 Git', native, async () => {
   const f = await fixture();
   try {
     await f.change();
@@ -182,7 +182,7 @@ test('真实 SQLite 登记失败时不进入提交服务，不执行 Git', mac, 
   } finally { await f.close(); }
 });
 
-test('提交已发生但回执写入失败，当前进程与重启后均只读待核对状态，不重复提交', mac, async () => {
+test('提交已发生但回执写入失败，当前进程与重启后均只读待核对状态，不重复提交', native, async () => {
   const f = await fixture();
   try {
     const tools = f.create(); f.state.verified = true; await f.change();
@@ -205,7 +205,7 @@ test('提交已发生但回执写入失败，当前进程与重启后均只读�
   } finally { await f.close(); }
 });
 
-test('Git 已提交但子级元数据保存失败，保留未知且重启后不重放', mac, async () => {
+test('Git 已提交但子级元数据保存失败，保留未知且重启后不重放', native, async () => {
   const f = await fixture();
   try {
     const tools = f.create(); f.state.verified = true; await f.change();
@@ -233,7 +233,7 @@ test('Git 已提交但子级元数据保存失败，保留未知且重启后不�
   } finally { await f.close(); }
 });
 
-test('真实 Git 已提交、读取 SHA 前取消，回执保留未知且不重复提交', mac, async () => {
+test('真实 Git 已提交、读取 SHA 前取消，回执保留未知且不重复提交', native, async () => {
   const f = await fixture();
   try {
     const tools = f.create(); f.state.verified = true; await f.change();
@@ -258,7 +258,7 @@ test('真实 Git 已提交、读取 SHA 前取消，回执保留未知且不重�
   } finally { await f.close(); }
 });
 
-test('真实工具入口保留核对、运行检查、writeScope、额度和停止门禁；失败回执不重放', mac, async () => {
+test('真实工具入口保留核对、运行检查、writeScope、额度和停止门禁；失败回执不重放', native, async () => {
   const f = await fixture();
   try {
     const tools = f.create(); await f.change();
@@ -289,7 +289,7 @@ test('真实工具入口保留核对、运行检查、writeScope、额度和停�
   } finally { await f.close(); }
 });
 
-test('无改动通过工具入口保存回执，不创建空提交', mac, async () => {
+test('无改动通过工具入口保存回执，不创建空提交', native, async () => {
   const f = await fixture();
   try {
     const tools = f.create(), result = await f.invoke(tools, 'empty');
