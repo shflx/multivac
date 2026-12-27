@@ -13,7 +13,7 @@ function dailyDatabase() {
   const db = new DatabaseSync(':memory:');
   db.exec(DAILY_MIGRATION + DAILY_SESSION_MIGRATION + DAILY_ONGOING_MIGRATION);
   migrateDailyItems(db);
-  db.exec("CREATE TABLE project(project_id TEXT PRIMARY KEY); INSERT INTO project VALUES ('p')");
+  db.exec("CREATE TABLE project(project_id TEXT PRIMARY KEY, deleted_at TEXT); INSERT INTO project(project_id) VALUES ('p')");
   return db;
 }
 

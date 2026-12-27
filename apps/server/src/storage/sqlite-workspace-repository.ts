@@ -29,15 +29,21 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
   /** 项目工作区按创建顺序在前，默认工作区在最后。 */
   list(): Workspace[] {
     const rows = this.database.prepare(`${WORKSPACE_SELECT}
-      ORDER BY w.project_id IS NULL, w.created_at, w.workspace_id
+      WHERE p.deleted_at IS NULL ORDER BY w.project_id IS NULL, w.created_at, w.workspace_id
     `).all() as unknown as WorkspaceRow[];
     return this.workspacesFromRows(rows);
   }
 
   get(workspaceId: string): Workspace | undefined {
-    const row = this.database.prepare(`${WORKSPACE_SELECT} WHERE w.workspace_id = ?`)
+    const row = this.database.prepare(`${WORKSPACE_SELECT} WHERE w.workspace_id = ? AND p.deleted_at IS NULL`)
       .get(workspaceId) as unknown as WorkspaceRow | undefined;
     return row ? this.workspacesFromRows([row])[0] : undefined;
+  }
+
+  /** 保留已删除的项目归属；null 表示默认工作区，undefined 表示工作区记录缺失。 */
+  historicalProjectId(workspaceId: string): string | null | undefined {
+    const row = this.database.prepare('SELECT project_id FROM workspace WHERE workspace_id=?').get(workspaceId);
+    return !row ? undefined : row.project_id === null ? null : String(row.project_id);
   }
 
   projectIdsByWorkspace(workspaceIds: readonly string[]): Map<string, string | null> {

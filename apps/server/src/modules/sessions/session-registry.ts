@@ -75,6 +75,7 @@ export interface SessionRegistryRepository {
   deleteForTest(sessionId: string): void;
   /** 全部会话记录（跨工作区、含已归档），供启动时的工作目录迁移使用。 */
   listAll(): SessionRecord[];
+  archivedByProject?(sessionId: string): boolean;
   setWorkingDirectory(sessionId: string, workingDirectory: WorkingDirectory): SessionRecord | undefined;
   /**
    * 归入项目：在一个事务中改会话所在的工作区与工作目录，其余字段（id、标题、父会话与来源、Pi 绑定）不变。

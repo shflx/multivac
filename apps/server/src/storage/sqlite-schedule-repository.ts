@@ -81,6 +81,10 @@ export class SqliteScheduleRepository implements ScheduleRepository {
     const row = this.db.prepare(`SELECT record_json FROM schedule_occurrence WHERE schedule_id=? AND status IN (${placeholders}) LIMIT 1`).get(id, ...OCCURRENCE_ACTIVE);
     return row ? JSON.parse(String(row.record_json)) as ScheduleOccurrence : null;
   }
+  activeForProject(projectId: string): Schedule[] {
+    return this.db.prepare(`SELECT record_json FROM schedule WHERE state='active' AND json_extract(record_json,'$.action.projectId')=? ORDER BY id`)
+      .all(projectId).map(row => JSON.parse(String(row.record_json)) as Schedule);
+  }
   due(now: string): Schedule[] {
     return this.db.prepare("SELECT record_json FROM schedule WHERE state='active' AND next_at<=? ORDER BY next_at,id LIMIT 100").all(now).map(row => JSON.parse(String(row.record_json)) as Schedule);
   }

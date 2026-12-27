@@ -86,7 +86,7 @@ test('旧库迁移备份；重启后未到点继续、已到点仍停在原阶�
   const path = join(dir, 'db');
   new SqliteAssistantStore(path).close();
   const db = new DatabaseSync(path);
-  db.exec('DROP TABLE focus_cycle; DELETE FROM schema_migrations WHERE version=(SELECT MAX(version) FROM schema_migrations)');
+  db.exec('DROP TABLE focus_cycle; DELETE FROM schema_migrations WHERE version>=(SELECT MAX(version)-1 FROM schema_migrations)');
   db.close();
   const first = setup(t, path);
   assert.equal(readdirSync(dir).filter(name => name.endsWith('.bak')).length, 1);

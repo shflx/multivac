@@ -225,6 +225,8 @@ export interface MultivacHttpServerOptions {
   /** 项目资料；未提供时不开放资料接口。 */
   projectResources?: ProjectResourceService;
   projectService?: ProjectService;
+  projectLifecycle?: import('../application/project-lifecycle.js').ProjectLifecycle;
+  archivedSession?: AssistantRoutesOptions['archivedSession'];
   /** 授权请求的查询与决定；未提供时不开放授权接口。 */
   toolAuthorization?: ToolAuthorizationRoutesOptions;
   /** 全局 Multivac 对话内的提议（确认卡）的查询与决定；未提供时不开放提议接口。 */
@@ -292,7 +294,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   };
   const modelAccessRoutes = options.modelAccessService ? createModelAccessRequestHandler(options.modelAccessService) : undefined;
   const workspaceSessionRoutes = options.workspaceSessionService && options.projectService
-    ? createWorkspaceSessionRequestHandler(options.workspaceSessionService, options.projectService, options.stopSessionProcesses)
+    ? createWorkspaceSessionRequestHandler(options.workspaceSessionService, options.projectService, options.stopSessionProcesses, options.projectLifecycle && { service: options.projectLifecycle, access: terminalAccess })
     : undefined;
   const toolAuthorizationRoutes = options.toolAuthorization
     ? createToolAuthorizationRequestHandler(options.toolAuthorization)

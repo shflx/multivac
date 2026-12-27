@@ -83,6 +83,10 @@ export class ScheduleService {
     const result = this.repository.command(this.commandKey(actor, input.commandId), fingerprint({ actor, kind: 'control', ...input }), () => {
       const current = this.current(input);
       const active = this.repository.active(current.scheduleId);
+      if (input.operation === 'trigger' || input.operation === 'enable') {
+        try { this.validateAction(current); }
+        catch (error) { throw new TaskServiceError('INVALID_REQUEST', error instanceof Error ? error.message : '安排动作不可用。'); }
+      }
       if (input.operation === 'trigger') {
         const item = makeOccurrence(current, `manual:${createHash('sha256').update(this.commandKey(actor, input.commandId)).digest('hex')}`, this.now().toISOString(), 'manual');
         if (active) Object.assign(item, { status: 'skipped', reason: '上一轮尚未结束或待核对，本轮不重叠。', endedAt: this.now().toISOString() });

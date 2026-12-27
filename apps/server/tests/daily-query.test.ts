@@ -307,7 +307,7 @@ test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不
 test('未归入新建按认领时的来源项目持久化，重放不重新推断', t => {
   const { db, daily, query, session, task, terminal } = fixture(t);
   session('s'); terminal('a', 'codex');
-  db.exec(`INSERT INTO project VALUES ('p','项目','','','');
+  db.exec(`INSERT INTO project(project_id,name,default_constraints,created_at,updated_at) VALUES ('p','项目','','','');
     INSERT INTO workspace VALUES ('p',NULL,'p',''), ('before','普通工作区',NULL,'');
     UPDATE assistant_session_registry SET workspace_id='before';
     UPDATE workspace_terminal SET workspace_id='p', record_json=json_set(record_json,'$.projectId','p')`);
@@ -340,7 +340,7 @@ test('未归入新建时无项目或项目已不存在，保存为空', t => {
 
 test('认领不覆盖新建时显式选择的项目或已有事项的项目', t => {
   const { db, daily, query, task } = fixture(t);
-  db.exec(`INSERT INTO project VALUES ('p','来源','','',''), ('other','其他','','','')`);
+  db.exec(`INSERT INTO project(project_id,name,default_constraints,created_at,updated_at) VALUES ('p','来源','','',''), ('other','其他','','','')`);
   task('invalid', today, null, 'p');
   assert.throws(() => daily.command({ kind: 'claim', commandId: 'invalid', ref: { type: 'task', taskId: 'invalid' },
     zone: 'UTC', target: { new: true, title: '事项', projectId: 'gone' } }, query), /项目不存在/);

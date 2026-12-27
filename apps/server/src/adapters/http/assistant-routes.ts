@@ -241,6 +241,7 @@ export interface AssistantRoutesOptions {
   contextService?: SessionContextManagementService | undefined;
   selectionService?: SessionModelSelectionService;
   /** 按会话 id 取得会话服务；会话不存在或已归档时抛出 NOT_FOUND。 */
+  archivedSession?: ((sessionId: string) => AssistantSessionService | undefined) | undefined;
   resolveSession?: ((sessionId: string) => AssistantSessionHandlers) | undefined;
   pageStateBodyLimitBytes?: number;
   turnBodyLimitBytes?: number;
@@ -274,6 +275,13 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
       const route = sessionRoute(url.pathname);
       if (!route) return writeError(response, 404, 'NOT_FOUND', '接口不存在。');
       const { path } = route;
+      if (request.method === 'GET' && path === '/session') {
+        const query = parseSessionQuery(url);
+        if (!query) return writeError(response, 400, 'INVALID_REQUEST', '会话分页参数无效。');
+        const reader = options.archivedSession?.(route.sessionId) ?? resolveSession(route.sessionId).service;
+        return writeJson(response, 200, await reader.getSessionPage(query));
+      }
+
       const session = resolveSession(route.sessionId);
       const selectionService = session.selectionService;
       if (path === '/context' || path.startsWith('/context/')) {
@@ -316,12 +324,6 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
           return writeJson(response, result.status === 'succeeded' ? 200 : result.status === 'unknown' ? 503 : 409, result);
         }
       }
-      if (request.method === 'GET' && path === '/session') {
-        const query = parseSessionQuery(url);
-        if (!query) return writeError(response, 400, 'INVALID_REQUEST', '会话分页参数无效。');
-        return writeJson(response, 200, await session.service.getSessionPage(query));
-      }
-
       if (request.method === 'GET' && path === '/tools') {
         const query = parseToolExecutionQuery(url);
         if (!query) return writeError(response, 400, 'INVALID_REQUEST', '工具执行分页参数无效。');

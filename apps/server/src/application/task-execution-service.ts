@@ -436,6 +436,7 @@ export class TaskExecutionService {
 
   /** 为启动或继续创建新的运行记录并绑定子任务；在任务事实事务内执行，不启动任何外部操作。 */
   private planRun(task: Task, previous: TaskRun | null, renewBudget: boolean, facts: TaskFacts): { task: Task; run: TaskRun; children: Task[] } {
+    this.options.tasks.requireExecutionProject(task);
     const treeTasks = this.treeScope(task, previous?.taskId === task.taskId ? previous : null);
     // 目标、范围与项目都未变时沿用原目录；用户要求安全重做时换新会话。
     const sameBoundary = previous?.taskId === task.taskId && previous?.directory && previous.goal === task.goal && previous.scope === task.scope && previous.projectId === task.projectId;

@@ -45,6 +45,7 @@ export interface TaskServiceOptions {
    * 这是业务流程的一部分，不经界面通知触发；单个处理失败只记录，不撤回已提交的事实。
    */
   afterCommit: (task: Task) => void;
+  requireHistoricalProject?: (projectId: string) => unknown;
   requireProject: (projectId: string) => unknown;
   describeProject?: (projectId: string) => { name: string; directories: { path: string }[]; defaultConstraints: string };
   events?: WorkbenchEventPublisher;
@@ -90,7 +91,7 @@ export class TaskService {
       if (query.projectId && query.projectId !== scope) invalid('关系候选必须属于同一个项目。');
       query = { ...query, projectId: scope };
     }
-    if (query.projectId && query.projectId !== 'daily') this.options.requireProject(query.projectId);
+    if (query.projectId && query.projectId !== 'daily') (this.options.requireHistoricalProject ?? this.options.requireProject)(query.projectId);
     if (query.parentTaskId) this.get(query.parentTaskId);
     if (query.dependencyId) this.get(query.dependencyId);
     if (query.groupId) this.requireGroup(query.groupId);
@@ -409,7 +410,7 @@ export class TaskService {
   }
 
   groups(projectId?: string | null): TaskGroup[] {
-    if (projectId) this.options.requireProject(projectId);
+    if (projectId) (this.options.requireHistoricalProject ?? this.options.requireProject)(projectId);
     return this.options.facts.tasks.groups(projectId);
   }
 
@@ -519,10 +520,14 @@ export class TaskService {
     return this.options.defaultAgentId?.() ?? DEFAULT_AGENT_ID;
   }
 
+  requireExecutionProject(task: Task): void {
+    if (task.projectId) this.options.requireProject(task.projectId);
+  }
+
   private validate(task: Task): void {
     if (task.skill) this.options.validateSkill?.(task.skill,task.projectId);
     if (!task.title || !task.goal) invalid('任务标题和目标不能为空。');
-    if (task.projectId) this.options.requireProject(task.projectId);
+    this.requireExecutionProject(task);
     if (task.groupId && this.requireGroup(task.groupId).projectId !== task.projectId) invalid('分组和任务必须属于同一个项目范围。');
     const sameScope = (id: string) => {
       const related = this.get(id);

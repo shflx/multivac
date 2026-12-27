@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Project, ProjectDirectory, Workspace } from '@multivac/contracts';
+import type { DeletedProject, Project, ProjectDirectory, Workspace } from '@multivac/contracts';
 import type { NewProjectRecord, ProjectRepository, ProjectUpdateRecord } from '../modules/projects/project.js';
 import { runInTransaction } from './sqlite-transaction.js';
 
@@ -7,6 +7,7 @@ interface ProjectRow {
   project_id: string;
   name: string;
   default_constraints: string;
+  deleted_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -25,15 +26,25 @@ export class SqliteProjectRepository implements ProjectRepository {
   constructor(private readonly database: DatabaseSync, private readonly readWorkspace: (workspaceId: string) => Workspace | undefined) {}
 
   list(): Project[] {
-    const rows = this.database.prepare('SELECT * FROM project ORDER BY created_at, project_id')
+    const rows = this.database.prepare('SELECT * FROM project WHERE deleted_at IS NULL ORDER BY created_at, project_id')
       .all() as unknown as ProjectRow[];
     return this.fromRows(rows);
   }
 
+  deleted(): DeletedProject[] {
+    const rows = this.database.prepare('SELECT * FROM project WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, project_id')
+      .all() as unknown as ProjectRow[];
+    return this.fromRows(rows).map((project, index) => ({ ...project, deletedAt: rows[index]!.deleted_at! }));
+  }
+
   get(projectId: string): Project | undefined {
+    return this.history(projectId, false);
+  }
+
+  history(projectId: string, includeDeleted = true): Project | undefined {
     const row = this.database.prepare('SELECT * FROM project WHERE project_id = ?')
       .get(projectId) as unknown as ProjectRow | undefined;
-    return row ? this.fromRows([row])[0] : undefined;
+    return row && (includeDeleted || !row.deleted_at) ? this.fromRows([row])[0] : undefined;
   }
 
   /** 项目、目录与同名工作区在同一事务中写入。 */
@@ -57,7 +68,7 @@ export class SqliteProjectRepository implements ProjectRepository {
     const updated = runInTransaction(this.database, () => {
       const result = this.database.prepare(`
         UPDATE project SET name = COALESCE(?, name), default_constraints = COALESCE(?, default_constraints), updated_at = ?
-        WHERE project_id = ?
+        WHERE project_id = ? AND deleted_at IS NULL
       `).run(record.name ?? null, record.defaultConstraints ?? null, record.updatedAt, projectId);
       if (result.changes === 0) return false;
       if (record.directories) {
@@ -67,6 +78,23 @@ export class SqliteProjectRepository implements ProjectRepository {
       return true;
     });
     return updated ? this.withWorkspace(projectId, '项目更新后未能读取。') : undefined;
+  }
+
+  lifecycleCommand(id: string) {
+    const row = this.database.prepare('SELECT fingerprint, result FROM project_lifecycle_command WHERE command_id=?').get(id);
+    return row && { fingerprint: String(row.fingerprint), result: JSON.parse(String(row.result)) as unknown };
+  }
+
+  changeAvailability(projectId: string, deleted: boolean, at: string, commandId: string, fingerprint: string, result: unknown) {
+    const update = this.database.prepare(`UPDATE project SET deleted_at=?, updated_at=?
+      WHERE project_id=? AND (deleted_at IS NULL)=?`).run(deleted ? at : null, at, projectId, Number(deleted));
+    if (!update.changes) throw new Error('项目状态已变化。');
+    this.database.prepare('INSERT INTO project_lifecycle_command VALUES (?,?,?,?)')
+      .run(commandId, projectId, fingerprint, JSON.stringify(result));
+  }
+
+  generation(projectId: string) {
+    return Number(this.database.prepare('SELECT max(rowid) AS generation FROM project_lifecycle_command WHERE project_id=?').get(projectId)?.generation);
   }
 
   isDirectoryRecorded(path: string): boolean {
@@ -79,6 +107,7 @@ export class SqliteProjectRepository implements ProjectRepository {
   deleteAllForTest(): void {
     runInTransaction(this.database, () => {
       this.database.exec(`
+        DELETE FROM project_lifecycle_command;
         DELETE FROM workspace_scene WHERE workspace_id IN (SELECT workspace_id FROM workspace WHERE project_id IS NOT NULL);
         DELETE FROM workspace WHERE project_id IS NOT NULL;
         DELETE FROM project;

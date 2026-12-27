@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
-  CreateProjectSchema,
+  CreateProjectSchema, DeleteProjectSchema, RestoreProjectSchema, ProjectIdSchema,
   CreateWorkspaceSessionSchema,
   MoveSessionToProjectSchema,
   SessionMovePreviewRequestSchema,
@@ -21,6 +21,10 @@ import {
 } from '../../application/workspace-session-service.js';
 import { AssistantSessionServiceError } from '../../application/assistant-session-service.js';
 import { ProjectService, ProjectServiceError } from '../../application/project-service.js';
+import { ProjectDeletionConflict, type ProjectLifecycle } from '../../application/project-lifecycle.js';
+import { accessError, type RemoteAccess } from './remote-access.js';
+import { isRemoteRequest } from './remote-policy.js';
+import { isMobileRequest } from './terminal-entry.js';
 import { requestOrigin } from './window-origin.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
 
@@ -46,6 +50,7 @@ function errorStatus(code: AssistantApiErrorCode): number {
       return 400;
     case 'NOT_FOUND':
       return 404;
+    case 'COMMAND_ID_CONFLICT':
     case 'SESSION_ID_CONFLICT':
       return 409;
     case 'WORKSPACE_SCENE_CONFLICT':
@@ -133,7 +138,7 @@ function projectPath(pathname: string): { projectId: string | null } | null {
  * 工作区接口：工作区列表（含项目与目录）、项目（列出、读取、新建前核对、新建、更新）、
  * 会话注册表（列出、新建、改名、归档与恢复、归入项目）与工作区现场。
  */
-export function createWorkspaceSessionRequestHandler(service: WorkspaceSessionService, projects: ProjectService, stopSession?: (sessionId: string, commandId: string) => Promise<void>) {
+export function createWorkspaceSessionRequestHandler(service: WorkspaceSessionService, projects: ProjectService, stopSession?: (sessionId: string, commandId: string) => Promise<void>, lifecycle?: { service: ProjectLifecycle; access: RemoteAccess }) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const workspaces = url.pathname === '/api/workspaces';
@@ -141,9 +146,31 @@ export function createWorkspaceSessionRequestHandler(service: WorkspaceSessionSe
     const collection = url.pathname === '/api/sessions';
     const item = collection ? null : sessionPath(url.pathname);
     const sceneWorkspaceId = scenePath(url.pathname);
-    if (!workspaces && !project && !collection && !item && sceneWorkspaceId === null) return false;
+    const action = /^\/api\/projects\/([^/]+)\/(delete-preview|delete|restore)$/u.exec(url.pathname);
+    const deleted = url.pathname === '/api/projects/deleted';
+    if (!action && !workspaces && !project && !collection && !item && sceneWorkspaceId === null) return false;
 
     try {
+      if (action || deleted) {
+        const write = !!action && action[2] !== 'delete-preview';
+        if (!lifecycle || isRemoteRequest(request) || isMobileRequest(request) || !lifecycle.access.allowsLocalEntry(request, write)) {
+          accessError(response, 403, 'ACCESS_DENIED', '删除、查看已删除项目和恢复仅允许本机界面操作。');
+          return true;
+        }
+        const id = action?.[1];
+        if (url.search || request.method !== (write ? 'POST' : 'GET')) writeError(response, 400, 'INVALID_REQUEST', '项目操作请求无效。');
+        else if (deleted) writeJson(response, 200, lifecycle.service.deleted());
+        else if (!Check(ProjectIdSchema, id)) writeError(response, 400, 'INVALID_REQUEST', '项目编号无效。');
+        else if (!write) writeJson(response, 200, lifecycle.service.preview(id));
+        else {
+          const body = await readProjectBody(request, response, '项目操作');
+          if (body === undefined) return true;
+          if (action?.[2] === 'delete' && Check(DeleteProjectSchema, body)) writeJson(response, 200, lifecycle.service.delete(id, body, requestOrigin(request)));
+          else if (action?.[2] === 'restore' && Check(RestoreProjectSchema, body)) writeJson(response, 200, lifecycle.service.restore(id, body, requestOrigin(request)));
+          else writeError(response, 400, 'INVALID_REQUEST', '项目操作参数无效。');
+        }
+        return true;
+      }
       if (workspaces || project) {
         if (workspaces && request.method === 'GET') {
           writeJson(response, 200, projects.listWorkspaces());
@@ -317,6 +344,8 @@ export function createWorkspaceSessionRequestHandler(service: WorkspaceSessionSe
     } catch (error) {
       if (error instanceof RequestBodyTooLargeError) {
         writeError(response, 413, 'BODY_TOO_LARGE', '请求体超过大小限制。');
+      } else if (error instanceof ProjectDeletionConflict) {
+        writeJson(response, 409, { error: { code: 'COMMAND_STATE_MISMATCH', message: error.message }, preview: error.preview });
       } else if (error instanceof SyntaxError) {
         writeError(response, 400, 'INVALID_REQUEST', '请求体不是有效 JSON。');
       } else if (

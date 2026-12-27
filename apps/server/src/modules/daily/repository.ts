@@ -206,7 +206,7 @@ export class DailyRepository {
   }
 
   private requireProject(projectId: string | null) {
-    if (projectId && !this.db.prepare('SELECT 1 FROM project WHERE project_id=?').get(projectId)) {
+    if (projectId && !this.db.prepare('SELECT 1 FROM project WHERE project_id=? AND deleted_at IS NULL').get(projectId)) {
       throw new DailyError('项目不存在，请重新选择。');
     }
   }

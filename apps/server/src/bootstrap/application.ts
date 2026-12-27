@@ -145,6 +145,7 @@ import {
   type AssistantSessionRuntimeDependencies,
 } from '../application/assistant-session-runtime.js';
 import { WorkspaceSessionService, WorkspaceSessionServiceError } from '../application/workspace-session-service.js';
+import { ProjectLifecycle } from '../application/project-lifecycle.js';
 import { ProjectService } from '../application/project-service.js';
 import { SessionWorkingDirectories } from '../application/session-working-directories.js';
 import { humanAuthorization, ToolAuthorizationService } from '../application/tool-authorization-service.js';
@@ -395,11 +396,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     return !!store.toolAuthorizations.findGrant({ sessionId: id, projectId, access, targetPath });
   };
   // 全局子级以冻结项目为唯一归属，原 cwd 也必须仍在挂载中；其他子级沿用父会话范围。
-  function subagentScope({ run, workingDirectory }: SubagentRecord, purpose: 'access' | 'usage' = 'access') {
+  function subagentScope({ run, workingDirectory }: SubagentRecord) {
     const { parentSessionId, targetProject } = run;
     const projectId = targetProject ? targetProject.projectId : sessionProjectId(parentSessionId);
-    // 用量只读取归属，不要求项目或目录仍然可用。
-    const directories = targetProject && purpose === 'access' ? targetDirectories(targetProject.projectId, workingDirectory) : null;
+    const directories = targetProject ? targetDirectories(targetProject.projectId, workingDirectory) : null;
     return { parentSessionId, projectId, directories, workingDirectory };
   }
   function targetDirectories(projectId: string, cwd: WorkingDirectory) {
@@ -516,17 +516,16 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const usage = new ModelUsageService(store.usage, sessionId => {
     const child = store.subagents.bySession(sessionId);
     const subagent = child?.run;
-    const scope = child && subagentScope(child, 'usage');
-    const ownerId = scope?.parentSessionId ?? sessionId;
+    const ownerId = subagent?.parentSessionId ?? sessionId;
     const session = store.sessions.get(ownerId);
     const run = store.taskRuns.bySession(ownerId);
-    const workspace = session ? store.workspaces.get(session.workspaceId) : undefined;
+    const workspaceProjectId = session ? store.workspaces.historicalProjectId(session.workspaceId) : undefined;
     const global = sessionId === GLOBAL_ASSISTANT_SESSION_ID;
-    const projectId = scope ? scope.projectId : global ? null : run ? run.projectId : workspace?.project?.projectId ?? null;
+    const projectId = subagent?.targetProject?.projectId ?? (global ? null : run ? run.projectId : workspaceProjectId ?? null);
     return { sessionId, ...(subagent ? { parentSessionId: subagent.parentSessionId, ...(subagent.taskRunId ? { taskRunId: subagent.taskRunId } : {}), subagentRunId: subagent.id } : {}),
       sessionTitle: subagent ? `${subagent.agent.name} · ${subagent.reason}` : global ? 'Multivac' : session?.title ?? '未知会话',
-      projectId, projectKnown: global || Boolean(subagent?.targetProject || run || workspace),
-      projectName: projectId ? store.projects.get(projectId)?.name ?? subagent?.targetProject?.name ?? null : null,
+      projectId, projectKnown: global || Boolean(subagent?.targetProject || run || workspaceProjectId !== undefined),
+      projectName: projectId ? store.projects.history(projectId)?.name ?? subagent?.targetProject?.name ?? null : null,
       source: subagent ? 'subagent' : global ? 'multivac' : run ? 'task' : session ? 'session' : 'unknown' };
   }, undefined, !options.coordinatorAdapter && harness.recordsUsage);
   const adapter = options.coordinatorAdapter ?? harness.adapter;
@@ -835,7 +834,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   // 运行时注册表在下方创建，判定只在请求与定时检查中调用，那时它已就绪。
   const tempDirectoryRemoval = new TempDirectoryRemovalPolicy({
     registry: sessionRegistry,
-    projects: projectRepository,
+    projects: { list: () => [...projectRepository.list(), ...projectRepository.deleted()] },
     paths: workPaths,
     dataDir: paths.dataDir,
     hasRuntime: (sessionId): boolean => sessionRuntimes.get(sessionId) !== undefined,
@@ -1297,7 +1296,11 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     humanRequests.afterTaskCommit(task);
     artifacts.afterTaskCommit(task);
     taskScheduler.wake();
-  }, requireProject: (id) => projectService.getProject(id), describeProject: (id) => projectService.getProject(id), events: workbenchEvents, defaultBudget: () => preferencesService.defaultTaskBudget(), defaultAgentId: () => preferencesService.defaultTaskAgentId(), requireAgent: (id): unknown => { try { return agents.requireExecutable(id); } catch (error) { return toTaskError(error); } } });
+  }, requireProject: (id) => {
+    if (!store.projects.get(id)) throw new TaskServiceError('NOT_FOUND', '项目不存在或已删除。');
+  }, requireHistoricalProject: id => {
+    if (!store.projects.history(id)) throw new TaskServiceError('NOT_FOUND', '项目不存在。');
+  }, describeProject: (id) => projectService.getProject(id), events: workbenchEvents, defaultBudget: () => preferencesService.defaultTaskBudget(), defaultAgentId: () => preferencesService.defaultTaskAgentId(), requireAgent: (id): unknown => { try { return agents.requireExecutable(id); } catch (error) { return toTaskError(error); } } });
   const taskAttachments = new TaskAttachmentService(store.taskAttachments, join(paths.dataDir, 'task-inputs'), tasks, store.taskRuns, taskId => workbenchEvents.publish({ type: 'task-attachments.changed', taskId, origin: UNKNOWN_CHANGE_ORIGIN }), (sessionId, commandId) => {
     const command = commandRepository.get(commandId);
     return command?.assistantSessionId === sessionId && command.kind === 'send' && command.dispatchMode !== null && command.terminalOutcome !== 'rejected';
@@ -1707,9 +1710,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const describeInboxSource = ({ taskId, sessionId }: { taskId: string | null; sessionId: string | null }) => {
     let task = null; try { task = taskId ? tasks.get(taskId) : null; } catch {}
     const session = sessionId ? store.sessions.get(sessionId) : undefined;
-    const workspace = session ? store.workspaces.get(session.workspaceId) : undefined;
-    const projectId = task ? task.projectId : workspace?.project?.projectId ?? null;
-    const project = (projectId ? store.projects.get(projectId)?.name : null) ?? (task?.projectId ? '来源项目' : session && !workspace ? '来源工作区' : '日常');
+    const workspaceProjectId = session ? store.workspaces.historicalProjectId(session.workspaceId) : undefined;
+    const projectId = task ? task.projectId : workspaceProjectId;
+    const project = (projectId ? store.projects.history(projectId)?.name : null) ?? (task?.projectId ? '来源项目' : session && workspaceProjectId === undefined ? '来源工作区' : '日常');
     const title = task?.title ?? (taskId ? '来源任务' : sessionId === GLOBAL_ASSISTANT_SESSION_ID ? '全局 Multivac' : session?.title ?? '工作会话');
     return `${project} / ${title}`;
   };
@@ -1781,6 +1784,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         tools: ['read','edit','write','bash', ...scheduleTools.specs.map(tool => tool.name)] };
     },
     createSession(item, snapshot) {
+      if (snapshot.workspaceId !== DEFAULT_WORKSPACE_ID) projectService.getProject(snapshot.workspaceId);
       const sessionId = item.sessionId!;
       // 标题用可读的计划时间（如“11月18日 09:00”）；原始本地时间仍保存在运行记录中。
       const [, month, day, time] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/u.exec(item.localTime) ?? [];
@@ -1936,6 +1940,24 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     coordinatorProject,
     workspaceSessionService,
     projectService,
+    projectLifecycle: new ProjectLifecycle({
+      store, sessions: workspaceSessionService, events: workbenchEvents,
+      resourcesDirectory: id => projectResources.resourcesDirectory(id),
+      unavailableDirectories: project => projectService.unavailableDirectories(project),
+      occupied: id => workspaceSessionService.isCreating(id) || workspaceSessionService.isRunning(id) ||
+        !!sessionRuntimes.get(id)?.operationPending || !mcp.stopped(id) || !webAccess.stopped(id),
+      release: id => sessionRuntimes.release(id),
+      publishTasks: (items, origin) => tasks.publishExecutionChildren(items, origin),
+    }),
+    archivedSession: id => {
+      const record = sessionRegistry.get(id);
+      if (!record?.archivedAt || record.host || record.kind !== 'work' || !record.workingDirectory) return;
+      if (!store.sessions.archivedByProject(id) && store.workspaces.get(record.workspaceId)) return;
+      const directory = record.workingDirectory;
+      return new AssistantSessionService({ ...runtimeDependencies, assistantSessionId: id, kind: 'work',
+        runtimeConfig: workConfig, sessionDir: paths.workSessionDir, resolveWorkingDirectory: () => directory,
+        archived: true });
+    },
     resolveSession,
     sessionGit: new SessionGitService({ channel: taskGit.channel, protectedPaths: taskProtectedPaths, files: sessionFiles,
       session: id => workspaceSessionService.get(id), managed: id => webKind(id) !== 'session' }),

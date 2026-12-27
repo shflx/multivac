@@ -82,13 +82,13 @@ export const WorkbenchSessionChangedEventSchema = Type.Object(
   { additionalProperties: false },
 );
 
-/** 项目新建或更新：载荷是项目的同名工作区（带项目、目录与默认约束）。 */
+/** 项目新建、更新、软删除或恢复：载荷是项目的同名工作区（带项目、目录与默认约束）。 */
 export const WorkbenchWorkspaceChangedEventSchema = Type.Object(
   {
     type: Type.Literal('workspace.changed'),
     seq: Seq,
     origin: WorkbenchChangeOriginSchema,
-    change: Type.Union([Type.Literal('created'), Type.Literal('updated')]),
+    change: Type.Union([Type.Literal('created'), Type.Literal('updated'), Type.Literal('deleted'), Type.Literal('restored')]),
     workspace: WorkspaceSchema,
   },
   { additionalProperties: false },

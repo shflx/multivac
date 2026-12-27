@@ -137,3 +137,48 @@ export function normalizeProjectName(name: string): string | null {
   if (!normalized || normalized.length > PROJECT_NAME_MAX_LENGTH) return null;
   return normalized;
 }
+
+const LifecycleCommand = { commandId: ProjectIdSchema };
+const Fingerprint = Type.String({ pattern: '^[0-9a-f]{64}$' });
+export const DeleteProjectSchema = Type.Object({
+  ...LifecycleCommand, name: ProjectSchema.properties.name, fingerprint: Fingerprint,
+}, { additionalProperties: false });
+export type DeleteProject = Type.Static<typeof DeleteProjectSchema>;
+export const RestoreProjectSchema = Type.Object(LifecycleCommand, { additionalProperties: false });
+export type RestoreProject = Type.Static<typeof RestoreProjectSchema>;
+
+export const ProjectDeletionBlockerSchema = Type.Object({
+  kind: Type.Union([Type.Literal('session'), Type.Literal('task'), Type.Literal('process'),
+    Type.Literal('terminal'), Type.Literal('subagent'), Type.Literal('occurrence')]),
+  id: Type.String(), title: Type.String(), reason: Type.String(),
+}, { additionalProperties: false });
+export type ProjectDeletionBlocker = Type.Static<typeof ProjectDeletionBlockerSchema>;
+const Count = Type.Integer({ minimum: 0 });
+export const ProjectDeletionPreviewSchema = Type.Object({
+  projectId: ProjectIdSchema, name: ProjectSchema.properties.name, fingerprint: Fingerprint,
+  blockers: Type.Array(ProjectDeletionBlockerSchema),
+  archiveSessions: Count, cancelTasks: Count, revokeGrants: Count, pauseSchedules: Count,
+  retainedDirectories: Type.Array(Type.Object({
+    kind: Type.Union([Type.Literal('managed'), Type.Literal('resources')]), path: Type.String(),
+  }, { additionalProperties: false })),
+}, { additionalProperties: false });
+export type ProjectDeletionPreview = Type.Static<typeof ProjectDeletionPreviewSchema>;
+export const DeletedProjectSchema = Type.Object({ ...ProjectSchema.properties, deletedAt: Timestamp }, { additionalProperties: false });
+export type DeletedProject = Type.Static<typeof DeletedProjectSchema>;
+export const DeletedProjectListResponseSchema = Type.Object({ projects: Type.Array(DeletedProjectSchema) }, { additionalProperties: false });
+export type DeletedProjectListResponse = Type.Static<typeof DeletedProjectListResponseSchema>;
+export const DeleteProjectResponseSchema = Type.Object({
+  ...LifecycleCommand, deletedAt: Timestamp, preview: ProjectDeletionPreviewSchema,
+}, { additionalProperties: false });
+export type DeleteProjectResponse = Type.Static<typeof DeleteProjectResponseSchema>;
+export const RestoreProjectResponseSchema = Type.Object({
+  ...LifecycleCommand, project: ProjectSchema, unavailableDirectories: Type.Array(ProjectDirectorySchema),
+}, { additionalProperties: false });
+export type RestoreProjectResponse = Type.Static<typeof RestoreProjectResponseSchema>;
+
+/** 409：确认内容已失效时一并返回当前预览；命令冲突和恢复重名没有预览。 */
+export const ProjectLifecycleConflictResponseSchema = Type.Object({
+  error: Type.Object({ code: Type.Union([Type.Literal('COMMAND_STATE_MISMATCH'), Type.Literal('COMMAND_ID_CONFLICT')]), message: Type.String() }),
+  preview: Type.Optional(ProjectDeletionPreviewSchema),
+}, { additionalProperties: false });
+export type ProjectLifecycleConflictResponse = Type.Static<typeof ProjectLifecycleConflictResponseSchema>;

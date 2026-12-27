@@ -278,6 +278,8 @@ export class WorkspaceSessionService {
 
   workLabels(sessionIds: string[]) { return this.options.repository.workLabels(sessionIds); }
 
+  isCreating(sessionId: string): boolean { return this.creating.has(sessionId); }
+
   /** 会话是否有进行中的一轮（含等待授权）；运行时尚未创建或已释放（如已归档）的会话不在运行。 */
   isRunning(sessionId: string): boolean {
     return this.options.runtimes.get(sessionId)?.isRunning?.() ?? false;
@@ -601,7 +603,7 @@ export class WorkspaceSessionService {
     const record = this.requireWorkSession(sessionId);
     const target = this.requireProjectWorkspace(input.projectId);
     if (record.workspaceId === target.workspaceId) return this.unmoved(record);
-    const move = () => this.moveNow(record.sessionId, target, input.moveFiles, origin);
+    const move = () => this.moveNow(record.sessionId, this.requireProjectWorkspace(input.projectId), input.moveFiles, origin);
     const runtime = this.options.runtimes.get(record.sessionId);
     // 没有运行时时，本进程中这个会话没有进行中的一轮；移动全程同步完成，不会与发送交错。
     return runtime?.retire ? runtime.retire(move) : move();

@@ -56,6 +56,7 @@ export class AssistantSessionServiceError extends Error {
 }
 
 export interface AssistantSessionServiceOptions {
+  archived?: boolean;
   creationPurpose?: CreateCoordinatorSessionInput['purpose'];
   adapter: CoordinatorAdapter;
   bindingRepository: AssistantSessionBindingRepository;
@@ -525,6 +526,11 @@ export class AssistantSessionService {
 
   /** 只读查询前优先初始化运行时；工作目录不可用且会话已有持久化绑定时降级为只读，不阻断历史展示。 */
   private async initializeForRead(): Promise<{ binding: CoordinatorSessionBinding; live: boolean; cwd?: string }> {
+    if (this.options.archived) {
+      const binding = this.persistedBinding();
+      if (!binding) throw new AssistantSessionServiceError('ASSISTANT_SESSION_UNAVAILABLE', '没有可读取的归档绑定。');
+      return { binding, live: false, cwd: this.options.resolveWorkingDirectory().path };
+    }
     try {
       return { binding: await this.initialize(), live: true };
     } catch (error) {

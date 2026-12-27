@@ -155,6 +155,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
       ...(dependencies.images ? { images: dependencies.images } : {}),
       ...(dependencies.attachments ? { attachments: dependencies.attachments } : {}),
       authorizeSend: (command) => {
+        if (this.disposed) throw new AssistantSessionServiceError('COMMAND_STATE_MISMATCH', '此会话运行时已释放，请重新打开会话。');
         this.context?.settleRecoveredOperation();
         if (this.context?.blocksExecution()) throw new AssistantSessionServiceError('COMMAND_STATE_MISMATCH', '上下文压缩正在执行或待核对，暂不能发送。');
         options.authorizeSend?.(command);
@@ -288,6 +289,8 @@ export class AssistantSessionRuntime implements SessionRuntime {
   withOperationLock<T>(operation: () => T): Promise<T> {
     return this.lock.run(async () => operation());
   }
+
+  get operationPending(): boolean { return this.lock.occupied; }
 
   isRunning(): boolean {
     return this.commands.isRunning() || Boolean(this.context?.blocksExecution());

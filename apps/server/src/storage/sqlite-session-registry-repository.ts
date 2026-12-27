@@ -337,6 +337,16 @@ export class SqliteSessionRegistryRepository implements SessionRegistryRepositor
     return this.get(sessionId);
   }
 
+  archiveForProject(sessionId: string, at: string, commandId: string): void {
+    const result = this.database.prepare(`UPDATE assistant_session_registry SET archived_at=?, project_archive_command=?
+      WHERE session_id=? AND archived_at IS NULL`).run(at, commandId, sessionId);
+    if (!result.changes) throw new Error('归档会话状态已变化。');
+  }
+
+  archivedByProject(sessionId: string): boolean {
+    return !!this.database.prepare('SELECT 1 FROM assistant_session_registry WHERE session_id=? AND project_archive_command IS NOT NULL').get(sessionId);
+  }
+
   archive(sessionId: string, archivedAt: string): SessionRecord | undefined {
     this.database.prepare(`
       UPDATE assistant_session_registry SET archived_at = COALESCE(archived_at, ?) WHERE session_id = ?
@@ -346,7 +356,7 @@ export class SqliteSessionRegistryRepository implements SessionRegistryRepositor
 
   /** 清除归档时间，会话回到原工作区；未归档的会话不变。 */
   restore(sessionId: string): SessionRecord | undefined {
-    this.database.prepare('UPDATE assistant_session_registry SET archived_at = NULL WHERE session_id = ?')
+    this.database.prepare('UPDATE assistant_session_registry SET archived_at = NULL, project_archive_command = NULL WHERE session_id = ?')
       .run(sessionId);
     return this.get(sessionId);
   }

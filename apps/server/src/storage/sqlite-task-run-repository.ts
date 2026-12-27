@@ -91,6 +91,12 @@ export class SqliteTaskRunRepository implements TaskRunRepository {
   list(taskId: string): TaskRun[] {
     return this.database.prepare('SELECT record_json FROM task_run WHERE task_id=? ORDER BY rowid DESC LIMIT 100').all(taskId).map(fromRow);
   }
+  unconfirmed(projectId: string): TaskRun[] {
+    return this.database.prepare(`SELECT r.record_json FROM task_run r JOIN task t ON t.task_id=r.task_id
+      WHERE (t.project_id=? OR json_extract(r.record_json,'$.projectId')=?) AND
+      (r.stop_confirmed=0 OR json_array_length(r.record_json,'$.pendingToolIds')>0
+        OR json_array_length(r.record_json,'$.nativePendingIds')>0) ORDER BY r.run_id`).all(projectId, projectId).map(fromRow);
+  }
   active(): TaskRun[] { return this.database.prepare('SELECT record_json FROM task_run WHERE stop_confirmed=0 ORDER BY rowid').all().map(fromRow); }
   bySession(sessionId: string): TaskRun | null {
     const row = this.database.prepare('SELECT record_json FROM task_run WHERE session_id=? ORDER BY rowid DESC LIMIT 1').get(sessionId);

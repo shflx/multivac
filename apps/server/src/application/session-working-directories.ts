@@ -277,7 +277,7 @@ export class SessionWorkingDirectories {
     for (const record of this.registry.listAll()) {
       const directory = this.assign(record, multivac);
       if (record.archivedAt === null) this.ensure(directory);
-      else if (record.kind === 'work') this.scheduleUntracked(record.sessionId, directory);
+      else if (record.kind === 'work' && !this.registry.archivedByProject?.(record.sessionId)) this.scheduleUntracked(record.sessionId, directory);
     }
   }
 

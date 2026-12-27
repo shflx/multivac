@@ -5,13 +5,18 @@
  * 之后的操作（包括已经在排队的）一律拒绝，不会落到即将释放的旧运行时上。
  */
 export class AssistantOperationLock {
+  private pending = 0;
+  get occupied(): boolean { return this.pending > 0; }
+
   private tail: Promise<void> = Promise.resolve();
   private closedError: (() => Error) | null = null;
 
   run<T>(operation: () => Promise<T>): Promise<T> {
+    this.pending++;
     const guarded = (): Promise<T> => this.closedError ? Promise.reject(this.closedError()) : operation();
     const result = this.tail.then(guarded, guarded);
-    this.tail = result.then(() => undefined, () => undefined);
+    const release = () => { this.pending--; };
+    this.tail = result.then(release, release);
     return result;
   }
 

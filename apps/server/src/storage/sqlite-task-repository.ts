@@ -43,6 +43,11 @@ function taskFromRow(row: unknown): Task {
 export class SqliteTaskRepository implements TaskRepository {
   constructor(private readonly database: DatabaseSync) {}
 
+  /** 包含已从待办移除的任务，强制取消的运行仍可能占用项目。 */
+  forProject(projectId: string): Task[] {
+    return this.database.prepare('SELECT record_json FROM task WHERE project_id=? ORDER BY task_id').all(projectId).map(taskFromRow);
+  }
+
   get(taskId: string): Task | null {
     const row = this.database.prepare('SELECT record_json FROM task WHERE task_id = ?').get(taskId);
     return row ? taskFromRow(row) : null;

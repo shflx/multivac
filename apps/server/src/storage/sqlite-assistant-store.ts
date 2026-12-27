@@ -44,6 +44,7 @@ import {
   RUNTIME_IDENTITY_RENAMES,
 } from './sqlite-legacy-schema.js';
 import { COORDINATOR_PROJECT_MIGRATION, SqliteCoordinatorProject } from './sqlite-coordinator-project.js';
+import { runInTransaction } from './sqlite-transaction.js';
 import { SqliteProjectRepository } from './sqlite-project-repository.js';
 import { SqliteSessionSelectionRepository } from './sqlite-session-selection-repository.js';
 import { SqliteAssistantCommandRepository } from './sqlite-assistant-command-repository.js';
@@ -75,6 +76,9 @@ import { optimizeSqliteDatabase, databaseReadVersion } from './sqlite-statement-
 import type { AssistantPublicEvent } from '@multivac/contracts';
 import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, GLOBAL_ASSISTANT_SESSION_ID, LEGACY_RUNTIME_IDENTITY_KEYS } from '@multivac/contracts';
 
+const PROJECT_LIFECYCLE_MIGRATION = `CREATE TABLE IF NOT EXISTS project_lifecycle_command (
+  command_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project(project_id), fingerprint TEXT NOT NULL, result TEXT NOT NULL
+) STRICT;`;
 // 独立标识这次迁移，后续追加迁移不会改变快照列所属的版本。
 const SESSION_INITIAL_MODEL_MIGRATION = 'SELECT 1; -- session initial model snapshot';
 const SESSION_AGENT_EXECUTION_MIGRATION = 'SELECT 1; -- session agent execution snapshot';
@@ -409,6 +413,7 @@ const MIGRATIONS = [
   WHITEBOARD_MIGRATION,
   DAILY_ONGOING_MIGRATION,
   FOCUS_CYCLE_MIGRATION,
+  PROJECT_LIFECYCLE_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -429,6 +434,10 @@ const RUNTIME_IDENTITY_MIGRATION_INDEX = MIGRATIONS.indexOf(RUNTIME_IDENTITY_MIG
  * 列定义缺省为可空 TEXT，definition 给出时按它补充（需带默认值，存量行随之取默认值）。
  */
 const COLUMN_MIGRATIONS: Readonly<Record<number, readonly { table: string; columns: readonly string[]; definition?: string }[]>> = {
+  [MIGRATIONS.indexOf(PROJECT_LIFECYCLE_MIGRATION)]: [
+    { table: 'project', columns: ['deleted_at'] },
+    { table: 'assistant_session_registry', columns: ['project_archive_command'] },
+  ],
   [MIGRATIONS.indexOf(DAILY_REFERENCE_DRAFT_MIGRATION)]: [{ table: 'assistant_page_state', columns: ['daily_items_json'] }],
   [MIGRATIONS.indexOf(NOTE_PROTECTION_MIGRATION)]: [{ table: 'app_note_command', columns: ['note_id'] }],
   [MIGRATIONS.indexOf(NOTE_ENCRYPTION_REPAIR_MIGRATION)]: [{ table: 'app_note_command', columns: ['note_id'] }],
@@ -606,6 +615,11 @@ export class SqliteAssistantStore {
     }
   }
 
+  /** 项目生命周期命令只经这一入口写入各模块事实和回执。 */
+  projectTransaction<T>(operation: (facts: ProjectLifecycleFacts) => T): T {
+    return runInTransaction(this.database, () => operation(this));
+  }
+
   /** 返回数据库连接当前的写版本令牌，供只读响应缓存强一致失效。 */
   readVersion(): string {
     return databaseReadVersion(this.database);
@@ -734,3 +748,7 @@ export class SqliteAssistantStore {
     }
   }
 }
+
+export type ProjectLifecycleFacts = Pick<SqliteAssistantStore,
+  'projects' | 'sessions' | 'commands' | 'tasks' | 'taskRuns' | 'humanRequests' | 'workspaceScenes' |
+  'toolAuthorizations' | 'schedules' | 'terminals' | 'subagents' | 'managedProcesses'>;

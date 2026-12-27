@@ -256,6 +256,16 @@ export class ProjectService {
     return { kind: 'mounted', path };
   }
 
+  /** 恢复不重建目录。现存路径可能已被替换，须重新核对真实范围。 */
+  unavailableDirectories(project: Project): ProjectDirectory[] {
+    return project.directories.filter(directory => {
+      if (!statSync(directory.path, { throwIfNoEntry: false })?.isDirectory()) return true;
+      this.mountableDirectory(directory.path, null);
+      if (directory.kind === 'managed') assertManagedWorkPath(this.options.workPaths, directory.path);
+      return false;
+    });
+  }
+
   /** 去掉首尾空白，展开 `~`，要求绝对路径，返回规范化后的路径（去掉 `.`、`..` 与末尾的分隔符）。 */
   private absolutePath(rawPath: string): string {
     const trimmed = rawPath.trim();
