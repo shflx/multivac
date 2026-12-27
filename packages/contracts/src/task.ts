@@ -257,6 +257,11 @@ export const TaskRunSchema = Type.Object({
   stopIntent: Type.Union([Type.Literal('pause'), Type.Literal('cancel'), Type.Null()]),
   stopConfirmed: Type.Boolean(), ownerId: TaskIdSchema,
   directory: Type.Union([WorkingDirectorySchema, Type.Null()]),
+  directoryIntent: Type.Optional(Type.Object({
+    directory: WorkingDirectorySchema,
+    baseline: Type.Union([Type.String({ maxLength: 200 }), Type.Null()]),
+    branch: Type.Union([Type.String({ maxLength: 255 }), Type.Null()]),
+  }, { additionalProperties: false })),
   baseline: Type.Union([Type.String({ maxLength: 200 }), Type.Null()]),
   projectId: NullableId, scope: Text, goal: Text,
   pendingToolIds: Type.Array(TaskIdSchema, { maxItems: 100 }),

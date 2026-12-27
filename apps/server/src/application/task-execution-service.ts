@@ -36,7 +36,8 @@ export interface TaskExecutionOptions {
   runs: TaskRunRepository;
   /** 用已保存的人工回应装配继续消息；不依赖发起继续请求的界面或内存标记。 */
   requests?: Pick<HumanRequestRepository, 'list'>;
-  prepare: (task: Task, runId: string, signal: AbortSignal) => Promise<{ directory: WorkingDirectory; baseline: string | null }>;
+  prepare: (task: Task, runId: string, signal: AbortSignal,
+    record: (intent: NonNullable<TaskRun['directoryIntent']>) => void) => Promise<{ directory: WorkingDirectory; baseline: string | null }>;
   /** 执行前补齐任务目录的依赖，并给出写入完整任务提示词的说明；未提供时不准备也不提及。 */
   prepareDependencies?: (task: Task, directory: WorkingDirectory, signal: AbortSignal) => Promise<void>;
   describeDependencies?: (directory: string) => Promise<string | null>;
@@ -538,8 +539,20 @@ export class TaskExecutionService {
       if (run.inputSnapshot) await this.options.inputs?.verify(run.inputSnapshot, signal);
       signal.throwIfAborted();
       if (!run.directory) {
-        const prepared = await this.options.prepare(task, runId, signal);
+        if (run.directoryIntent) throw new Error('上一次目录准备结果未核实，未重复创建任务目录。');
+        const prepared = await this.options.prepare(task, runId, signal, intent => {
+          this.updateRun(runId, 'preparing-directory', (current, task) => {
+            if (current.directoryIntent || current.directory || current.stopIntent) throw new Error('运行准备状态已变更。');
+            current.directoryIntent = intent;
+            return task;
+          });
+          const saved = this.options.runs.get(runId);
+          if (!saved || saved.stopIntent || saved.ownerId !== this.ownerId ||
+            saved.directoryIntent?.directory.path !== intent.directory.path || saved.directoryIntent.branch !== intent.branch ||
+            saved.directoryIntent.baseline !== intent.baseline) throw new Error('任务目录意图尚未持久化，未创建目录。');
+        });
         this.updateRun(runId, 'prepared', (current, task) => {
+          delete current.directoryIntent;
           current.directory = prepared.directory; current.baseline = prepared.baseline;
           return task;
         });

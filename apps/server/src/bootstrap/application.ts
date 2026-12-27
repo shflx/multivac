@@ -1377,7 +1377,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     },
     directoryOccupied: (directory) => managedProcesses.hasDirectoryLease(directory),
     confirmedStopped: (id) => !subagents.occupies(id) && adapter.capabilities.toolStopProof && adapter.taskToolsStopped(id) && !managedProcesses.hasUnfinished({ sessionId: id }, true) && taskGit.processesStopped(id) && mcp.stopped(id) && (!webAccess || webAccess.stopped(id)),
-    prepare: (task, runId, signal) => taskDirectories.prepare(task, runId, signal),
+    prepare: (task, runId, signal, record) => taskDirectories.prepare(task, runId, signal, record),
     prepareDependencies: (task, directory, signal) => taskDirectories.prepareDependencies(task, directory, signal),
     describeDependencies: describeNodeDependencies,
     createSession: (input) => workspaceSessionService.createTaskSession(input),
