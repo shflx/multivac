@@ -88,3 +88,20 @@ test('真实断行后的省略行号和同名片段不是入口，完整路径�
   await body.getByRole('button', { name: '打开原文 src/b.ts:2', exact: true }).click();
   await expect(panel.getByRole('article', { name: '预览 src/b.ts' }).locator('.location-line')).toHaveAttribute('data-line', '2');
 });
+
+test('网址以斜杠结尾时保留普通链接，下一行文件可打开到指定行', async ({ page, request }) => {
+  await resetE2eState(request);
+  const sessionId = crypto.randomUUID();
+  const response = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '网址换行' } });
+  const root = (await response.json()).workingDirectory.path as string;
+  writeFileSync(join(root, 'b.ts'), '1\n2\n3\n');
+  await page.goto('/'); await openPanel(page, 'workspace');
+  const panel = page.locator(`.conversation-panel[data-session-id="${sessionId}"]`);
+  const url = 'https://e.com/x/';
+  const delta = `网址 ${url}\nb.ts:3`;
+  await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data: { sessionId, messageId: 'url', delta, completed: true } });
+  const body = panel.locator('.markdown-body').filter({ hasText: url });
+  await expect(body.getByRole('link', { name: url })).toHaveAttribute('href', url);
+  await body.getByRole('button', { name: '打开原文 b.ts:3', exact: true }).click();
+  await expect(panel.getByRole('article', { name: '预览 b.ts' }).locator('.location-line')).toHaveAttribute('data-line', '3');
+});

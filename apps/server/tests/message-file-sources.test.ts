@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AssistantMessageView } from '@multivac/contracts';
@@ -132,11 +132,18 @@ test('采集时区分行尾完整的无扩展名文件和断开的文件名', as
   const root = mkdtempSync(join(process.cwd(), '.test-file-sources-newline-'));
   const store = new SqliteAssistantStore(join(root, 'state.sqlite'));
   try {
-    mkdirSync(join(root, 'src'));
+    mkdirSync(join(root, 'src/components'), { recursive: true });
+    symlinkSync('src', join(root, 'alias'));
     for (const name of ['src/Makefile', 'a.ts', 'b.ts', 'ng.ts']) writeFileSync(join(root, name), '');
     const sources = new MessageFileSources(store.messageFileSources, { onlyExistingFiles: true });
     const absolute = join(root, 'src/Makefile');
     for (const [name, text, expected] of [
+      ...['https://e.com/x/', 'and/or', '读/写', '2026/12/27', 'e.com/x/', 'git@e.com:u/r', 'alias/',
+        '命令 /compact', '路由 /api/users', '程序 /usr/local/bin', '../x',
+        `目录 ${root}/src`, '目录 src/components'].map(tail => [tail, `${tail}\nb.ts:3`, ['b.ts:3']] as const),
+      ['根外路径仍阻断省略行号', 'a.ts:1 然后 /compact\n和 `:5`', ['a.ts:1']],
+      ...['src/', 'src/lo', './src/lo', './missing/', '../missing/', '/outside/proj/src/', `${root}/src/`].map(tail =>
+        [tail, `a.ts:1 然后 ${tail}\nb.ts:3 和 \`:5\``, ['a.ts:1']] as const),
       ['相对路径', '修改 src/Makefile\n和 b.ts:3', ['src/Makefile', 'b.ts:3']],
       ['绝对路径', `修改 ${absolute}\n和 b.ts:3`, [absolute, 'b.ts:3']],
       ['逐行列出', `${absolute}\nb.ts:3`, [absolute, 'b.ts:3']],

@@ -9,20 +9,23 @@ export interface MessageFileSourceRepository {
   putIfAbsent(sessionId: string, runtimeSessionId: string, entryId: string, references: SessionFileReference[]): void;
 }
 
-/** 校验目标路径在当前工作目录内是否为真实存在的普通文件（排除目录、缺失路径及符号链接）。 */
-function isExistingRegularFile(root: string, filePath: string): boolean {
+/** 仅检查根目录内的真实路径，逐段拒绝符号链接，避免沿链接探测外部目录。 */
+function existingPathKind(root: string, filePath: string): 'file' | 'directory' | undefined {
   try {
     const canonicalRoot = realpathSync(root);
     const absolute = resolve(canonicalRoot, filePath);
-    if (!isPathWithin(canonicalRoot, absolute)) return false;
+    if (!isPathWithin(canonicalRoot, absolute)) return;
     let current = canonicalRoot;
     for (const segment of relative(canonicalRoot, absolute).split(sep).filter(Boolean)) {
       current = join(current, segment);
-      if (lstatSync(current).isSymbolicLink()) return false;
+      const stat = lstatSync(current);
+      if (stat.isSymbolicLink()) return;
+      if (stat.isFile()) return current === absolute ? 'file' : undefined;
+      if (!stat.isDirectory()) return;
     }
-    return lstatSync(absolute).isFile();
+    return 'directory';
   } catch {
-    return false;
+    return;
   }
 }
 
@@ -88,9 +91,11 @@ export function messageFileReferences(text: string, root: string, includeImages 
     if (start === undefined || end === undefined) return;
     if (node.type === 'paragraph' || node.type === 'heading') {
       // 用原文区间跨过 Markdown 硬换行和行内标记；即使后半段不是候选文件，也要阻断后续省略引用。
-      const lineTail = /(?<![\p{L}\p{N}_@+./-])([\p{L}\p{N}_@+./-]+)(:(?:\d+[-–])?)?\\?[ \t]*\r?\n/gu;
+      // 先跳过整个网址，避免把域名、查询或锚点里的斜杠当作本地路径的断点。
+      const lineTail = /(?<![a-z\d+.-])(?:[a-z][a-z\d+.-]*:\/\/|www\.)[^\s<>，。；：、！？（）【】“”‘’]*|(?<![\p{L}\p{N}_@+./-])([\p{L}\p{N}_@+./-]+)(:(?:\d+[-–])?)?\\?[ \t]*\r?\n/giu;
       for (const match of text.slice(start, end).matchAll(lineTail)) {
-        const path = match[1]!;
+        const path = match[1];
+        if (!path) continue;
         const slash = path.lastIndexOf('/');
         // 行号未写完时也可能只有文件名；普通换行则保留已有扩展名的完整路径，隐藏名前导点不算扩展名。
         const hasExtension = path.lastIndexOf('.') > slash + 1;
@@ -99,11 +104,10 @@ export function messageFileReferences(text: string, root: string, includeImages 
         if (!brokenLocation && !brokenName) continue;
 
         const first = start + match.index!;
-        // 行尾无扩展名的路径若已指向普通文件，换行不截断它或下一行的入口。
-        if (onlyExistingFiles && brokenName && !brokenLocation && !path.endsWith('/')) {
-          const reference = parse(path, first, first + path.length);
-          if (reference && isExistingRegularFile(root, reference.path)) continue;
-        }
+        // 无尾斜杠的真实文件或目录优先视作完整路径。
+        const reference = onlyExistingFiles && !brokenLocation && !path.endsWith('/')
+          ? parse(path, first, first + path.length) : undefined;
+        if (reference && existingPathKind(root, reference.path)) continue;
         context.ambiguousFrom = Math.min(context.ambiguousFrom, first);
         fragments.add(first);
         if (brokenLocation) continue;
@@ -113,8 +117,15 @@ export function messageFileReferences(text: string, root: string, includeImages 
         let content = next;
         while (content < end && /[ \t`*_]/u.test(text[content]!)) content++;
         if (text[content] === '/') continue;
-        const explicit = path.endsWith('/') || path.startsWith('/') || path.startsWith('./');
-        if (!explicit && /^[\p{L}\p{N}_@+.-]+\//u.test(text.slice(content, end))) continue;
+        if (onlyExistingFiles) {
+          // 根外的命令或路由只阻断省略行号；尾斜杠仍可能是断开的目录前缀。
+          if (/^(?:\.{1,2})?\//u.test(path)) {
+            if (!path.endsWith('/') && !reference) continue;
+          } else if (existingPathKind(root, path.slice(0, path.indexOf('/'))) !== 'directory') continue;
+        } else {
+          const explicit = path.endsWith('/') || path.startsWith('/') || path.startsWith('./');
+          if (!explicit && /^[\p{L}\p{N}_@+.-]+\//u.test(text.slice(content, end))) continue;
+        }
         // 下划线既可能是强调标记，也可能属于文件名。
         for (let offset = next; offset <= content; offset++) fragments.add(offset);
       }
@@ -140,7 +151,7 @@ export function messageFileReferences(text: string, root: string, includeImages 
         const first = node.value.slice(0, node.value.indexOf(' '));
         const command = /^\.?\/(?:usr\/(?:local\/)?)?bin\/[^/]+$/u.test(first)
           || (reference && /\.(?:sh|bash|zsh|py|js|mjs|cjs)$/u.test(first));
-        if (!command || (onlyExistingFiles && reference && isExistingRegularFile(root, reference.path))) {
+        if (!command || (onlyExistingFiles && reference && existingPathKind(root, reference.path) === 'file')) {
           if (reference) references.push(reference);
           context.paths.add(reference?.path ?? node.value);
           return;
@@ -199,7 +210,7 @@ export class MessageFileSources {
       if (this.repository.get(sessionId, message.runtimeSessionId, message.runtimeEntryId) === null) {
         const extracted = message.role === 'assistant' ? messageFileReferences(message.text, root, true, this.onlyExistingFiles) : [];
         const references = this.onlyExistingFiles
-          ? extracted.filter(ref => ref.kind === 'image' || isExistingRegularFile(root, ref.path))
+          ? extracted.filter(ref => ref.kind === 'image' || existingPathKind(root, ref.path) === 'file')
           : extracted;
         this.repository.putIfAbsent(sessionId, message.runtimeSessionId, message.runtimeEntryId, references);
       }
