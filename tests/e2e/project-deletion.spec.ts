@@ -117,8 +117,11 @@ test('输入完整名称后删除：说明影响与保留目录，磁盘文件�
   // 托管项目给出保留路径；删完最后一个项目后空状态仍能进入已删除项目。
   const managed = (await (await request.get(`${fakeApiRoot}/api/projects`)).json() as { projects: Project[] }).projects[0]!.directories[0]!.path;
   await startDeletion(page, '另一个项目');
+  await page.setViewportSize({ width: 390, height: 844 });
   await nameInput(page, '另一个项目').fill('另一个项目');
   await confirmDelete(page, '另一个项目').click();
+  await expect(page.locator('.desktop-only .project-lifecycle-notice')).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(notice(page).getByRole('list', { name: '保留的目录' })).toContainText(managed);
   await expect(notice(page).getByRole('button', { name: `复制路径 ${managed}` })).toBeVisible();
   await screenshot(page, 'deleted-notice');
@@ -232,10 +235,17 @@ test('另一窗口正在看被删项目：回到默认工作区，恢复后重�
   await group.getByRole('button', { name: '同步会话' }).first().click();
   await expect(group.locator('.rail-folder')).toHaveClass(/active/u);
 
+  // 预览请求期间焦点可能离开入口，确认卡打开时没有可返回的触发元素。
+  await page.route('**/delete-preview', async route => {
+    await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+    await route.continue();
+  });
   await startDeletion(page, '同步项目');
+  await page.setViewportSize({ width: 800, height: 844 });
   await nameInput(page, '同步项目').fill('同步项目');
   await confirmDelete(page, '同步项目').click();
   await expect(notice(page)).toBeVisible();
+  await expect(notice(page)).toBeFocused();
   await expect(workspaceRail(other).locator('.rail-folder.active')).toContainText('默认工作区');
   await expect(workspaceRail(other).locator('.rail-folder-open').filter({ hasText: '同步项目' })).toHaveCount(0);
 
@@ -244,6 +254,7 @@ test('另一窗口正在看被删项目：回到默认工作区，恢复后重�
   await page.getByRole('button', { name: '恢复项目「同步项目」' }).click();
   await restoreCard(page, '同步项目').getByRole('button', { name: '恢复项目' }).click();
   await expect(notice(page)).toContainText('已恢复项目「同步项目」');
+  await expect(notice(page)).toBeFocused();
   await ensureWorkspaceRail(other);
   await expect(workspaceRail(other).locator('.rail-folder-open').filter({ hasText: '同步项目' })).toHaveCount(1);
   await expect(workspaceRail(other).locator('.rail-folder.active')).toContainText('默认工作区');
@@ -273,7 +284,10 @@ test('恢复：重名时原样说明，改名后恢复并列出不可用目录�
   const renamed = await request.patch(`${fakeApiRoot}/api/projects/${replacement.projectId}`, { data: { name: '新项目' } });
   expect(renamed.ok()).toBe(true);
   await page.getByRole('button', { name: '恢复项目「旧项目」' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
   await restoreCard(page, '旧项目').getByRole('button', { name: '恢复项目' }).click();
+  await expect(page.locator('.desktop-only .project-lifecycle-notice')).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(notice(page).getByRole('list', { name: '不可用的目录' })).toContainText(directory.split('/').at(-1)!);
   await expect(projectList(page).getByRole('button').filter({ hasText: '旧项目' })).toHaveCount(1);
   const { sessions } = await (await request.get(`${fakeApiRoot}/api/sessions?workspace=all&archived=include`)).json() as { sessions: { title: string; archivedAt: string | null }[] };

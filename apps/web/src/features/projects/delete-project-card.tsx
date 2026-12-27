@@ -21,11 +21,10 @@ interface DeleteProjectCardProps {
   onDeleted: (response: DeleteProjectResponse) => void;
   /** uncertain 为 true 时，最后一次提交仍没有结果。 */
   onClose: (uncertain: boolean) => void;
-  fallbackFocus: () => HTMLElement | null;
 }
 
 /** 删除项目的确认卡：有阻塞时只列出要先处理的对象，没有阻塞时输入完整项目名才能提交。 */
-export function DeleteProjectCard({ project, initialPreview, openBlocker, onDeleted, onClose, fallbackFocus }: DeleteProjectCardProps) {
+export function DeleteProjectCard({ project, initialPreview, openBlocker, onDeleted, onClose }: DeleteProjectCardProps) {
   const [preview, setPreview] = useState(initialPreview);
   const [name, setName] = useState('');
   const [state, setState] = useState<CardState>({ status: 'ready', error: '' });
@@ -70,7 +69,6 @@ export function DeleteProjectCard({ project, initialPreview, openBlocker, onDele
         error={error}
         onConfirm={() => void recheck()}
         onCancel={() => onClose(false)}
-        fallbackFocus={fallbackFocus}
       >
         <div className="project-blockers">
           {groupBlockers(preview.blockers).map((group) => (
@@ -111,7 +109,6 @@ export function DeleteProjectCard({ project, initialPreview, openBlocker, onDele
         ? state.request
         : { commandId: newCommandId(), name, fingerprint: preview.fingerprint })}
       onCancel={() => onClose(unknown)}
-      fallbackFocus={fallbackFocus}
     >
       <div className="confirm-card-field">
         <label htmlFor={inputId}>输入项目名「{preview.name}」以确认</label>

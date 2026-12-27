@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Tooltip } from '../../components/tooltip.js';
 import { McpScope } from '../mcp/mcp-scope.js';
 import { ProjectSkillsScope } from '../skills/project-skills-scope.js';
@@ -65,6 +66,8 @@ export interface ProjectSettingsRequest {
 interface ProjectsPageProps {
   /** 页面是否正在显示；变为可见时重新读取记住的授权。 */
   active: boolean;
+  /** 确认卡打开后若窗口收窄，管理页会隐藏，仅把操作结果送到可见的窄屏提示区。 */
+  noticeHost: HTMLElement | null;
   request?: ProjectSettingsRequest | null;
   /** 选中的项目变化时报告给外壳：管理中的 Multivac 侧栏把它作为“正在看”的对象。 */
   onSelectionChange?: (project: Project | null) => void;
@@ -86,7 +89,7 @@ type LifecycleCard =
  * 工作区切换菜单、新建会话对话框与归档页随即看到新的名称与目录。
  * 当前目录影响普通项目会话后续文件调用；主目录调整只改变新会话的默认 cwd。
  */
-export function ProjectsPage({ active, request = null, onSelectionChange, onOpenSession, onOpenTask, onOpenTerminal }: ProjectsPageProps) {
+export function ProjectsPage({ active, noticeHost, request = null, onSelectionChange, onOpenSession, onOpenTask, onOpenTerminal }: ProjectsPageProps) {
   const { workspaces, ensureLoaded } = useWorkspaces();
   const { sessions, ensureLoaded: ensureSessionsLoaded } = useWorkspaceSessions();
   const [loadError, setLoadError] = useState('');
@@ -98,7 +101,6 @@ export function ProjectsPage({ active, request = null, onSelectionChange, onOpen
   const [showDeleted, setShowDeleted] = useState(false);
   const [card, setCard] = useState<LifecycleCard | null>(null);
   const [notice, setNotice] = useState<LifecycleNotice | null>(null);
-  const noticeRef = useRef<HTMLDivElement>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
   const { reportDirty, guard } = useDiscardGuard();
 
@@ -150,7 +152,6 @@ export function ProjectsPage({ active, request = null, onSelectionChange, onOpen
     for (const store of [stores.workspaces, stores.deletedProjects, stores.sessions]) store.refresh().catch(() => undefined);
   }
 
-  const noticeFocus = () => noticeRef.current;
   const lifecycleCard = card?.kind === 'delete' ? (
     <DeleteProjectCard
       project={card.project}
@@ -162,7 +163,6 @@ export function ProjectsPage({ active, request = null, onSelectionChange, onOpen
         setCard(null);
       }}
       onClose={closeCard}
-      fallbackFocus={noticeFocus}
     />
   ) : card && (
     <RestoreProjectCard
@@ -175,7 +175,6 @@ export function ProjectsPage({ active, request = null, onSelectionChange, onOpen
         setCard(null);
       }}
       onClose={closeCard}
-      fallbackFocus={noticeFocus}
     />
   );
   const deletedEntry = deletedProjects.length > 0 && (
@@ -218,9 +217,10 @@ export function ProjectsPage({ active, request = null, onSelectionChange, onOpen
     );
   }
 
+  const result = notice && <ProjectLifecycleNotice key={notice.response.commandId} notice={notice} onClose={() => setNotice(null)} />;
   return (
     <div className="projects-page" data-management-page="projects">
-      {notice && <ProjectLifecycleNotice key={notice.response.commandId} ref={noticeRef} notice={notice} onClose={() => setNotice(null)} />}
+      {noticeHost ? createPortal(result, noticeHost) : result}
       {viewingDeleted ? (
         <DeletedProjectsView projects={deletedProjects} onBack={() => setShowDeleted(false)} onRestore={(project) => setCard({ kind: 'restore', project })} />
       ) : !selected ? (

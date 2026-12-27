@@ -1,5 +1,5 @@
 import { Check, Copy, X } from 'lucide-react';
-import { useState, type Ref } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { DeleteProjectResponse, Project, RestoreProjectResponse } from '@multivac/contracts';
 import { Tooltip } from '../../components/tooltip.js';
 
@@ -10,9 +10,13 @@ export type LifecycleNotice =
 const RETAINED_LABELS = { managed: '托管目录', resources: '资料目录' } as const;
 
 /** 服务端确认后的结果：删除后给出保留目录，恢复后列出当前不可用的目录。 */
-export function ProjectLifecycleNotice({ notice, ref, onClose }: {
-  notice: LifecycleNotice; ref: Ref<HTMLDivElement>; onClose: () => void;
+export function ProjectLifecycleNotice({ notice, onClose }: {
+  notice: LifecycleNotice; onClose: () => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // 成功提示主动接管焦点，不依赖确认卡卸载时触发元素是否仍在页面上。
+  useLayoutEffect(() => { ref.current?.focus(); }, []);
+
   return (
     <div ref={ref} className="workspace-notice project-lifecycle-notice" role="status" tabIndex={-1}>
       <div>{notice.kind === 'deleted' ? <DeletedNotice {...notice} /> : <RestoredNotice response={notice.response} />}</div>

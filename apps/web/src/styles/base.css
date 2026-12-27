@@ -7688,6 +7688,12 @@ button.tool-review-status:hover {
   overflow-y: auto;
 }
 
+.desktop-only > .project-lifecycle-notice {
+  max-width: 100%;
+  max-height: 40dvh;
+  text-align: left;
+}
+
 .project-lifecycle-notice > div {
   flex: 1;
   min-width: 0;

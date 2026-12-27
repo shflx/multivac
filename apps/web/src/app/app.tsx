@@ -140,6 +140,7 @@ export function App() {
   // 各面板正在看的对象：工作区的焦点会话、归档页与项目页选中的对象，分别作为当前视图与侧栏的上下文。
   const [workspaceFocus, setWorkspaceFocus] = useState<{ sessionId: string; title: string } | null>(null);
   const [selectedSession, setSelectedSession] = useState<WorkspaceSession | null>(null);
+  const [projectNoticeHost, setProjectNoticeHost] = useState<HTMLElement | null>(null);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   // 工作区视图报告的当前工作区与界面呈现的现场；向 Multivac 发送消息时作为当前视图带上。
   const [workspaceView, setWorkspaceView] = useState<WorkspaceViewReport | null>(null);
@@ -725,6 +726,7 @@ export function App() {
     ),
     projects: (
       <ProjectsPage
+        noticeHost={projectNoticeHost}
         active={showManagement && currentPage === 'projects'}
         request={projectSettingsRequest}
         onOpenSession={(session) => void openSessionInWorkspace(session)}
@@ -903,6 +905,7 @@ export function App() {
               )}
               {desktopOnly && (
                 <DesktopOnlyNotice
+                  ref={managementMode && currentPage === 'projects' ? setProjectNoticeHost : null}
                   surface={managementMode ? '管理' : '工作区'}
                   onGoHome={() => void goHome()}
                   goHomeDisabled={managementMode && modelSettingsBusy}

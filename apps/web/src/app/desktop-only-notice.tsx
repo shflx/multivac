@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { Columns2 } from 'lucide-react';
 import { MultivacIcon } from '../components/multivac-icon.js';
 
@@ -7,16 +8,18 @@ import { MultivacIcon } from '../components/multivac-icon.js';
  * 说明只写窄屏已开放的内容：和 Multivac 对话、管理日常与处理 Inbox。
  */
 export function DesktopOnlyNotice({
+  ref,
   surface,
   onGoHome,
   goHomeDisabled,
 }: {
+  ref: Ref<HTMLElement>;
   surface: '管理' | '工作区';
   onGoHome: () => void;
   goHomeDisabled: boolean;
 }) {
   return (
-    <section className="desktop-only" aria-labelledby="desktop-only-title">
+    <section ref={ref} className="desktop-only" aria-labelledby="desktop-only-title">
       <Columns2 aria-hidden="true" />
       <h2 id="desktop-only-title">{surface}请在桌面使用</h2>
       <p>窄屏可以和 Multivac 对话、管理日常和处理 Inbox。并排、栈式深入和批量管理需要更宽的屏幕。</p>

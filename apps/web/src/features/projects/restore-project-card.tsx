@@ -13,11 +13,10 @@ type CardState =
   | { status: 'unknown'; request: RestoreProject };
 
 /** 恢复项目的确认卡：恢复会重新授予目录读写范围，删除时停下的内容不会自动接着运行。 */
-export function RestoreProjectCard({ project, onRestored, onClose, fallbackFocus }: {
+export function RestoreProjectCard({ project, onRestored, onClose }: {
   project: DeletedProject;
   onRestored: (response: RestoreProjectResponse) => void;
   onClose: (uncertain: boolean) => void;
-  fallbackFocus: () => HTMLElement | null;
 }) {
   const [state, setState] = useState<CardState>({ status: 'ready', error: '' });
   const unknown = state.status === 'unknown';
@@ -47,7 +46,6 @@ export function RestoreProjectCard({ project, onRestored, onClose, fallbackFocus
       error={state.status === 'ready' ? state.error : ''}
       onConfirm={() => void submit(unknown ? state.request : { commandId: newCommandId() })}
       onCancel={() => onClose(unknown)}
-      fallbackFocus={fallbackFocus}
     >
       {unknown && <UnknownOutcome action="恢复" />}
     </ConfirmCard>
