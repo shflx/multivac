@@ -77,19 +77,49 @@ export function messageFileReferences(text: string, root: string, includeImages 
     if (reference) references.push(reference);
     return reference;
   };
-  const visit = (node: Node, context: Set<string>, inListItem = false) => {
+  const newContext = () => ({ paths: new Set<string>(), ambiguousFrom: Infinity });
+  const fragments = new Set<number>();
+  const visit = (node: Node, context: ReturnType<typeof newContext>, inListItem = false) => {
     // 列表项独立持有上下文；普通段落之间不继承文件。
-    if (node.type === 'listItem') { context = new Set(); inListItem = true; }
-    else if ((node.type === 'paragraph' || node.type === 'heading') && !inListItem) context = new Set();
+    if (node.type === 'listItem') { context = newContext(); inListItem = true; }
+    else if ((node.type === 'paragraph' || node.type === 'heading') && !inListItem) context = newContext();
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     if (start === undefined || end === undefined) return;
+    if (node.type === 'paragraph' || node.type === 'heading') {
+      // 用原文区间跨过 Markdown 硬换行和行内标记；即使后半段不是候选文件，也要阻断后续省略引用。
+      const lineTail = /(?<![\p{L}\p{N}_@+./-])([\p{L}\p{N}_@+./-]+)(:(?:\d+[-–])?)?\\?[ \t]*\r?\n/gu;
+      for (const match of text.slice(start, end).matchAll(lineTail)) {
+        const path = match[1]!;
+        const slash = path.lastIndexOf('/');
+        // 行号未写完时也可能只有文件名；普通换行则保留已有扩展名的完整路径，隐藏名前导点不算扩展名。
+        const hasExtension = path.lastIndexOf('.') > slash + 1;
+        const brokenLocation = match[2] !== undefined && (slash >= 0 || hasExtension);
+        const brokenName = slash >= 0 && !hasExtension;
+        if (!brokenLocation && !brokenName) continue;
+
+        const first = start + match.index!;
+        context.ambiguousFrom = Math.min(context.ambiguousFrom, first);
+        fragments.add(first);
+        if (brokenLocation) continue;
+
+        // and/or 一类文字足以让省略行号不可信，但不足以否定下一行自带目录的路径。
+        const next = first + match[0].length;
+        let content = next;
+        while (content < end && /[ \t`*_]/u.test(text[content]!)) content++;
+        if (text[content] === '/') continue;
+        const explicit = path.endsWith('/') || path.startsWith('/') || path.startsWith('./');
+        if (!explicit && /^[\p{L}\p{N}_@+.-]+\//u.test(text.slice(content, end))) continue;
+        // 下划线既可能是强调标记，也可能属于文件名。
+        for (let offset = next; offset <= content; offset++) fragments.add(offset);
+      }
+    }
     if (node.type === 'link' || node.type === 'linkReference' || (includeImages && (node.type === 'image' || node.type === 'imageReference'))) {
       const href = 'url' in node ? node.url : definitions.get(node.identifier);
       const image = node.type === 'image' || node.type === 'imageReference';
       const reference = href ? add(href, start, end, image) : undefined;
-      if (reference && !image) context.add(reference.path);
-      else if (href && !image && !/^(?:[a-z][a-z\d+.-]*:\/|mailto:|multivac:|#)/i.test(href)) context.add(href);
+      if (reference && !image) context.paths.add(reference.path);
+      else if (href && !image && !/^(?:[a-z][a-z\d+.-]*:\/|mailto:|multivac:|#)/i.test(href)) context.paths.add(href);
       return; // 链接标签与图片替代文字不重复识别。
     }
     if (node.type === 'text' || node.type === 'inlineCode') {
@@ -97,6 +127,7 @@ export function messageFileReferences(text: string, root: string, includeImages 
       if (node.type === 'inlineCode') valueStart += /^`+/u.exec(text.slice(start, end))?.[0].length ?? 0;
       // Markdown 转义和代码空白归一化无法直接映射时保守退化。
       if (text.slice(valueStart, valueStart + node.value.length) !== node.value) return;
+      if (node.type === 'inlineCode' && fragments.has(valueStart)) return;
       // 含空格路径优先整体识别；只有脚本或 bin 命令才允许回退到逐词识别，避免误绑同名后缀。
       if (node.type === 'inlineCode' && /^\.?\//u.test(node.value) && node.value.includes(' ')
         && !/ \.?\//u.test(node.value) && /^[\p{L}\p{N}_@+./ -]+(?::\d+(?:[-–]\d+)?)?$/u.test(node.value)) {
@@ -106,32 +137,31 @@ export function messageFileReferences(text: string, root: string, includeImages 
           || (reference && /\.(?:sh|bash|zsh|py|js|mjs|cjs)$/u.test(first));
         if (!command || (onlyExistingFiles && reference && isExistingRegularFile(root, reference.path))) {
           if (reference) references.push(reference);
-          context.add(reference?.path ?? node.value);
+          context.paths.add(reference?.path ?? node.value);
           return;
         }
       }
       const pattern = /(?:^|(?<=[\s（(\[，。；：、]))((?:[\p{L}\p{N}_@+./-]+\/[\p{L}\p{N}_@+.-]+|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[\p{L}_][\p{L}\p{N}_+-]*)(?::\d+(?:[-–]\d+)?)?|:\d+(?:[-–]\d+)?)(?=$|[\s）)\]，。；、!?！？,]|[.;](?:\s|$))/gu;
       for (const match of node.value.matchAll(pattern)) {
-        // 斜杠后的真实换行不是视觉折行；不拼接，也不把下一行当作独立文件。
-        let before = match.index!;
-        while (before > 0 && /[ \t]/u.test(node.value[before - 1]!)) before--;
-        if (/\/\r?\n$/u.test(node.value.slice(Math.max(0, before - 3), before))) continue;
+        const offset = valueStart + match.index!;
+        if (fragments.has(offset)) continue;
         const literal = node.type === 'text' ? match[1]!.replace(/\.$/u, '') : match[1]!;
         if (literal.startsWith('www.')) continue;
-        const offset = valueStart + match.index!;
         if (literal.startsWith(':')) {
-          if (context.size === 1) add(`${[...context][0]}${literal}`, offset, offset + literal.length);
+          if (offset < context.ambiguousFrom && context.paths.size === 1) {
+            add(`${[...context.paths][0]}${literal}`, offset, offset + literal.length);
+          }
         } else {
           const reference = add(literal, offset, offset + literal.length);
-          if (reference) context.add(reference.path);
-          else context.add(literal); // 无效或越界的前置文件不能让后续省略引用沿用更早来源。
+          if (reference) context.paths.add(reference.path);
+          else context.paths.add(literal); // 无效或越界的前置文件不能让后续省略引用沿用更早来源。
         }
       }
       return;
     }
     if ('children' in node) for (const child of node.children) visit(child, context, inListItem);
   };
-  visit(tree, new Set());
+  visit(tree, newContext());
   return references;
 }
 

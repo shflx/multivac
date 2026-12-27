@@ -68,3 +68,51 @@ test('英文逗号和分号不引出路径后缀，分号仅在空白或结尾�
   const text = '`/w/hello,world.ts` 和 `/w/hello;world.ts` /w/a.ts; /w/b.ts;';
   assert.deepEqual(messageFileReferences(text, '/w').map(r => r.href), ['/w/hello', '/w/a.ts', '/w/b.ts']);
 });
+
+for (const [name, broken] of [
+  ['正文', '/w/src/\nb.ts'], ['行内代码', '`/w/src/\nb.ts`'], ['无扩展名', '/w/src/\nMakefile'],
+  ['空格硬换行', '/w/src/  \nb.ts'], ['反斜杠硬换行', '/w/src/\\\nb.ts'],
+  ['跨行内代码', '/w/src/\n`b.ts`'], ['跨强调', '/w/src/\n**b.ts**'], ['CRLF', '/w/src/\r\nb.ts'],
+  ['文件名中间', '/w/src/lo\nng.ts'], ['下划线开头', '/w/src/\n_b.ts'],
+] as const) {
+  test(`断行路径不链接片段，也不让后续行号继承其他文件：${name}`, () => {
+    for (const prefix of ['a.ts:1 然后 ', '']) {
+      const text = `${prefix}${broken} 和 \`:5\`，a.ts:2 和 \`:6\`\n\nc.ts 和 \`:7\``;
+      assert.deepEqual(messageFileReferences(text, '/w').map(r => r.href), [
+        ...(prefix ? ['a.ts:1'] : []), 'a.ts:2', 'c.ts', 'c.ts:7',
+      ], text);
+    }
+  });
+}
+
+test('断行仅阻断当前列表项的后续省略引用，普通换行保留关联', () => {
+  const text = '- a.ts:1 和 `:2` /w/src/\n  b.ts 和 `:5`\n- a.ts:1 和 `:5`\n\na.ts:1\n和 `:5`';
+  assert.deepEqual(messageFileReferences(text, '/w').map(r => r.href), ['a.ts:1', 'a.ts:2', 'a.ts:1', 'a.ts:5', 'a.ts:1', 'a.ts:5']);
+});
+
+for (const [left, right] of [
+  ['/w/src/b.ts:', '5'], ['/w/src/b.ts:12-', '20'], ['/w/src/b.ts:12–', '20'], ['b.ts:', '5'],
+] as const) {
+  for (const broken of [`${left}\n${right}`, `\`${left}\n${right}\``, `${left}\r\n${right}`, `${left}  \n${right}`, `${left}\\\n${right}`]) {
+    test(`行号断开后不继承前一个文件：${JSON.stringify(broken)}`, () => {
+      const text = `a.ts:1 然后 ${broken} 和 \`:6\``;
+      assert.deepEqual(messageFileReferences(text, '/w').map(r => r.href), ['a.ts:1']);
+    });
+  }
+}
+
+for (const [text, expected] of [
+  ['a.ts:1 /w/.hid\nden/b.ts `:5`', ['a.ts:1']],
+  ['./src/lo\nng/b.ts `:5`', []],
+  ['src/lo\nng.ts `:5`', []],
+  ['src/lo\nng/b.ts `:5`', ['ng/b.ts']],
+  ['支持 and/or\nsrc/a.ts:3 `:5`', ['src/a.ts:3']],
+  ['支持读/写\nsrc/a.ts:3 `:5`', ['src/a.ts:3']],
+  ['目录 /w/src/\n/w/src/b.ts:4 `:5`', ['/w/src/b.ts:4']],
+  ['目录 /w/src/\n`/w/src/b.ts:4`', ['/w/src/b.ts:4']],
+  ['修改 src/a.ts\n和 b.ts:3', ['src/a.ts', 'b.ts:3']],
+] as const) {
+  test(`区分断行片段和独立路径：${JSON.stringify(text)}`, () => {
+    assert.deepEqual(messageFileReferences(text, '/w').map(r => r.href), expected);
+  });
+}

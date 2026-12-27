@@ -70,3 +70,21 @@ test('挂载项目附加目录不扩大文件引用浏览范围', async ({ page,
     expect(response.status()).toBe(409);
   }
 });
+
+test('真实断行后的省略行号和同名片段不是入口，完整路径仍打开正确文件', async ({ page, request }) => {
+  await resetE2eState(request);
+  const sessionId = crypto.randomUUID();
+  const response = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '路径断行' } });
+  const root = (await response.json()).workingDirectory.path as string;
+  mkdirSync(join(root, 'src'), { recursive: true });
+  for (const path of ['a.ts', 'b.ts', 'src/b.ts']) writeFileSync(join(root, path), `// ${path}\n2\n3\n4\n5\n`);
+  await page.goto('/'); await openPanel(page, 'workspace');
+  const panel = page.locator(`.conversation-panel[data-session-id="${sessionId}"]`);
+  const delta = `断行：a.ts:1 然后 ${root}/src/\nb.ts 和 \`:5\`。\n\n跨节点：${root}/src/\n\`b.ts\` 和 \`:5\`，完整：\`${root}/src/b.ts:2\``;
+  await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data: { sessionId, messageId: 'broken', delta, completed: true } });
+  const body = panel.locator('.markdown-body').filter({ hasText: '断行：' });
+  await expect(body).toContainText(':5');
+  await expect(body.locator('.file-reference-link')).toHaveText(['a.ts:1', `${root}/src/b.ts:2`]);
+  await body.getByRole('button', { name: '打开原文 src/b.ts:2', exact: true }).click();
+  await expect(panel.getByRole('article', { name: '预览 src/b.ts' }).locator('.location-line')).toHaveAttribute('data-line', '2');
+});
