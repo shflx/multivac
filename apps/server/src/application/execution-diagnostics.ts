@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { constants, mkdirSync, openSync, closeSync, fstatSync, fchmodSync, writeSync, renameSync, unlinkSync } from 'node:fs';
+import { openPrivateOutput, privateDirectory } from '../host/private-storage.js';
+import { closeSync, fstatSync, writeSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 
@@ -99,16 +100,16 @@ export class ExecutionDiagnostics {
       // 单条也有上限；调用方只传身份、枚举、计数和经过提取的错误分类。
       if (Buffer.byteLength(line) > Math.min(16384, this.maxBytes)) return;
       if (this.fd === undefined) {
-        mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-        this.fd = openSync(this.path, constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
-        fchmodSync(this.fd, 0o600);
+        privateDirectory(this.directory);
+        this.fd = openPrivateOutput(this.path, true);
         this.bytes = fstatSync(this.fd).size;
       }
       if (this.bytes + Buffer.byteLength(line) > this.maxBytes) {
         closeSync(this.fd); this.fd = undefined;
         try { unlinkSync(this.path + '.1'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
         renameSync(this.path, this.path + '.1');
-        this.fd = openSync(this.path, constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600); fchmodSync(this.fd, 0o600); this.bytes = 0;
+        this.fd = openPrivateOutput(this.path, true);
+        this.bytes = 0;
       }
       const buffer = Buffer.from(line); let written = 0;
       while (written < buffer.length) written += writeSync(this.fd, buffer, written, buffer.length - written);

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { withRuntimeIdentityKeys } from '@multivac/contracts';
-import { link, mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { publishFile, syncDirectory } from '../host/durable-files.js';
+import { mkdir, open, readFile, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import type { ModelProtocol } from '@multivac/contracts';
 import type {
@@ -114,15 +115,6 @@ function sameSelection(
 export class FileModelSelectionRecoveryRepository implements ModelSelectionRecoveryRepository {
   constructor(private readonly root: string) {}
 
-  private async syncDirectory(): Promise<void> {
-    const directory = await open(this.root, 'r');
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
-  }
-
   async get(runtimeSessionId: string): Promise<ModelSelectionRecoveryRecord | undefined> {
     try {
       const record = parseRecord(withRuntimeIdentityKeys(JSON.parse(await readFile(recordPath(this.root, runtimeSessionId), 'utf8'))));
@@ -147,8 +139,7 @@ export class FileModelSelectionRecoveryRepository implements ModelSelectionRecov
       } finally {
         await handle.close();
       }
-      await link(temporary, target);
-      await this.syncDirectory();
+      await publishFile(temporary, target, 'exclusive');
       return validated;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -156,7 +147,7 @@ export class FileModelSelectionRecoveryRepository implements ModelSelectionRecov
       if (!existing || !sameSelection(existing, validated)) {
         throw new Error('模型选择恢复记录与既有不可变记录冲突。');
       }
-      await this.syncDirectory();
+      await syncDirectory(this.root);
       return existing;
     } finally {
       await unlink(temporary).catch(() => {});

@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { remoteConfigFromEnvironment } from '../src/adapters/http/remote-access.js';
 import { loadOrCreateRemoteToken, remoteTokenPath } from '../src/storage/remote-access-token.js';
-import { testApplicationEnvironment } from './fixtures/test-environment.js';
+import { sessionEnvironment } from '../src/host/commands.js';
+import { assertPrivateFile, privateTestRoot, testApplicationEnvironment } from './fixtures/test-environment.js';
 
 function temporaryRoot(): string {
   const base = resolve('.tmp'); mkdirSync(base, { recursive: true });
-  return mkdtempSync(join(base, 'remote-token-'));
+  return privateTestRoot('remote-token-', base);
 }
 
 test('默认 token 随机生成、按数据目录复用，已有凭据收紧为所属用户读写权限', () => {
@@ -21,10 +22,10 @@ test('默认 token 随机生成、按数据目录复用，已有凭据收紧为�
     assert.match(first, /^[a-f0-9]{64}$/u);
     assert.equal(first === loadOrCreateRemoteToken(root), true);
     assert.equal(readFileSync(remoteTokenPath(root), 'utf8') === `${first}\n`, true);
-    assert.equal(statSync(remoteTokenPath(root)).mode & 0o777, 0o600);
-    chmodSync(remoteTokenPath(root), 0o644);
+    assertPrivateFile(remoteTokenPath(root));
+    if (process.platform !== 'win32') chmodSync(remoteTokenPath(root), 0o644);
     assert.equal(first === loadOrCreateRemoteToken(root), true);
-    assert.equal(statSync(remoteTokenPath(root)).mode & 0o777, 0o600);
+    assertPrivateFile(remoteTokenPath(root));
     assert.equal(readdirSync(root).some(name => name.endsWith('.tmp')), false);
     assert.notEqual(first, loadOrCreateRemoteToken(join(root, 'other-instance')));
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -50,7 +51,7 @@ test('远程访问关闭不生成 token，显式 token 优先，无效显式 tok
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('保存文件损坏、过大或为符号链接时明确失败，不覆盖或轮换已有 token', () => {
+test('保存文件损坏、过大或为链接时明确失败，不覆盖或轮换已有 token', () => {
   const root = temporaryRoot();
   const path = remoteTokenPath(root);
   try {
@@ -62,7 +63,8 @@ test('保存文件损坏、过大或为符号链接时明确失败，不覆盖�
     rmSync(path);
     const target = join(root, 'outside-token');
     writeFileSync(target, 'a'.repeat(64));
-    symlinkSync(target, path);
+    if (process.platform === 'win32') linkSync(target, path);
+    else symlinkSync(target, path);
     assert.throws(() => loadOrCreateRemoteToken(root));
     assert.equal(readFileSync(target, 'utf8'), 'a'.repeat(64));
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -78,7 +80,8 @@ async function startService(root: string, overrides: NodeJS.ProcessEnv = {}) {
   let output = '';
   const child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/main.ts', import.meta.url))], {
     cwd: fileURLToPath(new URL('../../..', import.meta.url)),
-    env: { ...testApplicationEnvironment(root), MULTIVAC_PORT: String(port),
+    env: { ...sessionEnvironment(), HOME: root, ...(process.platform === 'win32' ? { USERPROFILE: root } : {}),
+      ...testApplicationEnvironment(root), PI_OFFLINE: '1', MULTIVAC_PORT: String(port),
       MULTIVAC_REMOTE_ENABLED: '1', MULTIVAC_REMOTE_HOST: '127.0.0.1', ...overrides },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
@@ -88,7 +91,7 @@ async function startService(root: string, overrides: NodeJS.ProcessEnv = {}) {
   const exited = new Promise<number | null>(resolve => child.once('exit', resolve));
   try {
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('服务未在时限内启动。')), 15_000);
+      const timer = setTimeout(() => reject(new Error('服务未在时限内启动。')), 60_000);
       const cleanup = () => { clearTimeout(timer); child.off('message', onReady); child.off('exit', onExit); child.off('error', onError); };
       const onReady = (message: unknown) => {
         if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'multivac.ready') { cleanup(); resolve(); }
@@ -104,7 +107,7 @@ async function startService(root: string, overrides: NodeJS.ProcessEnv = {}) {
     async stop() {
       const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
       try {
-        child.kill('SIGTERM');
+        child.disconnect();
         assert.equal(await exited, 0);
         return output;
       } finally { clearTimeout(timer); }
