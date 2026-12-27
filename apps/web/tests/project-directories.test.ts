@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Project, Workspace } from '@multivac/contracts';
-import { DIRECTORY_CHANGE_NOTE, createProjectInput, directoryName, directoryPaths, displayPath, mountPathError, projectsOf } from '../src/features/projects/project-directories.js';
+import { MOUNT_DIRECTORY_NOTES, PROJECT_EXECUTION_NOTE, unmountDirectoryNotes } from '../src/features/projects/project-card-fields.js';
+import { createProjectInput, directoryName, directoryPaths, displayPath, mountPathError, projectsOf } from '../src/features/projects/project-directories.js';
 
 const project: Project = {
   projectId: 'p-1', name: '文档', defaultConstraints: '',
@@ -40,12 +41,16 @@ test('挂载前就地核对：空路径与项目中已有的目录（忽略首�
   assert.equal(mountPathError(project, '~/code/notes'), '');
 });
 
-test('共享目录说明包含文件与 bash cwd，挂载变化生效且不迁移会话目录', () => {
-  assert.match(DIRECTORY_CHANGE_NOTE, /主目录、附加目录及合法子目录/);
-  assert.match(DIRECTORY_CHANGE_NOTE, /bash 的 cwd 指定本次执行目录/);
-  assert.match(DIRECTORY_CHANGE_NOTE, /后续文件及 bash 调用生效/);
-  assert.match(DIRECTORY_CHANGE_NOTE, /不会迁移已有会话/);
-  assert.match(DIRECTORY_CHANGE_NOTE, /不提供文件系统隔离/);
+test('挂载说明写明直接读写范围、命令边界和例外；卸载主目录说明接替与保留的访问', () => {
+  assert.equal(PROJECT_EXECUTION_NOTE, '项目内的工作会话和新启动的任务可直接读写这个目录及其子目录，不再逐次确认；读写获准范围外的文件仍按原规则确认。');
+  const notes = MOUNT_DIRECTORY_NOTES.join('');
+  assert.match(notes, /已有会话也会生效，从下一次操作开始/);
+  assert.match(notes, /目录不是隔离边界，命令仍可能访问目录外的文件/);
+  assert.match(notes, /不适用于全局 Multivac、书伴、笔记助手和旧的隔离任务/);
+  const unmount = unmountDirectoryNotes(true);
+  assert.match(unmount[0]!, /下一个目录接替/);
+  assert.deepEqual(unmount.slice(1), unmountDirectoryNotes(false));
+  assert.match(unmount.join(''), /已有会话，以及你单独授权过的访问，不受影响/);
 });
 
 test('展示路径：主目录简写为 ~，目录名取最后一级', () => {

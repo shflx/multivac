@@ -10,7 +10,7 @@ export const PROJECT_BODY_LIMIT_BYTES = 16 * 1024;
 /** 一个项目最多挂载的目录数。 */
 export const PROJECT_DIRECTORY_MAX_COUNT = 20;
 
-/** 设置、确认卡和运行时说明共用的目录语义，不代表授权来源。 */
+/** 以下四条目录说明供模型提示词和工具说明使用，界面和回执另用短文案；说明不代表授权来源。 */
 export const PROJECT_FILE_SCOPE_NOTE = '项目内的工作会话与使用共用执行后端的新任务运行可直接读取、编辑和写入当前已确认的主目录、附加目录及合法子目录，也可用 bash 的 cwd 指定本次执行目录；挂载、卸载和会话归属变化对后续文件及 bash 调用生效。';
 export const PROJECT_CWD_CHANGE_NOTE = '主目录用于新建会话的默认工作目录；调整主目录不会迁移已有会话的工作目录。bash 省略 cwd 时仍在原会话目录执行，指定 cwd 只改变本次启动位置，不提供文件系统隔离。';
 export const PROJECT_UNMOUNT_NOTE = '卸载仅移除项目挂载这一权限来源；已有会话工作目录和有效的独立授权仍按原规则生效。';

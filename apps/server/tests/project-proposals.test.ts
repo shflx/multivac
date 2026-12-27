@@ -223,7 +223,7 @@ test('新建项目：只生成与界面同一核对的确认卡，确认前什�
       ],
       receipt: {
         headline: '已创建项目「读书笔记」',
-        detail: `同名工作区已就绪；目录：挂载目录 ${target}，普通项目工作会话可直接读取、编辑和写入`,
+        detail: `同名工作区已就绪；目录：挂载目录 ${target}，项目内的工作会话和新启动的任务可直接读写`,
         actions: [
           { kind: 'open-workspace', workspaceId: project.projectId },
           { kind: 'open-project', projectId: project.projectId },
@@ -316,8 +316,8 @@ test('挂载 / 卸载 / 设主目录：与设置 · 项目同一套校验与说�
     assert.equal(mounted.status, 'executed');
     assert.deepEqual(directoriesOf(), [first, second]);
     assert.deepEqual(mounted.outcome?.receipt?.actions, [{ kind: 'open-project', projectId: project.projectId }]);
-    assert.match(mounted.outcome!.receipt!.detail, /挂载、卸载和会话归属变化对后续文件及 bash 调用生效/u);
-    assert.match(mounted.outcome!.receipt!.detail, /调整主目录不会迁移已有会话的工作目录/u);
+    assert.match(mounted.outcome!.receipt!.detail, /工作会话和新启动的任务现在可直接读写这个目录及其子目录/u);
+    assert.match(mounted.outcome!.receipt!.detail, /主目录和已有会话的工作目录不变/u);
 
     // 提出之后被其他项目挂载不影响本项目确认；若本项目自己已先挂载则确认时过期。
     const late = await propose('propose_mount_directory', { projectId: project.projectId, directory: third });
@@ -345,6 +345,7 @@ test('挂载 / 卸载 / 设主目录：与设置 · 项目同一套校验与说�
     assert.deepEqual(directoriesOf(), [second, first]);
     // 长任务目录中的路径可能触发回执标题截断；完整目录由上面的持久记录断言核对。
     assert.match(primary.outcome!.receipt!.headline, /^「应用」的主目录已改为 /u);
+    assert.match(primary.outcome!.receipt!.detail, /新建的会话默认在这里工作，已有会话的工作目录不变/u);
     // 卸载卡是按“它是主目录”提出的：确认时它已不是主目录，过期。
     const stale = await decide(unmountPrimary.proposal.proposalId, 'confirm');
     assert.deepEqual([stale.status, stale.reason], ['expired', '它已经不是主目录了。']);
@@ -357,8 +358,7 @@ test('挂载 / 卸载 / 设主目录：与设置 · 项目同一套校验与说�
     assert.deepEqual(directoriesOf(), [second]);
     assert.equal(existsSync(first), true);
     assert.match(unmounted.outcome!.receipt!.detail, /目录本身和其中的文件没有删除/u);
-    assert.match(unmounted.outcome!.receipt!.detail, /卸载仅移除项目挂载这一权限来源/u);
-    assert.match(unmounted.outcome!.receipt!.detail, /有效的独立授权仍按原规则生效/u);
+    assert.match(unmounted.outcome!.receipt!.detail, /以它为工作目录的已有会话和单独授权过的访问不受影响/u);
   });
 });
 

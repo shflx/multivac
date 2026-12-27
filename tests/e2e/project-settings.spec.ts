@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { escapeFromManagement, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, ensureWorkspaceRail, selectWorkspace } from './test-state.js';
+import { escapeFromManagement, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, ensureWorkspaceRail } from './test-state.js';
 
 interface ListedSession {
   sessionId: string;
@@ -101,7 +101,7 @@ test('从工作区切换菜单新建托管项目：确认卡写明目录、类�
   await expect(card).toHaveAttribute('aria-modal', 'true');
   await expect(card.getByRole('heading', { name: '新建项目' })).toBeVisible();
   await expect(card).toContainText('确认后自动带一个同名工作区');
-  await expect(card).toContainText('普通项目工作会话可直接读取、编辑和写入这个目录，无需重复授权。');
+  await expect(card).toContainText('项目内的工作会话和新启动的任务可直接读写这个目录及其子目录，不再逐次确认；读写获准范围外的文件仍按原规则确认。');
   await expect(card.getByLabel('项目名称')).toBeFocused();
   // 名称为空时不能确认；不填目录时是托管目录。
   await expect(card.getByRole('button', { name: '创建项目' })).toBeDisabled();
@@ -181,7 +181,7 @@ test('在设置 · 项目新建挂载项目：非法目录在卡上说明原因�
   await expect(error).toHaveCount(0);
   await expect(card.locator('.directory-rule strong')).toHaveText('挂载目录');
   await expect(card.locator('.directory-rule code')).toHaveText(code);
-  await expect(card.locator('.directory-rule small').last()).toHaveText('你已有的目录，普通项目工作会话可直接读取、编辑和写入；项目范围外无其他授权的访问仍需确认。');
+  await expect(card.locator('.directory-rule small').last()).toHaveText('你已有的目录，Multivac 不会自动清理或删除。');
 
   // 确认时服务端再校验一次：目录在核对之后被移走，原因留在卡上，可以改正后重试。
   rmSync(code, { recursive: true });
@@ -225,11 +225,13 @@ test('设置 · 项目：改名、挂载与卸载目录、切换主目录、默�
   await expect(projectList(page)).toContainText('1 个会话');
   await escapeFromManagement(page);
   await ensureWorkspaceRail(page);
-  await selectWorkspace(page, '技术研究');
+  await workspaceRail(page).getByRole('button', { name: '技术研究', exact: true }).click();
+  await workspaceRail(page).getByRole('button', { name: '改目录之前', exact: true }).click();
+  await expect(switcherTrigger(page)).toContainText('技术研究');
   await openSwitcherFooter(page, '项目设置');
   await expect(detail(page).getByRole('heading', { name: '技术研究' })).toBeVisible();
-  await expect(detail(page)).toContainText('项目内的工作会话与使用共用执行后端的新任务运行可直接读取、编辑和写入当前已确认的主目录、附加目录及合法子目录，也可用 bash 的 cwd 指定本次执行目录；挂载、卸载和会话归属变化对后续文件及 bash 调用生效。');
-  await expect(detail(page)).toContainText('调整主目录不会迁移已有会话的工作目录。bash 省略 cwd 时仍在原会话目录执行，指定 cwd 只改变本次启动位置，不提供文件系统隔离。');
+  await expect(detail(page)).toContainText('项目内的工作会话和新启动的任务可直接读写以下目录及其子目录。');
+  await expect(detail(page)).toContainText('第一个是主目录，新会话默认在这里工作；更换主目录不影响已有会话。');
 
   // 改名：Esc 放弃，Enter 保存；同名工作区随之改名。
   await detail(page).getByRole('button', { name: '改名' }).click();
@@ -253,7 +255,7 @@ test('设置 · 项目：改名、挂载与卸载目录、切换主目录、默�
   await mountInput.fill('/');
   await detail(page).getByRole('button', { name: '挂载' }).click();
   const mountCard = page.getByRole('dialog', { name: '挂载目录' });
-  await expect(mountCard).toContainText('普通项目工作会话可直接读取、编辑和写入这个目录，无需重复授权');
+  await expect(mountCard).toContainText('确认后，项目「技术调研」内的工作会话和新启动的任务可直接读写这个目录及其子目录，不再逐次确认；读写获准范围外的文件仍按原规则确认。');
   await mountCard.getByRole('button', { name: '挂载' }).click();
   await expect(mountCard.locator('.confirm-card-error')).toHaveText('不能挂载根目录：它包含整台电脑的文件，请选择具体的项目目录。');
   await mountCard.getByRole('button', { name: '取消' }).click();
@@ -279,9 +281,9 @@ test('设置 · 项目：改名、挂载与卸载目录、切换主目录、默�
   await detail(page).getByRole('button', { name: `卸载 ${managed}` }).click();
   const unmountCard = page.getByRole('dialog', { name: '卸载目录' });
   await expect(unmountCard).toContainText(managed);
-  await expect(unmountCard).toContainText('目录本身和其中的文件不会被删除');
-  await expect(unmountCard).toContainText('卸载仅移除项目挂载这一权限来源');
-  await expect(unmountCard).toContainText('已有会话工作目录和有效的独立授权仍按原规则生效');
+  await expect(unmountCard).toContainText('目录和其中的文件不会被删除');
+  await expect(unmountCard).toContainText('不再凭挂载访问这个目录，从下一次操作开始生效');
+  await expect(unmountCard).toContainText('以它为工作目录的已有会话，以及你单独授权过的访问，不受影响');
   await unmountCard.getByRole('button', { name: '卸载' }).click();
   await expect(unmountCard).toHaveCount(0);
   await expect(items).toHaveCount(1);
@@ -335,7 +337,8 @@ test('设置 · 项目排版：列表栏顶是标题、数量与新建按钮，�
   await expect(pane.getByRole('heading', { level: 2 })).toHaveText('项目2');
   const newButton = pane.getByRole('button', { name: '新建项目…', exact: true });
   await expect(newButton).toBeVisible();
-  await expect(newButton).toHaveAttribute('title', '新建项目');
+  await newButton.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('新建项目');
   await expect(projectsPage(page).getByRole('button', { name: '新建项目…' })).toHaveCount(1);
 
   // 列表栏宽度在 248–288px 之间；当前项标记为 aria-current，名称与一行目录摘要不溢出。
@@ -358,19 +361,19 @@ test('设置 · 项目排版：列表栏顶是标题、数量与新建按钮，�
   await rows.nth(1).click();
   const rename = detail(page).getByRole('button', { name: '改名' });
   await expect(rename).toHaveClass(/inline-link/u);
-  await expect(rename).toHaveCSS('font-size', '11px');
+  await expect(rename).toHaveCSS('font-size', '12px');
   const [heading, link] = await Promise.all([detail(page).getByRole('heading', { name: 'Multivac 开发' }).boundingBox(), rename.boundingBox()]);
   expect(link!.x).toBeGreaterThan(heading!.x + heading!.width);
   expect(Math.abs(link!.y + link!.height / 2 - (heading!.y + heading!.height / 2))).toBeLessThan(4);
-  await expect(detail(page).locator('.project-title-note')).toHaveText('同名工作区随项目改名，普通项目工作会话可访问当前已确认的全部项目目录。');
+  await expect(detail(page).locator('.project-title-note')).toHaveText('同名工作区随项目改名。');
   await expect(detail(page).locator('.project-working-directory')).toHaveText(`新会话默认工作目录：挂载目录 ${basename(docs)}`);
 
-  // 目录、默认约束与权限：小节标题 11px；挂载输入框的占位文字按原型。权限只放已记住的授权（没有时一句说明）。
+  // 目录、默认约束与权限：小节标题 12px；挂载输入框的占位文字按原型。权限只放已记住的授权（没有时一句说明）。
   await expect(detail(page).locator('.section-title h3')).toHaveText(['目录', '默认约束', 'Skill', 'MCP 服务与工具', '权限']);
   await expect(detail(page).getByRole('region', { name: '权限' }).getByRole('heading', { level: 4 })).toHaveText(['已记住的授权']);
   await expect(detail(page).getByRole('region', { name: '权限' }))
     .toContainText('本项目还没有记住的授权。在授权卡上选“本项目内始终允许”后会出现在这里，可以随时撤销。');
-  await expect(detail(page).locator('.section-title h3').first()).toHaveCSS('font-size', '11px');
+  await expect(detail(page).locator('.section-title h3').first()).toHaveCSS('font-size', '12px');
   await expect(detail(page).getByLabel('要挂载的目录')).toHaveAttribute('placeholder', '输入已有目录的路径，如 ~/code/docs');
 
   // 默认约束的说明在输入框下方，如实写明只在任务执行时带入；按钮是“还原 / 保存”。
@@ -555,6 +558,15 @@ test('设置 · 项目按自身可用宽度排版：侧栏打开把页面挤窄�
   await expect.poll(overflow).toBeLessThanOrEqual(0);
   await expect(detail(page).getByRole('button', { name: '挂载' })).toBeVisible();
   await expect(detail(page).getByRole('button', { name: '保存', exact: true })).toBeVisible();
+
+  await detail(page).getByLabel('要挂载的目录').fill(join(deep, 'docs'));
+  await detail(page).getByRole('button', { name: '挂载' }).click();
+  const card = page.getByRole('dialog', { name: '挂载目录' });
+  for (const width of [800, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expect(card).toBeVisible();
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientWidth <= innerWidth)).toBe(true);
+  }
 });
 
 test('设置 · 项目：默认约束未保存时切换项目先确认，继续编辑保留草稿，放弃后切换；离开项目页不丢草稿', async ({ page, request }) => {

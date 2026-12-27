@@ -1,8 +1,5 @@
 import {
   CREATE_PROJECT_PROPOSAL_KIND,
-  PROJECT_FILE_SCOPE_NOTE,
-  PROJECT_CWD_CHANGE_NOTE,
-  PROJECT_UNMOUNT_NOTE,
   CreateProjectProposalPayloadSchema,
   INTERNAL_TOOL_RECEIPT_DETAIL_MAX_LENGTH,
   INTERNAL_TOOL_RECEIPT_HEADLINE_MAX_LENGTH,
@@ -69,9 +66,6 @@ const PROJECT_DIRECTORY_LABELS: Readonly<Record<ProjectDirectoryKind, string>> =
   managed: '项目托管目录',
   mounted: '挂载目录',
 };
-
-/** 修改目录的影响（与设置 · 项目同一句）。 */
-const DIRECTORY_CHANGE_NOTE = `${PROJECT_FILE_SCOPE_NOTE}${PROJECT_CWD_CHANGE_NOTE}`;
 
 const RUNNING_REASON = '会话正在运行（或在等待授权），请先停止这一轮，再归入项目。';
 
@@ -217,7 +211,7 @@ export function createProjectKind(dependencies: ProjectProposalDependencies): Pr
         refs: [projectRef(project), workspaceRef(project)],
         receipt: {
           headline: receiptHeadline(`已创建项目「${project.name}」`),
-          detail: receiptDetail(`同名工作区已就绪；目录：${directoryText(primary)}，普通项目工作会话可直接读取、编辑和写入`),
+          detail: receiptDetail(`同名工作区已就绪；目录：${directoryText(primary)}，项目内的工作会话和新启动的任务可直接读写`),
           actions: [
             { kind: 'open-workspace', workspaceId: project.projectId },
             { kind: 'open-project', projectId: project.projectId },
@@ -279,7 +273,7 @@ export function mountDirectoryKind(dependencies: ProjectProposalDependencies): P
         refs: [projectRef(project)],
         receipt: {
           headline: receiptHeadline(`已把目录挂载到「${project.name}」`),
-          detail: receiptDetail(`${mounted.path}；${DIRECTORY_CHANGE_NOTE}`),
+          detail: receiptDetail(`${mounted.path}；项目内的工作会话和新启动的任务现在可直接读写这个目录及其子目录；主目录和已有会话的工作目录不变`),
           actions: [{ kind: 'open-project', projectId: project.projectId }],
         },
       };
@@ -345,8 +339,7 @@ export function unmountDirectoryKind(dependencies: ProjectProposalDependencies):
           detail: receiptDetail([
             `${preview.directory.path}；目录本身和其中的文件没有删除，之后可以重新挂载`,
             ...(preview.primary ? [`主目录改为 ${project.directories[0]!.path}`] : []),
-            PROJECT_UNMOUNT_NOTE,
-            PROJECT_CWD_CHANGE_NOTE,
+            '以它为工作目录的已有会话和单独授权过的访问不受影响',
           ].join('；')),
           actions: [{ kind: 'open-project', projectId: project.projectId }],
         },
@@ -398,7 +391,7 @@ export function setPrimaryDirectoryKind(dependencies: ProjectProposalDependencie
         refs: [projectRef(project)],
         receipt: {
           headline: receiptHeadline(`「${project.name}」的主目录已改为 ${preview.directory.path}`),
-          detail: receiptDetail(`项目中新建的会话在这个目录中工作；${DIRECTORY_CHANGE_NOTE}`),
+          detail: receiptDetail('之后新建的会话默认在这里工作，已有会话的工作目录不变'),
           actions: [{ kind: 'open-project', projectId: project.projectId }],
         },
       };

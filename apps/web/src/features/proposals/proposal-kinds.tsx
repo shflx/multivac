@@ -157,7 +157,7 @@ function ProjectRow({ projectId, name }: { projectId: string; name: string }) {
 }
 
 function NotesRow({ notes }: { notes: readonly string[] }) {
-  return <div><dt>说明</dt><dd>{notes.join('')}</dd></div>;
+  return <div><dt>说明</dt><dd>{notes.map((note) => <div key={note}>{note}</div>)}</dd></div>;
 }
 
 /** 挂载目录：与设置 · 项目的挂载确认卡同样的内容。 */
@@ -330,19 +330,19 @@ export const PROPOSAL_KIND_VIEWS: Readonly<Record<string, ProposalKindView>> = {
   },
   [MOUNT_DIRECTORY_PROPOSAL_KIND]: {
     icon: FolderPlus,
-    subtitle: '确认后普通项目工作会话可直接读取、编辑和写入这个目录',
+    subtitle: '确认后立即生效，之后可在项目设置中卸载',
     confirmLabel: '挂载',
     Body: MountDirectoryBody,
   },
   [UNMOUNT_DIRECTORY_PROPOSAL_KIND]: {
     icon: FolderMinus,
-    subtitle: '确认后移除项目挂载权限，已有工作目录和有效独立授权仍按原规则生效',
+    subtitle: '确认后，项目不再凭挂载访问这个目录',
     confirmLabel: '卸载',
     Body: UnmountDirectoryBody,
   },
   [SET_PRIMARY_DIRECTORY_PROPOSAL_KIND]: {
     icon: FolderCheck,
-    subtitle: '确认后项目中新建的会话在这个目录中工作',
+    subtitle: '确认后，新建的会话默认在这个目录中工作',
     confirmLabel: '设为主目录',
     Body: SetPrimaryDirectoryBody,
   },

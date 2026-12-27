@@ -42,7 +42,6 @@ import { NewProjectCard } from './new-project-card.js';
 import { ProjectResources } from './project-resources.js';
 import { MOUNT_DIRECTORY_NOTES, unmountDirectoryNotes } from './project-card-fields.js';
 import {
-  DIRECTORY_CHANGE_NOTE,
   directoryName,
   directoryPaths,
   displayPath,
@@ -418,7 +417,7 @@ function ProjectDetail({ project, active, onDirtyChange, onDelete }: {
     const path = mountPath.trim();
     const mounted = await confirm({
       title: '挂载目录',
-      description: `挂载到项目「${project.name}」，普通项目工作会话可直接读取、编辑和写入这个目录，无需重复授权。`,
+      description: `确认后，项目「${project.name}」内的工作会话和新启动的任务可直接读写这个目录及其子目录，不再逐次确认；读写获准范围外的文件仍按原规则确认。`,
       details: [<>{PROJECT_DIRECTORY_KINDS.mounted.label} <code>{path}</code></>, ...MOUNT_DIRECTORY_NOTES],
       icon: FolderPlus,
       confirmLabel: '挂载',
@@ -436,7 +435,7 @@ function ProjectDetail({ project, active, onDirtyChange, onDelete }: {
     setDirectoryError('');
     const unmounted = await confirm({
       title: '卸载目录',
-      description: `从项目「${project.name}」中卸载，后续文件调用不再凭这条项目挂载记录放行。`,
+      description: `确认后，项目「${project.name}」不再凭挂载访问这个目录，从下一次操作开始生效。`,
       details: [<code key="path">{path}</code>, ...unmountDirectoryNotes(primary)],
       icon: FolderMinus,
       confirmLabel: '卸载',
@@ -521,8 +520,7 @@ function ProjectDetail({ project, active, onDirtyChange, onDelete }: {
           </form>
         )}
         {renameError && <p id={renameErrorId} className="form-error" role="alert">{renameError}</p>}
-        {/* 原页头说明中“项目中的会话在项目目录里工作”放在这里，与工作目录一起交代。 */}
-        <p className="project-title-note">同名工作区随项目改名，普通项目工作会话可访问当前已确认的全部项目目录。</p>
+        <p className="project-title-note">同名工作区随项目改名。</p>
         <p className="project-working-directory">
           {/* 完整路径只在下方目录卡片中给出，这里用目录名指明主目录。 */}
           新会话默认工作目录：{PROJECT_DIRECTORY_KINDS[primaryDirectory.kind].label} <code title={primaryDirectory.path}>{directoryName(primaryDirectory.path)}</code>
@@ -546,7 +544,7 @@ function ProjectDetail({ project, active, onDirtyChange, onDelete }: {
             <h3 id={`${titleId}-directories`}>目录</h3>
             <SavedMark saved={saved} target="directories" />
           </div>
-          <p className="section-hint">第一个是主目录，项目中新建的会话在主目录中工作。{DIRECTORY_CHANGE_NOTE}</p>
+          <p className="section-hint">项目内的工作会话和新启动的任务可直接读写以下目录及其子目录。第一个是主目录，新会话默认在这里工作；更换主目录不影响已有会话。</p>
           <ul ref={directoriesRef} className="project-directories" aria-label="项目目录">
             {project.directories.map((directory, index) => {
               const kind = PROJECT_DIRECTORY_KINDS[directory.kind];

@@ -88,7 +88,7 @@ test.afterEach(() => {
   rmSync(tempRoot, { recursive: true, force: true });
 });
 
-test('“把目录作为项目”：对话中的卡与“新建项目…”内容一致，非法目录不能确认，确认前没有项目；确认后同名工作区出现，回执可以切过去', async ({ page, request }) => {
+test('“把目录作为项目”：对话中的卡与“新建项目”内容一致，非法目录不能确认，确认前没有项目；确认后同名工作区出现，回执可以切过去', async ({ page, request }) => {
   const directory = join(tempRoot, 'notes');
   mkdirSync(directory);
   const toolCallId = await callTool(home(page), `把 ${directory} 作为项目`, 'propose_create_project', { name: 'notes', directory });
@@ -101,17 +101,17 @@ test('“把目录作为项目”：对话中的卡与“新建项目…”内�
   await expect(field(proposed, '名称')).toHaveText('notes');
   await expect(proposed.locator('.directory-rule')).toHaveAttribute('data-directory-kind', 'mounted');
   await expect(proposed.locator('.directory-rule code')).toHaveText(directory);
-  await expect(field(proposed, '执行')).toHaveText('普通项目工作会话可直接读取、编辑和写入这个目录，无需重复授权。');
+  await expect(field(proposed, '执行')).toHaveText('项目内的工作会话和新启动的任务可直接读写这个目录及其子目录，不再逐次确认；读写获准范围外的文件仍按原规则确认。');
   await expect(proposed.getByRole('button', { name: '创建项目' })).toBeEnabled();
   const chatRule = (await proposed.locator('.directory-rule').innerText()).replace(/\s+/gu, ' ');
   const chatExecution = await field(proposed, '执行').innerText();
   // 确认之前没有任何项目。
   expect(await listProjects(request)).toEqual([]);
 
-  // 界面上的“新建项目…”：填写同样的名称与目录，内容与对话中的卡一致。
+  // 界面上的“新建项目”：填写同样的名称与目录，内容与对话中的卡一致。
   await openPanel(page, 'workspace');
   await ensureWorkspaceRail(page);
-  await switcherMenu(page).getByRole('button', { name: '新建项目…' }).click();
+  await switcherMenu(page).getByRole('button', { name: '新建项目', exact: true }).click();
   const uiCard = newProjectCard(page);
   await uiCard.getByLabel('项目名称').fill('notes');
   await uiCard.getByLabel('项目目录').fill(directory);
@@ -132,7 +132,7 @@ test('“把目录作为项目”：对话中的卡与“新建项目…”内�
   await expect(invalid.getByRole('button', { name: '创建项目' })).toBeDisabled();
   await openPanel(page, 'workspace');
   await ensureWorkspaceRail(page);
-  await switcherMenu(page).getByRole('button', { name: '新建项目…' }).click();
+  await switcherMenu(page).getByRole('button', { name: '新建项目', exact: true }).click();
   await uiCard.getByLabel('项目名称').fill('不存在');
   await uiCard.getByLabel('项目目录').fill(missing);
   await expect(uiCard.locator('.confirm-card-error')).toContainText(`目录不存在：${missing}`);
@@ -153,7 +153,7 @@ test('“把目录作为项目”：对话中的卡与“新建项目…”内�
   await proposed.getByRole('button', { name: '创建项目' }).click();
   await expect(proposed).toHaveAttribute('data-status', 'executed');
   await expect(proposed).toHaveAccessibleName('已创建项目「notes」');
-  await expect(proposed).toContainText(`同名工作区已就绪；目录：挂载目录 ${directory}，普通项目工作会话可直接读取、编辑和写入`);
+  await expect(proposed).toContainText(`同名工作区已就绪；目录：挂载目录 ${directory}，项目内的工作会话和新启动的任务可直接读写`);
   const [project] = await listProjects(request);
   expect(project!.directories).toEqual([{ kind: 'mounted', path: directory }]);
   await expect(proposed.getByRole('button', { name: '打开「notes」的项目设置' })).toBeVisible();
@@ -201,10 +201,10 @@ test('挂载、设主目录、卸载：卡上是与设置 · 项目相同的说�
   await expect(field(mount, '项目')).toHaveText('应用');
   await expect(mount.locator('.directory-rule code')).toHaveText(docs);
   await expect(mount.locator('.directory-rule strong')).toHaveText('挂载目录');
-  await expect(field(mount, '执行')).toHaveText('普通项目工作会话可直接读取、编辑和写入这个目录，无需重复授权。');
-  await expect(field(mount, '说明')).toContainText('也可用 bash 的 cwd 指定本次执行目录；挂载、卸载和会话归属变化对后续文件及 bash 调用生效');
-  await expect(field(mount, '说明')).toContainText('调整主目录不会迁移已有会话的工作目录');
-  await expect(field(mount, '说明')).toContainText('后台隔离任务、全局 Multivac、书伴和笔记助手维持原范围；文件独立授权不授予 bash 执行目录许可');
+  await expect(field(mount, '执行')).toHaveText('项目内的工作会话和新启动的任务可直接读写这个目录及其子目录，不再逐次确认；读写获准范围外的文件仍按原规则确认。');
+  await expect(field(mount, '说明')).toContainText('目录不是隔离边界，命令仍可能访问目录外的文件');
+  await expect(field(mount, '说明')).toContainText('主目录和已有会话的工作目录不变');
+  await expect(field(mount, '说明')).toContainText('不适用于全局 Multivac、书伴、笔记助手和旧的隔离任务');
   expect(await directoriesOf()).toEqual([app]);
   await mount.getByRole('button', { name: '挂载' }).click();
   await expect(mount).toHaveAttribute('data-status', 'executed');
@@ -224,9 +224,9 @@ test('挂载、设主目录、卸载：卡上是与设置 · 项目相同的说�
   // 现在有两个目录：新提的卸载按当前状态可以确认，目录本身不删除。
   const unmountId = await callTool(home(page), '把 app 卸载', 'propose_unmount_directory', { projectId: project.projectId, directory: app });
   const unmount = card(home(page), unmountId);
-  await expect(field(unmount, '说明')).toContainText('目录本身和其中的文件不会被删除');
-  await expect(field(unmount, '说明')).toContainText('卸载仅移除项目挂载这一权限来源');
-  await expect(field(unmount, '说明')).toContainText('已有会话工作目录和有效的独立授权仍按原规则生效');
+  await expect(field(unmount, '说明')).toContainText('目录和其中的文件不会被删除');
+  await expect(unmount).toContainText('确认后，项目不再凭挂载访问这个目录');
+  await expect(field(unmount, '说明')).toContainText('以它为工作目录的已有会话，以及你单独授权过的访问，不受影响');
   await unmount.getByRole('button', { name: '卸载' }).click();
   await expect(unmount).toHaveAttribute('data-status', 'executed');
   expect(await directoriesOf()).toEqual([docs]);
