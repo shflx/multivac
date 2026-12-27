@@ -1,3 +1,5 @@
+import { hasProcessHost, sessionEnvironment, windowsProgram } from '../../host/commands.js';
+import { stopStdio, windowsStdio } from '../../host/processes.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, isMcpEnvironmentValue } from '@multivac/contracts';
 import { spawn } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
@@ -69,7 +71,7 @@ export function mcpWireFactory(host: McpExecutionHost, accounts: Pick<McpAccount
       });
     }
     if (service.transport.kind !== 'stdio') throw new McpError('unsupported-transport', '不支持旧 HTTP+SSE。');
-    if (process.platform === 'win32') throw new McpError('rule-denied', '当前平台不支持本地 stdio 传输。');
+    if (!hasProcessHost()) throw new McpError('rule-denied', '当前平台不支持本地 stdio 传输。');
     const transport = service.transport;
     return new McpStdioWire(async () => {
       verify();
@@ -90,20 +92,19 @@ export function mcpWireFactory(host: McpExecutionHost, accounts: Pick<McpAccount
     });
   } };
 }
-/** 工作会话与全局对话沿用 bash 的环境白名单，不继承服务端模型密钥。 */
-const SESSION_ENVIRONMENT = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'SHELL', 'USER', 'LOGNAME', 'TERM'];
-
 /** 经监护器启动的 stdio：关闭时等监护器确认整个进程组退出；单条消息上限由 McpStdioWire 约束。 */
 function supervisedChannel(command: string, args: string[], directory: string, environment: Record<string, string>, verify: () => void, task?: { host: McpExecutionHost; context: McpConnectionContext }): McpStdioChannel {
   verify();
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of SESSION_ENVIRONMENT) { if (process.env[key]) env[key] = process.env[key]; }
+  const env = sessionEnvironment();
+  const target = process.platform === 'win32' ? windowsProgram(command, args, env.PATH) : null;
+  if (process.platform === 'win32' && !target) throw new McpError('connection-failed', '请使用已安装的原生 exe、npm 或 npx。');
   // 账号已拒绝 PATH、HOME、TMPDIR 等保留变量。其余显式配置优先于继承值。
   const launchEnv = { ...env, ...environment };
   const marker = `mcp-connection:${randomUUID()}`;
   const limit = task?.host.lease(task.context.sessionId, 'starting', marker, 0);
   let bytes = 0;
-  const child = spawn(process.execPath, ['-e', MCP_STDIO_SUPERVISOR, JSON.stringify({ command, args, cwd: directory, graceMillis: 1000 })], {
+  const child = target ? windowsStdio(target.program, target.args, directory, launchEnv)
+    : spawn(process.execPath, ['-e', MCP_STDIO_SUPERVISOR, JSON.stringify({ command, args, cwd: directory, graceMillis: 1000 })], {
     cwd: directory, env: launchEnv, stdio: ['pipe', 'pipe', 'pipe'],
   });
   let ended = false, failure: unknown;
@@ -125,7 +126,7 @@ function supervisedChannel(command: string, args: string[], directory: string, e
     try {
       if (task && (task.host.lease(task.context.sessionId, 'progress', marker, size) <= 0 || bytes > limit!)) throw new Error('MCP 连接额度已耗尽。');
       return true;
-    } catch { child.stdin.end(); child.kill('SIGTERM'); return false; }
+    } catch { child.stdin.end(); if (!target) stopStdio(child); return false; }
   };
   child.stdout.on('data', (chunk: Buffer) => { if (count(chunk.length)) for (const data of dataListeners) data(chunk); });
   // stderr 只排空，不落入公开日志、事件或模型上下文。
@@ -141,6 +142,6 @@ function supervisedChannel(command: string, args: string[], directory: string, e
       await new Promise<void>((resolve, reject) => child.stdin.write(value, error => error ? reject(new McpError('connection-failed', 'MCP stdio 写入失败。')) : resolve()));
     },
     // 关闭输入并请求监护器停止进程组；只有监护器确认组内无存活成员后退出，才视为已停止。
-    async close() { if (!ended) { child.stdin.end(); child.kill('SIGTERM'); } await closed; },
+    async close() { if (!ended) { child.stdin.end(); if (!target) stopStdio(child); } await closed; },
   };
 }

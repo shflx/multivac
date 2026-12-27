@@ -9,18 +9,18 @@ export const MCP_STDIO_SUPERVISOR = String.raw`
 const {spawn, execFileSync} = require('node:child_process');
 ${PROCESS_TREE_TRACKER}
 const config = JSON.parse(process.argv[1]);
-let stopping = false, killTimer, polling;
+let stopping = false, forced = false, killTimer, polling;
 const child = spawn(config.command, config.args, {cwd: config.cwd, env: process.env, detached: true, stdio: ['pipe', 'inherit', 'inherit']});
 let tree;
 child.once('spawn', () => { tree=processTree(child.pid);try{tree.observe();}catch{} });
-const observation = setInterval(() => {try{tree?.observe();}catch{}},50);
+const observation = setInterval(() => {try{if (forced) signalGroup('SIGKILL'); else tree?.observe();}catch{}},50);
 function alive() { try { return tree ? tree.observe().length : 1; } catch { return 1; } }
 function signalGroup(signal) { try { tree?.signal(signal); } catch {} }
 function stop() {
   if (stopping) return;
   stopping = true;
   signalGroup('SIGTERM');
-  killTimer = setTimeout(() => signalGroup('SIGKILL'), config.graceMillis);
+  killTimer = setTimeout(() => { forced = true; signalGroup('SIGKILL'); }, config.graceMillis);
 }
 function finish(code) {
   stop();

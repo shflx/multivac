@@ -1,8 +1,8 @@
-import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { requireWorkspaceShell, sessionEnvironment } from '../host/commands.js';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, stat, appendFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import type { ManagedProcess } from '@multivac/contracts';
 import type { ManagedProcessRecord, ManagedProcessRepository } from '../modules/processes/managed-process.js';
 import type { ProcessSupervisors } from '../modules/processes/process-runtime.js';
@@ -23,7 +23,6 @@ interface Live {
   ready: Promise<void>; rootExited: Promise<number | null>; closed: Promise<void>;
   settle?: () => void; stop: () => void; outputs: Set<(data: Buffer) => void>; timedOut: boolean; supervisorExited?: boolean;
 }
-const exec = promisify(execFile);
 const terminal = (item: ManagedProcess) => ['exited', 'failed'].includes(item.state);
 
 /** 统一登记 bash，前台调用结束与整个进程组退出分别记录。 */
@@ -111,7 +110,7 @@ export class BashProcessService {
     this.live.set(id, live);
     const pidReady = (pid: number) => {
       const current = this.repository.get(id)!; current.pid = pid; this.repository.save(current);
-      this.save(id, { pid, processGroupId: isolated ? null : pid, startedAt: new Date().toISOString(), state: current.public.state === 'stopping' ? 'stopping' : 'running', reason: 'bash 已启动，监听端口尚待观测。' }); ready();
+      this.save(id, { pid, processGroupId: isolated || process.platform === 'win32' ? null : pid, startedAt: new Date().toISOString(), state: current.public.state === 'stopping' ? 'stopping' : 'running', reason: 'bash 已启动，监听端口尚待观测。' }); ready();
     };
     void (async () => {
       await mkdir(this.root, { recursive: true, mode: 0o700 });
@@ -146,8 +145,8 @@ export class BashProcessService {
         }, 100);
         void live.closed.finally(() => clearInterval(guard));
       }
-      const env: NodeJS.ProcessEnv = {};
-      for (const key of ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'SHELL', 'USER', 'LOGNAME', 'TERM']) if (process.env[key]) env[key] = process.env[key];
+      const env = sessionEnvironment();
+      const program = requireWorkspaceShell();
       // 完成所有异步准备后按最新事实复核，随后使用已钉住的真实目录启动。
       validateBeforeStart?.();
       child = this.supervisors.bash();
@@ -157,8 +156,12 @@ export class BashProcessService {
         const lines = protocol.split('\n'); protocol = lines.pop()!;
         for (const line of lines) {
           try {
-            const message = JSON.parse(line) as { pid?: number; rootExited?: boolean; code?: number | null; output?: string; timedOut?: boolean };
+            const message = JSON.parse(line) as { pid?: number; port?: number | null; rootExited?: boolean; code?: number | null; output?: string; timedOut?: boolean };
             if (message.pid) pidReady(message.pid);
+            if (process.platform === 'win32' && message.port !== undefined && this.repository.get(id)?.public.state === 'running'
+              && (message.port === null || Number.isInteger(message.port) && message.port > 0 && message.port <= 65535)) {
+              this.save(id, { port: message.port });
+            }
             if (message.output) {
               const data = Buffer.from(message.output, 'base64');
               try {
@@ -181,7 +184,7 @@ export class BashProcessService {
         // 退出凭据落库后才释放 live，应用关闭会等待这一段收尾。
         void this.reconcile(id).finally(() => { this.live.delete(id); ready(); exited(null); closed(); });
       });
-      child.stdin.write(JSON.stringify({ ...this.paths(id), token: record.token, directory, command: input.command, env, graceMillis: this.graceMillis,
+      child.stdin.write(JSON.stringify({ ...this.paths(id), token: record.token, directory, program, command: input.command, env, graceMillis: this.graceMillis,
         maxBytes: limits?.maxBytes ?? null,
         timeoutMillis: Math.min(input.mode === 'background' || input.timeout === undefined ? Infinity : input.timeout * 1000, limits?.maxMillis ?? Infinity) === Infinity
           ? null : Math.min(input.mode === 'background' || input.timeout === undefined ? Infinity : input.timeout * 1000, limits?.maxMillis ?? Infinity) }) + '\n');
@@ -216,9 +219,7 @@ export class BashProcessService {
     if (!this.live.has(id)) { await this.reconcile(id); return; }
     if (!record.public.processGroupId || record.public.state !== 'running') return;
     try {
-      const { stdout } = await exec('/usr/sbin/lsof', ['-nP', '-a', '-g', String(record.public.processGroupId), '-iTCP', '-sTCP:LISTEN', '-Fn'], { timeout: 1000 });
-      const line = stdout.split('\n').find(line => /^n(?:127\.0\.0\.1|\[::1\]):\d+$/.test(line));
-      const port = line ? Number(line.split(':').at(-1)) : null;
+      const port = (await this.supervisors.ports?.('group', record.public.processGroupId))?.[0] ?? null;
       const current = this.repository.get(id)!.public;
       if (current.state === 'running' && current.port !== port) this.save(id, { port });
     } catch { if (this.repository.get(id)!.public.port) this.save(id, { port: null }); }

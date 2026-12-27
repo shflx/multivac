@@ -191,6 +191,7 @@ import { FileModelAccessStore } from '../storage/file-model-access-store.js';
 import { createFakeHarness } from '../runtime/executors/fake-harness.js';
 import type { HarnessContext } from '../runtime/executors/harness.js';
 import { createHarness, selectedHarness } from '../runtime/executors/harness-registry.js';
+import { hasProcessHost } from '../host/commands.js';
 import { nativeTaskIsolation, nodeProcessSupervisors, nativeTerminalProcess, nativeCodexThreads, nativeClaudeActivity, nativeAntigravityActivity } from '../runtime/executors/process-runtime.js';
 import { resolveMultivacDataPaths } from '../storage/data-paths.js';
 import { resolveMultivacWorkPaths } from '../modules/sessions/work-paths.js';
@@ -1678,7 +1679,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     transport: (service, context) => {
       if (service.transport.kind === 'legacy-sse') return false;
       // 各执行宿主使用同一传输准入；服务、账号、范围与逐次许可仍独立核对。
-      if (service.transport.kind === 'stdio') return process.platform !== 'win32'
+      if (service.transport.kind === 'stdio') return hasProcessHost()
         && (service.transport.cwd === null || service.transport.cwd === context.workingDirectory);
       const url = new URL(service.transport.url);
       return url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
