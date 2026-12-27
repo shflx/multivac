@@ -1,6 +1,7 @@
 import { readdirSync, rmdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { TempDirectoryUsage, TempRetentionDays } from '@multivac/contracts';
+import type { WorkspaceRepository } from '../modules/projects/project.js';
 import type { SessionRegistryRepository } from '../modules/sessions/session-registry.js';
 import {
   isCleanupDue,
@@ -30,6 +31,7 @@ export interface TempCleanupSweepResult {
 export interface TempDirectoryCleanerOptions {
   plans: TempDirectoryCleanupRepository;
   registry: SessionRegistryRepository;
+  workspaces: Pick<WorkspaceRepository, 'get'>;
   /** 能否移除临时目录的统一判定（位置、受保护的目录、其他会话的引用与运行时），与归档时删除空目录共用。 */
   removal: TempDirectoryRemovalPolicy;
   /** 统计占用的 `sessions/` 位置。 */
@@ -132,7 +134,9 @@ export class TempDirectoryCleaner {
 
   private clean(plan: TempDirectoryCleanupPlan, at: string, result: TempCleanupSweepResult): void {
     const owner = this.owner(plan);
-    const removal = owner === undefined ? { verdict: 'cancelled' as const } : this.options.removal.check(plan.path, owner);
+    // 删除项目会隐藏所属工作区。保留原计划，恢复后再按当时的保留期与目录状态核对。
+    if (owner && !this.options.workspaces.get(owner.workspaceId)) return;
+    const removal = owner === undefined ? { verdict: 'cancelled' as const } : this.options.removal.check(plan.path, owner?.sessionId ?? null);
     if (removal.verdict === 'later') return;
     if (removal.verdict !== 'allowed') {
       this.options.plans.remove(plan.path);
@@ -158,13 +162,13 @@ export class TempDirectoryCleaner {
    * 与会话记录再核对计划的归属：归档的计划返回所属会话（它必须仍是已归档的工作会话、工作目录仍是这个临时目录），
    * 孤立目录没有所属会话，返回 null；核对不通过时返回 undefined（取消计划）。
    */
-  private owner(plan: TempDirectoryCleanupPlan): string | null | undefined {
+  private owner(plan: TempDirectoryCleanupPlan) {
     if (plan.directoryKind !== 'session-temp') return undefined;
     if (plan.reason === 'orphaned') return null;
     const record = this.options.registry.get(plan.sessionId);
     const directory = record?.workingDirectory;
     if (!record || record.kind !== 'work' || record.archivedAt === null ||
         directory?.kind !== 'session-temp' || resolve(directory.path) !== resolve(plan.path)) return undefined;
-    return record.sessionId;
+    return record;
   }
 }

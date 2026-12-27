@@ -11,12 +11,24 @@ import { makeOccurrence } from '../src/modules/schedules/occurrence.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 import { testApplicationEnvironment, testDataDir, testWorkRoot } from './fixtures/test-environment.js';
 import { subagentRecord } from './fixtures/subagent-record.js';
+import { configureScriptedModel, startScriptedModel } from './fixtures/scripted-model.js';
 
-async function fixture(t: TestContext, adapter = new FakeCoordinatorAdapter()) {
+async function fixture(t: TestContext, adapter: FakeCoordinatorAdapter | 'pi' = new FakeCoordinatorAdapter()) {
   const root = mkdtempSync(join(tmpdir(), 'project-lifecycle-'));
   const path = join(testDataDir(root), 'multivac.sqlite');
+  const env = testApplicationEnvironment(root);
+  if (adapter === 'pi') {
+    const model = await startScriptedModel();
+    t.after(() => model.close());
+    await configureScriptedModel(join(testDataDir(root), 'pi'), model.endpoint);
+    writeFileSync(join(testDataDir(root), 'model-settings.json'), JSON.stringify({ revision: 0, commands: [], defaultProfileId: 'local',
+      profiles: [{ profileId: 'local', displayName: '本机模型', provider: 'local-scripted', modelId: 'scripted', protocol: 'openai-completions', endpoint: model.endpoint }] }));
+    model.script({ text: '历史回复' });
+    env.MULTIVAC_MODE = 'development';
+    env.MULTIVAC_FAKE_ASSISTANT = '0';
+  }
   const start = async () => {
-    const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: adapter });
+    const app = createMultivacApplication(env, adapter === 'pi' ? {} : { coordinatorAdapter: adapter });
     await app.ready;
     await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
     const address = app.server.address();
@@ -286,4 +298,101 @@ test('取消停止已核实的任务，终态不变，历史名称、事件和�
     }
     for (const item of items.slice(3)) assert.deepEqual(app.tasks.get(item.taskId), item);
   } finally { store.close(); }
+});
+
+test('删除期间 HTTP 和 Agent 均不能移除历史任务；恢复后可移除', async t => {
+  const { api, app, projectId, route, command, task, db } = await fixture(t, new FakeCoordinatorAdapter({ promptScenario: 'internalTools' }));
+  const { taskId } = task('history');
+  assert.equal((await api(`${route}/delete`, await command())).status, 200);
+  const { revision } = app.tasks.get(taskId);
+  const state = () => ['task', 'task_event', 'task_command'].map(table => db.prepare(`SELECT * FROM ${table}`).all());
+  const before = state();
+  const remove = () => api(`tasks/${taskId}`, { commandId: 'remove', revision }, 'DELETE');
+  const response = await remove();
+  assert.equal((await api('assistant/turns', { commandId: 'agent', assistantSessionId: 'global-coordinator',
+    text: `内部工具：delete_task ${JSON.stringify({ taskId, revision })}`, contextRefs: [] })).status, 200);
+  assert.equal(response.status, 404);
+  assert.match(response.body.error.message, /项目不存在或已删除/);
+  assert.match((await api('assistant/session')).body.messages.at(-1).text, /项目不存在或已删除/);
+  assert.throws(() => app.tasks.createGroup({ commandId: 'group', projectId, title: '新组' }), /项目不存在或已删除/);
+  assert.deepEqual(state(), before);
+  assert.equal(app.tasks.list({ projectId }).total, 1);
+  assert.equal((await api(`${route}/restore`, { commandId: 'restore' })).status, 200);
+  assert.equal((await remove()).status, 200);
+  assert.equal(app.tasks.list({ projectId }).total, 0);
+});
+
+test('项目删除期间保留先前归档的临时目录和到期计划，恢复后继续清理', async t => {
+  const { api, projectId, route, command, root, db, restart } = await fixture(t);
+  const temp = join(testWorkRoot(root), 'sessions', 'arch');
+  assert.equal((await api('sessions', { sessionId: 'arch', workspaceId: projectId, title: '已归档' })).status, 201);
+  mkdirSync(temp, { recursive: true });
+  writeFileSync(join(temp, 'data'), '保留');
+  db.prepare("UPDATE assistant_session_registry SET working_directory_kind='session-temp', working_directory_path=? WHERE session_id='arch'").run(temp);
+  assert.equal((await api('sessions/arch/archive', {})).status, 200);
+  assert.equal((await api(`${route}/delete`, await command())).status, 200);
+  db.exec("UPDATE temp_directory_cleanup SET since='2000-01-01T00:00:00.000Z'");
+  const plan = () => db.prepare("SELECT * FROM temp_directory_cleanup WHERE session_id='arch'").get();
+  const original = plan();
+  assert.ok(original);
+  const next = await restart();
+  assert.deepEqual(plan(), original);
+  assert.equal(readFileSync(join(temp, 'data'), 'utf8'), '保留');
+  assert.equal((await next.api(`${route}/restore`, { commandId: 'restore' })).status, 200);
+  await restart();
+  assert.ok(plan()?.trashed_at);
+});
+
+test('删除期间已退出终端不能改名、标已读或关闭，恢复后可操作', async t => {
+  const { api, project, projectId, route, command, app } = await fixture(t);
+  const now = new Date().toISOString();
+  const instanceId = 'instance';
+  app.terminals.repository.insert({ terminalId: 'terminal', instanceId, projectId, directory: project.directories[0].path, title: '终端',
+    preset: { kind: 'blank' }, status: 'starting', createdAt: now, instanceStartedAt: now, lastActivityAt: now,
+    unread: true, notificationCount: 1, closedAt: null, lastExit: null });
+  const get = () => app.terminals.repository.get('terminal')!;
+  app.terminals.repository.replace({ ...get(), status: 'exited', lastExit: { instanceId, reason: 'process-exit', code: 0, signal: null, occurredAt: now } }, instanceId);
+  assert.equal((await api(`${route}/delete`, await command())).status, 200);
+  const before = get();
+  const edit = async () => [
+    (await api('terminals/terminal', { title: '新名称' }, 'PATCH')).status,
+    (await api('terminals/terminal/read', { instanceId })).status,
+    (await api('terminals/terminal/close', { instanceId, confirmRunning: false })).status,
+  ];
+  assert.deepEqual(await edit(), [404, 404, 404]);
+  assert.deepEqual(get(), before);
+  assert.equal((await api(`${route}/restore`, { commandId: 'restore' })).status, 200);
+  assert.deepEqual(await edit(), [200, 200, 200]);
+  assert.equal(get().title, '新名称');
+  assert.ok(get().closedAt);
+});
+
+test('删除项目后已回应的 Inbox 列表和详情仍标注原项目名', async t => {
+  const { api, app, task, route, command } = await fixture(t);
+  const { taskId } = task('source');
+  const request = app.humanRequests.create(taskId, 'clarification', '采用哪个来源？', 'ask');
+  await app.taskExecution.control(taskId, { commandId: 'pause', action: 'pause', revision: app.tasks.get(taskId).revision });
+  await app.humanRequests.decide(request.requestId, { commandId: 'answer', revision: 1, decision: 'answer', answer: '项目资料' });
+  assert.equal((await api(`${route}/delete`, await command())).status, 200);
+  const page = await api(`inbox?status=all&taskId=${taskId}`);
+  const detail = await api(`inbox/${request.requestId}`);
+  for (const item of [page.body.items[0], detail.body.item]) {
+    assert.equal(item.status, 'answered');
+    assert.equal(item.sourceLabel, 'Atlas / source');
+  }
+});
+
+test('真实 Pi：删除项目并重启后可读归档历史，用量统计保留原项目名', async t => {
+  const { api, projectId, route, command, restart } = await fixture(t, 'pi');
+  assert.equal((await api('sessions', { sessionId: 'history', workspaceId: projectId, title: '对话' })).status, 201);
+  const turn = await api('sessions/history/turns', { commandId: 'ask', assistantSessionId: 'history', text: '历史问题', contextRefs: [] });
+  assert.equal(turn.body.terminalOutcome, 'succeeded', JSON.stringify(turn.body));
+  assert.equal((await api(`${route}/delete`, await command())).status, 200);
+  const next = await restart();
+  const history = await next.api('sessions/history/session');
+  assert.equal(history.status, 200, JSON.stringify(history.body));
+  assert.deepEqual(history.body.messages.map((message: { text: string }) => message.text), ['历史问题', '历史回复']);
+  const usage = await next.api('usage?days=7');
+  assert.equal(usage.body.distributions.project[0].key, `project:${projectId}`);
+  assert.equal(usage.body.distributions.project[0].label, 'Atlas');
 });

@@ -1203,6 +1203,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   } }, paths.dataDir);
   // 修改保留时长后按新时长立即检查一次。Multivac 工作目录与项目目录永不清理。
   const tempDirectoryCleaner = new TempDirectoryCleaner({
+    workspaces: workspaceRepository,
     plans: cleanupPlans,
     registry: sessionRegistry,
     removal: tempDirectoryRemoval,

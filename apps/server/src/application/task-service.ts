@@ -471,6 +471,7 @@ export class TaskService {
       if (replay) return replay;
       const current = this.get(taskId);
       if (command.revision !== undefined && current.revision !== command.revision) throw new TaskServiceError('TASK_CONFLICT', '任务已变化，请读取最新版本后重试。');
+      this.requireExecutionProject(current);
       const next = change({ ...current }, facts, related);
       if (!Check(TaskSchema, next)) invalid('任务状态事实不符合契约。');
       changed = fingerprint(next) !== fingerprint(current);

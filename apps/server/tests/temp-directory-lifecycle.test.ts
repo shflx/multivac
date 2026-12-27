@@ -53,7 +53,7 @@ function lifecycle(root: string) {
   const trashDir = testTrashDir(root);
   const logs: string[] = [];
   const cleaner = new TempDirectoryCleaner({
-    plans, registry, removal, paths: workPaths,
+    plans, registry, workspaces: store.workspaces, removal, paths: workPaths,
     trash: new DirectoryTrash(trashDir),
     retentionDays: () => preferences.tempRetentionDays(),
     now: () => now,
@@ -475,7 +475,7 @@ test('移到废纸篓失败（如平台不支持）时目录与计划都保留�
       life.archive('stuck');
       life.advanceDays(31);
       const failing = new TempDirectoryCleaner({
-        plans: life.plans, registry: life.registry, removal: life.removal, paths: life.workPaths,
+        plans: life.plans, registry: life.registry, workspaces: life.store.workspaces, removal: life.removal, paths: life.workPaths,
         trash: new UnavailableTrash('当前平台不支持'),
         retentionDays: () => life.preferences.tempRetentionDays(),
         now: () => Date.now() + 365 * DAY_MS,

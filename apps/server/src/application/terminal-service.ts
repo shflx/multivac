@@ -273,9 +273,14 @@ export class TerminalService {
       throw new TerminalError(400, `终端启动失败：${error instanceof Error ? error.message : String(error)}（${failed.title}）`);
     }
   }
-  rename(id: string, title: string) { return this.save({ ...this.get(id), title }); }
+  private editable(id: string): ProjectTerminal {
+    const record = this.get(id);
+    if (record.projectId !== null) this.requireProject(record.projectId);
+    return record;
+  }
+  rename(id: string, title: string) { return this.save({ ...this.editable(id), title }); }
   read(id: string, instance: string) {
-    const record = this.get(id); this.assert(record, instance, 'read');
+    const record = this.editable(id); this.assert(record, instance, 'read');
     const runtime = this.runtimes.get(instance); if (runtime) runtime.lastReadAt = Date.now();
     if (!record.unread && !record.notificationCount) return record;
     return this.save({ ...record, unread: false, notificationCount: 0 });
@@ -312,7 +317,7 @@ export class TerminalService {
     return runtime.stopping;
   }
   async closeTerminal(id: string, instance: string, confirm: boolean) {
-    let record = this.get(id); this.assert(record, instance, 'close', confirm);
+    let record = this.editable(id); this.assert(record, instance, 'close', confirm);
     if (terminalIsActive(record.status)) record = await this.end(id, instance);
     if (terminalIsActive(record.status)) throw new TerminalError(409, '尚未证实进程结束，终端保持打开。');
     this.release(instance); return this.save({ ...record, closedAt: new Date().toISOString() });

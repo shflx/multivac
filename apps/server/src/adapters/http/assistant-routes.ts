@@ -240,8 +240,9 @@ export interface AssistantRoutesOptions {
   eventRepository: AssistantEventRepository;
   contextService?: SessionContextManagementService | undefined;
   selectionService?: SessionModelSelectionService;
-  /** 按会话 id 取得会话服务；会话不存在或已归档时抛出 NOT_FOUND。 */
+  /** 仅为允许查看的项目归档会话提供只读历史服务。 */
   archivedSession?: ((sessionId: string) => AssistantSessionService | undefined) | undefined;
+  /** 按会话 id 取得会话服务；会话不存在或已归档时抛出 NOT_FOUND。 */
   resolveSession?: ((sessionId: string) => AssistantSessionHandlers) | undefined;
   pageStateBodyLimitBytes?: number;
   turnBodyLimitBytes?: number;
