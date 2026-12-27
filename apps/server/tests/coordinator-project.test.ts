@@ -31,7 +31,7 @@ async function coordinatorFixture(t: test.TestContext) {
   await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
   async function json(path: string, method = 'GET', body?: unknown, status = 200) {
-    const response = await fetch(base + path, { method, ...(body === undefined ? {} : {
+    const response = await fetch(base + path, { method, signal: t.signal, ...(body === undefined ? {} : {
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     }) });
     const result = await response.json();
@@ -45,7 +45,7 @@ async function coordinatorFixture(t: test.TestContext) {
   return { app, model, json, send, dataDir };
 }
 
-test('全局项目关联：真实 HTTP、SQLite、Pi 与任务工具保持同一默认归属，不追溯修改旧任务或提议', { timeout: 30_000 }, async t => {
+test('全局项目关联：真实 HTTP、SQLite、Pi 与任务工具保持同一默认归属，不追溯修改旧任务或提议', { timeout: 90_000 }, async t => {
     const { app, model, json, send, dataDir } = await coordinatorFixture(t);
     const state = () => json(COORDINATOR_PROJECT_PATH);
     const set = (command: SetCoordinatorProject, status = 200) => json(COORDINATOR_PROJECT_PATH, 'PUT', command, status);

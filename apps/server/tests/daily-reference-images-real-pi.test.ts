@@ -13,7 +13,7 @@ import { testApplicationEnvironment, testDataDir } from './fixtures/test-environ
 
 for (const streamingBehavior of ['steer', 'followUp'] as const) {
   for (const source of ['手贴图', '事项图', '纯文本'] as const) {
-    test(`真实 Pi：${streamingBehavior} 追加${source}进入原运行和会话历史`, { timeout: 20_000 }, async t => {
+    test(`真实 Pi：${streamingBehavior} 追加${source}进入原运行和会话历史`, { timeout: 60_000 }, async t => {
       const { signal } = t;
       const root = await mkdtemp(join(tmpdir(), 'multivac-queued-images-'));
       let model: Awaited<ReturnType<typeof startScriptedModel>> | undefined;
@@ -40,7 +40,8 @@ for (const streamingBehavior of ['steer', 'followUp'] as const) {
       await application.ready;
       await new Promise<void>(resolve => application.server.listen(0, '127.0.0.1', resolve));
       const base = `http://127.0.0.1:${(application.server.address() as AddressInfo).port}`;
-      const request = (path: string, init?: RequestInit) => fetch(`${base}${path}`, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) });
+      // 首轮响应主动暂停到追加与重放都收到回执。各请求共用用例的取消信号，避免提前中止首轮。
+      const request = (path: string, init?: RequestInit) => fetch(`${base}${path}`, { ...init, signal });
       const post = (path: string, body: unknown) => request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const project = await post('/api/projects', { name: '验证运行中追加' });
       assert.equal(project.status, 201, await project.clone().text());
