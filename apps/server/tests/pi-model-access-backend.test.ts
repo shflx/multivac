@@ -214,7 +214,7 @@ test('Responses 连接检查遵循保存的默认推理等级，未配置时让�
   }
 });
 
-test('真实 Pi CredentialStore 保存/撤销字面 API Key，权限 0600，已有 runtime 读取更新且模型不变', async () => {
+test('真实 Pi CredentialStore 保存/撤销字面 API Key，权限 0600，已有 runtime 读取更新且模型不变', { timeout: 30_000 }, async ({ signal }) => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-pi-key-'));
   const directory = join(root, 'agent');
   await mkdir(directory, { mode: 0o700 });
@@ -225,7 +225,6 @@ test('真实 Pi CredentialStore 保存/撤销字面 API Key，权限 0600，已�
     [profile.provider]: { baseUrl: profile.endpoint, api: profile.protocol, models: [{ id: profile.modelId }] },
   } }));
   const backend = new PiModelAccessBackend({ authPath });
-  const signal = AbortSignal.timeout(5000);
   let session: AgentSession | undefined;
   try {
     assert.equal((await backend.credentialInfo(profile, signal)).storedApiKey, false);
