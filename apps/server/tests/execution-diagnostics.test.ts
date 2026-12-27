@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { assertPrivateFile, privateTestRoot } from './fixtures/test-environment.js';
 import test from 'node:test';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { ExecutionDiagnostics } from '../src/application/execution-diagnostics.js';
 import { observedFetch, observedModelRuntime } from '../src/runtime/executors/observed-model-runtime.js';
 
 async function fixture(options: ConstructorParameters<typeof ExecutionDiagnostics>[2] = { heartbeatMs: 0 }) {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-diagnostics-'));
+  const root = privateTestRoot('multivac-diagnostics-');
   const diagnostics = new ExecutionDiagnostics(root, sessionId => ({ sessionId, executionId: 'execution', taskId: 'task', runId: 'run', kind: 'task' }), options);
   return { root, diagnostics,
     async entries() { return (await readFile(diagnostics.path, 'utf8')).trim().split('\n').map(line => JSON.parse(line)); },
@@ -92,7 +92,7 @@ test('日志有固定容量和私有权限，关闭后不再写；写入失败�
     for (let i = 0; i < 80; i++) f.diagnostics.record('test.event', { count: i });
     assert.deepEqual((await readdir(f.root)).sort(), ['execution.jsonl', 'execution.jsonl.1']);
     for (const name of await readdir(f.root)) {
-      const info = await stat(join(f.root, name)); assert.ok(info.size <= 2048); assert.equal(info.mode & 0o777, 0o600);
+      const info = await stat(join(f.root, name)); assert.ok(info.size <= 2048); assertPrivateFile(join(f.root, name));
       for (const line of (await readFile(join(f.root, name), 'utf8')).trim().split('\n')) JSON.parse(line);
     }
     f.diagnostics.close(); const before = await readFile(f.diagnostics.path, 'utf8');
@@ -246,7 +246,7 @@ test('真实 Pi SDK 本地 SSE 保留流式回复及网络取消，关联响应 
 test('应用日志关联命令终态与任务状态，应用关闭记录心跳收尾', async () => {
   const { createMultivacApplication } = await import('../src/bootstrap/application.js');
   const { testApplicationEnvironment } = await import('./fixtures/test-environment.js');
-  const root = await mkdtemp(join(tmpdir(), 'multivac-app-diagnostics-'));
+  const root = privateTestRoot('multivac-app-diagnostics-');
   const app = createMultivacApplication(testApplicationEnvironment(root)); let closed = false;
   try {
     await app.ready; await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));

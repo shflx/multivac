@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "predev": "node ../../scripts/patch-pi-responses.mjs --check && node ../../scripts/patch-terminals.mjs --check",
-    "prebuild": "node ../../scripts/patch-pi-responses.mjs --check && node ../../scripts/patch-terminals.mjs --check",
+    "prebuild": "node ../../scripts/build-windows-host.mjs && node ../../scripts/patch-pi-responses.mjs --check && node ../../scripts/patch-terminals.mjs --check",
     "precheck": "node ../../scripts/patch-pi-responses.mjs --check && node ../../scripts/patch-terminals.mjs --check",
     "pretest": "node ../../scripts/patch-pi-responses.mjs --check && node ../../scripts/patch-terminals.mjs --check",
     "prestart": "node ../../scripts/patch-pi-responses.mjs --check && node ../../scripts/patch-terminals.mjs --check",

@@ -1,3 +1,4 @@
+import { checkDatabase, privateDirectory } from '../host/private-storage.js';
 import { mkdirSync } from 'node:fs';
 import { resolveRuntimeConfig } from '../runtime-config.js';
 import { join, resolve } from 'node:path';
@@ -20,7 +21,9 @@ export function resolveMultivacDataPaths(dataDir?: string): MultivacDataPaths {
   const resolvedDataDir = resolve(dataDir ?? resolveRuntimeConfig().dataDir);
   const assistantSessionDir = join(resolvedDataDir, 'assistant-sessions');
   const workSessionDir = join(assistantSessionDir, 'work');
-  mkdirSync(workSessionDir, { recursive: true });
+  privateDirectory(resolvedDataDir);
+  checkDatabase(join(resolvedDataDir, 'multivac.sqlite'));
+  mkdirSync(workSessionDir, { recursive: true, mode: 0o700 });
 
   return {
     dataDir: resolvedDataDir,

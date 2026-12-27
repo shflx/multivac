@@ -1,4 +1,5 @@
-import { mkdirSync, realpathSync } from 'node:fs';
+import { checkDatabase, privateDirectory } from '../host/private-storage.js';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -10,9 +11,11 @@ export class DataDirectoryInUseError extends Error {
 
 /** 独立于业务库，避免迁移或普通读写释放实例锁。进程异常退出时由操作系统释放锁。 */
 export function lockDataDirectory(path: string): () => void {
-  mkdirSync(path, { recursive: true, mode: 0o700 });
+  privateDirectory(path);
   const directory = realpathSync.native(path);
-  const lock = new DatabaseSync(join(directory, '.multivac-instance-lock.sqlite'));
+  const lockPath = join(directory, '.multivac-instance-lock.sqlite');
+  checkDatabase(lockPath);
+  const lock = new DatabaseSync(lockPath);
   try {
     lock.exec('PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;');
   } catch (error) {

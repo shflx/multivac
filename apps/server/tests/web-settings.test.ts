@@ -1,7 +1,7 @@
 import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, stat, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile, rm } from 'node:fs/promises';
+import { assertPrivateFile, privateTestRoot } from './fixtures/test-environment.js';
 import { join } from 'node:path';
 import test from 'node:test';
 import { WebSettingsService } from '../src/application/web-settings-service.js';
@@ -12,7 +12,7 @@ const backend = (key: string): WebProvider => ({ id: 'deepseek', search: async (
 const ctx = () => ({ signal: new AbortController().signal, maxBytes: 1000, received: () => {} });
 
 test('网页配置：私有持久化、不回显密钥、即时启停与重启恢复', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-web-settings-')), path = join(root, 'auth.json');
+  const root = privateTestRoot('multivac-web-settings-'), path = join(root, 'auth.json');
   try {
     let changes = 0;
     const store = createWebSettingsStore(path);
@@ -27,7 +27,7 @@ test('网页配置：私有持久化、不回显密钥、即时启停与重启�
     assert.equal(saved.configured, true); assert.equal(saved.revision, 2);
     assert.doesNotMatch(JSON.stringify(saved), /secret-key|apiKey/u);
     assert.equal((await (await service.resolve()).fetch('https://example.com', ctx())).content, 'secret-key');
-    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    assertPrivateFile(path);
     assert.match(await readFile(path, 'utf8'), /secret-key/u);
     const restarted = new WebSettingsService(createWebSettingsStore(path), undefined, (_provider, key) => backend(key), () => {});
     assert.deepEqual(await restarted.get(), saved);
@@ -43,7 +43,7 @@ test('网页配置：私有持久化、不回显密钥、即时启停与重启�
 });
 
 test('网页配置：相同命令幂等、不同参数拒绝、并发旧版本不能覆盖密钥', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-web-settings-'));
+  const root = privateTestRoot('multivac-web-settings-');
   try {
     const store = createWebSettingsStore(join(root, 'auth.json'));
     const service = new WebSettingsService(store, undefined, (_provider, key) => backend(key), () => {});
@@ -60,7 +60,7 @@ test('网页配置：相同命令幂等、不同参数拒绝、并发旧版本�
 });
 
 test('网页配置：环境变量显式覆盖，界面不能修改环境凭据', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-web-settings-'));
+  const root = privateTestRoot('multivac-web-settings-');
   try {
     const store = createWebSettingsStore(join(root, 'auth.json'));
     await store;
@@ -78,7 +78,7 @@ test('远程入口不开放网页配置与凭据写入', () => {
 });
 
 test('网页配置：损坏凭据文件不回退到缓存，也不覆盖损坏内容', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-web-settings-')), path = join(root, 'auth.json');
+  const root = privateTestRoot('multivac-web-settings-'), path = join(root, 'auth.json');
   try {
     const store = createWebSettingsStore(path);
     const service = new WebSettingsService(store, undefined, (_provider, key) => backend(key), () => {});

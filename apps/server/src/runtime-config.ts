@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { assertWindowsPath, checkLocalPath } from './host/paths.ts';
 import { createHash } from 'node:crypto';
 
 export class WorkRootConfigurationError extends Error {
@@ -82,6 +83,11 @@ export function resolveRuntimeConfig(
   home = homedir(),
 ): MultivacRuntimeConfig {
   const mode = resolveMode(environment.MULTIVAC_MODE, requiredMode);
+  if (process.platform === 'win32') {
+    for (const value of [environment.MULTIVAC_DATA_DIR, environment.MULTIVAC_WORK_ROOT]) {
+      if (value?.trim()) assertWindowsPath(value.trim());
+    }
+  }
   const dataDir = resolve(environment.MULTIVAC_DATA_DIR?.trim() || join(home, mode === 'development' ? '.multivac-dev' : '.multivac'));
   const workValue = environment.MULTIVAC_WORK_ROOT?.trim();
   if (workValue && !isAbsolute(workValue)) throw new WorkRootConfigurationError('MULTIVAC_WORK_ROOT 必须是绝对路径。');
@@ -92,6 +98,8 @@ export function resolveRuntimeConfig(
     ? parsePort(environment.MULTIVAC_WEB_PORT, DEFAULT_MULTIVAC_WEB_PORT, 'MULTIVAC_WEB_PORT')
     : DEFAULT_MULTIVAC_WEB_PORT;
   if ([dataDir, workRoot].some(path => path.includes('\0') || dirname(path) === path)) throw new Error('数据目录与工作根必须是有效的非根目录。');
+  checkLocalPath(dataDir);
+  checkLocalPath(workRoot);
   if (runtimePathsOverlap(dataDir, workRoot)) throw new WorkRootConfigurationError('MULTIVAC_DATA_DIR 与 MULTIVAC_WORK_ROOT 必须互不包含。');
   if (mode === 'development') {
     for (const path of [dataDir, workRoot]) {
@@ -101,8 +109,9 @@ export function resolveRuntimeConfig(
     }
     if (port === webPort) throw new Error(`开发 API 端口不得占用 Vite 的 ${webPort} 端口。`);
   }
-  const instanceId = createHash('sha256').update(`${mode}\0${canonicalRuntimePath(dataDir)}`).digest('hex').slice(0, 24);
-  const legacyProduction = mode === 'production' && canonicalRuntimePath(dataDir) === canonicalRuntimePath(join(home, '.multivac'));
+  const key = (path: string) => process.platform === 'win32' ? canonicalRuntimePath(path).toLowerCase() : canonicalRuntimePath(path);
+  const instanceId = createHash('sha256').update(`${mode}\0${key(dataDir)}`).digest('hex').slice(0, 24);
+  const legacyProduction = mode === 'production' && key(dataDir) === key(join(home, '.multivac'));
   return Object.freeze({ mode, dataDir, workRoot, port, webPort, instanceId,
     cookieName: legacyProduction ? 'multivac_remote' : `multivac_remote_${instanceId}` });
 }

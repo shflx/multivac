@@ -25,6 +25,7 @@ import { SqliteNotificationChannelRepository } from './sqlite-notification-chann
 import { WECHAT_BINDING_MIGRATION, SqliteWechatBindingRepository } from './sqlite-wechat-binding-repository.js';
 import { SqliteManagedProcessRepository, MANAGED_PROCESS_MIGRATION, MANAGED_PROCESS_COUNTS_MIGRATION, MANAGED_PROCESS_QUERY_MIGRATION } from './sqlite-managed-process-repository.js';
 import { existsSync } from 'node:fs';
+import { checkDatabase } from '../host/private-storage.js';
 import { DatabaseSync } from 'node:sqlite';
 import { SqliteNoteImagesRepository, NOTE_IMAGES_MIGRATION } from './sqlite-note-images-repository.js';
 import { SqliteProjectResourceRepository, PROJECT_RESOURCE_MIGRATION } from './sqlite-project-resource-repository.js';
@@ -550,6 +551,7 @@ export class SqliteAssistantStore {
   private readonly now: () => string;
 
   constructor(databasePath: string, options: SqliteAssistantStoreOptions = {}) {
+    if (databasePath !== ':memory:') checkDatabase(databasePath);
     this.database = new DatabaseSync(databasePath);
     this.now = options.now ?? (() => new Date().toISOString());
     try {
