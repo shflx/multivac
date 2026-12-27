@@ -119,7 +119,7 @@ for (const [text, expected] of [
 
 test('网址中的斜杠不截断下一行入口或省略行号，网址后的本地路径仍阻断', () => {
   for (const url of ['https://e.com/x/', 'https://e.com/x', 'https://localhost:3000/', 'HTTP://e.com/?q=a/b/',
-    'https://e.com/#/a/', 'https://e.com/%20a/', 'https://e.com/~u/', 'www.e.com/x/']) {
+    'https://e.com/#/a/', 'https://e.com/%20a/', 'https://e.com/~u/', 'ftp://e.com/x/', 'vscode://file/w/src/', 'www.e.com/x/']) {
     for (const newline of ['\n', '\r\n', '  \n', '\\\n']) {
       const text = `a.ts:1 ${url}${newline}\`:5\` 和 ${url}${newline}\`b.ts:3\``;
       assert.deepEqual(messageFileReferences(text, '/w').map(r => r.href), ['a.ts:1', 'a.ts:5', 'b.ts:3'], text);

@@ -134,13 +134,21 @@ test('采集时区分行尾完整的无扩展名文件和断开的文件名', as
   try {
     mkdirSync(join(root, 'src/components'), { recursive: true });
     symlinkSync('src', join(root, 'alias'));
-    for (const name of ['src/Makefile', 'a.ts', 'b.ts', 'ng.ts']) writeFileSync(join(root, name), '');
+    mkdirSync(join(root, 'my src'));
+    for (const name of ['src/Makefile', 'src/b.ts', 'src/long.ts', 'a.ts', 'b.ts', 'ng.ts']) writeFileSync(join(root, name), '');
     const sources = new MessageFileSources(store.messageFileSources, { onlyExistingFiles: true });
     const absolute = join(root, 'src/Makefile');
     for (const [name, text, expected] of [
       ...['https://e.com/x/', 'and/or', '读/写', '2026/12/27', 'e.com/x/', 'git@e.com:u/r', 'alias/',
         '命令 /compact', '路由 /api/users', '程序 /usr/local/bin', '../x',
         `目录 ${root}/src`, '目录 src/components'].map(tail => [tail, `${tail}\nb.ts:3`, ['b.ts:3']] as const),
+      ...['src/\nb.ts', 'src/lo\nng.ts', 'src/b.ts:\n3', 'src/b.ts:1-\n3', 'my%20src/lo\nng.ts'].flatMap(part => {
+        const uri = `file://${root}/${part}`;
+        return [uri, `\`${uri}\``].map(value => [value, `a.ts:1 然后 ${value} 和 \`:4\``, ['a.ts:1']] as const);
+      }),
+      ['混合大小写协议', `a.ts:1 FiLe://${root}/src/\nb.ts 和 \`:4\``, ['a.ts:1']],
+      ['完整目录 URI', `file://${root}/src\nb.ts:3`, ['b.ts:3']],
+      ['编码目录 URI', `file://${root}/my%20src\nb.ts:3`, ['b.ts:3']],
       ['根外路径仍阻断省略行号', 'a.ts:1 然后 /compact\n和 `:5`', ['a.ts:1']],
       ...['src/', 'src/lo', './src/lo', './missing/', '../missing/', '/outside/proj/src/', `${root}/src/`].map(tail =>
         [tail, `a.ts:1 然后 ${tail}\nb.ts:3 和 \`:5\``, ['a.ts:1']] as const),

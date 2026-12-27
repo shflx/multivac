@@ -91,8 +91,8 @@ export function messageFileReferences(text: string, root: string, includeImages 
     if (start === undefined || end === undefined) return;
     if (node.type === 'paragraph' || node.type === 'heading') {
       // 用原文区间跨过 Markdown 硬换行和行内标记；即使后半段不是候选文件，也要阻断后续省略引用。
-      // 先跳过整个网址，避免把域名、查询或锚点里的斜杠当作本地路径的断点。
-      const lineTail = /(?<![a-z\d+.-])(?:[a-z][a-z\d+.-]*:\/\/|www\.)[^\s<>，。；：、！？（）【】“”‘’]*|(?<![\p{L}\p{N}_@+./-])([\p{L}\p{N}_@+./-]+)(:(?:\d+[-–])?)?\\?[ \t]*\r?\n/giu;
+      // 网址整段跳过；file: 指向本地路径，保留完整 URI 供 parse 解码并判断目录是否存在。
+      const lineTail = /(?<![a-z\d+.-])(?!file:)(?:[a-z][a-z\d+.-]*:\/\/|www\.)[^\s<>，。；：、！？（）【】“”‘’]*|(?<![\p{L}\p{N}_@+./-])(file:\/[\p{L}\p{N}_@+.%/-]*|[\p{L}\p{N}_@+./-]+)(:(?:\d+[-–])?)?\\?[ \t]*\r?\n/giu;
       for (const match of text.slice(start, end).matchAll(lineTail)) {
         const path = match[1];
         if (!path) continue;
@@ -119,11 +119,11 @@ export function messageFileReferences(text: string, root: string, includeImages 
         if (text[content] === '/') continue;
         if (onlyExistingFiles) {
           // 根外的命令或路由只阻断省略行号；尾斜杠仍可能是断开的目录前缀。
-          if (/^(?:\.{1,2})?\//u.test(path)) {
+          if (/^(?:file:|\.{1,2})?\//iu.test(path)) {
             if (!path.endsWith('/') && !reference) continue;
           } else if (existingPathKind(root, path.slice(0, path.indexOf('/'))) !== 'directory') continue;
         } else {
-          const explicit = path.endsWith('/') || path.startsWith('/') || path.startsWith('./');
+          const explicit = path.endsWith('/') || /^(?:file:|\.)?\//iu.test(path);
           if (!explicit && /^[\p{L}\p{N}_@+.-]+\//u.test(text.slice(content, end))) continue;
         }
         // 下划线既可能是强调标记，也可能属于文件名。
