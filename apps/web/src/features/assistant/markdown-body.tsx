@@ -204,11 +204,16 @@ export const MarkdownBody = memo(function MarkdownBody({
   referenceRendering.current = { fileReferences, onOpenFileReference };
   // 指针按下会更新阅读焦点；保持渲染器身份，避免抬起前重建按钮而丢失 click。
   const fileComponents = useMemo<Components>(() => {
-    const fileButton = (source: SessionFileReference, children: React.ReactNode) => <Tooltip content={fileReferenceTitle(source)}><button type="button" className="file-reference-link" aria-label={`打开原文 ${source.path}${source.line ? `:${source.line}${source.endLine ? `–${source.endLine}` : ''}` : source.section ? `#${source.section}` : ''}`} onClick={(event) => {
+    // 原生按钮即使声明 inline 也形成不可拆分的盒子，导致外层 code 只在末行绘制背景。
+    const fileButton = (source: SessionFileReference, children: React.ReactNode) => <Tooltip content={fileReferenceTitle(source)}><span role="button" tabIndex={0} className="file-reference-link" aria-label={`打开原文 ${source.path}${source.line ? `:${source.line}${source.endLine ? `–${source.endLine}` : ''}` : source.section ? `#${source.section}` : ''}`} onKeyDown={(event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      if (!event.repeat) event.currentTarget.click();
+    }} onClick={(event) => {
       const selection = event.currentTarget.ownerDocument.getSelection();
       if (event.detail > 0 && selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return;
       referenceRendering.current.onOpenFileReference?.(source);
-    }}>{children}</button></Tooltip>;
+    }}>{children}</span></Tooltip>;
     return { ...components,
       a: ({ href, children, node, ...properties }) => {
         const { fileReferences, onOpenFileReference } = referenceRendering.current;

@@ -5773,7 +5773,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .discussion-references button { display: flex; align-items: center; gap: 6px; max-width: 100%; border: 0; background: transparent; color: var(--accent); padding: 4px 0; font-size: var(--t-sm); text-align: left; }
 .discussion-references button span { overflow-wrap: anywhere; min-width: 0; }
 .discussion-references svg { width: 14px; height: 14px; flex-shrink: 0; }
-.file-reference-link { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; overflow-wrap: anywhere; user-select: text; }
+.file-reference-link { cursor: pointer; border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; overflow-wrap: anywhere; user-select: text; }
 .file-browser svg { width: 15px; height: 15px; flex-shrink: 0; }
 .browser-body { display: flex; flex: 1; min-height: 0; min-width: 0; position: relative; }
 .browser-directory { flex: 0 0 228px; width: 228px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--surface-subtle); }

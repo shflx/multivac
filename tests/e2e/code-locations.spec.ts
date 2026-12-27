@@ -19,14 +19,14 @@ test('正文/code/Markdown范围、键盘、历史、刷新与失效提示', asy
   await expect(panel.locator('.file-reference-link')).toHaveCount(0);
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data: { sessionId, messageId: 'ranges', delta: text, completed: true } });
   await panel.getByLabel('Multivac 草稿').fill('保留草稿');
-  const target = (path: string, range: string) => panel.getByTitle(`${root}/${path}:${range}`, { exact: true });
+  const target = (path: string, range: string) => panel.getByRole('button', { name: `打开原文 ${path}:${range}`, exact: true });
   await target('path.ts', '24–27').focus(); await page.keyboard.press('Enter');
   const browser = panel.getByRole('region', { name: '工作目录文件浏览' });
   const highlights = () => browser.locator('.location-line').evaluateAll(elements => elements.map(e => Number((e as HTMLElement).dataset.line)));
   await expect.poll(highlights).toEqual([24, 25, 26, 27]);
   await target('path.ts', '205–218').click();
   await expect.poll(highlights).toEqual(Array.from({ length: 14 }, (_, i) => 205 + i));
-  await expect.poll(() => browser.getByRole('article').evaluate(e => e.scrollTop)).toBeGreaterThan(2000);
+  await expect(browser.locator('.location-line[data-line="205"]')).toBeInViewport();
   await target('other.ts', '8–10').click();
   await expect.poll(highlights).toEqual([8, 9, 10]);
   await browser.getByRole('button', { name: '返回上一处阅读' }).click();
@@ -38,7 +38,7 @@ test('正文/code/Markdown范围、键盘、历史、刷新与失效提示', asy
   await target('path.ts', '258–270').click();
   await expect(panel.getByRole('alert')).toContainText('实际共 260 行');
   await expect.poll(highlights).toEqual([50, 51, 52]);
-  await panel.getByTitle(`${root}/guide.md#阅读现场`, { exact: true }).click();
+  await panel.getByRole('button', { name: `打开原文 guide.md#阅读现场`, exact: true }).click();
   await expect(browser.getByRole('heading', { name: '阅读现场', exact: true })).toBeVisible();
   await target('guide.md', '3–4').click();
   await expect.poll(highlights).toEqual([3, 4]);
@@ -77,9 +77,9 @@ test('快速连续引用最后选择生效，同文件与跨文件迟到响应�
       const response = await route.fetch(); entered(); await gate;
       try { await route.fulfill({ response }); } catch { /* 旧请求已取消时允许交付失败。 */ } finally { finished(); }
     });
-    await panel.getByTitle(`${root}/a.ts:5–8`, { exact: true }).click();
+    await panel.getByRole('button', { name: `打开原文 a.ts:5–8`, exact: true }).click();
     await started;
-    await panel.getByTitle(`${root}/${path}:${line}–${endLine}`, { exact: true }).click();
+    await panel.getByRole('button', { name: `打开原文 ${path}:${line}–${endLine}`, exact: true }).click();
     release(); await completed;
     await expect(browser.getByRole('article')).toHaveAttribute('aria-label', `预览 ${path}`);
     await expect.poll(() => browser.locator('.location-line').evaluateAll(elements => elements.map(e => Number((e as HTMLElement).dataset.line)))).toEqual(Array.from({ length: endLine - line + 1 }, (_, i) => line + i));

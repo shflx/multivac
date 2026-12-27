@@ -22,7 +22,7 @@ test('真实历史文件链接刷新后保留来源，打开行号/章节并保�
   await panel.getByRole('button', { name: '打开原文 source.ts' }).click();
   const browser = panel.getByRole('region', { name: '工作目录文件浏览' });
   await expect(browser.getByRole('article')).toContainText('line80');
-  await expect.poll(() => browser.getByRole('article').evaluate((element) => element.scrollTop)).toBeGreaterThan(1000);
+  await expect(browser.locator('.location-line[data-line="80"]')).toBeInViewport();
   await expect(panel.getByLabel('Multivac 草稿')).toHaveValue('未发送草稿');
   await panel.getByRole('button', { name: '打开原文 readme.md' }).click();
   await expect(browser.getByRole('heading', { name: '阅读现场', exact: true })).toBeVisible();
