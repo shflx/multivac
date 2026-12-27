@@ -39,7 +39,7 @@ async function fixture(remoteOrigin = origin, useDefaultToken = false, mode: 'de
     return { ...result, cookie: (Array.isArray(raw) ? raw[0] : raw)?.split(';')[0] ?? '' };
   };
   const remote = (cookie = '') => ({ host: 'remote.example', origin, ...(cookie ? { cookie } : {}) });
-  return { app, port, login, remote, async close() { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await app.close(); await rm(root, { recursive: true, force: true }); } };
+  return { app, root, port, login, remote, async close() { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await app.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
 test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒绝、本机入口保持', async () => {
@@ -171,7 +171,7 @@ test('语音设置限本机，远程登录后只开放状态和转写', async ()
   } finally { await f.close(); }
 });
 
-test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改意见', { skip: process.platform !== 'darwin' }, async () => {
+test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改意见', { skip: process.platform === 'win32' }, async () => {
   const f = await fixture();
   try {
     assert.equal((await http(f.port, '/api/inbox', 'GET', undefined, f.remote())).status, 401);
@@ -294,6 +294,8 @@ test('开发代理保留局域网身份：关闭时拒绝，启用后要求登�
   const vite = await createViteServer({
     root: fileURLToPath(new URL('../../web', import.meta.url)),
     configFile: fileURLToPath(new URL('../../web/vite.config.ts', import.meta.url)),
+    // 直接加载配置，让只读项目也能验证真实代理，不在依赖目录写配置副本。
+    configLoader: 'native', cacheDir: join(f.root, 'vite-cache'),
     // 本用例只验证 API 代理，无需启动前端依赖扫描。
     optimizeDeps: { noDiscovery: true, include: [] },
     server: {
@@ -444,7 +446,7 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
   } finally { for (const stream of streams) stream.close(); await f.close(); }
 });
 
-test('已登录的远程轮次经现有工具创建和启动任务', { skip: process.platform !== 'darwin' }, async () => {
+test('已登录的远程轮次经现有工具创建和启动任务', { skip: process.platform === 'win32' }, async () => {
   const f = await fixture();
   try {
     const login = await f.login();

@@ -48,6 +48,8 @@ export function linuxRestricted(command: RestrictedCommand) {
   for (const path of command.read) mounts.set(path, '--ro-bind');
   for (const path of command.write) mounts.set(path, '--bind');
   for (const [path, flag] of [...mounts].sort(([a], [b]) => a.length - b.length)) args.push(flag, path, path);
+  // 旧版受限 bash 允许用 exec 原位切换到随服务提供的 Node，仍不能派生子进程。
+  if (command.program === '/bin/bash') args.push('--ro-bind', realpathSync(process.execPath), process.execPath);
   args.push('--ro-bind', realpathSync(command.program), command.program, '--remount-ro', '/', '--chdir', command.cwd,
     '--clearenv');
   for (const [key, value] of Object.entries(command.env)) if (value !== undefined) args.push('--setenv', key, value);

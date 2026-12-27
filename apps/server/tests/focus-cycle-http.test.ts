@@ -84,7 +84,7 @@ test('真实双窗口竞争、投影缓存与事件、重启、Fake 重置', asy
   } finally { stream.close(); await f.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('开启和关闭循环均按原 Run、预算与验收门禁处理未拉取的真实请求', { skip: process.platform !== 'darwin' }, async () => {
+test('开启和关闭循环均按原 Run、预算与验收门禁处理未拉取的真实请求', async () => {
   const root = await mkdtemp(join(tmpdir(), 'focus-run-'));
   const f = await start(root);
   const { tasks, taskExecution, artifacts, inbox } = f.app;

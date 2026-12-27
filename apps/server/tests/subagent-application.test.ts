@@ -185,7 +185,7 @@ test('只读过程接口返回完整工具输入输出、分页及真实身份�
   } finally { await f.close(); }
 });
 
-test('实际子级运行时经 Pi 提交通道使用专用 SQLite 账本，真实运行检查后保存提交 SHA', { skip: process.platform !== 'darwin' }, async () => {
+test('实际子级运行时经 Pi 提交通道使用专用 SQLite 账本，真实运行检查后保存提交 SHA', { skip: process.platform === 'win32' }, async () => {
   let release!: () => void;
   const gate = new Promise<void>(r => { release = r; });
   const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false,
@@ -204,6 +204,7 @@ test('实际子级运行时经 Pi 提交通道使用专用 SQLite 账本，真�
     const git = async (...args: string[]) => (await exec('/usr/bin/git', ['-C', directory, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args],
       { env: { PATH: '/usr/bin:/bin', HOME: directory, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })).stdout.trim();
     await git('init', '-b', 'test-runtime');
+    await git('config', '--local', 'user.name', 'Test'); await git('config', '--local', 'user.email', 'test@localhost');
     await writeFile(join(directory, 'code.txt'), 'before'); await git('add', 'code.txt'); await git('commit', '-m', 'baseline');
     await writeFile(join(directory, 'code.txt'), 'after');
     const sessionId = child.run.sessionId;

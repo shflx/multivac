@@ -33,7 +33,7 @@ async function firstRequest(take: () => ScriptedModelRequest[]): Promise<Scripte
   throw new Error('任务执行会话没有向模型发出请求。');
 }
 
-test('真实 Pi：任务执行会话按智能体选模型与推理等级，系统提示并列注入智能体指令、项目默认约束与 AGENTS.md', { skip: process.platform !== 'darwin', timeout: 120_000 }, async () => {
+test('真实 Pi：任务执行会话按智能体选模型与推理等级，系统提示并列注入智能体指令、项目默认约束与 AGENTS.md', { skip: process.platform === 'win32', timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-agent-pi-'));
   const model = await startScriptedModel();
   const agentDir = join(root, 'pi-agent');
@@ -89,7 +89,7 @@ test('真实 Pi：任务执行会话按智能体选模型与推理等级，系�
   }
 });
 
-test('真实 Pi：Multivac 提出任务确认卡，用户在卡上改选执行智能体后确认，任务按所选智能体的模型与推理等级执行', { skip: process.platform !== 'darwin', timeout: 120_000 }, async () => {
+test('真实 Pi：Multivac 提出任务确认卡，用户在卡上改选执行智能体后确认，任务按所选智能体的模型与推理等级执行', { skip: process.platform === 'win32', timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-card-agent-pi-'));
   const model = await startScriptedModel();
   const agentDir = join(root, 'pi-agent');

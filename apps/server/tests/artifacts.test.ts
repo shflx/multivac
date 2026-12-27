@@ -7,7 +7,7 @@ import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
 
-test('真实成果文件固定版本、要求修改、新版本验收与取消历史', { skip: process.platform !== 'darwin' }, async () => {
+test('真实成果文件固定版本、要求修改、新版本验收与取消历史', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-artifact-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   try {
@@ -40,7 +40,7 @@ test('真实成果文件固定版本、要求修改、新版本验收与取消�
   } finally { await app.taskExecution.idle(); app.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('自检只使用已声明的服务端规则，模型完成文字不能完成任务', { skip: process.platform !== 'darwin' }, async () => {
+test('自检只使用已声明的服务端规则，模型完成文字不能完成任务', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-artifact-check-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   try {
@@ -58,7 +58,7 @@ test('自检只使用已声明的服务端规则，模型完成文字不能完�
   } finally { await app.taskExecution.idle(); app.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('验收不能绕过其他待处理请求，新版本使旧验收请求失效', { skip: process.platform !== 'darwin' }, async () => {
+test('验收不能绕过其他待处理请求，新版本使旧验收请求失效', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-artifact-pending-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   try {
@@ -92,7 +92,7 @@ test('验收不能绕过其他待处理请求，新版本使旧验收请求失�
   } finally { await app.taskExecution.idle(); app.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('模型登记不存在的成果文件时，失败原因写回任务，不静默停留在等待成果', { skip: process.platform !== 'darwin' }, async () => {
+test('模型登记不存在的成果文件时，失败原因写回任务，不静默停留在等待成果', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-artifact-auto-error-'));
   const adapter = new FakeCoordinatorAdapter();
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: adapter });
@@ -113,7 +113,7 @@ test('模型登记不存在的成果文件时，失败原因写回任务，不�
   } finally { adapter.releasePromptCompletionBarrier(); await app.taskExecution.idle(); app.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('前置审核中允许后台后续启动、成果自检完成和人工验收', { skip: process.platform !== 'darwin' }, async () => {
+test('前置审核中允许后台后续启动、成果自检完成和人工验收', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-review-dependency-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   try {

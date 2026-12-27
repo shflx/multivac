@@ -10,7 +10,7 @@ import { configureScriptedModel, startScriptedModel } from './fixtures/scripted-
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
 
 test('真实 Pi 执行任务工具，取消后核对托管进程退出，服务重启保留原结果', {
-  skip: process.platform !== 'darwin', timeout: 20_000,
+  skip: process.platform === 'win32', timeout: 20_000,
 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-pi-task-stop-'));
   const upstream = await startScriptedModel();

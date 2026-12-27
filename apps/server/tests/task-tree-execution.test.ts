@@ -19,7 +19,7 @@ async function until(check: () => boolean) {
   assert.ok(check(), '等待任务成果结算超时');
 }
 
-test('父任务单会话按依赖交付多级子任务，运行停止前候选不等于完成', { skip: process.platform !== 'darwin' }, async () => {
+test('父任务单会话按依赖交付多级子任务，运行停止前候选不等于完成', async () => {
   const f = await fixture(); const { app, adapter } = f;
   try {
     const root = app.tasks.create({ commandId: 'root', title: '整体报告', goal: '整合', acceptance: true, acceptanceCriteria: '非空文本' }).task;
@@ -106,7 +106,7 @@ test('固定范围跨分页、依赖循环拒绝且不产生半份运行', async
   } finally { await f.close(); }
 });
 
-test('人工子任务不得由父会话报告完成，未满足时不能交付整体成果', { skip: process.platform !== 'darwin' }, async () => {
+test('人工子任务不得由父会话报告完成，未满足时不能交付整体成果', async () => {
   const f = await fixture(); const { app, adapter } = f;
   try {
     const root = app.tasks.create({ commandId: 'root', title: '含人工工作', goal: '核验' }).task;
@@ -135,7 +135,7 @@ test('人工子任务不得由父会话报告完成，未满足时不能交付�
 });
 
 
-test('暂停恢复沿用父会话与候选，取消确认停止后释放子任务', { skip: process.platform !== 'darwin' }, async () => {
+test('暂停恢复沿用父会话与候选，取消确认停止后释放子任务', async () => {
   const f = await fixture(); const { app, adapter } = f;
   try {
     const root = app.tasks.create({ commandId: 'root', title: '恢复工作', goal: '核验', acceptance: false, acceptanceCriteria: '非空文本' }).task;
@@ -187,7 +187,7 @@ test('暂停恢复沿用父会话与候选，取消确认停止后释放子任�
 });
 
 
-test('重启补齐已停止运行的子任务候选，不重新启动模型', { skip: process.platform !== 'darwin' }, async () => {
+test('重启补齐已停止运行的子任务候选，不重新启动模型', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-tree-recovery-'));
   const adapter = new FakeCoordinatorAdapter();
   let app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: adapter });
@@ -220,7 +220,7 @@ test('重启补齐已停止运行的子任务候选，不重新启动模型', { 
   } finally { adapter.releasePromptCompletionBarrier(); await app.taskExecution.idle(); await app.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('单个任务停止后由收尾显式结算成果；结算前退出时重启经同一入口补齐，不重新启动模型', { skip: process.platform !== 'darwin' }, async () => {
+test('单个任务停止后由收尾显式结算成果；结算前退出时重启经同一入口补齐，不重新启动模型', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-single-recovery-'));
   const adapter = new FakeCoordinatorAdapter();
   let app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: adapter });
@@ -262,7 +262,7 @@ test('单个任务停止后由收尾显式结算成果；结算前退出时重�
 });
 
 
-test('真实任务会话带任务身份并排除栏位补位，工作会话和原现场保持独立', { skip: process.platform !== 'darwin' }, async () => {
+test('真实任务会话带任务身份并排除栏位补位，工作会话和原现场保持独立', async () => {
   const f = await fixture(); const { app, adapter } = f;
   await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
   const address = app.server.address();
@@ -297,7 +297,7 @@ test('真实任务会话带任务身份并排除栏位补位，工作会话和�
   }
 });
 
-test('多级成果只有一个整体验收，自检失败后修复，退回后绑定新版本', { skip: process.platform !== 'darwin' }, async () => {
+test('多级成果只有一个整体验收，自检失败后修复，退回后绑定新版本', async () => {
   const f = await fixture(); const { app, adapter } = f;
   try {
     const create = (title: string, fields = {}) => app.tasks.create({ commandId: crypto.randomUUID(), title, goal: '验证交付', ...fields }).task;
