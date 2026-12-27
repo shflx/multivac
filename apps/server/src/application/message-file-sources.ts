@@ -99,6 +99,11 @@ export function messageFileReferences(text: string, root: string, includeImages 
         if (!brokenLocation && !brokenName) continue;
 
         const first = start + match.index!;
+        // 行尾无扩展名的路径若已指向普通文件，换行不截断它或下一行的入口。
+        if (onlyExistingFiles && brokenName && !brokenLocation && !path.endsWith('/')) {
+          const reference = parse(path, first, first + path.length);
+          if (reference && isExistingRegularFile(root, reference.path)) continue;
+        }
         context.ambiguousFrom = Math.min(context.ambiguousFrom, first);
         fragments.add(first);
         if (brokenLocation) continue;

@@ -127,3 +127,29 @@ test('行内文件名中的英文标点不绑定同名后缀，分号也不截�
     assert.deepEqual(refs.map(r => [r.path, r.startOffset]), [['hello', 1]]);
   } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+test('采集时区分行尾完整的无扩展名文件和断开的文件名', async t => {
+  const root = mkdtempSync(join(process.cwd(), '.test-file-sources-newline-'));
+  const store = new SqliteAssistantStore(join(root, 'state.sqlite'));
+  try {
+    mkdirSync(join(root, 'src'));
+    for (const name of ['src/Makefile', 'a.ts', 'b.ts', 'ng.ts']) writeFileSync(join(root, name), '');
+    const sources = new MessageFileSources(store.messageFileSources, { onlyExistingFiles: true });
+    const absolute = join(root, 'src/Makefile');
+    for (const [name, text, expected] of [
+      ['相对路径', '修改 src/Makefile\n和 b.ts:3', ['src/Makefile', 'b.ts:3']],
+      ['绝对路径', `修改 ${absolute}\n和 b.ts:3`, [absolute, 'b.ts:3']],
+      ['逐行列出', `${absolute}\nb.ts:3`, [absolute, 'b.ts:3']],
+      ['多个文件不继承行号', 'a.ts:1 然后 src/Makefile\n和 `:5`', ['a.ts:1', 'src/Makefile']],
+      ['断开的文件名阻断行号', `a.ts:1 然后 ${root}/src/lo\nng.ts 和 \`:5\``, ['a.ts:1']],
+    ] as const) {
+      await t.test(name, () => {
+        const message: AssistantMessageView = {
+          id: name, runtimeSessionId: 'pi', runtimeEntryId: name, role: 'assistant', text, createdAt: new Date().toISOString(),
+        };
+        sources.capture('session', root, [message]);
+        assert.deepEqual(sources.project('session', message).fileReferences?.map(ref => ref.href), expected);
+      });
+    }
+  } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
+});
