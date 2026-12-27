@@ -27,7 +27,7 @@ function isExistingRegularFile(root: string, filePath: string): boolean {
 }
 
 /** 路径识别只记录来源，实际读取仍由会话文件服务校验权限。 */
-export function messageFileReferences(text: string, root: string, includeImages = false): SessionFileReference[] {
+export function messageFileReferences(text: string, root: string, includeImages = false, onlyExistingFiles = false): SessionFileReference[] {
   if (text.length > 512 * 1024) return [];
   const tree = fromMarkdown(text);
   type Node = (typeof tree)['children'][number] | typeof tree;
@@ -38,7 +38,7 @@ export function messageFileReferences(text: string, root: string, includeImages 
   };
   collectDefinitions(tree);
   const references: SessionFileReference[] = [];
-  const add = (href: string, startOffset: number, endOffset: number, image = false): SessionFileReference | undefined => {
+  const parse = (href: string, startOffset: number, endOffset: number, image = false): SessionFileReference | undefined => {
     if (href.length > 8192 || references.length >= 20) return;
     try {
       if (href.startsWith('#') || href.startsWith('//')) return;
@@ -69,9 +69,13 @@ export function messageFileReferences(text: string, root: string, includeImages 
       const endLine = location?.[2] ? Number(location[2]) : undefined;
       if ((line !== undefined && (!Number.isSafeInteger(line) || line < 1 || line > 20000)) || (endLine !== undefined && (!Number.isSafeInteger(endLine) || endLine > 20000 || endLine < line!)) || fragment.length > 500) return;
       const reference: SessionFileReference = { root, path, href, startOffset, endOffset, ...(image ? { kind: 'image' as const } : {}), ...(line ? { line } : {}), ...(endLine ? { endLine } : {}), ...(!lines && fragment ? { section: fragment } : {}) };
-      references.push(reference);
       return reference;
     } catch { return; /* 非法 URL 或编码不产生可操作来源。 */ }
+  };
+  const add = (...args: Parameters<typeof parse>) => {
+    const reference = parse(...args);
+    if (reference) references.push(reference);
+    return reference;
   };
   const visit = (node: Node, context: Set<string>, inListItem = false) => {
     // 列表项独立持有上下文；普通段落之间不继承文件。
@@ -93,9 +97,26 @@ export function messageFileReferences(text: string, root: string, includeImages 
       if (node.type === 'inlineCode') valueStart += /^`+/u.exec(text.slice(start, end))?.[0].length ?? 0;
       // Markdown 转义和代码空白归一化无法直接映射时保守退化。
       if (text.slice(valueStart, valueStart + node.value.length) !== node.value) return;
-      const pattern = /(?:^|(?<=[\s（(\[，。；：、]))((?:[\p{L}\p{N}_@+./-]+\/[\p{L}\p{N}_@+.-]+|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[\p{L}_][\p{L}\p{N}_+-]*)(?::\d+(?:[-–]\d+)?)?|:\d+(?:[-–]\d+)?)(?=$|[\s）)\]，。；、!?！？,]|\.(?:\s|$))/gu;
+      // 含空格路径优先整体识别；只有脚本或 bin 命令才允许回退到逐词识别，避免误绑同名后缀。
+      if (node.type === 'inlineCode' && /^\.?\//u.test(node.value) && node.value.includes(' ')
+        && !/ \.?\//u.test(node.value) && /^[\p{L}\p{N}_@+./ -]+(?::\d+(?:[-–]\d+)?)?$/u.test(node.value)) {
+        const reference = parse(node.value, valueStart, valueStart + node.value.length);
+        const first = node.value.slice(0, node.value.indexOf(' '));
+        const command = /^\.?\/(?:usr\/(?:local\/)?)?bin\/[^/]+$/u.test(first)
+          || (reference && /\.(?:sh|bash|zsh|py|js|mjs|cjs)$/u.test(first));
+        if (!command || (onlyExistingFiles && reference && isExistingRegularFile(root, reference.path))) {
+          if (reference) references.push(reference);
+          context.add(reference?.path ?? node.value);
+          return;
+        }
+      }
+      const pattern = /(?:^|(?<=[\s（(\[，。；：、]))((?:[\p{L}\p{N}_@+./-]+\/[\p{L}\p{N}_@+.-]+|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[\p{L}_][\p{L}\p{N}_+-]*)(?::\d+(?:[-–]\d+)?)?|:\d+(?:[-–]\d+)?)(?=$|[\s）)\]，。；、!?！？,]|[.;](?:\s|$))/gu;
       for (const match of node.value.matchAll(pattern)) {
-        const literal = match[1]!;
+        // 斜杠后的真实换行不是视觉折行；不拼接，也不把下一行当作独立文件。
+        let before = match.index!;
+        while (before > 0 && /[ \t]/u.test(node.value[before - 1]!)) before--;
+        if (/\/\r?\n$/u.test(node.value.slice(Math.max(0, before - 3), before))) continue;
+        const literal = node.type === 'text' ? match[1]!.replace(/\.$/u, '') : match[1]!;
         if (literal.startsWith('www.')) continue;
         const offset = valueStart + match.index!;
         if (literal.startsWith(':')) {
@@ -141,7 +162,7 @@ export class MessageFileSources {
       const key = recordKey(sessionId, message);
       if (this.recorded.has(key)) continue;
       if (this.repository.get(sessionId, message.runtimeSessionId, message.runtimeEntryId) === null) {
-        const extracted = message.role === 'assistant' ? messageFileReferences(message.text, root, true) : [];
+        const extracted = message.role === 'assistant' ? messageFileReferences(message.text, root, true, this.onlyExistingFiles) : [];
         const references = this.onlyExistingFiles
           ? extracted.filter(ref => ref.kind === 'image' || isExistingRegularFile(root, ref.path))
           : extracted;

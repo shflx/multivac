@@ -56,6 +56,33 @@ test('重复采集只处理新增消息，已有记录的历史不再逐条读�
   assert.equal(sources.project('session', next).fileReferences?.[0]?.path, 'source.ts');
 });
 
+test('采集行内命令参数时优先完整普通文件，不把不明确的路径拆到同名后缀', () => {
+  const root = mkdtempSync(join(process.cwd(), '.test-file-sources-inline-'));
+  const store = new SqliteAssistantStore(join(root, 'state.sqlite'));
+  try {
+    for (const dir of ['src', '目录', '.hidden/中文 目录', '中文 目录', 'scripts/run.sh 目录']) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, 'a.ts'), '');
+    }
+    writeFileSync(join(root, 'scripts/run.sh'), '');
+    const sources = new MessageFileSources(store.messageFileSources, { onlyExistingFiles: true });
+    const text = [
+      './scripts/run.sh src/a.ts', '/usr/bin/node src/a.ts:3', './scripts/run.sh 目录/a.ts',
+      `${root}/.hidden/中文 目录/a.ts:3-5`, './中文 目录/a.ts', './缺失 目录/a.ts', '/outside/中文 目录/a.ts',
+    ].map(value => '`' + value + '`').join(' 和 ');
+    const message: AssistantMessageView = {
+      id: 'msg', runtimeSessionId: 'pi', runtimeEntryId: 'entry', role: 'assistant', text, createdAt: new Date().toISOString(),
+    };
+    sources.capture('session', root, [message]);
+    const refs = sources.project('session', message).fileReferences ?? [];
+    assert.deepEqual(refs.map(r => [r.path, r.line, r.endLine]), [
+      ['scripts/run.sh', undefined, undefined], ['src/a.ts', undefined, undefined], ['src/a.ts', 3, undefined],
+      ['scripts/run.sh 目录/a.ts', undefined, undefined], ['.hidden/中文 目录/a.ts', 3, 5], ['中文 目录/a.ts', undefined, undefined],
+    ]);
+    for (const ref of refs) assert.equal(text.slice(ref.startOffset, ref.endOffset), ref.href);
+  } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test('启用真实文件校验时仅保留工作目录内的普通文件，目录与不存在路径按普通文字处理', () => {
   const root = mkdtempSync(join(process.cwd(), '.test-file-sources-real-'));
   try {
@@ -83,4 +110,20 @@ test('启用真实文件校验时仅保留工作目录内的普通文件，目�
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('行内文件名中的英文标点不绑定同名后缀，分号也不截取已有前缀', () => {
+  const root = mkdtempSync(join(process.cwd(), '.test-file-sources-punctuation-'));
+  const store = new SqliteAssistantStore(join(root, 'state.sqlite'));
+  try {
+    for (const name of ['hello,world.ts', 'hello;world.ts', 'world.ts', 'hello']) writeFileSync(join(root, name), '');
+    const sources = new MessageFileSources(store.messageFileSources, { onlyExistingFiles: true });
+    const message: AssistantMessageView = {
+      id: 'msg', runtimeSessionId: 'pi', runtimeEntryId: 'entry', role: 'assistant', createdAt: new Date().toISOString(),
+      text: `\`${root}/hello,world.ts\` 和 \`${root}/hello;world.ts\``,
+    };
+    sources.capture('session', root, [message]);
+    const refs = sources.project('session', message).fileReferences ?? [];
+    assert.deepEqual(refs.map(r => [r.path, r.startOffset]), [['hello', 1]]);
+  } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
 });

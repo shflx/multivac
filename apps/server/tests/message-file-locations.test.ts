@@ -36,3 +36,35 @@ test('相同 href 保留独立区间，图片来源与章节不改为正文引�
   assert.equal(refs[2]?.kind, 'image');
   assert.equal(refs[2]?.line, undefined);
 });
+
+test('含空格的明确行内路径按整体冻结，越界和真实断行不取后缀', () => {
+  const text = '`/workspace/.hidden/中文 目录/a.ts:3-5` 和 `./中文 目录/a.ts`';
+  const refs = messageFileReferences(text, '/workspace');
+  assert.deepEqual(refs.map(r => [r.path, r.line, r.endLine]), [
+    ['.hidden/中文 目录/a.ts', 3, 5], ['中文 目录/a.ts', undefined, undefined],
+  ]);
+  for (const ref of refs) assert.equal(text.slice(ref.startOffset, ref.endOffset), ref.href);
+  for (const ambiguous of ['`/outside/中文 目录/a.ts`', '`/workspace/src/\na.ts`', '/workspace/src/\na.ts']) {
+    assert.deepEqual(messageFileReferences(ambiguous, '/workspace'), []);
+  }
+});
+
+test('行内脚本和系统命令保留文件参数的原文区间与行号', () => {
+  const text = '`./scripts/run.sh src/a.ts` 和 `/usr/bin/node src/a.ts:3`';
+  const refs = messageFileReferences(text, '/workspace');
+  assert.deepEqual(refs.map(r => [r.path, r.line, text.slice(r.startOffset, r.endOffset)]), [
+    ['scripts/run.sh', undefined, './scripts/run.sh'],
+    ['src/a.ts', undefined, 'src/a.ts'],
+    ['src/a.ts', 3, 'src/a.ts:3'],
+  ]);
+});
+
+test('裸路径不吃句末点号，识别相邻中英文标点并保留文件扩展名', () => {
+  const text = '路径：src/a.ts，src/b.ts。 /workspace/src/c.ts; src/d.ts.';
+  assert.deepEqual(messageFileReferences(text, '/workspace').map(r => r.path), ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts']);
+});
+
+test('英文逗号和分号不引出路径后缀，分号仅在空白或结尾前结束路径', () => {
+  const text = '`/w/hello,world.ts` 和 `/w/hello;world.ts` /w/a.ts; /w/b.ts;';
+  assert.deepEqual(messageFileReferences(text, '/w').map(r => r.href), ['/w/hello', '/w/a.ts', '/w/b.ts']);
+});
