@@ -7,7 +7,7 @@ import { PageSkeleton } from '../../components/page-skeleton.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { sessionReadSnapshot } from '../assistant/session-read.js';
 import { projectsOf } from '../projects/project-directories.js';
-import { useOptionalWorkspaces } from '../workspace/workspace-sessions-provider.js';
+import { useNamedWorkspaces, useOptionalWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { convertDailyItem, DailyConflict, DailyConfirmationRequired, dailyCommand, dailyLinkCommand, dailyProjects, openDailySession, type ConvertInput } from './daily-api.js';
 import { seedImageDraft } from '../assistant/image-draft.js';
 import { ConvertPanel } from './daily-convert.js';
@@ -64,6 +64,9 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
   const { workspaces, ensureLoaded } = useOptionalWorkspaces();
   const [remoteProjects, setRemoteProjects] = useState<readonly DailyProject[]>([]);
   const projects = remote ? remoteProjects : projectsOf(workspaces);
+  // 只用于显示名称：已删除项目的事项仍写原项目名，选择与分组只用现有项目。
+  const namedProjects = projectsOf(useNamedWorkspaces());
+  const projectNames = remote ? remoteProjects : namedProjects;
   const { now, zone } = clock;
   const today = dailyDate(now, zone);
   const [, month, day] = today.split('-');
@@ -241,7 +244,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
   const row = (item: DailyItem, { draggable, ...options }: RowOptions = {}) => {
     const links = linksOf(item);
     const convertible = desktop && !!onOpenTask && !item.completedAt && !links.some(link => link.type === 'task');
-    return <DailyRow item={item} today={today} projects={projects} mutate={mutate} onChange={refresh}
+    return <DailyRow item={item} today={today} projects={projects} projectNames={projectNames} mutate={mutate} onChange={refresh}
       hasSession={links.some(link => link.type === 'session')} openingSession={openingSession}
       {...(convertible ? { onConvert: (item: DailyItem) => setConverting({ item }) } : {})}
       {...(desktop && onOpenSession ? { onOpenSession: openSession } : {})} {...options}

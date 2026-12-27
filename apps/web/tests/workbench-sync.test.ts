@@ -49,7 +49,12 @@ function stores() {
     },
     workspaces: {
       upsert: (item) => { calls.push(`workspace:${item.workspaceId}`); },
+      remove: (id) => { calls.push(`workspace.remove:${id}`); },
       refresh: async () => { calls.push('workspaces.refresh'); },
+    },
+    deletedProjects: {
+      apply: (change, item) => { calls.push(`${change}:${item.projectId}`); },
+      refresh: async () => { calls.push('deletedProjects.refresh'); },
     },
     grants: {
       applyChange: (change, item) => { calls.push(`grant.${change}:${item.grantId}`); },
@@ -68,6 +73,19 @@ test('只有本窗口直接发起的改动算作自己的：Multivac 在本窗�
   assert.equal(isOwnDirectChange(multivac(ME), ME), false);
   assert.equal(isOwnDirectChange(direct('window-other'), ME), false);
   assert.equal(isOwnDirectChange(direct(null), ME), false);
+});
+
+test('项目删除时移除工作区而不是写回；本窗口发起的同样应用，并重读未逐条写回的会话与授权', () => {
+  const project = { projectId: 'p-1', name: '研究', directories: [], defaultConstraints: '', createdAt: 't', updatedAt: 't' };
+  const event = (change: 'deleted' | 'restored', origin: WorkbenchChangeOrigin): WorkbenchEvent =>
+    ({ type: 'workspace.changed', seq: 1, origin, change, workspace: { ...workspace, project } });
+  const other = stores();
+  assert.equal(applyWorkbenchEvent(event('deleted', direct('window-other')), other.target, ME), true);
+  assert.equal(applyWorkbenchEvent(event('restored', direct('window-other')), other.target, ME), true);
+  assert.deepEqual(other.calls, ['workspace.remove:p-1', 'deleted:p-1', 'workspace:p-1', 'restored:p-1']);
+  const own = stores();
+  applyWorkbenchEvent(event('deleted', direct(ME)), own.target, ME);
+  assert.deepEqual(own.calls, ['workspace.remove:p-1', 'deleted:p-1', 'sessions.refresh', 'grants.refresh']);
 });
 
 test('书伴活动不会写入 Coding 工作区的会话缓存', () => {
@@ -113,7 +131,7 @@ test('会话、工作区、记住的授权与提议按快照写回共享列表�
   assert.deepEqual(calls, []);
 
   resyncWorkbench(target);
-  assert.deepEqual(calls, ['sessions.refresh', 'workspaces.refresh', 'grants.refresh', 'proposals.refresh']);
+  assert.deepEqual(calls, ['sessions.refresh', 'workspaces.refresh', 'deletedProjects.refresh', 'grants.refresh', 'proposals.refresh']);
 });
 
 test('现场事件：别的工作区与不更新的版本忽略；本窗口直接保存的只记下版本；其他窗口与 Multivac 的改动以服务端为准应用', () => {

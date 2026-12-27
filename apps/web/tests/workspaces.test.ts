@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Project, Workspace } from '@multivac/contracts';
-import { Workspaces, workspaceName, workspaceSummary } from '../src/features/workspace/workspaces.js';
+import { Workspaces, workspaceIsGone, workspaceName, workspaceSummary } from '../src/features/workspace/workspaces.js';
 
 function project(projectId: string, directories: Project['directories']): Project {
   return {
@@ -59,6 +59,33 @@ test('读取完成前写回的工作区不被较早的读取结果覆盖', async
   resolve([research, fallback]);
   await loading;
   assert.deepEqual(store.snapshot()?.map((item) => item.name), ['研究（新）', 'Multivac 开发', '默认工作区']);
+});
+
+test('移除的工作区不被先发出、后返回的读取加回；恢复后重新出现', async () => {
+  const pending: Array<(value: readonly Workspace[]) => void> = [];
+  const store = new Workspaces(() => new Promise((resolve) => { pending.push(resolve); }));
+  const loading = store.ensureLoaded();
+  store.remove('research');
+  pending[0]!([research, code, fallback]);
+  await loading;
+  assert.deepEqual(store.snapshot()?.map((item) => item.workspaceId), ['code', 'default']);
+
+  const refreshing = store.refresh();
+  await new Promise((resolve) => setImmediate(resolve));
+  store.remove('code');
+  pending[1]!([code, fallback]);
+  await refreshing;
+  assert.deepEqual(store.snapshot(), [fallback]);
+  store.upsert(research);
+  assert.deepEqual(store.snapshot()?.map((item) => item.workspaceId), ['research', 'default']);
+});
+
+test('工作区已删除的判断：列表未读取、默认工作区与最近都不算', () => {
+  assert.equal(workspaceIsGone(null, 'research'), false);
+  assert.equal(workspaceIsGone([fallback], 'research'), true);
+  assert.equal(workspaceIsGone([research, fallback], 'research'), false);
+  assert.equal(workspaceIsGone([fallback], 'default'), false);
+  assert.equal(workspaceIsGone([fallback], 'recent'), false);
 });
 
 test('工作区名称与目录摘要', () => {

@@ -1,4 +1,4 @@
-import { useWorkspaces } from '../features/workspace/workspace-sessions-provider.js';
+import { useNamedWorkspaces } from '../features/workspace/workspace-sessions-provider.js';
 import { workspaceName } from '../features/workspace/workspaces.js';
 import type { Location, Direction } from './navigation-history.js';
 import { ChevronLeft, ChevronRight, ChevronUp, Columns2, LayoutDashboard, MoreHorizontal, Search, X, type LucideIcon } from 'lucide-react';
@@ -80,7 +80,7 @@ function locationName(target: Location, workspaces: Parameters<typeof workspaceN
  * 提示相对按钮居中，左右不超出面板。完整名称与快捷键始终由 aria-label 提供。
  */
 function HistoryControls({ back, forward, onMove }: HistoryProps) {
-  const { workspaces } = useWorkspaces();
+  const workspaces = useNamedWorkspaces();
   const [hoveredStep, setHoveredStep] = useState<Direction | null>(null);
   const [focusedStep, setFocusedStep] = useState<Direction | null>(null);
   // 悬停暂时覆盖键盘提示，移出后恢复仍有焦点的目标。

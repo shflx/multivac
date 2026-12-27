@@ -3,16 +3,16 @@ import { WORKING_DIRECTORY_KINDS } from './working-directory.js';
 
 /**
  * 工作区列表在应用内的唯一一份（项目工作区带项目与目录，默认工作区在最后），与界面无关，便于单独测试。
- * 工作区只随新建项目增加：读取一次，新建或更新项目后以接口返回的工作区写回；别处的新建与更新经工作台变更事件
- * 同样写回，事件流重连后整体重读一次。
+ * 读取一次后，新建、更新、删除或恢复项目以接口返回的结果写回；别处的变化经工作台变更事件同样写回，
+ * 事件流重连后整体重读一次。
  */
 export class Workspaces {
   // 尚未读取成功时为 null；对外快照保持引用稳定，只在变化时替换（useSyncExternalStore 依赖这一点）。
   private workspaces: readonly Workspace[] | null = null;
   private loading: Promise<readonly Workspace[]> | null = null;
-  // 尚未读取完成前写回的工作区，以及各个进行中的重读期间写回的工作区：落地时以它们为准。
-  private readonly writtenBeforeLoad = new Map<string, Workspace>();
-  private readonly writtenDuringReads = new Set<Map<string, Workspace>>();
+  // 尚未读取完成前写回的工作区，以及各个进行中的重读期间写回的工作区：落地时以它们为准，null 表示已移除。
+  private readonly writtenBeforeLoad: WrittenWorkspaces = new Map();
+  private readonly writtenDuringReads = new Set<WrittenWorkspaces>();
   private latestRead = 0;
   private readonly listeners = new Set<() => void>();
 
@@ -30,8 +30,7 @@ export class Workspaces {
     if (this.workspaces) return Promise.resolve(this.workspaces);
     if (this.loading) return this.loading;
     const loading = this.list().then((listed) => {
-      let next: readonly Workspace[] = listed;
-      for (const workspace of this.writtenBeforeLoad.values()) next = upsertWorkspace(next, workspace);
+      const next = applyWritten(listed, this.writtenBeforeLoad);
       this.writtenBeforeLoad.clear();
       this.workspaces = next;
       this.publish();
@@ -52,13 +51,12 @@ export class Workspaces {
     await this.loading?.catch(() => undefined);
     if (!this.workspaces) return;
     const read = ++this.latestRead;
-    const written = new Map<string, Workspace>();
+    const written: WrittenWorkspaces = new Map();
     this.writtenDuringReads.add(written);
     try {
-      let next: readonly Workspace[] = await this.list();
+      const listed = await this.list();
       if (read !== this.latestRead) return;
-      for (const workspace of written.values()) next = upsertWorkspace(next, workspace);
-      this.workspaces = next;
+      this.workspaces = applyWritten(listed, written);
       this.publish();
     } finally {
       this.writtenDuringReads.delete(written);
@@ -66,19 +64,34 @@ export class Workspaces {
   };
 
   /** 写回工作区（新建或更新项目后的同名工作区，或别处变化推送来的工作区）。 */
-  upsert = (workspace: Workspace): void => {
-    for (const written of this.writtenDuringReads) written.set(workspace.workspaceId, workspace);
+  upsert = (workspace: Workspace): void => this.write(workspace.workspaceId, workspace);
+
+  /** 移除已删除项目的工作区；删除前发出、之后才返回的读取不会把它加回来。 */
+  remove = (workspaceId: string): void => this.write(workspaceId, null);
+
+  private write(workspaceId: string, workspace: Workspace | null): void {
+    for (const written of this.writtenDuringReads) written.set(workspaceId, workspace);
     if (!this.workspaces) {
-      this.writtenBeforeLoad.set(workspace.workspaceId, workspace);
+      this.writtenBeforeLoad.set(workspaceId, workspace);
       return;
     }
-    this.workspaces = upsertWorkspace(this.workspaces, workspace);
+    this.workspaces = applyWritten(this.workspaces, new Map([[workspaceId, workspace]]));
     this.publish();
-  };
+  }
 
   private publish(): void {
     for (const listener of this.listeners) listener();
   }
+}
+
+type WrittenWorkspaces = Map<string, Workspace | null>;
+
+function applyWritten(workspaces: readonly Workspace[], written: WrittenWorkspaces): readonly Workspace[] {
+  let next = workspaces;
+  for (const [id, workspace] of written) {
+    next = workspace ? upsertWorkspace(next, workspace) : next.filter((item) => item.workspaceId !== id);
+  }
+  return next;
 }
 
 /** 已有的工作区原位替换；新的项目工作区排在默认工作区（不属于项目的）之前。 */
@@ -149,4 +162,10 @@ export function rememberedProjectWorkspaceId(): string {
 export function validProjectWorkspaceId(workspaces: readonly Workspace[] | null, workspaceId: string): string {
   if (!workspaces || workspaceId === DEFAULT_WORKSPACE_ID) return workspaceId;
   return workspaces.some((item) => item.workspaceId === workspaceId) ? workspaceId : DEFAULT_WORKSPACE_ID;
+}
+
+/** 工作区已随项目删除：列表已读到而其中没有它；默认工作区与最近始终存在。 */
+export function workspaceIsGone(workspaces: readonly Workspace[] | null, workspaceId: string): boolean {
+  return workspaces !== null && workspaceId !== RECENT_WORKSPACE_ID
+    && validProjectWorkspaceId(workspaces, workspaceId) !== workspaceId;
 }

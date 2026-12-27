@@ -7,7 +7,7 @@ import { PageSkeleton } from '../../components/page-skeleton.js';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { ManagementPageActions } from '../../app/management-layout.js';
-import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
+import { useDeletedProjects, useNamedWorkspaces, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { agentName, useAgents } from '../agents/use-agents.js';
 import { useProcesses, useRuns } from '../runs/runs-provider.js';
 import { RunStateBadge, activeRunStates, recentToolAge, runElapsed } from '../runs/run-presentation.js';
@@ -62,6 +62,8 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   const inspectorRef = useRef<HTMLElement>(null);
   const railDetailRef = useRef<HTMLDivElement>(null);
   const { workspaces, ensureLoaded } = useWorkspaces();
+  const namedWorkspaces = useNamedWorkspaces();
+  const deletedProjects = useDeletedProjects();
   const agents = useAgents();
   const [query, setQuery] = useState('');
   const [handling, setHandling] = useState('all');
@@ -188,7 +190,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   // 筛选后不再可见的任务收起详情；执行中的行来自运行快照，同样算可见。
   const visibleSelected = !selected || opening || matching.some((task) => task.taskId === selected) || running.some((entry) => entry.id === selected);
   useEffect(() => { if (!loading && !visibleSelected) store?.select(null); }, [loading, visibleSelected, store]);
-  const projectName = (task: Task) => workspaces?.find((workspace) => workspace.project?.projectId === task.projectId)?.name ?? (task.projectId ? '项目已失效' : '日常');
+  const projectName = (task: Task) => namedWorkspaces?.find((workspace) => workspace.project?.projectId === task.projectId)?.name ?? (task.projectId ? '项目已失效' : '日常');
   const hasPending = (task: Task) => requests.some((request) => request.taskId === task.taskId && request.status === 'pending');
   // 摘要只补充行上尚未表达的信息：待验收与待授权已由动作说明，执行中只看下一步，常规过程说明留在详情。
   const summary = (task: Task) => {
@@ -465,7 +467,8 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
       <div className="task-panel-toolbar">
         <label className="task-panel-search"><Search /><input aria-label="搜索任务" placeholder="搜索任务与安排" maxLength={200} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <div className="task-panel-filters" role="group" aria-label="任务筛选">
-          <TaskFilter label="项目" name="任务项目筛选" icon={Folder} value={project} onChange={setProject} options={[{ id: 'all', label: '全部项目' }, ...(workspaces?.filter((workspace) => workspace.project).map((workspace, index) => ({ id: workspace.project!.projectId, label: workspace.name, divider: index === 0 })) ?? []), { id: 'daily', label: '日常' }]} />
+          <TaskFilter label="项目" name="任务项目筛选" icon={Folder} value={project} onChange={setProject} options={[{ id: 'all', label: '全部项目' }, ...(workspaces?.filter((workspace) => workspace.project).map((workspace, index) => ({ id: workspace.project!.projectId, label: workspace.name, divider: index === 0 })) ?? []), { id: 'daily', label: '日常' },
+            ...(deletedProjects ?? []).filter(({ projectId }) => tasks.some((task) => task.projectId === projectId)).map((deleted, index) => ({ id: deleted.projectId, label: `${deleted.name}（已删除）`, divider: index === 0 }))]} />
           <TaskFilter label="处理方式" name="任务处理方式" icon={UserRound} value={handling} onChange={setHandling} options={[{ id: 'all', label: '全部任务' }, { id: 'human', label: '我来处理' }, { id: 'agent', label: 'Agent 处理' }]} />
         </div>
         <div className="task-panel-tools">

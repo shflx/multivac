@@ -24,13 +24,13 @@ function RowAction({ icon: Icon, text, tip = text, name, inMenu, className, butt
   return inMenu ? button : <Tooltip content={tip}>{button}</Tooltip>;
 }
 
-export function DailyRow({ item, hasSession, onConvert, today, projects, mutate, onChange, onOpenSession, openingSession, soon, overdue, onDrag, onDrop, extraActions, menu = false }: {
+export function DailyRow({ item, hasSession, onConvert, today, projects, projectNames, mutate, onChange, onOpenSession, openingSession, soon, overdue, onDrag, onDrop, extraActions, menu = false }: {
   hasSession: boolean; onConvert?: (item: DailyItem) => void;
   /** 插在删除之前的附加操作，如「稍后继续」。 */
   extraActions?: ReactNode;
   /** 窄栏形态：行尾只留一个「更多」，操作收进带文字的菜单。 */
   menu?: boolean;
-  item: DailyItem; today: string; projects: readonly DailyProject[]; mutate: DailyMutate; onChange: () => void;
+  item: DailyItem; today: string; projects: readonly DailyProject[]; projectNames: readonly DailyProject[]; mutate: DailyMutate; onChange: () => void;
   onOpenSession?: (item: DailyItem) => void; openingSession: boolean;
   soon?: boolean; overdue?: boolean;
   onDrag?: (event: DragEvent, item: DailyItem) => void;
@@ -38,7 +38,7 @@ export function DailyRow({ item, hasSession, onConvert, today, projects, mutate,
 }) {
   const [panel, setPanel] = useState<'tags' | MemoPanel>(null);
   const tags = panel === 'tags';
-  const project = projects.find(p => p.projectId === item.projectId);
+  const project = projectNames.find(p => p.projectId === item.projectId);
   const more = useDailyMenu<HTMLDivElement>();
   const memoButton = useRef<HTMLButtonElement>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);

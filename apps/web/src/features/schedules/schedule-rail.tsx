@@ -6,7 +6,7 @@ import { Tooltip } from '../../components/tooltip.js';
 import { agentName, useAgents } from '../agents/use-agents.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
 import { TaskIconButton } from '../tasks/task-icon-button.js';
-import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
+import { useDeletedProjects, useNamedWorkspaces, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { ScheduleEditor } from './schedule-editor.js';
 import { ACTION_LABELS, MISSED_POLICIES, OCCURRENCE_STATES, SCHEDULE_STATES, bytesLabel, describeRule, durationLabel, formatAt, occurrenceLabel, timeZoneLabel, type Tone } from './schedule-format.js';
 import { SCHEDULE_HISTORY_SIZE as HISTORY_SIZE, byNextTrigger, type ScheduleListItem as ListItem, type SchedulesModel } from './use-schedules.js';
@@ -128,10 +128,12 @@ export function ScheduleDetailView({ detail, locked, historyOffset, onHistory, o
   onSession: (id: string) => void; onInbox: (id: string | null) => void;
 }) {
   const { schedule, active: busy, history, preview } = detail;
-  const agents = useAgents(), workspaces = useWorkspaces();
-  useEffect(() => { if (schedule.action.kind === 'agent') void workspaces.ensureLoaded().catch(() => {}); }, [schedule.action.kind, workspaces.ensureLoaded]);
+  const agents = useAgents(), { ensureLoaded } = useWorkspaces();
+  const workspaces = useNamedWorkspaces(), deletedProjects = useDeletedProjects();
+  useEffect(() => { if (schedule.action.kind === 'agent') void ensureLoaded().catch(() => {}); }, [schedule.action.kind, ensureLoaded]);
   const action = schedule.action;
-  const project = action.kind === 'agent' && action.projectId ? workspaces.workspaces?.find((workspace) => workspace.project?.projectId === action.projectId)?.project : null;
+  const project = action.kind === 'agent' && action.projectId ? workspaces?.find((workspace) => workspace.project?.projectId === action.projectId)?.project : null;
+  const projectDeleted = deletedProjects?.some((item) => item.projectId === project?.projectId);
   const live = schedule.state !== 'deleted';
   const busyLabel = busy && occurrenceLabel(busy.status, action.kind);
 
@@ -188,7 +190,7 @@ export function ScheduleDetailView({ detail, locked, historyOffset, onHistory, o
         <blockquote className="schedule-content">{action.kind === 'agent' ? action.instruction : action.text}</blockquote>
         <dl className="schedule-facts">
           {action.kind === 'agent' ? <>
-            <Fact label="执行范围">{action.projectId ? `${project?.name ?? action.projectId} · ${action.directory ?? '项目主目录'}` : '独立执行目录'}</Fact>
+            <Fact label="执行范围">{action.projectId ? `${project?.name ?? '项目已失效'}${projectDeleted ? '（已删除）' : ''} · ${action.directory ?? '项目主目录'}` : '独立执行目录'}</Fact>
             <Fact label="智能体">{agents?.agents.some((agent) => agent.agentId === action.agentId && !agent.fixed) ? agentName(agents, action.agentId) : `当前不可用（${action.agentId}），到时会明确失败`}</Fact>
           </> : <>
             <Fact label="通知方式">到点在 Inbox 生成通知；已启用的渠道（如微信）发送副本</Fact>

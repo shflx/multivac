@@ -7,8 +7,9 @@ import { SessionAuthorizationsDialog } from '../authorizations/session-authoriza
 import { recordTime } from '../authorizations/authorization-view.js';
 import { stackPath } from '../workspace/session-stack.js';
 import { restoreNoticeText } from '../workspace/temp-retention.js';
-import { useWorkspaces, useWorkspaceSessions } from '../workspace/workspace-sessions-provider.js';
-import { workspaceName } from '../workspace/workspaces.js';
+import { useDeletedProjects, useNamedWorkspaces, useWorkspaces, useWorkspaceSessions } from '../workspace/workspace-sessions-provider.js';
+import { workspaceIsGone, workspaceName } from '../workspace/workspaces.js';
+import { ArchivedSessionView } from './archived-session-view.js';
 import { archiveWorkspaceFilter, DEFAULT_ARCHIVE_FILTER, filterArchives, projectFilterOptions } from './archive-filter.js';
 
 export interface ArchivePageRequest {
@@ -21,14 +22,17 @@ export interface ArchivePageRequest {
  * 归档只是共享会话列表的视图，恢复结果留在页面上，不随列表项消失。
  * 单列列表按所在工作区分组，每行直接带授权与恢复操作；最近操作的一行作为当前选中交给侧栏上下文。
  */
-export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionChange }: {
+export function ArchivePage({ active, request, onOpenInWorkspace, onOpenDeletedProjects, onSelectionChange }: {
   active: boolean;
   request: ArchivePageRequest | null;
   onOpenInWorkspace: (session: WorkspaceSession) => void;
+  onOpenDeletedProjects: () => void;
   onSelectionChange: (session: WorkspaceSession | null) => void;
 }) {
   const { sessions, ensureLoaded, restore } = useWorkspaceSessions();
   const { workspaces, ensureLoaded: loadWorkspaces } = useWorkspaces();
+  const namedWorkspaces = useNamedWorkspaces();
+  const deletedProjects = useDeletedProjects();
   const [filter, setFilter] = useState(DEFAULT_ARCHIVE_FILTER);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -37,6 +41,7 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
   const inFlight = useRef(false);
   const [notice, setNotice] = useState<{ text: string; session: WorkspaceSession } | null>(null);
   const [authorization, setAuthorization] = useState<WorkspaceSession | null>(null);
+  const [viewing, setViewing] = useState<WorkspaceSession | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const continueButton = useRef<HTMLButtonElement>(null);
@@ -55,7 +60,7 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
   }, [ensureLoaded, loadWorkspaces]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (!active) setAuthorization(null); }, [active]);
+  useEffect(() => { if (!active) { setAuthorization(null); setViewing(null); } }, [active]);
   useEffect(() => {
     if (!request || handled.current === request.id || !sessions || !workspaces) return;
     handled.current = request.id;
@@ -70,8 +75,8 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
 
   const shown = filterArchives(sessions ?? [], filter);
   const selected = shown.find((session) => session.sessionId === selectedId) ?? shown[0] ?? null;
-  const nameOf = (id: string) => workspaceName(workspaces, id);
-  const options = projectFilterOptions(workspaces ?? []);
+  const nameOf = (id: string) => workspaceName(namedWorkspaces, id);
+  const options = projectFilterOptions(workspaces ?? [], deletedProjects ?? [], sessions ?? []);
   // 恢复后焦点落到当前行的“恢复”，没有剩余归档时回到搜索框。
   const fallbackFocus = () => list.current?.querySelector<HTMLElement>('[aria-current="true"] .archive-restore') ?? search.current;
 
@@ -179,9 +184,16 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
         </div>
       ) : (
         <div ref={list} className="archive-groups" role="region" aria-label="归档会话">
-          {[...groups].map(([workspaceId, items]) => (
-            <section key={workspaceId} className="archive-group" aria-label={nameOf(workspaceId)}>
-              <header><Folder aria-hidden="true" /><h2>{nameOf(workspaceId)}</h2><span>{items.length} 个会话</span></header>
+          {[...groups].map(([workspaceId, items]) => {
+            const projectDeleted = workspaceIsGone(workspaces, workspaceId);
+            return <section key={workspaceId} className="archive-group" aria-label={nameOf(workspaceId)}>
+              <header><Folder aria-hidden="true" /><h2>{nameOf(workspaceId)}</h2>{projectDeleted && <em>项目已删除</em>}<span>{items.length} 个会话</span></header>
+              {projectDeleted && (
+                <p className="archive-group-note">
+                  要恢复这些会话，请先恢复项目。
+                  <button type="button" className="inline-link" onClick={onOpenDeletedProjects}>查看已删除项目</button>
+                </p>
+              )}
               <ul role="list">
                 {items.map((session) => {
                   const current = session.sessionId === selected.sessionId;
@@ -199,16 +211,23 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onSelectionCha
                             <ShieldCheck aria-hidden="true" />
                           </button>
                         </Tooltip>
-                        <button type="button" className="archive-restore" disabled={busy} onClick={() => void restoreSession(session, false)}>恢复</button>
-                        <button type="button" disabled={busy} onClick={() => void restoreSession(session, true)}>恢复并打开</button>
+                        {projectDeleted ? (
+                          <button type="button" onClick={() => setViewing(session)}>查看历史</button>
+                        ) : <>
+                          <button type="button" className="archive-restore" disabled={busy} onClick={() => void restoreSession(session, false)}>恢复</button>
+                          <button type="button" disabled={busy} onClick={() => void restoreSession(session, true)}>恢复并打开</button>
+                        </>}
                       </div>
                     </li>
                   );
                 })}
               </ul>
-            </section>
-          ))}
+            </section>;
+          })}
         </div>
+      )}
+      {viewing && active && (
+        <ArchivedSessionView session={viewing} projectName={nameOf(viewing.workspaceId)} onClose={() => setViewing(null)} />
       )}
       {authorization && active && (
         <SessionAuthorizationsDialog key={authorization.sessionId} sessionId={authorization.sessionId}

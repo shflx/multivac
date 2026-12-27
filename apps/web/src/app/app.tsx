@@ -467,10 +467,10 @@ export function App() {
     }
   }
 
-  /** 打开设置 · 项目并选中指定项目（默认工作区不属于项目时为 null，保留页面上的选择）。 */
-  function openProjectSettings(projectId: string | null): void {
+  /** 打开设置 · 项目并选中指定项目（默认工作区不属于项目时为 null，保留页面上的选择）；deleted 时直接显示已删除项目。 */
+  function openProjectSettings(projectId: string | null, deleted = false): void {
     void navigate({ kind: 'management', id: 'projects' }, {
-      select: () => setProjectSettingsRequest(current => ({ id: (current?.id ?? 0) + 1, projectId })),
+      select: () => setProjectSettingsRequest(current => ({ id: (current?.id ?? 0) + 1, projectId, deleted })),
     });
   }
 
@@ -719,6 +719,7 @@ export function App() {
         active={showManagement && currentPage === 'archive'}
         request={archivePageRequest}
         onOpenInWorkspace={(session) => void openSessionInWorkspace(session)}
+        onOpenDeletedProjects={() => openProjectSettings(null, true)}
         onSelectionChange={setSelectedSession}
       />
     ),
@@ -726,6 +727,9 @@ export function App() {
       <ProjectsPage
         active={showManagement && currentPage === 'projects'}
         request={projectSettingsRequest}
+        onOpenSession={(session) => void openSessionInWorkspace(session)}
+        onOpenTask={(id) => void openTask(id)}
+        onOpenTerminal={(id) => void openTerminal(id)}
         onSelectionChange={setSelectedProject}
       />
     ),

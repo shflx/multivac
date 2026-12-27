@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { RECENT_WORKSPACE_ID, type AssistantQuote, type WorkspaceScene } from '@multivac/contracts';
+import { DEFAULT_WORKSPACE_ID, RECENT_WORKSPACE_ID, type AssistantQuote, type WorkspaceScene } from '@multivac/contracts';
 import { windowId } from '../../data/window-id.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 import { isOwnDirectChange } from '../workbench/workbench-sync.js';
@@ -7,8 +7,8 @@ import type { WorkspaceViewReport } from '../assistant/current-view.js';
 import { railIsCrowded, rememberedRailOpen, RAIL_STORAGE_KEY } from './rail-layout.js';
 import { WorkspaceView } from './workspace-view.js';
 import { WorkspaceRailHost, type WorkspaceRailController } from './workspace-rail.js';
-import { rememberedProjectWorkspaceId, rememberedWorkspaceId, rememberWorkspaceId } from './workspaces.js';
-import { useWorkspaceSessions } from './workspace-sessions-provider.js';
+import { rememberedProjectWorkspaceId, rememberedWorkspaceId, rememberWorkspaceId, workspaceIsGone } from './workspaces.js';
+import { useWorkspaces, useWorkspaceSessions } from './workspace-sessions-provider.js';
 import { TaskSessionView, rememberedTaskSessionId, rememberTaskSessionId } from '../tasks/task-session-view.js';
 
 interface WorkspaceShellProps {
@@ -64,6 +64,7 @@ export function WorkspaceShell({
   active, onManageModels, openRequest, onNavigate, onOpenResult, onFocusChange, onHandToMultivac, onViewChange, railToggleRef, onRailVisibleChange, resetRef, contextSlot = null, layoutSlot = null,
 }: WorkspaceShellProps) {
   const { sessions } = useWorkspaceSessions();
+  const { workspaces } = useWorkspaces();
   const [currentTaskSessionId, setCurrentTaskSessionId] = useState(rememberedTaskSessionId);
   const target = openRequest?.sessionId ? sessions?.find(item => item.sessionId === openRequest.sessionId && !item.archivedAt) : null;
   const missingSession = !!openRequest?.sessionId && !target;
@@ -206,6 +207,20 @@ export function WorkspaceShell({
       ? { ...cached, revision: event.scene.revision }
       : event.scene);
   });
+
+  // 正在看的项目被删除（可能来自其他窗口）时回到默认工作区。只换工作区内容，不经导航：窗口可能正停在管理页。
+  useLayoutEffect(() => {
+    if (!workspaceIsGone(workspaces, workspaceId)) return;
+    sceneCache.delete(workspaceId);
+    rememberWorkspaceId(DEFAULT_WORKSPACE_ID);
+    setPendingOpen(null);
+    setWorkspaceId(DEFAULT_WORKSPACE_ID);
+  }, [workspaces, workspaceId, sceneCache]);
+  // 正在看的任务会话随项目归档时同样回到工作区。
+  const taskWorkspaceId = sessions?.find((session) => session.sessionId === currentTaskSessionId)?.workspaceId;
+  useLayoutEffect(() => {
+    if (taskWorkspaceId && workspaceIsGone(workspaces, taskWorkspaceId)) setCurrentTaskSessionId(null);
+  }, [workspaces, taskWorkspaceId]);
 
   const switchWorkspace = useCallback((id: string) => navigateRef.current({ workspaceId: id, sessionId: null, layout: 'keep' }), []);
 

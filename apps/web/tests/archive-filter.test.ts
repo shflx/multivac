@@ -22,3 +22,10 @@ test('筛选使用 workspaceId，最近与失效工作区打开全部归档；�
   assert.equal(projectFilterOptions([workspaces[0]!]), null);
   assert.deepEqual(projectFilterOptions(workspaces), [{ value: 'all', label: '全部项目' }, { value: 'default', label: '默认工作区' }, { value: 'real-workspace', label: '项目' }]);
 });
+
+test('项目筛选加入仍有归档会话的已删除项目，并注明已删除', () => {
+  const removed = { projectId: 'gone', name: '项目', directories: [], defaultConstraints: '', createdAt: 't', updatedAt: 't', deletedAt: 't' };
+  const archived = { kind: 'work', archivedAt: 't', workspaceId: 'gone' } as WorkspaceSession;
+  assert.equal(projectFilterOptions([workspaces[0]!], [removed], []), null);
+  assert.deepEqual(projectFilterOptions([workspaces[0]!], [removed], [archived])?.at(-1), { value: 'gone', label: '项目（已删除）' });
+});

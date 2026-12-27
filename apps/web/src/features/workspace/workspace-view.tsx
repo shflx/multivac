@@ -64,7 +64,7 @@ import type { WorkspaceOpenRequest } from './workspace-shell.js';
 import type { WorkspaceViewReport } from '../assistant/current-view.js';
 import { rebaseSceneChanges, sceneEventAction } from '../workbench/workbench-sync.js';
 import { useWorkspaces, useWorkspaceSessions } from './workspace-sessions-provider.js';
-import { validProjectWorkspaceId, workspaceName } from './workspaces.js';
+import { validProjectWorkspaceId, workspaceIsGone, workspaceName } from './workspaces.js';
 import { usePreferences } from '../preferences/use-preferences.js';
 import { MOD_KEY } from '../../app/shortcut-help.js';
 import { WorkspaceBreadcrumb } from './workspace-breadcrumb.js';
@@ -383,7 +383,11 @@ export function WorkspaceView({
     }
   }, [workspaceId]);
 
+  const workspaceGoneRef = useRef(false);
+  workspaceGoneRef.current = workspaceIsGone(workspaces, workspaceId);
   const flushScene = useCallback((keepalive: boolean) => {
+    // 项目已删除：现场无处可存，离开时不再发出必然失败的保存。
+    if (workspaceGoneRef.current) return;
     const flush = (keepalive: boolean): void => {
       const pending = pendingSceneRef.current;
       if (pending === null) return;

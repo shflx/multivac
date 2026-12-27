@@ -1,5 +1,5 @@
-import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { Workspace, WorkspaceSession } from '@multivac/contracts';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { DeletedProject, Workspace, WorkspaceSession } from '@multivac/contracts';
 import {
   archiveWorkspaceSession,
   listWorkspaces,
@@ -9,10 +9,14 @@ import {
   restoreWorkspaceSession,
   setSessionToolReview,
 } from '../../data/workspace-api.js';
+import { listDeletedProjects } from '../../data/project-lifecycle-api.js';
+import { DeletedProjects, withDeletedProjects } from './deleted-projects.js';
 import { WorkspaceSessions } from './workspace-sessions.js';
 import { Workspaces } from './workspaces.js';
 
-const WorkspaceSessionsContext = createContext<{ sessions: WorkspaceSessions; workspaces: Workspaces } | null>(null);
+interface WorkspaceStores { sessions: WorkspaceSessions; workspaces: Workspaces; deletedProjects: DeletedProjects }
+
+const WorkspaceSessionsContext = createContext<WorkspaceStores | null>(null);
 
 /** 应用级的工作区与工作会话列表：工作区与设置 · 归档页共用同一份。 */
 export function WorkspaceSessionsProvider({ children }: { children: ReactNode }) {
@@ -27,17 +31,17 @@ export function WorkspaceSessionsProvider({ children }: { children: ReactNode })
       setToolReview: setSessionToolReview,
     }),
     workspaces: new Workspaces(listWorkspaces),
+    deletedProjects: new DeletedProjects(listDeletedProjects),
   }));
   return <WorkspaceSessionsContext.Provider value={stores}>{children}</WorkspaceSessionsContext.Provider>;
 }
 
 /** 共享的会话与工作区列表本身（工作台变更同步据此写回别处的变化）。 */
-export function useWorkspaceStores(): { sessions: WorkspaceSessions; workspaces: Workspaces } {
+export function useWorkspaceStores(): WorkspaceStores {
   const stores = useContext(WorkspaceSessionsContext);
   if (!stores) throw new Error('工作区列表必须在 WorkspaceSessionsProvider 内使用。');
   return stores;
 }
-
 
 export interface WorkspaceSessionsHandle
   extends Pick<WorkspaceSessions, 'ensureLoaded' | 'upsert' | 'rename' | 'archive' | 'restore' | 'moveToProject' | 'setToolReview'> {
@@ -59,7 +63,7 @@ export interface WorkspacesHandle extends Pick<Workspaces, 'ensureLoaded' | 'ups
 }
 
 const NOOP_SUBSCRIBE = () => () => undefined;
-const EMPTY_WORKSPACES = () => null;
+const EMPTY_SNAPSHOT = () => null;
 const NOOP_ENSURE_WORKSPACES = async (): Promise<readonly Workspace[]> => [];
 
 /** 订阅共享的工作区列表（含项目与目录）。 */
@@ -73,6 +77,20 @@ export function useWorkspaces(): WorkspacesHandle {
 /** 可选订阅工作区列表：远程入口不挂载 WorkspaceSessionsProvider 时返回空只读占位。 */
 export function useOptionalWorkspaces(): Pick<WorkspacesHandle, 'workspaces' | 'ensureLoaded'> {
   const store = useContext(WorkspaceSessionsContext)?.workspaces ?? null;
-  const workspaces = useSyncExternalStore(store?.subscribe ?? NOOP_SUBSCRIBE, store?.snapshot ?? EMPTY_WORKSPACES);
+  const workspaces = useSyncExternalStore(store?.subscribe ?? NOOP_SUBSCRIBE, store?.snapshot ?? EMPTY_SNAPSHOT);
   return { workspaces, ensureLoaded: store?.ensureLoaded ?? NOOP_ENSURE_WORKSPACES };
+}
+
+/** 已删除的项目；首次使用时读取，读不到时为 null，名称照旧按现有工作区显示。远程入口没有这份列表。 */
+export function useDeletedProjects(): readonly DeletedProject[] | null {
+  const store = useContext(WorkspaceSessionsContext)?.deletedProjects ?? null;
+  useEffect(() => { store?.ensureLoaded().catch(() => undefined); }, [store]);
+  return useSyncExternalStore(store?.subscribe ?? NOOP_SUBSCRIBE, store?.snapshot ?? EMPTY_SNAPSHOT);
+}
+
+/** 查名称用的工作区列表（含已删除项目），让历史内容仍显示原名；选择与切换用 `useWorkspaces`。 */
+export function useNamedWorkspaces(): readonly Workspace[] | null {
+  const { workspaces } = useOptionalWorkspaces();
+  const deleted = useDeletedProjects();
+  return useMemo(() => withDeletedProjects(workspaces, deleted), [workspaces, deleted]);
 }

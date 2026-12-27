@@ -7073,6 +7073,18 @@ button.tool-review-status:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.archive-group > header em {
+  font-size: var(--t-xs);
+  font-style: normal;
+}
+
+.archive-group-note {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
 .archive-group ul {
   margin: 0;
   padding: 0;
@@ -7657,6 +7669,172 @@ button.tool-review-status:hover {
   flex-direction: column;
   min-width: 0;
   margin-top: 0;
+}
+
+.deleted-projects-entry {
+  flex: none;
+  align-self: flex-start;
+  margin: 10px 16px 14px;
+}
+
+.projects-page .sessions-empty .deleted-projects-entry {
+  align-self: center;
+}
+
+/* 删除与恢复的结果：说明之下逐行列出目录，路径可选中，删除时可复制。 */
+.project-lifecycle-notice {
+  align-items: flex-start;
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.project-lifecycle-notice > div {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+}
+
+.project-lifecycle-notice ul {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-lifecycle-notice li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-lifecycle-notice li > span {
+  flex: none;
+  color: var(--muted);
+}
+
+.project-lifecycle-notice code,
+.deleted-projects code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--t-xs);
+}
+
+/* 已删除项目：单列，左侧名称、时间与目录，右侧恢复。 */
+.deleted-projects {
+  flex: 1;
+  min-height: 0;
+  padding: 22px 26px;
+  overflow-y: auto;
+}
+
+.deleted-projects h2 {
+  margin: 14px 0 4px;
+  font-size: var(--t-lg);
+}
+
+.deleted-projects ul {
+  margin: 14px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.deleted-projects li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.deleted-projects li > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.deleted-projects strong {
+  overflow-wrap: anywhere;
+}
+
+.deleted-projects small,
+.deleted-projects code {
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
+/* 概览底部的删除入口。 */
+.project-delete {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.project-delete h3 {
+  margin: 0;
+  font-size: var(--t-md);
+}
+
+.project-delete .form-error {
+  grid-column: 1 / -1;
+}
+
+/* 删除确认卡中的阻塞对象：按类型归组，对象多时在卡内滚动。 */
+.project-blockers {
+  display: grid;
+  max-height: 40vh;
+  gap: 12px;
+  margin-top: 14px;
+  overflow-y: auto;
+}
+
+.project-blockers h3 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 500;
+}
+
+.project-blockers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-blockers li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-sm);
+}
+
+.project-blockers li > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-blockers strong {
+  font-weight: 500;
+}
+
+.project-blockers small {
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
+.project-outcome-unknown {
+  margin-top: 12px;
+  margin-bottom: 0;
+  font-size: var(--t-sm);
+  line-height: 1.6;
 }
 
 /* 列表窄、详情宽：列表最宽 300px。 */

@@ -1,4 +1,4 @@
-import type { Workspace, WorkspaceSession } from '@multivac/contracts';
+import type { DeletedProject, Workspace, WorkspaceSession } from '@multivac/contracts';
 
 export const ALL_WORKSPACES = 'all';
 export interface ArchiveFilter { workspaceId: string; query: string }
@@ -18,9 +18,14 @@ export function archiveWorkspaceFilter(workspaces: readonly Workspace[], workspa
   return workspaces.some((workspace) => workspace.workspaceId === workspaceId) ? workspaceId : ALL_WORKSPACES;
 }
 
-export function projectFilterOptions(workspaces: readonly Workspace[]): Array<{ value: string; label: string }> | null {
-  if (!workspaces.some((workspace) => workspace.project)) return null;
+/** 现有工作区，加上仍有归档会话的已删除项目（注明已删除，与同名的现有项目区分）。 */
+export function projectFilterOptions(
+  workspaces: readonly Workspace[], deleted: readonly DeletedProject[] = [], sessions: readonly WorkspaceSession[] = [],
+): Array<{ value: string; label: string }> | null {
+  const archived = deleted.filter((project) => sessions.some((session) =>
+    session.kind === 'work' && session.archivedAt !== null && session.workspaceId === project.projectId));
+  if (!workspaces.some((workspace) => workspace.project) && archived.length === 0) return null;
   return [{ value: ALL_WORKSPACES, label: '全部项目' }, ...workspaces.map((workspace) => ({
     value: workspace.workspaceId, label: workspace.name,
-  }))];
+  })), ...archived.map((project) => ({ value: project.projectId, label: `${project.name}（已删除）` }))];
 }

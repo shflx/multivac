@@ -15,6 +15,10 @@ import {
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   normalizeProjectName,
+  type DeletedProject,
+  type ProjectDeletionBlocker,
+  type ProjectDeletionPreview,
+  type WorkspaceSession,
   PROJECT_DEFAULT_CONSTRAINTS_MAX_LENGTH,
   PROJECT_NAME_MAX_LENGTH,
   type Project,
@@ -25,8 +29,14 @@ import { useDiscardGuard, useReportDirty } from '../../components/discard-guard.
 import { SavedMark, useSavedFlash } from '../../components/saved-mark.js';
 import { updateProject } from '../../data/workspace-api.js';
 import { GrantList } from '../authorizations/grant-list.js';
-import { useWorkspaces, useWorkspaceSessions } from '../workspace/workspace-sessions-provider.js';
+import { useApplyProjectLifecycle } from '../workbench/workbench-sync-provider.js';
+import { useDeletedProjects, useWorkspaces, useWorkspaceSessions, useWorkspaceStores } from '../workspace/workspace-sessions-provider.js';
 import { workspaceSummary } from '../workspace/workspaces.js';
+import { DeleteProjectCard } from './delete-project-card.js';
+import { DeleteProjectSection } from './delete-project-section.js';
+import { DeletedProjectsView } from './deleted-projects-view.js';
+import { ProjectLifecycleNotice, type LifecycleNotice } from './project-lifecycle-notice.js';
+import { RestoreProjectCard } from './restore-project-card.js';
 import { NewProjectCard } from './new-project-card.js';
 import { ProjectResources } from './project-resources.js';
 import { MOUNT_DIRECTORY_NOTES, unmountDirectoryNotes } from './project-card-fields.js';
@@ -48,6 +58,8 @@ function errorText(error: unknown, fallback: string): string {
 export interface ProjectSettingsRequest {
   id: number;
   projectId: string | null;
+  /** 直接显示已删除项目（归档页的“查看已删除项目”）。 */
+  deleted?: boolean;
 }
 
 interface ProjectsPageProps {
@@ -56,7 +68,16 @@ interface ProjectsPageProps {
   request?: ProjectSettingsRequest | null;
   /** 选中的项目变化时报告给外壳：管理中的 Multivac 侧栏把它作为“正在看”的对象。 */
   onSelectionChange?: (project: Project | null) => void;
+  /** 从删除确认卡打开还在运行的对象。 */
+  onOpenSession: (session: WorkspaceSession) => void;
+  onOpenTask: (taskId: string) => void;
+  onOpenTerminal: (terminalId: string) => void;
 }
+
+/** 删除与恢复的确认卡放在页面层：项目列表随结果或其他窗口变化时，卡片不随详情卸载。 */
+type LifecycleCard =
+  | { kind: 'delete'; project: Project; preview: ProjectDeletionPreview }
+  | { kind: 'restore'; project: DeletedProject };
 
 /**
  * 管理 · 设置 · 项目：项目列表 + 详情（名称、目录、默认约束），“新建项目…”在页头的主要操作位。
@@ -65,12 +86,19 @@ interface ProjectsPageProps {
  * 工作区切换菜单、新建会话对话框与归档页随即看到新的名称与目录。
  * 当前目录影响普通项目会话后续文件调用；主目录调整只改变新会话的默认 cwd。
  */
-export function ProjectsPage({ active, request = null, onSelectionChange }: ProjectsPageProps) {
+export function ProjectsPage({ active, request = null, onSelectionChange, onOpenSession, onOpenTask, onOpenTerminal }: ProjectsPageProps) {
   const { workspaces, ensureLoaded } = useWorkspaces();
   const { sessions, ensureLoaded: ensureSessionsLoaded } = useWorkspaceSessions();
   const [loadError, setLoadError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const deletedProjects = useDeletedProjects() ?? [];
+  const stores = useWorkspaceStores();
+  const applyLifecycle = useApplyProjectLifecycle();
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [card, setCard] = useState<LifecycleCard | null>(null);
+  const [notice, setNotice] = useState<LifecycleNotice | null>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
   const { reportDirty, guard } = useDiscardGuard();
 
@@ -89,19 +117,72 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
 
   const projects = projectsOf(workspaces);
   const selected = projects.find((project) => project.projectId === selectedId) ?? projects[0] ?? null;
+  const viewingDeleted = showDeleted && deletedProjects.length > 0;
   // “项目设置”直达当前项目；从默认工作区进入时不指定项目，保留当前选择；有未保存的更改时先确认。
   useEffect(() => {
-    const projectId = request?.projectId;
-    if (projectId && projectId !== selected?.projectId) void guard(() => setSelectedId(projectId));
+    if (!request) return;
+    const { projectId, deleted = false } = request;
+    if (deleted) void guard(() => setShowDeleted(true));
+    else if (projectId && (showDeleted || projectId !== selected?.projectId)) void guard(() => { setShowDeleted(false); setSelectedId(projectId); });
   }, [request?.id]);
 
   // 列表未读完时没有选中；改名后以最新的项目报告（提示随之更新）。
   useEffect(() => {
-    onSelectionChange?.(selected);
-  }, [selected, onSelectionChange]);
+    onSelectionChange?.(viewingDeleted ? null : selected);
+  }, [selected, viewingDeleted, onSelectionChange]);
 
   const sessionCount = (projectId: string) =>
     sessions?.filter((session) => session.workspaceId === projectId && session.archivedAt === null).length ?? 0;
+
+  /** 会话、任务与终端有现成的页面可去；其余类型只列名称与原因。 */
+  function openBlocker(blocker: ProjectDeletionBlocker): (() => void) | null {
+    const leave = (open: () => void) => () => { setCard(null); open(); };
+    if (blocker.kind === 'task') return leave(() => onOpenTask(blocker.id));
+    if (blocker.kind === 'terminal') return leave(() => onOpenTerminal(blocker.id));
+    const session = blocker.kind === 'session' && sessions?.find((item) => item.sessionId === blocker.id && !item.archivedAt);
+    return session ? leave(() => onOpenSession(session)) : null;
+  }
+
+  /** 结果未知时关闭卡片：重读列表，以服务端的实际状态为准。 */
+  function closeCard(uncertain: boolean): void {
+    setCard(null);
+    if (!uncertain) return;
+    for (const store of [stores.workspaces, stores.deletedProjects, stores.sessions]) store.refresh().catch(() => undefined);
+  }
+
+  const noticeFocus = () => noticeRef.current;
+  const lifecycleCard = card?.kind === 'delete' ? (
+    <DeleteProjectCard
+      project={card.project}
+      initialPreview={card.preview}
+      openBlocker={openBlocker}
+      onDeleted={(response) => {
+        applyLifecycle('deleted', card.project);
+        setNotice({ kind: 'deleted', project: card.project, response });
+        setCard(null);
+      }}
+      onClose={closeCard}
+      fallbackFocus={noticeFocus}
+    />
+  ) : card && (
+    <RestoreProjectCard
+      project={card.project}
+      onRestored={(response) => {
+        applyLifecycle('restored', response.project);
+        setNotice({ kind: 'restored', response });
+        setSelectedId(response.project.projectId);
+        setShowDeleted(false);
+        setCard(null);
+      }}
+      onClose={closeCard}
+      fallbackFocus={noticeFocus}
+    />
+  );
+  const deletedEntry = deletedProjects.length > 0 && (
+    <button type="button" className="inline-link deleted-projects-entry" onClick={() => void guard(() => setShowDeleted(true))}>
+      已删除项目（{deletedProjects.length}）
+    </button>
+  );
 
   const newProject = creating && (
     <NewProjectCard
@@ -139,7 +220,10 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
 
   return (
     <div className="projects-page" data-management-page="projects">
-      {!selected ? (
+      {notice && <ProjectLifecycleNotice key={notice.response.commandId} ref={noticeRef} notice={notice} onClose={() => setNotice(null)} />}
+      {viewingDeleted ? (
+        <DeletedProjectsView projects={deletedProjects} onBack={() => setShowDeleted(false)} onRestore={(project) => setCard({ kind: 'restore', project })} />
+      ) : !selected ? (
         <div className="empty-state sessions-empty">
           <Folder aria-hidden="true" />
           <h2>还没有项目</h2>
@@ -148,6 +232,7 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
             <Plus aria-hidden="true" />
             新建项目…
           </button>
+          {deletedEntry}
         </div>
       ) : (
         <div className="sessions-layout projects-layout">
@@ -184,13 +269,16 @@ export function ProjectsPage({ active, request = null, onSelectionChange }: Proj
                 );
               })}
             </div>
+            {deletedEntry}
           </div>
 
           {/* 按项目挂载详情：切换项目时改名、输入、忙碌、错误与“已保存”状态随之重置。 */}
-          <ProjectDetail key={selected.projectId} project={selected} active={active} onDirtyChange={reportDirty} />
+          <ProjectDetail key={selected.projectId} project={selected} active={active} onDirtyChange={reportDirty}
+            onDelete={(preview) => { setNotice(null); setCard({ kind: 'delete', project: selected, preview }); }} />
         </div>
       )}
       {newProject}
+      {lifecycleCard}
     </div>
   );
 }
@@ -212,7 +300,9 @@ type SavedPart = 'name' | 'directories' | 'constraints';
  * 选中项目的详情：标题（原地改名）与工作目录，目录（挂载、卸载、主目录）与默认约束。
  * 各处的错误显示在出错的输入框或小节里，修改成功后在对应位置短暂显示“已保存”。
  */
-function ProjectDetail({ project, active, onDirtyChange }: { project: Project; active: boolean; onDirtyChange: (dirty: boolean) => void }) {
+function ProjectDetail({ project, active, onDirtyChange, onDelete }: {
+  project: Project; active: boolean; onDirtyChange: (dirty: boolean) => void; onDelete: (preview: ProjectDeletionPreview) => void;
+}) {
   const confirm = useConfirm();
   const { upsert } = useWorkspaces();
   const titleId = useId();
@@ -581,6 +671,7 @@ function ProjectDetail({ project, active, onDirtyChange }: { project: Project; a
             fallbackFocus={() => permissionsRef.current}
           />
         </section>
+        <DeleteProjectSection project={project} onPreview={onDelete} />
       </div>
     </section>
   );

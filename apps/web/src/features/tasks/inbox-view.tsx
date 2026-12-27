@@ -1,5 +1,5 @@
 import { captureFocusReturn, restoreFocusReturn, type FocusReturn } from '../../components/focus-return.js';
-import { useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
+import { useNamedWorkspaces, useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
 import { PageSkeleton } from '../../components/page-skeleton.js';
 import { ScrollArea } from '../../components/scroll-area.js';
@@ -79,7 +79,8 @@ function age(createdAt: string) {
 export function InboxView({ onSource, ...props }: InboxViewProps) {
   const { tasks } = useTasks();
   const { sessions, ensureLoaded } = useWorkspaceSessions();
-  const { workspaces, ensureLoaded: ensureWorkspaces } = useWorkspaces();
+  const { ensureLoaded: ensureWorkspaces } = useWorkspaces();
+  const workspaces = useNamedWorkspaces();
   useEffect(() => { if (props.active) { void ensureLoaded().catch(() => undefined); void ensureWorkspaces().catch(() => undefined); } }, [props.active, ensureLoaded, ensureWorkspaces]);
   function name(value: InboxItem): SourceName {
     const task = tasks.find(task => task.taskId === value.taskId);

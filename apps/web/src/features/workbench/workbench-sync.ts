@@ -1,5 +1,6 @@
 import {
   resolvedScene,
+  type Project,
   type WindowNavigationTarget,
   type WorkbenchChangeOrigin,
   type WorkbenchEvent,
@@ -8,6 +9,7 @@ import {
 } from '@multivac/contracts';
 import type { AuthorizationGrants } from '../authorizations/authorization-grants.js';
 import type { Proposals } from '../proposals/proposals.js';
+import type { DeletedProjects } from '../workspace/deleted-projects.js';
 import type { WorkspaceSessions } from '../workspace/workspace-sessions.js';
 import type { Workspaces } from '../workspace/workspaces.js';
 
@@ -21,7 +23,8 @@ import type { Workspaces } from '../workspace/workspaces.js';
 
 export interface WorkbenchStores {
   sessions: Pick<WorkspaceSessions, 'upsert' | 'refresh'>;
-  workspaces: Pick<Workspaces, 'upsert' | 'refresh'>;
+  workspaces: Pick<Workspaces, 'upsert' | 'remove' | 'refresh'>;
+  deletedProjects: Pick<DeletedProjects, 'apply' | 'refresh'>;
   grants: Pick<AuthorizationGrants, 'applyChange' | 'refreshIfLoaded'>;
   proposals: Pick<Proposals, 'apply' | 'refreshIfLoaded'>;
 }
@@ -29,6 +32,20 @@ export interface WorkbenchStores {
 /** 是否是本窗口直接发起的改动：界面操作的结果已由本窗口按接口返回写回。 */
 export function isOwnDirectChange(origin: WorkbenchChangeOrigin, windowId: string): boolean {
   return origin.windowId === windowId && origin.commandId === null;
+}
+
+/**
+ * 项目删除或恢复后更新共享列表。本窗口发起时，随之归档的会话与撤销的授权没有逐条写回，由 refresh 重读。
+ */
+export function applyProjectLifecycle(
+  change: 'deleted' | 'restored', project: Project, stores: Omit<WorkbenchStores, 'proposals'>, refresh: boolean,
+): void {
+  if (change === 'deleted') stores.workspaces.remove(project.projectId);
+  else stores.workspaces.upsert({ workspaceId: project.projectId, name: project.name, project });
+  stores.deletedProjects.apply(change, project);
+  if (!refresh) return;
+  stores.sessions.refresh().catch(() => undefined);
+  stores.grants.refreshIfLoaded();
 }
 
 /** 把一条变更写回共享列表；现场由各工作区视图按 `sceneEventAction` 自行处理。返回是否写回。 */
@@ -40,6 +57,11 @@ export function applyWorkbenchEvent(event: WorkbenchEvent, stores: WorkbenchStor
   }
   if (event.type === 'coordinator-project.changed' || event.type === 'subagent.changed' || event.type === 'terminal.changed' || event.type === 'web-settings.changed' || event.type === 'speech-settings.changed' || event.type === 'reading.changed' || event.type === 'notes.changed' || event.type === 'skill.changed' || event.type === 'mcp.changed' || event.type === 'model-selection.changed' || event.type === 'session-context.changed') return false;
   if (event.type === 'workbench.connected' || event.type === 'scene.changed' || event.type === 'window.navigate' || event.type === 'preferences.changed') return false;
+  if (event.type === 'workspace.changed' && event.workspace.project && (event.change === 'deleted' || event.change === 'restored')) {
+    // 响应丢失时本窗口也只能从事件得知结果；重复应用结果相同，因此不跳过自己的改动。
+    applyProjectLifecycle(event.change, event.workspace.project, stores, isOwnDirectChange(event.origin, windowId));
+    return true;
+  }
   if (isOwnDirectChange(event.origin, windowId)) return false;
   switch (event.type) {
     case 'process.changed':
@@ -85,6 +107,7 @@ export function navigationToFollow(
 export function resyncWorkbench(stores: WorkbenchStores): void {
   stores.sessions.refresh().catch(() => undefined);
   stores.workspaces.refresh().catch(() => undefined);
+  stores.deletedProjects.refresh().catch(() => undefined);
   stores.grants.refreshIfLoaded();
   stores.proposals.refreshIfLoaded();
 }
