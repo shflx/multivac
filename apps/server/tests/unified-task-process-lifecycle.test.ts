@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
 
-async function eventually(check: () => Promise<void> | void, attempts = 200) {
+async function eventually(check: () => Promise<void> | void, attempts = 600) {
   let last: unknown;
   for (let i = 0; i < attempts; i++) { try { await check(); return; } catch (error) { last = error; await new Promise(resolve => setTimeout(resolve, 50)); } }
   throw last;
@@ -15,7 +15,7 @@ async function eventually(check: () => Promise<void> | void, attempts = 200) {
 const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'";
 
 for (const action of ['complete', 'pause', 'cancel', 'budget', 'output'] as const) {
-  test(`真实任务进程树：${action} 核对浏览器、脱组 worker、HTTP 服务与端口退出`, { timeout: 40_000 }, async () => {
+  test(`真实任务进程树：${action} 核对浏览器、脱组 worker、HTTP 服务与端口退出`, { timeout: 70_000 }, async () => {
     const root = await mkdtemp(join(tmpdir(), 'multivac-unified-tree-'));
     const source = join(root, 'source'); await mkdir(source);
     const script = `
@@ -45,7 +45,8 @@ const {spawn}=require('node:child_process');
       const command = `PLAYWRIGHT_BROWSERS_PATH=${quote(process.env.PLAYWRIGHT_BROWSERS_PATH ?? fileURLToPath(new URL('../../../.tmp/browsers', import.meta.url)))} ${quote(process.execPath)} tree.cjs`;
       const task = app.tasks.create({ commandId: 'task', title: '真实进程树', projectId: project.projectId,
         goal: `bash执行：${JSON.stringify({ command })}`, acceptance: true,
-        budget: { maxRuns: 2, maxMillis: action === 'budget' ? 4500 : 20000, maxOutputBytes: action === 'output' ? 18000 : 200000 } }).task;
+        // 时间额度从任务启动计算，必须容纳 Chromium 冷启动和首个回环请求。
+        budget: { maxRuns: 2, maxMillis: action === 'budget' ? 20_000 : 60_000, maxOutputBytes: action === 'output' ? 18000 : 200000 } }).task;
       await app.taskExecution.control(task.taskId, { commandId: 'start', revision: task.revision, action: 'start' });
       let proof!: { port: number; worker: number };
       await eventually(async () => {
@@ -54,8 +55,10 @@ const {spawn}=require('node:child_process');
         const line = log.split('\n').find(line => line.startsWith('{"ready":true'));
         assert.ok(line, log); proof = JSON.parse(line);
       });
-      if (action === 'pause' || action === 'cancel') {
+      if (action === 'pause' || action === 'cancel' || action === 'budget') {
         assert.equal(await (await fetch(`http://127.0.0.1:${proof.port}`)).text(), 'ready');
+      }
+      if (action === 'pause' || action === 'cancel') {
         const current = app.tasks.get(task.taskId);
         await app.taskExecution.control(task.taskId, { commandId: action, revision: current.revision, action });
       }
