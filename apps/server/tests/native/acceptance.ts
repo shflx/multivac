@@ -45,6 +45,42 @@ test('真实 PTY 的 Unicode 参数、退出码与停止证明', { timeout }, as
   assert.equal(await terminal.stop(), true);
 });
 
+test('真实 PTY 调整尺寸后，新前台进程读到更新的行列数', { timeout }, async t => {
+  const directory = await fixture(t);
+  // 让新进程直接读取终端尺寸，避免把 Node 缓存的列数或 PTY 包装对象的属性当成系统回执。
+  await writeFile(join(directory, 'size.cjs'), `
+    const stage = process.argv[2];
+    if (stage === 'before') {
+      process.stdin.once('data', () => {
+        process.stdin.pause();
+        require('node:child_process').execFileSync(process.execPath, [__filename, 'after'], { stdio: 'inherit' });
+      });
+    }
+    console.log(stage + '-' + process.stdout.getWindowSize().join('x'));
+  `);
+  const terminal = new TerminalProcess(directory,
+    { kind: 'custom', executable: process.execPath, argv: ['size.cjs', 'before'] },
+    { cols: 90, rows: 24 });
+  t.after(async () => { await terminal.stop(); terminal.dispose(); });
+  let output = '', resized = false;
+  const exit = await new Promise<number>((resolve, reject) => {
+    terminal.onExit = state => resolve(state.exitCode);
+    terminal.onOutput = data => {
+      output += data.toString();
+      if (resized || !output.includes('before-')) return;
+      resized = true;
+      try {
+        terminal.pty.resize(104, 30);
+        terminal.pty.write('\r');
+      } catch (error) { reject(error); }
+    };
+  });
+  assert.equal(exit, 0, output);
+  assert.match(output, /before-90x24/);
+  assert.match(output, /after-104x30/);
+  assert.equal(await terminal.stop(), true);
+});
+
 test('受监护 Bash 的日志、退出凭据和本次身份一致', { timeout }, async t => {
   const directory = await fixture(t);
   const log = join(directory, '日志.txt'), receipt = join(directory, '退出.json'), token = randomUUID();
