@@ -1,3 +1,4 @@
+import { windowsHelper } from '../src/host/commands.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -82,12 +83,23 @@ test('越界、失效、类型变化、目录变化及链接在启动系统程�
   } finally { await f.close(); }
 });
 
-test('非macOS明确不支持，启动异常如实反馈，准备期间会话变化拒绝', async () => {
+test('Linux 打开父目录，Windows 定位原件，启动异常与会话变化如实反馈', async () => {
   for (const platform of ['linux', 'win32'] as const) {
     const f = await fixture(platform);
     try {
       const result = await call(f.handler, request(f.url()), local);
-      assert.equal(result.status, 400); assert.match(result.body.error.message, /当前平台不支持/); assert.equal(f.calls.length, 0);
+      assert.equal(result.status, 200);
+      const absolute = await realpath(join(f.root, f.file));
+      assert.deepEqual(f.calls[0], platform === 'linux' ? { executable: '/usr/bin/xdg-open', args: [await realpath(f.root)] }
+        : { executable: windowsHelper, args: ['reveal-file', absolute] });
+      await f.service.open('work', f.file, f.root);
+      assert.deepEqual(f.calls[1], platform === 'linux' ? { executable: '/usr/bin/xdg-open', args: [absolute] }
+        : { executable: windowsHelper, args: ['open-file', absolute] });
+      for (const path of ['launch.desktop', 'install.AppImage', 'run.CMD', 'shortcut.lnk', '起动.ps1', 'app.exe']) {
+        await writeFile(join(f.root, path), '不可执行');
+        await assert.rejects(f.service.open('work', path, f.root), /直接运行或安装/);
+      }
+      assert.equal(f.calls.length, 2);
     } finally { await f.close(); }
   }
   const f = await fixture();
