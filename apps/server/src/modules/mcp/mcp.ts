@@ -31,6 +31,14 @@ export function mcpToolId(serviceId: string, name: string): string {
   return `mcp_${mcpFingerprint([serviceId, name])}`;
 }
 
+export function sortedMcpEntries<T>(entries: readonly T[], key: (item: T) => string): T[] {
+  const unique = new Map(entries.map(item => [mcpCanonical(item), item]));
+  return [...unique].sort(([a, left], [b, right]) => {
+    const x = key(left), y = key(right);
+    return x === y ? (a < b ? -1 : a > b ? 1 : 0) : x < y ? -1 : 1;
+  }).map(([, item]) => item);
+}
+
 export function validateMcpTransport(transport: McpTransport): void {
   if (transport.kind === 'stdio') {
     exactKeys(transport, ['kind', 'command', 'args', 'cwd', 'environmentKeys']);

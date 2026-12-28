@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { McpCatalog, McpErrorCode, McpJson, McpResource, McpResourceTemplate, McpTool } from '@multivac/contracts';
 import { checkSchema as Check } from '../validation.js';
 import { isMcpHeaderValue, McpFactSchemas } from '@multivac/contracts';
-import { McpError, mcpCanonical, mcpFingerprint, mcpToolId } from './mcp.js';
+import { McpError, mcpCanonical, mcpFingerprint, mcpToolId, sortedMcpEntries } from './mcp.js';
 
 export type McpMessage = { jsonrpc: '2.0'; id?: string | number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } };
 export interface McpWire {
@@ -270,10 +270,12 @@ export class McpClient {
     const resources = this.capabilities.resources ? await this.pages('resources/list', 'resources', signal) : [];
     const templates = this.capabilities.resources ? await this.pages('resources/templates/list', 'resourceTemplates', signal) : [];
     const directory = {
-      tools: tools.map(value => this.tool(binding.serviceId, value)),
-      resources: resources.map(value => this.resource(value, false) as McpResource),
-      resourceTemplates: templates.map(value => this.resource(value, true) as McpResourceTemplate),
+      tools: sortedMcpEntries(tools.map(value => this.tool(binding.serviceId, value)), item => item.name),
+      resources: sortedMcpEntries(resources.map(value => this.resource(value, false) as McpResource), item => item.uri),
+      resourceTemplates: sortedMcpEntries(templates.map(value => this.resource(value, true) as McpResourceTemplate), item => item.uriTemplate),
     };
+    if (new Set(directory.tools.map(tool => tool.name)).size !== directory.tools.length)
+      throw new McpError('unsupported-protocol', 'MCP 目录存在定义冲突的同名工具。');
     const catalog: McpCatalog = { ...binding, ...directory, catalogId: randomUUID(), revision: 1, discoveredAt: at, version: mcpFingerprint(directory) };
     if (!Check(McpFactSchemas.catalog, catalog)) throw new McpError('unsupported-protocol', 'MCP 目录超出支持范围。');
     return catalog;

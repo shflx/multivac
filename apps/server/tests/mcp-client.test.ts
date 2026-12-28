@@ -165,3 +165,18 @@ test('MCP 目录分页循环、错误协议和 HTTP 重定向失败不降级或�
   await assert.rejects(http.connect(), /HTTP 请求被拒绝/);
   assert.equal(attempts, 1);
 });
+
+test('资源与模板按 URI 稳定排序，折叠完全重复的条目', async () => {
+  const names = ['z', 'a', 'a'];
+  const transport = stdioFixture(({ method }) => method === 'resources/list'
+    ? { resources: names.map(name => ({ name, uri: `test://${name}` })) }
+    : method === 'resources/templates/list' ? { resourceTemplates: names.map(name => ({ name, uriTemplate: `test://${name}/{id}` })) } : undefined);
+  const client = new McpClient(transport.wire), f = mcpFixture();
+  try {
+    await client.connect();
+    const discover = () => client.discover({ serviceId: 'service', accountId: 'account', accountRevision: 1, configVersion: f.service.configVersion }, mcpAt);
+    const catalog = await discover();
+    for (const items of [catalog.resources, catalog.resourceTemplates]) assert.deepEqual(items.map(item => item.name), ['a', 'z']);
+    names.reverse(); assert.equal((await discover()).version, catalog.version);
+  } finally { await client.close(); f.close(); }
+});
