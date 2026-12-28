@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterReader, openReadingTab } from './reading-helpers.js';
+import { enterReader, openReadingTab, saveReadingNote } from './reading-helpers.js';
 import { expectTurnSettled, fakeApiRoot, openPanel } from './test-state.js';
 
 test('真实书籍从文件导入，切换与刷新读取持久书架', async ({ page, request }, testInfo) => {
@@ -162,20 +162,24 @@ test('笔记草稿刷新恢复，切换原文先处理草稿，保存与修改�
   await expect(page.getByRole('button', { name: '继续原草稿' })).toBeVisible();
   await page.getByRole('button', { name: '保存并继续' }).click();
   await expect(page.getByLabel('笔记内容')).toHaveValue('');
-  await page.getByLabel('笔记内容').fill('第二处想法');
-  await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-  await expect(page.getByLabel('笔记内容')).toHaveCount(0);
+  await saveReadingNote(page, '第二处想法');
   if (await page.getByRole('button', { name: '阅读笔记', exact: true }).getAttribute('aria-expanded') !== 'true') await page.getByRole('button', { name: '阅读笔记', exact: true }).click();
   await expect(page.getByRole('complementary', { name: '阅读笔记' })).toContainText('未保存的阅读想法');
   await page.getByRole('button', { name: '编辑笔记' }).first().click();
-  await page.getByLabel('笔记内容').fill('修改后的想法');
-  await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '保存笔记', exact: true }).click();
+  await saveReadingNote(page, '修改后的想法');
   await expect(page.getByRole('complementary', { name: '阅读笔记' })).toContainText('修改后的想法');
   await page.screenshot({ path: testInfo.outputPath('reading-notes-desktop.png') });
   notes = await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/notes`)).json();
-  expect(notes.notes).toHaveLength(2); expect(notes.notes[0].location.version).toBe(book.version); expect(notes.notes[0].reference).toBeUndefined();
+  expect(notes.draft).toBeNull();
+  expect(notes.notes).toHaveLength(2);
+  expect(notes.notes).toEqual(expect.arrayContaining([
+    expect.objectContaining({ body: '修改后的想法', revision: 2 }),
+    expect.objectContaining({ body: '第二处想法', revision: 1 }),
+  ]));
+  for (const note of notes.notes) {
+    expect(note.location.version).toBe(book.version);
+    expect(note.reference).toBeUndefined();
+  }
 });
 
 test('书伴回复没有操作行，直接输入可继续讨论并使用新的当前页', async ({ page, request }) => {

@@ -1,5 +1,5 @@
 import type { BookIndex } from '@multivac/contracts';
-import { openReadingTab } from './reading-helpers.js';
+import { openReadingTab, saveReadingNote } from './reading-helpers.js';
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
 import { epub, epubFiles } from '../../apps/server/tests/fixtures/binary-books.js';
 import { fakeApiRoot, openPanel } from './test-state.js';
@@ -62,10 +62,7 @@ test('大书完成全书分页后显示真实总页数，跨块翻页与全书�
   await page.getByRole('button', { name: '返回阅读处', exact: true }).click();
   await expect(page.locator('.reading-heading-chapter')).toContainText('第二章');
   await page.getByRole('button', { name: '为当前页写笔记' }).click();
-  await page.getByLabel('笔记内容').fill('跨块定位后的笔记');
-  await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-  await expect(page.getByLabel('笔记内容')).toHaveCount(0);
+  await saveReadingNote(page, '跨块定位后的笔记');
   loaded.length = 0;
   await page.reload(); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
