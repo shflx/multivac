@@ -104,11 +104,15 @@ function readingLimit(container: HTMLElement): number {
     if (height <= parseFloat(style.lineHeight) * 3 + 1) anchor = question;
   }
   // 提问回显带位移动画，按布局位置测量，避免把动画中的临时位移计入上限。
-  let top = 0;
-  for (let node: Element | null = anchor; node instanceof HTMLElement && node !== container; node = node.offsetParent) {
-    top += node.offsetTop;
-  }
-  return top;
+  // 实际滚动的是 ScrollArea 的内层视口，它未必是定位祖先。两端都换算到同一个坐标系。
+  const layoutTop = (element: HTMLElement) => {
+    let top = 0;
+    for (let node: HTMLElement | null = element; node; node = node.offsetParent as HTMLElement | null) {
+      top += node.offsetTop + (node.offsetParent?.clientTop ?? 0);
+    }
+    return top;
+  };
+  return layoutTop(anchor) - layoutTop(container) - container.clientTop;
 }
 
 /** 展开的输入区里仍显示状态条的运行阶段：等授权、重试、压缩上下文、结果待核对、已取消。 */
@@ -564,8 +568,9 @@ function AssistantSessionView({
       const bottom = container.scrollHeight - container.clientHeight;
       if (followMode.current !== 'paused') {
         const limit = followMode.current === 'bottom' ? Infinity : readingLimit(container);
-        // 已到阅读起点时，结束态摘要收紧也不能把读者往上拉。
-        const target = followMode.current === 'capped' ? Math.max(container.scrollTop, limit) : limit;
+        // 已到阅读起点时，结束态摘要收紧不能把读者往上拉，也不要追随子像素取整造成的 1px 抖动。
+        const hold = followMode.current === 'capped' && limit <= container.scrollTop + 1;
+        const target = hold ? container.scrollTop : limit;
         container.scrollTop = Math.min(bottom, target);
         lastScrollTopRef.current = container.scrollTop;
         if (followMode.current !== 'bottom') {
