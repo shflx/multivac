@@ -149,7 +149,9 @@ export class TaskScheduler {
       if (dependency) { this.waiting(task, `等待前置任务「${dependency.title}」进入审核中或已完成；前置任务目前${STATUS_LABELS[dependency.status]}。`); continue; }
       const budget = this.execution.budget(run.rootTaskId ?? task.taskId);
       if (budget.remainingRuns < 1 || !(budget.remainingMillis > 0) || budget.remainingBytes < 1) { void this.execution.stopForBudget(run.runId).catch(() => undefined); continue; }
-      const conflict = run.directory && this.runs.active().some((other) => other.runId !== run.runId && other.directory?.path === run.directory?.path);
+      const path = run.directory?.path ?? run.directoryIntent?.directory.path;
+      const conflict = path && this.runs.active().some(other => other.runId !== run.runId &&
+        (other.directory?.path ?? other.directoryIntent?.directory.path) === path);
       if (conflict) { this.waiting(task, '目录仍被未确认停止的执行占用。'); continue; }
       if (freemem() < 64 * 1024 * 1024) { this.waiting(task, '可用内存不足，任务继续排队。'); continue; }
       this.execution.startQueued(run.runId);
