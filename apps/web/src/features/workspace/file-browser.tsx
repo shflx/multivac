@@ -1,10 +1,11 @@
 import { Check, ChevronDown, ChevronRight, Columns2, Copy, FileText, Folder, FolderOpen, LoaderCircle, Maximize2, MessageSquare, PanelLeft, RefreshCw, Search, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip, modShortcut } from '../../components/tooltip.js';
-import type { AssistantFileQuote, SessionFileEntry, SessionFileReference, SessionFileList } from '@multivac/contracts';
+import type { AssistantFileQuote, SessionFileEntry, SessionFileReference } from '@multivac/contracts';
 import { listSessionFiles } from '../../data/session-files-api.js';
 import { FileActions, FileActionsActive, FileSourceQuote } from './file-actions.js';
+import { FileRefresh, useFileRefresh, useFileResource } from './use-file-refresh.js';
 import { FileReader } from './file-reader.js';
 import { MAX_EXPANDED_DIRS, openReading, type ReadingScene } from './reading-scene.js';
 import type { UpdateReading } from './use-reading-scene.js';
@@ -14,23 +15,12 @@ function DirectoryBranch({ sessionId, root, path, query, selected, onSelect, exp
   sessionId: string; root: string; path: string; query: string; selected: string | null; onSelect: (entry: SessionFileEntry) => void;
   expanded: string[]; onToggle: (path: string) => void; onNotice: (message: string, error: boolean) => void;
 }) {
-  const [listing, setListing] = useState<SessionFileList | null>(null);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const abort = new AbortController();
-    setListing(null); setError('');
-    const timer = setTimeout(() => {
-      void listSessionFiles(sessionId, path, query, root, abort.signal).then((value) => {
-        if (!abort.signal.aborted) setListing(value);
-      }).catch((reason: unknown) => { if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : '目录读取失败。'); });
-    }, query ? 200 : 0);
-    return () => { clearTimeout(timer); abort.abort(); };
-  }, [sessionId, root, path, query, retry]);
+  const read = useCallback((signal: AbortSignal) => listSessionFiles(sessionId, path, query, root, signal), [sessionId, path, query, root]);
+  const { value: listing, error, reload, busy } = useFileResource(read, query ? 200 : 0);
   // 读取、空目录、失败与上限说明都以树内紧凑行呈现，与子项同一缩进。
-  if (error) return <div className="browser-tree-note error" role="alert"><span>{error}</span><Tooltip content="重试"><button className="icon-button" aria-label="重试目录读取" onClick={() => setRetry(retry + 1)}><RefreshCw /></button></Tooltip></div>;
-  if (!listing) return <p className="browser-tree-note loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" />正在读取…</p>;
-  return <><ul className="browser-tree">{listing.entries.map((entry) => <li key={entry.path}>
+  const warning = error && <div className="browser-tree-note error" role="alert"><span>{error}</span><Tooltip content="重试"><button className="icon-button" aria-label="重试目录读取" aria-disabled={busy} onClick={busy ? undefined : reload}><RefreshCw /></button></Tooltip></div>;
+  if (!listing) return warning || <p className="browser-tree-note loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" />正在读取…</p>;
+  return <>{warning}<ul className="browser-tree">{listing.entries.map((entry) => <li key={entry.path}>
     <FileActions sessionId={sessionId} root={root} path={entry.path} kind={entry.kind} onNotice={onNotice}><Tooltip content={`${root}/${entry.path}`}><button type="button" aria-current={selected === entry.path ? 'true' : undefined}
       {...(entry.kind === 'directory' ? { 'aria-expanded': expanded.includes(entry.path) } : {})}
       onClick={() => entry.kind === 'file' ? onSelect(entry) : onToggle(entry.path)}>
@@ -59,6 +49,7 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
     const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  const group = useFileRefresh();
   const query = reading.search;
   const selected = reading.position.path;
   // 历史条数达到上限后仍按每次导航重建阅读器，不让同文件旧加载或滚动覆盖新目标。
@@ -132,8 +123,8 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
     if (!readingFile) return;
     setReading((scene) => ({ ...scene, position: { ...scene.position, findOpen: !scene.position.findOpen } }));
   };
-  const branch = <DirectoryBranch key={query ? 'search' : 'tree'} sessionId={sessionId} root={root} path="" query={query} selected={selected} onSelect={onSelect} expanded={reading.expandedDirs} onToggle={onToggle} onNotice={onNotice} />;
-  return <FileSourceQuote.Provider value={onReference}><FileActionsActive.Provider value={visible}><section ref={browserRef} className="file-browser" aria-label="工作目录文件浏览" onKeyDown={(event) => {
+  const branch = <DirectoryBranch key={query} sessionId={sessionId} root={root} path="" query={query} selected={selected} onSelect={onSelect} expanded={reading.expandedDirs} onToggle={onToggle} onNotice={onNotice} />;
+  return <FileRefresh.Provider value={group}><FileSourceQuote.Provider value={onReference}><FileActionsActive.Provider value={visible}><section ref={browserRef} className="file-browser" aria-label="工作目录文件浏览" onKeyDown={(event) => {
     if (event.key === 'Escape' && directoryOpen && !wide) { event.stopPropagation(); setDirectoryOpen(false); directoryTrigger.current?.focus(); }
   }}>
     <header className="browser-toolbar">
@@ -170,6 +161,7 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
         </>
       )}
       <div className="browser-toolbar-group" role="group" aria-label="视图操作">
+        <Tooltip content="刷新文件"><button type="button" className="icon-button" aria-label="刷新文件" aria-busy={group.busy} aria-disabled={group.busy} onMouseDown={event => event.preventDefault()} onClick={group.refresh}><RefreshCw aria-hidden="true" className={group.busy ? 'spin' : ''} /></button></Tooltip>
         <Tooltip content={expanded ? '并排讨论与原文' : '放大原文'}><button type="button" className="icon-button" aria-label={expanded ? '并排讨论与原文' : '放大原文'} onClick={onExpand}>{expanded ? <Columns2 /> : <Maximize2 />}</button></Tooltip>
         {expanded && <Tooltip content="回到当前讨论"><button type="button" className="icon-button" aria-label="回到当前讨论" onClick={onReturn}><MessageSquare /></button></Tooltip>}
         <Tooltip content="关闭文件浏览"><button type="button" className="icon-button" aria-label="关闭文件浏览" onClick={onClose}><X /></button></Tooltip>
@@ -187,7 +179,7 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
             {query && <button type="button" className="browser-search-clear" aria-label="清除搜索" onClick={() => setQuery('')}><X /></button>}
           </label>
         </div>
-        <ScrollArea className="browser-directory-scroll" viewportRef={directoryViewport} fade><div ref={directoryContent} style={{ position: 'relative' }}>{branch}</div></ScrollArea>
+        <ScrollArea className="browser-directory-scroll" viewportRef={directoryViewport} fade><div ref={directoryContent} style={{ position: 'relative' }}>{readingFile && branch}</div></ScrollArea>
       </aside>
       <div className="browser-reader">{reading.chooser || !selected ? <ScrollArea className="browser-chooser-scroll" fade><div className="browser-chooser">
         <div className="browser-search-wrap">
@@ -204,5 +196,5 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
       <span>{notice.message}</span>
       {notice.error && <Tooltip content="关闭提示"><button type="button" className="icon-button" aria-label="关闭提示" onClick={() => setNotice(null)}><X /></button></Tooltip>}
     </div>}
-  </section></FileActionsActive.Provider></FileSourceQuote.Provider>;
+  </section></FileActionsActive.Provider></FileSourceQuote.Provider></FileRefresh.Provider>;
 }

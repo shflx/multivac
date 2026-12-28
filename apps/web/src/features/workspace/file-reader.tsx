@@ -1,14 +1,17 @@
 import { ArrowDown, ArrowUp, Search, X } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import type { SessionFileContent } from '@multivac/contracts';
+import { useFileResource } from './use-file-refresh.js';
 import { readSessionFile } from '../../data/session-files-api.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { fileLineRangeError, fileLocationElement, findTextRanges, isolatedHtml } from './file-preview.js';
 import type { ReadingPosition } from './reading-scene.js';
 import { captureFileSelection, type FileSelection } from './file-selection.js';
 import { highlightFileLines } from './file-syntax.js';
+
+function sameContent(a: SessionFileContent, b: SessionFileContent) { return a.text === b.text && a.kind === b.kind; }
 
 export function FileReader({ sessionId, root, path, position, onPosition, visible, onSelection, onReadingFocus, onNotice, copyRef, onReadyChange }: {
   sessionId: string; root: string; path: string; position: ReadingPosition; onPosition: (change: Partial<ReadingPosition>) => void; visible: boolean;
@@ -17,8 +20,8 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
   copyRef?: MutableRefObject<(() => Promise<boolean>) | null>;
   onReadyChange?: (ready: boolean) => void;
 }) {
-  const [content, setContent] = useState<SessionFileContent | null>(null);
-  const [error, setError] = useState('');
+  const read = useCallback((signal: AbortSignal) => readSessionFile(sessionId, path, root, signal), [sessionId, path, root]);
+  const { value: content, error } = useFileResource(read, 0, sameContent);
   const [locationError, setLocationError] = useState('');
   const lineTarget = position.line !== undefined || position.endLine !== undefined;
   const htmlPreview = content?.kind === 'html' && !lineTarget;
@@ -55,13 +58,15 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
   useEffect(() => {
     if (findOpen) requestAnimationFrame(() => input.current?.focus());
   }, [findOpen]);
-  useEffect(() => {
-    const abort = new AbortController();
-    setContent(null); setError(''); setLocationError(''); setMatch(0); restored.current = false;
-    void readSessionFile(sessionId, path, root, abort.signal).then((value) => { if (!abort.signal.aborted) setContent(value); })
-      .catch((reason: unknown) => { if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : '文件读取失败。'); });
-    return () => abort.abort();
-  }, [sessionId, root, path]);
+  useLayoutEffect(() => {
+    if (!content) return;
+    const host = htmlPreview ? frame.current?.contentDocument?.body : article.current;
+    return () => {
+      const selection = host?.ownerDocument.getSelection();
+      if (selection?.anchorNode && host?.contains(selection.anchorNode)) selection.removeAllRanges();
+      report.current.onSelection(null);
+    };
+  }, [content, htmlPreview]);
   const html = useMemo(() => htmlPreview && content ? isolatedHtml(content.text) : '', [content, htmlPreview]);
   const highlighted = useMemo(() => content && !htmlPreview && !markdownPreview ? highlightFileLines(content.path, content.text) : null, [content, htmlPreview, markdownPreview]);
   const textLines = useMemo(() => content?.text.split('\n') ?? [], [content]);
@@ -118,7 +123,7 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
   const findChanged = useRef(false);
   useLayoutEffect(() => {
     const host = htmlPreview ? frame.current?.contentDocument?.body : article.current;
-    if (!host) return;
+    if (!host) { setCount(0); return; }
     const ranges = findTextRanges(host, findOpen ? query : '');
     setCount(ranges.length);
     const current = ranges[match % (ranges.length || 1)];
@@ -158,8 +163,9 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
         <Tooltip content="收起原文查找" shortcut="Esc"><button type="button" className="icon-button" aria-label="收起原文查找" onClick={closeFind}><X /></button></Tooltip>
       </div>
     )}
-    {locationError && <p className="browser-empty" role="alert">{locationError}</p>}
-    {error ? <p className="browser-empty" role="alert">{error}</p> : !content ? <p className="browser-empty loading-reveal" role="status">正在读取文件…</p> : htmlPreview ?
+    {content && locationError && <p className="browser-empty" role="alert">{locationError}</p>}
+    {error && <p className="browser-empty" role="alert">{error}</p>}
+    {!content ? !error && <p className="browser-empty loading-reveal" role="status">正在读取文件…</p> : htmlPreview ?
       <iframe ref={frame} title={`预览 ${path}`} className="discussion-html" sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={html} onLoad={() => setFrameVersion((value) => value + 1)} /> :
       <ScrollArea className="discussion-content-scroll" viewportRef={scrollViewport} orientation={markdownPreview ? 'vertical' : 'both'} fade>
         <article ref={article} className={`discussion-content${markdownPreview ? '' : ' code-content'}`} tabIndex={0} aria-label={`预览 ${path}`}>

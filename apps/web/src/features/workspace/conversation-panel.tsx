@@ -313,7 +313,7 @@ export function ConversationPanel({
         {...(onDrillDown ? { onDrillDown } : {})}
       />
       </div>
-      {filesOpen && workingDirectory && <div className="conversation-original" hidden={!browserVisible || readingView === 'discussion'}><FileBrowser key={workingDirectory.path} reveal={reveal} onCancelReveal={() => setReveal(null)} sessionId={sessionId} root={workingDirectory.path} reading={reading} setReading={setReading} visible={visible && browserVisible && readingView !== 'discussion'}
+      {filesOpen && workingDirectory && <div className="conversation-original" hidden={!browserVisible || readingView === 'discussion'}><FileBrowser key={JSON.stringify([sessionId, workingDirectory.path])} reveal={reveal} onCancelReveal={() => setReveal(null)} sessionId={sessionId} root={workingDirectory.path} reading={reading} setReading={setReading} visible={visible && browserVisible && readingView !== 'discussion'}
         onSelection={(selection) => { setFileSelection(selection); if (selection) onReadingFocus({ sessionId, root, path: selection.quote.sourceFile.path, focus: 'file', ...(selection.quote.sourceFile.line ? { line: selection.quote.sourceFile.line } : {}), ...(selection.quote.sourceFile.endLine ? { endLine: selection.quote.sourceFile.endLine } : {}), ...(selection.quote.sourceFile.section ? { section: selection.quote.sourceFile.section } : {}) }); }} onReadingFocus={() => { onActivate(); reportReading('file'); }}
         onReference={(quote) => {
           setFileOpenError('');
