@@ -70,7 +70,7 @@ footer{border-top:1px solid var(--line);padding-top:24px;margin-top:40px;display
 <section id="targets"><h2><span>01</span>先确定交付物与目标环境</h2>
 <table><thead><tr><th scope="col">目标</th><th scope="col">交付形式</th><th scope="col">现场条件与验收重点</th></tr></thead><tbody>
 <tr><th scope="row">Linux x64</th><td data-col="交付形式">Ubuntu 24.04 LTS、Debian 13 的 <code>.deb</code>，启动入口 <code>/opt/Multivac/multivac</code></td><td data-col="现场条件与验收重点">普通用户图形会话、glibc、系统 Bash 与 Git。核对 AppArmor、用户命名空间、终端、剪裁后的原生模块和安装升级。</td></tr>
-<tr><th scope="row">Windows 11 x64</th><td data-col="交付形式">Windows 原生构建 NSIS <code>.exe</code>。Linux 可交叉构建未签名试装 ZIP。</td><td data-col="现场条件与验收重点">本地固定 NTFS、.NET Framework 4.8、Git for Windows。需要在 Windows 机器检查 DACL、Job、ConPTY、AppContainer、Shell 和卸载。</td></tr>
+<tr><th scope="row">Windows 11 x64</th><td data-col="交付形式">Windows 原生构建 NSIS <code>.exe</code>。Linux 可交叉构建未签名试装 ZIP，也可用 Wine 同时生成试装 EXE。</td><td data-col="现场条件与验收重点">本地固定 NTFS、.NET Framework 4.8、Git for Windows。需要在 Windows 机器检查 DACL、Job、ConPTY、AppContainer、Shell 和卸载。</td></tr>
 <tr><th scope="row">macOS arm64</th><td data-col="交付形式">Apple Silicon 的 DMG，正式构建使用 Developer ID 签名和公证。</td><td data-col="现场条件与验收重点">保留原有 Finder 启动、Dock 恢复与退出流程。需要在 Mac 验证原生模块、进程采样、工具链和系统沙箱。</td></tr>
 </tbody></table>
 <div class="note"><strong>交付口径</strong><p>目标平台、已生成文件、原生运行通过、签名发布是四件独立的事。试装包可以用于验证本机行为。发布前需要对应系统的安装、功能、升级与卸载证据。</p></div>
@@ -115,7 +115,7 @@ npm.cmd run build
 npm.cmd run test:native
 npm.cmd run package:windows -w @multivac/desktop -- --local</code></pre>
 <p>安装 Git for Windows，使用自定义位置时设置 <code>MULTIVAC_GIT_ROOT</code>。系统的 .NET Framework x64 编译器生成 <code>multivac-host.exe</code>。安装桌面程序后，按实际路径替换示例路径。</p><pre><code>npm.cmd run smoke -w @multivac/desktop -- "C:\Apps\Multivac\Multivac.exe" --takeover --strict</code></pre>
-<div class="note"><strong>发布之前</strong><p>Windows 正式安装包必须在原生环境配置代码签名。交叉构建可以检查压缩包、程序架构与依赖完整性，无法验证本机权限、图形桌面、AppContainer 或 NSIS 的实际行为。</p></div>
+<div class="note"><strong>发布之前</strong><p>Windows 正式安装包必须在原生环境配置代码签名。交叉构建可检查安装包、程序架构与依赖完整性。Windows 权限、图形桌面、AppContainer 和安装卸载行为需要在原生 Windows 11 验收。</p></div>
 </section>
 <section id="phases"><h2><span>06</span>按依赖分阶段交付</h2>
 <p>每一阶段都保留可独立核查的边界。只要某项依赖尚未满足，就保留该能力的状态和失败原因，避免由其他功能成功推断整个平台可发布。</p>

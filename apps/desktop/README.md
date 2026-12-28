@@ -19,7 +19,7 @@ sudo apt install ./Multivac-0.1.0-linux-x64-local.deb
 
 安装 Git for Windows。默认搜索 `Program Files\Git` 和用户的 `AppData\Local\Programs\Git`，也可在启动前把 `MULTIVAC_GIT_ROOT` 设为安装根。Windows 直接运行 Node、.NET Framework 本机助手和 ConPTY，开发命令调用 Git Bash，无需安装 WSL 或 Linux 发行版。数据、工作目录与临时文件使用本地 NTFS。
 
-原生安装包通过 NSIS 安装。试装 ZIP 请完整解压到本地短路径，保留 `resources` 等同级目录，从解压后的 `Multivac\Multivac.exe` 启动。ZIP 未签名，仅供受信任的测试环境使用。确认关闭窗口会请求本地服务退出。卸载后用户数据独立保留，切换前核对目录和版本。
+Windows 安装程序使用 NSIS，按向导选择当前用户安装。试装 ZIP 请完整解压到本地短路径，保留 `resources` 等同级目录，从解压后的 `Multivac\Multivac.exe` 启动。文件名带 `-local` 的 EXE 和 ZIP 均未签名，仅供受信任的测试环境使用。确认关闭窗口会请求本地服务退出。卸载后用户数据独立保留，切换前核对目录和版本。
 
 ## macOS · Apple Silicon
 
@@ -84,7 +84,13 @@ npm run test:native
 npm run smoke -w @multivac/desktop -- /opt/Multivac/multivac --takeover --strict
 ```
 
-Linux 构建机可另装 Mono 的 `mcs` 和 `System.Web.Extensions`、zip 及 unzip，再执行 `npm run package:windows -w @multivac/desktop -- --local --cross` 生成 Windows 试装 ZIP。`MULTIVAC_ELECTRON_ARCHIVE` 可指向同版本官方 Windows x64 归档。跨平台打包只核对归档与文件，Windows 运行、安装和卸载需在原生系统验收。
+Linux 构建机可另装 Mono 的 `mcs` 和 `System.Web.Extensions`、zip 及 unzip，再执行 `npm run package:windows -w @multivac/desktop -- --local --cross` 生成 Windows 试装 ZIP。`MULTIVAC_ELECTRON_ARCHIVE` 可指向同版本官方 Windows x64 归档。需要同时生成未签名的 NSIS 试装安装程序时，使用支持运行 32 位 Windows 程序的 Wine，并提供图形会话或 Xvfb。
+
+```bash
+npm run package:windows -w @multivac/desktop -- --local --cross --with-installer
+```
+
+应用主体为 Windows x64，NSIS 引导程序以 32 位方式运行。每个文件附带独立的 `.sha256`。在原生 Windows 11 验收首次安装、同版本覆盖、升级保留数据、完整启动与卸载。
 
 ### Windows 构建机
 
