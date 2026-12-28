@@ -82,8 +82,9 @@ export function useMcpSessionTools(sessionId: string, enabled: boolean) {
 const CAP_GROUP_PREVIEW_LIMIT = 5;
 
 /** 嵌入式 MCP 服务列表：紧凑单行开关，已启用优先，超过 5 条自动折叠余项。 */
-export function McpSessionPanel({ sessionId, state }: {
+export function McpSessionPanel({ sessionId, state, onAuthorizations }: {
   sessionId: string;
+  onAuthorizations?: () => void;
   state: ReturnType<typeof useMcpSessionTools>;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -100,6 +101,7 @@ export function McpSessionPanel({ sessionId, state }: {
     <div className="cap-heading">
       <span>MCP</span>
       {state.summary.attention && <i className="composer-capabilities-dot" aria-hidden="true" />}
+      {onAuthorizations && <button type="button" className="cap-heading-action" onClick={onAuthorizations}>会话授权</button>}
       {canToggle && (
         <button type="button" className="cap-heading-action" onClick={() => setExpanded(value => !value)}>
           {expanded ? '收起' : `全部 ${ordered.length}`}
