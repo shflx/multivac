@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "node --import tsx --import ./scripts/test-runtime.mjs --test --test-concurrency=2 tests/*.test.ts"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
