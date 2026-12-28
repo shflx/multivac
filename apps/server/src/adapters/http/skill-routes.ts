@@ -99,7 +99,7 @@ export function createSkillRequestHandler(service: SkillService) {
       else if (url.pathname === '/api/skills/preview' && Check(SkillImportSchema, input))
         send(200, service.preview(input));
       else if (url.pathname === '/api/skills/preview-upload' && Check(SkillUploadSchema, input))
-        send(200, service.previewUpload(input));
+        send(200, await service.previewUpload(input));
       else if (url.pathname === '/api/skills/confirm' && Check(SkillConfirmSchema, input))
         send(200, service.confirm(input.commandId, input.previewId));
       else if (url.pathname === '/api/skills/edit' && Check(SkillEditSchema, input))

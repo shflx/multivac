@@ -83,7 +83,8 @@ import { RunsService } from '../application/runs-service.js';
 import { parseSkillFrontmatter } from '../runtime/executors/pi-skill-parser.js';
 import { McpResourceService } from '../application/mcp-resource-service.js';
 import { createMcpManagementKind } from '../application/proposals/mcp-proposals.js';
-import { createSkillKind } from '../application/proposals/skill-proposals.js';
+import { previewSkillInstall } from '../application/skill-install.js';
+import { createSkillKind, createInstallSkillKind } from '../application/proposals/skill-proposals.js';
 import { SkillService } from '../application/skill-service.js';
 import { SkillError, SkillPackages } from '../modules/skills/skill-package.js';
 import { homedir } from 'node:os';
@@ -686,6 +687,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     workbenchEvents,
     kinds: [
       createSkillKind(()=>skills),
+      createInstallSkillKind(() => skills),
       createMcpManagementKind(() => mcpManagement),
       stopProcessKind({
         preview: (id) => {
@@ -736,6 +738,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     tools: [...MULTIVAC_INTERNAL_TOOLS, ...webTools, ...(exampleProposals ? [exampleProposeRenameSessionTool] : [])],
     services: {
       ...internalToolServices,
+      installSkillPreview: (input, call) => previewSkillInstall(skills, input, call, {
+        workingDirectory: workingDirectories.resolveForRuntime(GLOBAL_ASSISTANT_SESSION_ID),
+        dataDir: paths.dataDir, authorize: toolAuthorization.authorize,
+      }),
       daily: store.daily,
       taskProjectDefault: coordinatorProject,
       // 与新建智能体提议一样，调用时才取用稍后创建的服务。

@@ -8,6 +8,7 @@ import {
 } from '@multivac/contracts';
 import { checkSchema as Check } from '../../modules/validation.js';
 import { ProposalService, ProposalServiceError } from '../../application/proposals/proposal-service.js';
+import { isRemoteRequest } from './remote-policy.js';
 import { requestOrigin } from './window-origin.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
 
@@ -77,6 +78,11 @@ export function createProposalRequestHandler(service: ProposalService) {
       const body = await readJsonBody(request, DECISION_BODY_LIMIT_BYTES);
       if (!Check(DecideProposalSchema, body)) {
         writeError(response, 400, 'INVALID_REQUEST', '提议的决定无效。');
+        return true;
+      }
+      if (body.decision === 'confirm' && isRemoteRequest(request) &&
+          service.kindOf(GLOBAL_ASSISTANT_SESSION_ID, route.proposalId) === 'skill.install') {
+        writeError(response, 403, 'ACCESS_DENIED', '安装 Skill 只能在本机确认。');
         return true;
       }
       const result: ProposalDecisionResponse = {

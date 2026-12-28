@@ -9,13 +9,15 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { unzipSync } from 'fflate';
+import { fromBufferPromise } from 'yauzl';
+import { crc32 } from 'node:zlib';
 import type { SkillManifest, SkillUpload } from '@multivac/contracts';
 
 export class SkillError extends Error {
@@ -165,8 +167,8 @@ export function readSkillDirectory(source: string, parseFrontmatter: SkillFrontm
           realpathSync(dirname(full)) !== dirname(full)
         )
           throw new SkillError('来源在预览期间发生变化。', 409);
-        const bytes = readFileSync(fd);
-        if (bytes.length !== stat.size) throw new SkillError('来源在预览期间发生变化。', 409);
+        const bytes = Buffer.alloc(stat.size);
+        if (readSync(fd, bytes) !== stat.size || fstatSync(fd).size !== stat.size) throw new SkillError('来源在预览期间发生变化。', 409);
         files[path] = bytes.toString('base64');
       } finally {
         closeSync(fd);
@@ -184,40 +186,101 @@ const UPLOAD_IGNORED = /(?:^|\/)(?:\.DS_Store|Thumbs\.db)$|^__MACOSX\//u;
  * 读取浏览器上传的单包：目录逐文件提交或 zip 包，均按与本机目录相同的规则校验。
  * 内容整体包裹在单个顶层目录中时去掉这一层；上传的目录名不要求与 Skill name 一致。
  */
-export function readSkillUpload(content: SkillUpload['content'], parseFrontmatter: SkillFrontmatterParser): SkillPackage {
-  const entries = Object.entries(content.kind === 'zip' ? unzipSkill(content.data) : content.files).filter(
+export async function readSkillUpload(content: SkillUpload['content'], parseFrontmatter: SkillFrontmatterParser): Promise<SkillPackage> {
+  const entries = Object.entries(content.kind === 'zip' ? (await unzipSkill(content.data)).files : content.files).filter(
     ([path]) => !UPLOAD_IGNORED.test(path),
   );
+  for (const [path] of entries) {
+    if (path.includes('\\') || path.split('/').some(part => !part || part === '.' || part === '..' || part.includes(':')))
+      throw new SkillError('上传路径无效。');
+  }
   const tops = new Set(entries.map(([path]) => path.split('/')[0]!));
   const root = tops.size === 1 && entries.every(([path]) => path.includes('/')) ? [...tops][0]! : null;
-  return parseSkillPackage(
-    Object.fromEntries(entries.map(([path, data]) => [root ? path.slice(root.length + 1) : path, data])),
-    parseFrontmatter,
-  );
+  const normalized = entries.map(([path, data]) => {
+    const relative = root ? path.slice(root.length + 1) : path;
+    if (relative.split('/').length > 9) throw new SkillError('Skill 目录层级超过限制。');
+    return [relative, data];
+  });
+  return parseSkillPackage(Object.fromEntries(normalized), parseFrontmatter);
 }
 
-/** 解压前按条目声明的大小拦截超限包，解压后的内容仍由 parseSkillPackage 按实际大小复核。 */
-function unzipSkill(data: string): Record<string, string> {
-  const bytes = Buffer.from(data, 'base64');
-  if (bytes.toString('base64') !== data) throw new SkillError('zip 包编码无效。');
-  let count = 0,
-    total = 0;
-  let files: Record<string, Uint8Array>;
+export const MAX_ARCHIVE = 16 * 1024 * 1024;
+
+/** GitHub 全归档检查预算、路径歧义和单一根目录，只展开所选目录。 */
+export async function unzipSkill(data: string | Buffer, githubDirectory?: string, signal?: AbortSignal): Promise<{ files: Record<string, string>; ignored: string[] }> {
+  const bytes = typeof data === 'string' ? Buffer.from(data, 'base64') : data;
+  if (typeof data === 'string' && bytes.toString('base64') !== data) throw new SkillError('zip 包编码无效。');
+  if (bytes.length > MAX_ARCHIVE) throw new SkillError('ZIP 超过 16 MiB。', 413);
+  const files: Record<string, string> = Object.create(null);
+  const seen = new Set<string>();
+  const ignored = new Set<string>();
+  const github = githubDirectory !== undefined;
+  let root: string | undefined;
+  let declared = 0, total = 0, count = 0;
   try {
-    files = unzipSync(bytes, {
-      filter: (file) => {
-        if (file.name.endsWith('/') || UPLOAD_IGNORED.test(file.name)) return false;
-        if (++count > MAX_FILES) throw new SkillError('需要 SKILL.md，包最多包含 256 个文件。');
-        if (file.originalSize > MAX_FILE || (total += file.originalSize) > MAX_PACKAGE)
-          throw new SkillError('Skill 超过单文件 2 MiB 或总计 8 MiB 限制。', 413);
-        return true;
-      },
-    });
+    const zip = await fromBufferPromise(bytes, { strictFileNames: true });
+    try {
+      if (zip.entryCount > (github ? 10000 : 512)) throw new SkillError('ZIP 条目过多。');
+      for await (const entry of zip.eachEntry()) {
+        signal?.throwIfAborted();
+        const directory = entry.fileName.endsWith('/');
+        const name = entry.fileName.replace(/\/$/u, '');
+        const parts = name.split('/');
+        if ((declared += entry.uncompressedSize) > (github ? 128 * 1024 * 1024 : MAX_PACKAGE))
+          throw new SkillError('ZIP 展开大小超过限制。', 413);
+        let path = name;
+        if (github) {
+          // yauzl 的 strictFileNames 已拒绝绝对路径、反斜杠和 .. 段。
+          if (name.includes('\0')) throw new SkillError('GitHub 归档路径无效。');
+          root ??= parts[0];
+          if (!root || root === '.' || parts[0] !== root || (name === root && !directory))
+            throw new SkillError('GitHub 归档根目录无效。');
+          const target = githubDirectory ? `${root}/${githubDirectory}` : root;
+          if (name !== target && !name.startsWith(target + '/')) continue;
+          path = name.slice(target.length + 1);
+        }
+        const hidden = github && path.startsWith('.');
+        const type = (entry.externalFileAttributes >>> 16) & 0xf000;
+        const ignoredLink = hidden && type === 0xa000;
+        if (name.length > 1024 || parts.some(p => !p || p === '.' || p === '..') || /[\x00-\x1f:\\]/u.test(name) || seen.has(name) ||
+            entry.isEncrypted() || (type && !ignoredLink && type !== (directory ? 0x4000 : 0x8000)) || (directory && entry.uncompressedSize))
+          throw new SkillError('ZIP 不接受非法路径、重复条目、链接、特殊文件或加密。');
+        seen.add(name);
+        if (github) {
+          if (!path && directory) continue;
+          if (hidden) {
+            ignored.add(path.split('/')[0]!);
+            continue;
+          }
+          skillPath(path);
+        }
+        if (++count > 512 || path.split('/').length > (github ? 9 : 10)) throw new SkillError('Skill 目录条目或层级超过限制。');
+        if (directory || (!github && UPLOAD_IGNORED.test(path))) continue;
+        if (Object.keys(files).length >= MAX_FILES || entry.uncompressedSize > MAX_FILE || total + entry.uncompressedSize > MAX_PACKAGE)
+          throw new SkillError('Skill 文件数量或大小超过限制。', 413);
+        const header = await zip.readLocalFileHeaderPromise(entry);
+        if ((header.generalPurposeBitFlag & 1) || header.compressionMethod !== entry.compressionMethod || !header.fileName.equals(entry.fileNameRaw))
+          throw new SkillError('ZIP 文件头不一致。');
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of await zip.openReadStreamPromise(entry)) {
+          signal?.throwIfAborted();
+          const buffer = Buffer.from(chunk);
+          if ((size += buffer.length) > entry.uncompressedSize || (total += buffer.length) > MAX_PACKAGE)
+            throw new SkillError('ZIP 实际展开大小超过限制。', 413);
+          chunks.push(buffer);
+        }
+        const file = Buffer.concat(chunks);
+        if (file.length !== entry.uncompressedSize || crc32(file) !== entry.crc32) throw new SkillError('ZIP 文件校验失败。');
+        files[path] = file.toString('base64');
+      }
+    } finally { zip.close(); }
   } catch (error) {
+    signal?.throwIfAborted();
     if (error instanceof SkillError) throw error;
     throw new SkillError('zip 包无法解压，请确认文件完整。');
   }
-  return Object.fromEntries(Object.entries(files).map(([path, file]) => [path, Buffer.from(file).toString('base64')]));
+  return { files, ignored: [...ignored].sort() };
 }
 
 /** 内容先原子落盘，再由数据库引用；失败最多留下无引用快照，不会发布半包。 */

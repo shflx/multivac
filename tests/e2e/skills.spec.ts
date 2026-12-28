@@ -131,3 +131,31 @@ test('对话 Skill 草案确认卡预览后登记真实包', async ({ page, requ
     )
     .toBe(true);
 });
+
+test('全局对话安装已有 Skill：单次授权与安装分开，取消后重新提出并确认快照', async ({ page, request }, info) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'skill-install-')));
+  const source = join(root, 'explicit-package');
+  const api = `http://127.0.0.1:${process.env.MULTIVAC_E2E_API_PORT ?? '4317'}`;
+  const records = async () => (await (await request.get(api + '/api/skills')).json())
+    .filter((r: { name: string }) => r.name === 'explicit-package');
+  try {
+    mkdirSync(source);
+    writeFileSync(join(source, 'SKILL.md'), '---\nname: explicit-package\ndescription: 指定安装\n---\n按快照安装。');
+    await page.goto('/');
+    for (const action of ['取消', '确认安装']) {
+      await page.getByRole('textbox', { name: 'Multivac 草稿' }).fill('内部工具：propose_install_skill ' + JSON.stringify({ source }));
+      await page.getByRole('button', { name: '发送消息', exact: true }).click();
+      await page.getByRole('button', { name: '仅这一次', exact: true }).click();
+      const card = page.locator('.proposal-card.pending').filter({ hasText: 'explicit-package' });
+      await expect(card).toContainText('按快照安装。');
+      expect(await records()).toHaveLength(0);
+      if (action === '确认安装') {
+        await card.screenshot({ path: info.outputPath('skill-install.png') });
+        rmSync(source, { recursive: true });
+      }
+      await card.getByRole('button', { name: action, exact: true }).click();
+      await expect(card).toHaveCount(0);
+      expect(await records()).toHaveLength(action === '取消' ? 0 : 1);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

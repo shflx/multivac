@@ -140,6 +140,11 @@ export class ProposalService implements InternalToolProposalSink {
     return { proposalId: record.proposalId, title: record.title, problem: record.problem, refs: draft.refs ?? [] };
   }
 
+  kindOf(sessionId: string, proposalId: string): string | undefined {
+    const record = this.options.repository.get(proposalId);
+    return record?.sessionId === sessionId ? record.kind : undefined;
+  }
+
   /** 会话的全部提议（含历史），按提出的先后。 */
   list(sessionId: string): Proposal[] {
     return this.options.repository.listBySession(sessionId).map(publicProposal);

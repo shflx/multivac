@@ -2,7 +2,7 @@ import { Bot, FileQuestion, Folder, FolderCheck, FolderInput, FolderMinus, Folde
 import type { ReactNode } from 'react';
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
-import { McpManagementProposalPreviewSchema, SkillDraftSchema, type SkillPreview, AgentIdSchema, DEFAULT_AGENT_ID, TaskProposalOptionsSchema, TaskProposalPayloadSchema, taskAcceptanceDefaults, ProcessPreviewSchema } from '@multivac/contracts';
+import { McpManagementProposalPreviewSchema, SkillDraftSchema, SKILL_INSTALL_SOURCE_PREFIX, type SkillPreview, AgentIdSchema, DEFAULT_AGENT_ID, TaskProposalOptionsSchema, TaskProposalPayloadSchema, taskAcceptanceDefaults, ProcessPreviewSchema } from '@multivac/contracts';
 import {
   CREATE_AGENT_PROPOSAL_KIND,
   CreateAgentProposalPayloadSchema,
@@ -302,6 +302,29 @@ export const PROPOSAL_KIND_VIEWS: Readonly<Record<string, ProposalKindView>> = {
       if (!Check(ProcessPreviewSchema, proposal.preview)) return null;
       const preview = proposal.preview;
       return <><div><dt>进程</dt><dd>{preview.process.name}</dd></div><div><dt>命令</dt><dd>{preview.process.command}</dd></div><div><dt>影响</dt><dd>{preview.impact}</dd></div></>;
+    },
+  },
+  'skill.install': {
+    icon: FileQuestion, subtitle: '仅安装所示快照，不修改来源，不授予工具权限', confirmLabel: '确认安装',
+    Body: ({ proposal }) => {
+      const { input, manifest, previousVersion, changes, body, ignored } = proposal.preview as SkillPreview;
+      const { dependencies, files } = manifest;
+      const scripts = files.some(f => f.path.startsWith('scripts/') || /\.(?:[cm]?js|ts|py|sh|rb|ps1|bat)$/iu.test(f.path));
+      return <>
+        <div><dt>来源</dt><dd>{input.source.slice(SKILL_INSTALL_SOURCE_PREFIX.length)}</dd></div>
+        {ignored && <div><dt>已忽略（不安装）</dt><dd style={{ maxHeight: 180, overflow: 'auto', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{ignored.join('\n')}</dd></div>}
+        <div><dt>名称</dt><dd>{manifest.name} · {manifest.description}</dd></div>
+        <div><dt>范围</dt><dd>{input.projectId ? `仅项目 ${input.projectId}` : '全局'}</dd></div>
+        <div><dt>影响</dt><dd>{input.skillId ? `更新 ${input.displayName}（${input.skillId}），保留历史快照和启停状态` : '新装并启用，在上述范围内可发现'}</dd></div>
+        {previousVersion && <div><dt>旧版本</dt><dd>{previousVersion}</dd></div>}
+        <div><dt>新版本</dt><dd>{manifest.version}</dd></div>
+        <div><dt>变更文件</dt><dd>{changes.join('、') || '无'}</dd></div>
+        <div><dt>清单</dt><dd><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto' }}>{files.map(f => `${f.path} · ${f.bytes} 字节`).join('\n')}</pre></dd></div>
+        <div><dt>脚本</dt><dd>{scripts ? '含脚本或脚本目录' : '未发现常见脚本'}，安装时不执行</dd></div>
+        <div><dt>依赖声明</dt><dd>{dependencies.source === 'unknown' ? '未知' : dependencies.tools.join('、') || '无'}</dd></div>
+        <div><dt>诊断</dt><dd>{manifest.diagnostics.join('；') || '无格式诊断'}</dd></div>
+        <div><dt>SKILL.md</dt><dd><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}>{body}</pre></dd></div>
+      </>;
     },
   },
   'skill.register': {

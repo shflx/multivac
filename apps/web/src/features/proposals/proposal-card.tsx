@@ -74,7 +74,8 @@ function PendingProposalCard({ proposal, view, decision, onDecide }: ProposalCar
   const [selection, setSelection] = useState<ProposalOptions | null>(null);
   const remote = useRemoteConversation();
   const useChoice = remote ? useDefaultChoice : view.useChoice ?? useDefaultChoice;
-  const { options, blocker } = useChoice(proposal, selection, view.initialOptions?.(proposal) ?? null);
+  const { options, blocker: choiceBlocker } = useChoice(proposal, selection, view.initialOptions?.(proposal) ?? null);
+  const blocker = remote && proposal.kind === 'skill.install' ? '安装 Skill 只能在本机确认。' : choiceBlocker;
   const submitting = decision?.submitting ?? null;
   const Icon = view.icon;
   const Body = view.Body;

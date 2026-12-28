@@ -1042,7 +1042,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
           inputText: toolInputText(call.toolName, args),
           inputTruncated: false,
         }]);
-        this.recordProcess(session, { role: 'tool', toolName: call.toolName, toolCallId, phase: 'input', text: JSON.stringify(args) });
+        this.recordProcess(session, { role: 'tool', toolName: call.toolName, toolCallId, phase: 'input', text: call.toolName === 'propose_install_skill' ? toolInputText(call.toolName, args) : JSON.stringify(args) });
         const outcome = await this.callInternalTool(session, call.toolName, toolCallId, args, controller.signal);
         if (controller.signal.aborted || session.aborted || session.generation !== generation) {
           return ok({ status: 'cancelled' });

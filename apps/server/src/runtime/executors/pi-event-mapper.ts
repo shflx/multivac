@@ -167,6 +167,7 @@ function toolArgumentValue(key: string, value: unknown): string {
  * 关键参数固定排在首行：入参顺序由模型决定，长正文在前时关键参数可能被整体截断。
  */
 function toolInputProjection(toolName: string, args: unknown): { text: string; truncated: boolean } {
+  if (toolName === 'propose_install_skill') return { text: '来源与范围见本机确认卡', truncated: false };
   const keyArgument = assistantToolKeyArgument(toolName);
   const entries = isRecord(args)
     ? Object.entries(args).sort(([left], [right]) => Number(right === keyArgument) - Number(left === keyArgument))

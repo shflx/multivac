@@ -69,12 +69,22 @@ export const SkillUploadSchema = Type.Object(
   { additionalProperties: false },
 );
 export type SkillUpload = Static<typeof SkillUploadSchema>;
-/** 上传、对话草案与页面编辑登记的 Skill 没有可重新读取的本机目录，来源只用于展示。 */
+export const SkillInstallSchema = Type.Object({
+  source: Type.String({ minLength: 1, maxLength: 4096, pattern: '^[^?#\\x00-\\x1f]+$' }),
+  projectId: Type.Optional(SkillImportSchema.properties.projectId),
+  skillId: SkillImportSchema.properties.skillId,
+  revision: SkillImportSchema.properties.revision,
+}, { additionalProperties: false });
+export type SkillInstall = Static<typeof SkillInstallSchema>;
+
+/** 已打包的来源只用于展示，不可按本机目录重读。 */
+export const SKILL_INSTALL_SOURCE_PREFIX = 'install:';
 export const SKILL_UPLOAD_SOURCE_PREFIX = 'upload:';
 export const SKILL_DRAFT_SOURCE_PREFIX = 'draft:';
 export const SKILL_EDIT_SOURCE_PREFIX = 'edit:';
 export function isPackagedSkillSource(source: string): boolean {
   return (
+    source.startsWith(SKILL_INSTALL_SOURCE_PREFIX) ||
     source.startsWith(SKILL_UPLOAD_SOURCE_PREFIX) ||
     source.startsWith(SKILL_DRAFT_SOURCE_PREFIX) ||
     source.startsWith(SKILL_EDIT_SOURCE_PREFIX)
@@ -87,6 +97,7 @@ export interface SkillPreview {
   previousVersion: string | null;
   body: string;
   changes: string[];
+  ignored?: string[];
 }
 export const SkillConfirmSchema = Type.Object(
   {

@@ -51,6 +51,7 @@ export interface InternalToolServices {
   notes?: Pick<import('../notes-service.js').NotesService, 'list' | 'get' | 'create' | 'update' | 'operation'>;
   reminders?: Pick<import('../reminder-service.js').ReminderService, 'context' | 'get' | 'page' | 'create' | 'update' | 'cancel' | 'reconcile'>;
   readingPages?: Pick<import('../reading-service.js').ReadingService, 'readAdjacentPage'>;
+  installSkillPreview?: (input: import('@multivac/contracts').SkillInstall, call: import('../skill-install.js').InstallCall) => Promise<{ previewId: string }>;
   skills?: Pick<import('../skill-service.js').SkillService, 'catalog' | 'context'>;
   reading?: Pick<import('../reading-service.js').ReadingService, 'list' | 'index' | 'position'>;
   inbox?: Pick<import('../inbox-service.js').InboxService, 'page' | 'get' | 'respond'>;
@@ -356,6 +357,8 @@ export class InternalToolService implements CoordinatorInternalTools {
     const isMcpCall = tool.name === 'call_mcp_tool';
     if (signal.aborted && !isMcpCall) return { ok: false, reason: '本轮已停止，调用没有执行。' };
 
+    if (tool.name === 'propose_install_skill' && !this.options.currentTurn(invocation.assistantSessionId)?.localPrompt)
+      return { ok: false, reason: '安装 Skill 仅限本机发起。' };
     const commandId = internalToolCommandId(invocation.assistantSessionId, invocation.toolCallId);
     const turn = this.options.currentTurn(invocation.assistantSessionId);
     const turnCommandId = turn?.commandId ?? null;
@@ -452,7 +455,7 @@ export class InternalToolService implements CoordinatorInternalTools {
   ): Promise<{ outcome: InternalToolOutcome; unknown?: true }> {
     try {
       const success = tool.effect === 'propose'
-        ? await tool.execute(params as never, { ...context, propose: (proposal) => this.propose(proposal, context) })
+        ? await tool.execute(params as never, Object.assign(context, { propose: (proposal: InternalToolProposal) => this.propose(proposal, context) }))
         : await tool.execute(params as never, context);
       if (success.images?.length && tool.effect !== 'query') throw new InternalToolError('图片内容只能通过只读工具交付，不能保存到副作用回执。');
       return { outcome: { ok: true, ...success } };

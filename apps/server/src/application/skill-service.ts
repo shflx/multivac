@@ -1,4 +1,5 @@
 import {
+  SKILL_INSTALL_SOURCE_PREFIX,
   SKILL_EDIT_SOURCE_PREFIX,
   SKILL_UPLOAD_SOURCE_PREFIX,
   isPackagedSkillSource,
@@ -8,6 +9,7 @@ import {
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { zipSync } from 'fflate';
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import type {
@@ -312,13 +314,18 @@ export class SkillService {
     return this.savePreview(normalized, readSkillDirectory(normalized.source, this.packages.parse));
   }
   /** 浏览器上传的目录或 zip 包：内容即时快照，来源只记录展示用的名称。 */
-  previewUpload({ content, label, ...input }: SkillUpload): SkillPreview {
+  async previewUpload({ content, label, ...input }: SkillUpload): Promise<SkillPreview> {
     if (input.projectId) this.requireProject(input.projectId);
-    const pkg = readSkillUpload(content, this.packages.parse);
+    const pkg = await readSkillUpload(content, this.packages.parse);
     return this.savePreview({ ...input, source: SKILL_UPLOAD_SOURCE_PREFIX + label }, pkg);
   }
+  previewInstall(input: Omit<SkillImport, 'displayName'>, pkg: SkillPackage, ignored: string[]): SkillPreview {
+    if (input.projectId) this.requireProject(input.projectId);
+    const displayName = input.skillId ? this.repository.get(input.skillId).displayName : pkg.manifest.name;
+    return this.savePreview({ ...input, displayName }, pkg, ignored);
+  }
   /** 核对更新目标、计算变更文件，并在落盘内容快照后登记预览。 */
-  private savePreview(input: SkillImport, pkg: SkillPackage): SkillPreview {
+  private savePreview(input: SkillImport, pkg: SkillPackage, ignored?: string[]): SkillPreview {
     const old = input.skillId ? this.repository.get(input.skillId) : null;
     if (old && (old.removed || old.revision !== input.revision || old.projectId !== input.projectId))
       throw new SkillError('Skill 或范围已变化，请重新预览。', 409);
@@ -337,17 +344,40 @@ export class SkillService {
       previousVersion: old?.version ?? null,
       body: Buffer.from(pkg.files['SKILL.md']!, 'base64').toString('utf8'),
       changes,
+      ...(ignored?.length ? { ignored } : {}),
     };
     this.packages.save(pkg);
     this.repository.savePreview(preview);
     return preview;
   }
+  installProblem(preview: SkillPreview): string | null {
+    const { input, manifest } = preview;
+    if (!input.source.startsWith(SKILL_INSTALL_SOURCE_PREFIX)) return '来源不是安装快照。';
+    if (preview.previousVersion === manifest.version) return '内容与旧版本相同，无需更新。';
+    if (this.list().some(r => r.skillId !== input.skillId && r.projectId === input.projectId && (r.name === manifest.name || r.source === input.source)))
+      return '同范围存在同名或同来源 Skill；请明确要求更新并提供 skillId 和 revision。';
+    return this.revalidatePreview(preview);
+  }
   confirm(commandId: string, previewId: string): SkillRecord {
-    const fp = skillHash(JSON.stringify(['import', previewId]));
+    return this.commitPreview(commandId, previewId, false);
+  }
+  confirmInstall(preview: SkillPreview): SkillRecord {
+    const saved = this.repository.preview(preview.previewId);
+    if (!isDeepStrictEqual(saved, preview)) throw new SkillError('安装预览已变化。');
+    const record = this.commitPreview(`skill-install:${preview.previewId}`, preview.previewId, true);
+    const current = this.repository.get(record.skillId);
+    if (current.removed || current.skillId !== (preview.input.skillId ?? record.skillId) ||
+        current.version !== preview.manifest.version || current.projectId !== preview.input.projectId ||
+        current.revision !== (preview.input.revision ?? 0) + 1) throw new SkillError('未能核实 Skill 登记结果。');
+    return current;
+  }
+  private commitPreview(commandId: string, previewId: string, install: boolean): SkillRecord {
+    const fp = skillHash(JSON.stringify([install ? 'install' : 'import', previewId]));
     const receipt = this.repository.receipt(commandId, fp);
     if (receipt) return receipt;
     const preview = this.repository.preview(previewId),
       input = preview.input;
+    if (install !== input.source.startsWith(SKILL_INSTALL_SOURCE_PREFIX)) throw new SkillError('请使用对应的确认卡。');
     if (input.projectId) this.requireProject(input.projectId);
     if (
       !isPackagedSkillSource(input.source) &&
@@ -374,8 +404,9 @@ export class SkillService {
               r.projectId === input.projectId &&
               (r.name === preview.manifest.name || r.source === input.source),
           );
+        if (install && old?.version === preview.manifest.version) throw new SkillError('内容无变化。');
         if (duplicate) {
-          if (duplicate.source === input.source && duplicate.version === preview.manifest.version)
+          if (!install && duplicate.source === input.source && duplicate.version === preview.manifest.version)
             return duplicate;
           throw new SkillError('同范围存在同名或同来源 Skill；请选择现有项更新。', 409);
         }

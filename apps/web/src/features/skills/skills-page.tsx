@@ -28,6 +28,7 @@ import { DetailTabPanel, DetailTabs } from '../../components/detail-tabs.js';
 import {
   SKILL_DRAFT_SOURCE_PREFIX,
   SKILL_EDIT_SOURCE_PREFIX,
+  SKILL_INSTALL_SOURCE_PREFIX,
   SKILL_UPLOAD_SOURCE_PREFIX,
   isPackagedSkillSource,
   type SkillEdit,
@@ -79,6 +80,7 @@ const isDraft = (record: SkillRecord) => record.source.startsWith(SKILL_DRAFT_SO
 function sourceLabel(source: string): string {
   if (source.startsWith(SKILL_DRAFT_SOURCE_PREFIX)) return '用户确认的对话草案';
   if (source.startsWith(SKILL_EDIT_SOURCE_PREFIX)) return '页面编辑';
+  if (source.startsWith(SKILL_INSTALL_SOURCE_PREFIX)) return `对话安装 · ${source.slice(SKILL_INSTALL_SOURCE_PREFIX.length)}`;
   if (source.startsWith(SKILL_UPLOAD_SOURCE_PREFIX)) return `本地上传 · ${source.slice(SKILL_UPLOAD_SOURCE_PREFIX.length)}`;
   return source;
 }
