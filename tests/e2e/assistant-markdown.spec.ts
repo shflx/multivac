@@ -150,7 +150,7 @@ test('退引用/列表容器、长围栏及混合行结束符复制精确，EOF 
     await blocks.nth(index).getByRole('button', { name: '复制代码' }).click();
     await expect(blocks.nth(index).getByRole('status')).toHaveText('已复制');
   }
-  expect(await page.evaluate(() => (window as Window & { __markdownCopiedValues: string[] }).__markdownCopiedValues))
+  expect(await page.evaluate(() => (window as typeof window & { __markdownCopiedValues: string[] }).__markdownCopiedValues))
     .toEqual(examples.map((example) => example.code));
 });
 
@@ -253,7 +253,7 @@ test('复制保留原文换行，失败可重试，成功提示自动消失且�
   await copy.click();
   await expect(feedback).toHaveText('复制失败，请重试');
   await page.evaluate(() => {
-    (window as Window & { __markdownClipboard: { fail: boolean } }).__markdownClipboard.fail = false;
+    (window as typeof window & { __markdownClipboard: { fail: boolean } }).__markdownClipboard.fail = false;
   });
   await copy.click();
   await expect(feedback).toHaveText('已复制');
@@ -263,12 +263,13 @@ test('复制保留原文换行，失败可重试，成功提示自动消失且�
   await expect(feedback).toHaveText('已复制');
   await page.clock.runFor(650);
   await expect(feedback).toBeEmpty();
-  expect(await page.evaluate(() => (window as Window & { __markdownClipboard: { values: string[] } }).__markdownClipboard.values))
+  expect(await page.evaluate(() => (window as typeof window & { __markdownClipboard: { values: string[] } }).__markdownClipboard.values))
     .toEqual([code, code, code]);
 });
 
 for (const width of [320, 390, 1440]) {
   test(`${width}px 超长未知语言省略，复制成功失败反馈完整且图标尺寸稳定`, async ({ page, request }, testInfo) => {
+    await page.clock.install();
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(() => {
       const state = { fail: false, values: [] as string[] };
@@ -297,9 +298,10 @@ for (const width of [320, 390, 1440]) {
       return { top: button.top - toolbar.top, right: toolbar.right - button.right };
     });
 
+    await pauseCopyFeedbackClock(page);
     for (const fail of [false, true]) {
       await page.evaluate((value) => {
-        (window as Window & { __markdownClipboard: { fail: boolean } }).__markdownClipboard.fail = value;
+        (window as typeof window & { __markdownClipboard: { fail: boolean } }).__markdownClipboard.fail = value;
       }, fail);
       await copy.click();
       await expect(toolbar.getByRole('status')).toHaveText(fail ? '复制失败，请重试' : '已复制');
@@ -343,7 +345,7 @@ for (const width of [320, 390, 1440]) {
       expect(layout.bodyOverflow).toBeLessThanOrEqual(0);
       await page.screenshot({ path: testInfo.outputPath(`long-language-${width}-${fail ? 'failure' : 'success'}.png`), fullPage: true });
     }
-    expect(await page.evaluate(() => (window as Window & { __markdownClipboard: { values: string[] } }).__markdownClipboard.values))
+    expect(await page.evaluate(() => (window as typeof window & { __markdownClipboard: { values: string[] } }).__markdownClipboard.values))
       .toEqual([code, code]);
   });
 }
@@ -381,7 +383,7 @@ test('未闭合、缩进、嵌套、未知语言和空代码复制不补造换�
     await blocks.nth(index).getByRole('button', { name: '复制代码' }).click();
     await expect(blocks.nth(index).getByRole('status')).toHaveText('已复制');
   }
-  expect(await page.evaluate(() => (window as Window & { __markdownCopiedValues: string[] }).__markdownCopiedValues))
+  expect(await page.evaluate(() => (window as typeof window & { __markdownCopiedValues: string[] }).__markdownCopiedValues))
     .toEqual(examples.map((example) => example.code));
 });
 
@@ -428,6 +430,7 @@ test('1440px 两列表格保留哈希整行，长说明换行且单元格顶部�
   await expect(table).toBeVisible();
   const layout = await table.evaluate((node) => {
     const [commit, summary] = node.querySelectorAll('td');
+    if (!commit || !summary) throw new Error('提交记录与说明应分别渲染为两个单元格');
     const descriptionRange = document.createRange();
     descriptionRange.selectNodeContents(summary);
     const hash = commit.querySelector('code')!;
@@ -555,6 +558,7 @@ async function expectDiagram(scope: Locator, name: string) {
 }
 
 test('Mermaid 在回复完成后渲染，宽图局部横滚，源码复制和刷新恢复', async ({ page, request }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 390, height: 900 });
   await page.addInitScript(() => {
     const values: string[] = [];
@@ -597,6 +601,7 @@ test('Mermaid 在回复完成后渲染，宽图局部横滚，源码复制和刷
   await expect(flow.getByLabel('mermaid代码')).toContainText('deliberately wide flow');
   await expect(flowImage).toBeHidden();
   await expect(actions.getByRole('button', { name: '查看图表' })).toBeFocused();
+  await pauseCopyFeedbackClock(page);
   await copy.click();
   await expect(flow.getByRole('status')).toHaveText('已复制');
   await actions.getByRole('button', { name: '查看图表' }).click();
@@ -605,8 +610,9 @@ test('Mermaid 在回复完成后渲染，宽图局部横滚，源码复制和刷
   await expect(code.locator('.hljs-keyword')).toHaveText('const');
   await code.getByRole('button', { name: '复制代码' }).click();
   await expect(code.getByRole('status')).toHaveText('已复制');
-  expect(await page.evaluate(() => (window as Window & { __markdownCopiedValues: string[] }).__markdownCopiedValues))
+  expect(await page.evaluate(() => (window as typeof window & { __markdownCopiedValues: string[] }).__markdownCopiedValues))
     .toEqual([source, js]);
+  await page.clock.resume();
 
   await page.reload();
   await expectDiagram(row, '宽流程图');
@@ -641,7 +647,7 @@ test('Mermaid 语法无效、超限或加载失败时保留源码和其他正文
   const copy = row.getByRole('button', { name: '复制代码' });
   await expect(copy).toHaveCount(2);
   await copy.first().click();
-  expect(await page.evaluate(() => (window as Window & { __mermaidCopied: string }).__mermaidCopied)).toBe(failedSource);
+  expect(await page.evaluate(() => (window as typeof window & { __mermaidCopied: string }).__mermaidCopied)).toBe(failedSource);
   await expect(row.getByText('其余正文')).toBeVisible();
 
   expect(blocked).toBe(true);
@@ -729,7 +735,7 @@ test('工作区切换会话后隔离迟到图表，任务会话独立渲染并�
   await expect(palette.locator('.palette-title')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(current.getByLabel('mermaid代码')).toContainText('乙的图表');
-  await page.evaluate(() => (window as Window & { __releaseMermaidResult: () => void }).__releaseMermaidResult());
+  await page.evaluate(() => (window as typeof window & { __releaseMermaidResult: () => void }).__releaseMermaidResult());
   await expectDiagram(current, '乙的图表');
   await expect(current.getByRole('img', { name: '甲的图表' })).toHaveCount(0);
 
