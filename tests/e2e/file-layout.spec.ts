@@ -33,7 +33,11 @@ test('原文并排、放大和受限区域切换保留草稿、运行及并排�
   await page.screenshot({ path: testInfo.outputPath('original.png') });
   await browser.getByRole('button', { name: '回到当前讨论' }).click();
   await expect(panel.getByLabel('Multivac 草稿')).toBeVisible();
+  // 窄屏浮动侧栏会覆盖右端文件操作，先回到工作区再切换受限区域。
   await page.keyboard.press('ControlOrMeta+J');
+  await expect(page.locator('.multivac-sidebar')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+J');
+  await expect(page.locator('.multivac-sidebar')).toBeHidden();
   await page.setViewportSize({ width: 900, height: 820 });
   await expect(panel.getByLabel('Multivac 草稿')).toBeHidden();
   await browser.getByRole('button', { name: '回到当前讨论' }).click();
@@ -50,7 +54,7 @@ test('原文并排、放大和受限区域切换保留草稿、运行及并排�
   await panel.getByLabel('发送消息').click();
   await expect(panel.getByRole('button', { name: '取消当前处理' })).toBeVisible();
   await panel.getByRole('button', { name: '查看文件', exact: true }).click();
-  await panel.getByRole('button', { name: '返回并排' }).click();
+  await setWorkspaceMode(page, 'parallel');
   await expect(browser).toBeHidden();
   await expect(page.locator('.conversation-panel:visible')).toHaveCount(2);
   await page.setViewportSize({ width: 1440, height: 900 });

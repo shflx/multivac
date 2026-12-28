@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Project, Workspace } from '@multivac/contracts';
-import { DIRECTORY_CHANGE_NOTE, createProjectInput, directoryName, directoryPaths, displayPath, mountPathError, projectsOf, sameDirectory } from '../src/features/projects/project-directories.js';
+import { DIRECTORY_CHANGE_NOTE, createProjectInput, directoryName, directoryPaths, displayPath, filePathLabel, mountPathError, projectsOf, sameDirectory } from '../src/features/projects/project-directories.js';
 
 const project: Project = {
   projectId: 'p-1', name: '文档', defaultConstraints: '',
@@ -67,4 +67,12 @@ test('服务端的盘符、中文目录与混用分隔符按 Windows 路径展�
   assert.equal(sameDirectory('/Code', '/code'), false);
   assert.equal(sameDirectory('/code/sub\\file', '/code/sub/file'), false);
   assert.ok(mountPathError({ ...project, directories: [{ kind: 'mounted', path: 'D:\\文档' }] }, 'd:/文档/'));
+});
+
+test('文件提示保留根目录语义，按服务端盘符选择分隔符', () => {
+  assert.equal(filePathLabel('/', 'src/index.ts'), '/src/index.ts');
+  assert.equal(filePathLabel('/home/a\\b/', 'src/index.ts'), '/home/a\\b/src/index.ts');
+  assert.equal(filePathLabel('D:\\', '资料/本地.txt'), 'D:\\资料\\本地.txt');
+  assert.equal(filePathLabel('D:/项目/', '资料/本地.txt'), 'D:\\项目\\资料\\本地.txt');
+  assert.equal(filePathLabel('D:\\', ''), 'D:\\');
 });

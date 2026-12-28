@@ -38,11 +38,11 @@ test('文件操作在树、搜索与当前文件中固定目标，并如实反�
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(name);
   await browser.getByRole('button', { name: new RegExp('中文 空格') }).filter({ has: page.locator('span') }).click();
   await expect(browser.getByRole('article')).toContainText('真实文件');
-  await browser.locator('.file-reader header strong').click({ button: 'right' });
+  await browser.locator('.file-reader-breadcrumb strong').click({ button: 'right' });
   await menu.getByRole('menuitem', { name: '复制绝对路径', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(absolutePath);
   await page.evaluate(() => { Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: () => Promise.reject(new Error('剪贴板拒绝')) }); });
-  await browser.locator('.file-reader').getByRole('button', { name: `「${name}」的文件操作`, exact: true }).click();
+  await browser.locator('.browser-toolbar').getByRole('button', { name: `「${name}」的文件操作`, exact: true }).click();
   await menu.getByRole('menuitem', { name: '复制文件名', exact: true }).click();
   await expect(browser.getByRole('alert')).toContainText('剪贴板拒绝');
   await expect(panel.getByLabel('Multivac 草稿')).toHaveValue('保留正文');
