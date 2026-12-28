@@ -6,7 +6,7 @@ test('任务创建上传同名文本与图片，失败重试保留输入，详�
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务' });
   const title = `附件核对 ${Date.now()}`;
   await dialog.getByLabel('任务名称', { exact: true }).fill(title);
@@ -88,7 +88,7 @@ test('详情附件上传中与失败时阻止启动，重试或取消后按完�
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务' });
   const title = '上传完成后启动';
   await dialog.getByLabel('任务名称', { exact: true }).fill(title);

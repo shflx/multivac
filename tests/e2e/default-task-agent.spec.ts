@@ -26,7 +26,7 @@ test('偏好可选择并恢复新建任务的默认智能体，任务表单可�
   await expect(preference).toHaveAccessibleName('新建任务的默认执行智能体：资料核对');
 
   await nav.getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const form = page.getByRole('dialog', { name: '创建任务' });
   const picker = selectTrigger(form, '执行智能体');
   await expect(picker).toHaveAccessibleName('执行智能体：资料核对');
@@ -69,7 +69,7 @@ test('创建任务回执丢失后，偏好变化不改变打开表单的智能�
   const preference = page.locator('[data-management-page="preferences"] button[aria-label^="新建任务的默认执行智能体："]');
   await expect(preference).toHaveAttribute('aria-label', '新建任务的默认执行智能体：通用执行（默认）');
   await nav.getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const form = page.getByRole('dialog', { name: '创建任务' });
   const picker = selectTrigger(form, '执行智能体');
   await expect(picker).toBeEnabled();
@@ -103,7 +103,7 @@ test('创建任务回执丢失后，偏好变化不改变打开表单的智能�
   await expect(form).toHaveCount(0);
   const { tasks } = await (await request.get(`${fakeApiRoot}/api/tasks?query=带附件的重试任务`)).json();
   expect(tasks).toMatchObject([{ title: '带附件的重试任务', agentId: 'general' }]);
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   await expect(picker).toHaveAccessibleName('执行智能体：新默认智能体');
 });
 
@@ -125,6 +125,7 @@ test('已删除父任务的智能体时，子任务表单显示并使用当前�
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill(parent.title);
+  await page.getByRole('button', { name: /^已完成/ }).click();
   await page.getByRole('button', { name: `查看任务：${parent.title}`, exact: true }).click();
   await expandTaskDetail(page);
   await page.getByRole('complementary', { name: '任务详情' }).getByRole('button', { name: '创建子任务', exact: true }).click();

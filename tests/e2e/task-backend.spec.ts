@@ -87,7 +87,7 @@ test('读取失败可重试，创建响应丢失后重试不重复建任务，�
   readsFail = false;
   await page.getByRole('button', { name: '重试读取任务', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务', exact: true });
   await dialog.getByRole('textbox', { name: '任务名称', exact: true }).fill('创建重试任务');
   await dialog.getByRole('textbox', { name: '目标说明', exact: true }).fill('核对来源并保存结果');
