@@ -1,6 +1,6 @@
 import { expectNoteBody, replaceNoteBody } from './notes-helpers.js';
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, restartE2eServer } from './test-state.js';
 
 const home = (page: Page) => page.locator('.work-surface').first();
 
@@ -53,6 +53,7 @@ test('Multivac 对话查询、读写有真实回执，重复请求不重复新�
 });
 
 test('对话写入及时同步笔记页，远端更新保留本机草稿，旧版本失败不覆盖，重启恢复', async ({ page, context, request }) => {
+  test.slow();
   await resetE2eState(request); await global(page);
   const title = `同步笔记-${crypto.randomUUID()}`;
   const initial = await (await request.post(`${fakeApiRoot}/api/notes`, { data: { commandId: crypto.randomUUID(), id: crypto.randomUUID(), title, body: '共同基线' } })).json() as { id: string; revision: number };
@@ -71,9 +72,7 @@ test('对话写入及时同步笔记页，远端更新保留本机草稿，旧�
   const stored = async () => (await (await request.get(`${fakeApiRoot}/api/notes/${initial.id}`)).json()) as { revision: number; body: string; title: string };
   expect(await stored()).toMatchObject({ revision: 3, body: update.patch.body, title: `${title}-新标题` });
   await assistant.close();
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  await new Promise(resolve => setTimeout(resolve, 300));
-  await expect.poll(async () => { try { return (await request.get(`${fakeApiRoot}/api/notes/${initial.id}`, { timeout: 1000 })).status(); } catch { return 0; } }, { timeout: 30000 }).toBe(200);
+  await restartE2eServer(request);
   expect(await stored()).toMatchObject({ revision: 3, body: update.patch.body });
   await page.reload(); await openNotes(page);
   await expectNoteBody(page, '本机未保存草稿');

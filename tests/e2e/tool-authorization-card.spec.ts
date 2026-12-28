@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { GLOBAL_ASSISTANT_SESSION_ID, type ToolAuthorizationRequest, type WorkspaceSession } from '@multivac/contracts';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode, restartE2eServer } from './test-state.js';
 
 /**
  * 就地授权卡：Fake 的越界写入场景走真实的目录边界判定、授权服务与 SQLite，
@@ -72,8 +72,7 @@ async function expectAwaiting(scope: Locator, pending: ToolAuthorizationRequest)
 
 /** 真实重启服务，等到新进程完成启动对账：等待中的请求已被置为失效。 */
 async function restartServer(request: APIRequestContext, sessionId: string, requestId: string): Promise<void> {
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  // 旧进程在返回 202 后才退出，只有新进程会把这条请求置为失效。
+  await restartE2eServer(request);
   await expect.poll(async () => {
     try {
       const response = await request.get(`${fakeApiRoot}/api/sessions/${sessionId}/authorizations`, { timeout: 1_000 });
@@ -282,10 +281,11 @@ test('另一处已作出决定时，界面上的决定提示冲突原因，卡�
 });
 
 test('等待超时后卡片显示已过期，状态条说明原因；等待中停止本轮，卡片显示已取消', async ({ page, request }) => {
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/tool-authorization`, { data: { timeoutMs: 1_500 } })).ok()).toBe(true);
+  // 先让真实界面完成待授权状态的渲染与核对，再由服务计时到期。
+  expect((await request.post(`${fakeApiRoot}/api/__e2e/tool-authorization`, { data: { timeoutMs: 8_000 } })).ok()).toBe(true);
   const expiring = await startOutsideWrite(home(page), request);
   await expectAwaiting(home(page), expiring);
-  await expect(card(home(page), expiring)).toContainText('已过期：等待超时，本轮已结束，没有执行', { timeout: 10_000 });
+  await expect(card(home(page), expiring)).toContainText('已过期：等待超时，本轮已结束，没有执行', { timeout: 15_000 });
   await expect(home(page).locator('.run-status').and(home(page).getByRole('status'))).toHaveText('授权等待超时，本轮已结束');
   await expect(toolRow(home(page), expiring).locator('em')).toHaveText('已过期');
 

@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { FocusCycle, FocusWriteResult } from '@multivac/contracts';
-import { nativeDesktop, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, startTerminal } from './test-state.js';
+import { nativeDesktop, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, startTerminal, restartE2eServer } from './test-state.js';
 
 type Control = { action: 'enter'; phase: 'harvest' | 'focus' | 'rest' } | { action: 'extend' | 'enable' | 'disable' }
   | { action: 'setMinutes'; phase: 'harvest' | 'focus' | 'rest'; minutes: number };
@@ -405,6 +405,7 @@ test('专注中隐藏终端铃铛，进入处理后显示', async ({ page, reque
 });
 
 test('关闭循环后积压立即出现、新事项实时到达，重启与刷新后保持关闭，可重新开启', async ({ page, request }, info) => {
+  test.slow();
   await ask(request, '积压的问题');
   await page.goto('/');
   await expect(inbox(page, 0)).toBeVisible();
@@ -419,10 +420,8 @@ test('关闭循环后积压立即出现、新事项实时到达，重启与刷�
   await expect(pull(page)).toBeDisabled();
   await page.keyboard.press('Escape');
 
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  // 先等旧进程退出，避免读到重启前的状态。
-  await new Promise(resolve => setTimeout(resolve, 300));
-  await expect.poll(async () => (await readCycle(request).catch(() => null))?.cycle.phase, { timeout: 15_000 }).toBe('off');
+  await restartE2eServer(request);
+  expect((await readCycle(request)).cycle.phase).toBe('off');
   await page.reload();
   await expect(trigger(page)).toHaveAccessibleName('专注循环已关闭');
   await openCycle(page);

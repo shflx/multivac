@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Project, ToolAuthorizationRequest, WorkspaceSession } from '@multivac/contracts';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, railSessionAction, expectTurnSettled } from './test-state.js';
+import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, railSessionAction, expectTurnSettled, restartE2eServer } from './test-state.js';
 import { chooseOption, openOptions, selectTrigger } from './select-helpers.js';
 
 /**
@@ -63,19 +63,6 @@ async function sendOutsideWrite(scope: Locator, request: APIRequestContext, sess
   await send(scope, '越界写入场景');
   await expect.poll(async () => (await authorizations(request, sessionId)).length).toBe(before + 1);
   return (await authorizations(request, sessionId)).at(-1)!;
-}
-
-/** 真实重启服务：旧进程返回 202 后退出，等到新进程可以提供页面状态。 */
-async function restartServer(request: APIRequestContext): Promise<void> {
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  await expect.poll(async () => {
-    try {
-      return (await request.get(`${fakeApiRoot}/api/assistant/page-state`, { timeout: 1_000 })).status();
-    } catch {
-      return 0;
-    }
-  }, { timeout: 30_000 }).toBe(200);
 }
 
 test.beforeEach(async ({ page, request }) => {
@@ -167,7 +154,7 @@ test('标题栏菜单归入项目：卡上写明目录与边界的变化，临�
   await expectTurnSettled(inProject);
 
   // 重启后仍在项目工作区与项目目录。
-  await restartServer(request);
+  await restartE2eServer(request);
   await page.reload();
   await openPanel(page, 'workspace');
   await expect(switcherTrigger(page)).toContainText('移入目标');

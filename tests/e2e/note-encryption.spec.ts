@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { test, expect, type Page } from '@playwright/test';
-import { openPanel, fakeApiRoot } from './test-state.js';
+import { openPanel, fakeApiRoot, restartE2eServer } from './test-state.js';
 import { replaceNoteBody, noteBody } from './notes-helpers.js';
 
 async function openNotes(page: Page) {
@@ -117,7 +117,7 @@ test('逐篇加密、跨窗口隔离、密文草稿恢复、讨论、换密码�
   await lockNow(page); await expect(page.getByRole('button', { name: '解锁笔记', exact: true })).toBeVisible();
   await expect(page.getByText(`未保存密文草稿-${id}`, { exact: true })).toHaveCount(0);
   await unlock(page, password); await expect(noteBody(page)).toHaveText(`未保存密文草稿-${id}`);
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
+  await restartE2eServer(request);
   await expect(page.getByRole('button', { name: '解锁笔记', exact: true })).toBeVisible({ timeout: 15000 });
   await unlock(page, password); await expect(noteBody(page)).toHaveText(`未保存密文草稿-${id}`);
   await page.getByRole('button', { name: `普通笔记-${ordinary}`, exact: false }).click();
