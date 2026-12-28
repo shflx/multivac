@@ -639,7 +639,7 @@ function SkillImportPanel(props: {
             aria-label="本地包目录"
             value={props.source}
             onChange={(e) => props.onSource(e.target.value)}
-            placeholder="服务端本机的绝对目录路径，如 /Users/me/skills/review-notes"
+            placeholder="服务端本机的绝对目录路径，如 /home/me/skills 或 D:\skills"
             disabled={busy}
           />
         </label>

@@ -70,7 +70,7 @@ export function createPiSkills(service: SkillSource, sessionId: string): PiSkill
         name: 'skill_resource',
         label: '使用 Skill 资源',
         description:
-          '按 Skill 固定版本读取 UTF-8 资料、复制模板或执行 Node.js 单文件脚本。copy 只创建工作目录内新文件；run 仅 macOS 原生隔离，禁止网络和派生进程，无自动依赖安装。',
+          '按 Skill 固定版本读取 UTF-8 资料、复制模板或执行 Node.js 单文件脚本。copy 只创建工作目录内新文件；run 要求本机隔离能力可用，禁止网络和派生进程，无自动依赖安装。',
         parameters: ResourceSchema,
         executionMode: 'sequential',
         execute: async (toolCallId, input, signal) => {

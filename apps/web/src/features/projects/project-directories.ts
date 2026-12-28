@@ -40,22 +40,29 @@ export function directoryPaths(
   return [change.primary, ...paths.filter((path) => path !== change.primary)];
 }
 
-/**
- * 列表等窄处展示的简写路径：用户主目录（macOS 的 /Users/名字、Linux 的 /home/名字）写成 ~。
- * 只用于展示，完整路径仍在目录卡片中给出。
- */
+/** 路径来自服务端，不能用当前浏览器的操作系统推断分隔符。 */
+const driveRoot = /^[a-z]:[\\/]/iu;
+
 export function displayPath(path: string): string {
+  if (driveRoot.test(path)) return path.replace(/^[a-z]:[\\/]Users[\\/][^\\/]+(?=[\\/]|$)/iu, '~');
   return path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/u, '~');
 }
 
-/** 路径的最后一级目录名，用于不必重复完整路径的地方。 */
+/** 只在带盘符的路径上把反斜杠当作分隔符。根目录保留完整写法。 */
 export function directoryName(path: string): string {
-  return comparablePath(path).split('/').filter(Boolean).at(-1) ?? '/';
+  const windows = driveRoot.test(path);
+  const parts = (windows ? path.slice(3).split(/[\\/]/u) : path.split('/')).filter(Boolean);
+  return parts.at(-1) ?? path;
 }
 
-/** 比较路径时忽略首尾空白与末尾的斜杠（根目录本身除外）。 */
-function comparablePath(path: string): string {
-  return path.trim().replace(/\/+$/u, '') || '/';
+/** 仅用于界面提示与去重。真实目录身份和授权始终由服务端核对。 */
+export function sameDirectory(left: string, right: string): boolean {
+  const key = (path: string) => {
+    const value = path.trim();
+    if (driveRoot.test(value)) return value.replaceAll('\\', '/').replace(/\/+$/u, '').toLowerCase() + '/';
+    return value.replace(/\/+$/u, '') || '/';
+  };
+  return key(left) === key(right);
 }
 
 /**
@@ -64,7 +71,6 @@ function comparablePath(path: string): string {
  */
 export function mountPathError(project: Project, path: string): string {
   if (!path.trim()) return '请输入要挂载的目录。';
-  const target = comparablePath(path);
-  if (project.directories.some((directory) => comparablePath(directory.path) === target)) return '这个目录已经在项目里了。';
+  if (project.directories.some((directory) => sameDirectory(directory.path, path))) return '这个目录已经在项目里了。';
   return '';
 }

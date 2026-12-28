@@ -1,3 +1,4 @@
+import { directoryName } from './project-directories.js';
 import { useEffect, useState } from 'react';
 import { Check, ChevronRight, File as FileIcon, Folder, FolderSearch, LoaderCircle, RefreshCw, Search } from 'lucide-react';
 import { TaskFilter } from '../tasks/task-filter.js';
@@ -13,10 +14,6 @@ function errorText(error: unknown, fallback: string): string {
 /** 项目目录中条目的绝对路径，与服务端登记的引用路径一致，用于识别已添加的文件。 */
 function absolutePath(root: string, path: string): string {
   return `${root.replace(/\/+$/u, '')}/${path}`;
-}
-
-function directoryName(path: string): string {
-  return path.replace(/\/+$/u, '').split('/').at(-1) || path;
 }
 
 /**

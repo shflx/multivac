@@ -1,3 +1,4 @@
+import { sameDirectory } from '../projects/project-directories.js';
 import { Archive, ArrowLeft, ChevronDown, CircleAlert, FileText, GitCompare, FolderInput, Layers3, MoreHorizontal, RotateCcw, ShieldCheck, Quote, X } from 'lucide-react';
 import { MultivacIcon } from '../../components/multivac-icon.js';
 import { Tooltip } from '../../components/tooltip.js';
@@ -101,7 +102,7 @@ export function ConversationPanel({
   const taskView = Boolean(taskId);
   // 任务会话的审核由所属任务控制，这里不呈现会话开关与标识。
   const reviewSession = taskView ? null : resetSession;
-  const showDirectory = Boolean(workingDirectory) && (!workspaceDirectoryPath || workingDirectory!.path !== workspaceDirectoryPath);
+  const showDirectory = Boolean(workingDirectory) && (!workspaceDirectoryPath || !sameDirectory(workingDirectory!.path, workspaceDirectoryPath));
   const showAutoReview = Boolean(reviewSession?.toolAutoReview?.enabled && editableToolReview(reviewSession));
   const onHeaderDoubleClick = (event: MouseEvent<HTMLElement>) => {
     if (taskView) return;

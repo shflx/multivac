@@ -86,6 +86,4 @@ export function statusText(terminal: ProjectTerminal): string {
 }
 
 /** 目录的末级名称，完整路径放在提示里。 */
-export function directoryName(path: string): string {
-  return path.replace(/\/+$/u, '').split('/').at(-1) || path;
-}
+export { directoryName } from '../projects/project-directories.js';
