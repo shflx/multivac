@@ -303,6 +303,46 @@ test('MCP 项目规则、工具定义及目录在许可前变化使本轮失效�
   }
 });
 
+test('MCP 异常重启逐步收尾旧连接，不伪造传输停止证据或覆盖既有确认', async () => {
+  const f = await mcpExecutionFixture();
+  try {
+    const previous = f.live.connection;
+    await f.mcp.close();
+    const stopped = f.repository.get('connection', previous.connectionId)!;
+    assert.ok(stopped.localStopConfirmedAt);
+    const states = ['connecting', 'connected', 'closing', 'disconnected', 'failed'] as const;
+    f.repository.commit('leftover-connections', mcpFingerprint(states), new Date().toISOString(), tx => {
+      for (const state of states) {
+        tx.put('connection', { ...previous, connectionId: `left-${state}`, revision: 1, state, localStopConfirmedAt: null }, 0);
+      }
+      tx.put('connection', { ...stopped, connectionId: 'already-failed', revision: 1, state: 'failed', errorCode: 'connection-failed' }, 0);
+      tx.put('connection', { ...stopped, connectionId: 'legacy-closed', revision: 1, localStopConfirmedAt: null }, 0);
+    });
+    const connections = new McpConnections(f.repository, { async open() { throw Error('恢复不得重连'); } });
+    const restarted = new McpExecutionService(f.repository, connections, f.host);
+    assert.equal(connections.stopped('session'), false);
+    await assert.rejects(connections.close('left-disconnected'), /未证明关闭/u);
+    restarted.recover();
+    const recovered = f.repository.list('connection');
+    restarted.recover();
+    assert.deepEqual(f.repository.list('connection'), recovered);
+    assert.deepEqual(f.repository.get('connection', stopped.connectionId), stopped);
+    assert.equal(f.repository.get('connection', 'legacy-closed')!.revision, 1);
+    assert.equal(f.repository.get('connection', 'already-failed')!.localStopConfirmedAt, stopped.localStopConfirmedAt);
+    for (const state of states) {
+      const record = f.repository.get('connection', `left-${state}`)!;
+      assert.equal(record.revision, state === 'connecting' || state === 'connected' ? 3 : 2);
+      assert.equal(record.state, 'closed');
+      assert.equal(record.localStopConfirmedAt, null);
+      assert.equal(record.errorCode, 'result-unknown');
+    }
+    assert.equal(connections.stopped('session'), true);
+    await connections.close('left-connected');
+    assert.deepEqual(f.repository.list('connection'), recovered);
+    await f.connections.connect('service', 'account', { sessionId: 'session', host: 'work' });
+  } finally { await f.dispose(); }
+});
+
 test('MCP 重启将未开始与在途事实分别收敛，已有成功结果和未知结果都不重发', async () => {
   const f = await mcpExecutionFixture();
   try {
