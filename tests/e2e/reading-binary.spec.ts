@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { openReadingTab, saveReadingNote } from './reading-helpers.js';
 import { openPanel, fakeApiRoot } from './test-state.js';
-import { textPdf, epub, outlinePdf } from '../../apps/server/tests/fixtures/binary-books.js';
+import { textPdf, epub, epubFiles, outlinePdf } from '../../apps/server/tests/fixtures/binary-books.js';
+
+// EPUB 按视口重排，短章节在部分字体下会落在同一页。用足够的正文保证可以真实翻页。
+function multiPageEpub() {
+  const files = epubFiles();
+  const chapter = 'OPS/second.xhtml';
+  files[chapter] = files[chapter]!.replace('</body>', '<p>第二章的续文。</p>'.repeat(32) + '</body>');
+  return epub(files);
+}
 
 for (const format of ['pdf', 'epub'] as const) {
   test(`${format} 文件导入后可翻页、标注、记笔记并刷新恢复`, async ({ page, request }) => {
@@ -13,7 +21,7 @@ for (const format of ['pdf', 'epub'] as const) {
     await openPanel(page, 'management');
     await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
     await page.getByRole('button', { name: '导入书籍' }).click();
-    await page.getByLabel('书籍文件', { exact: true }).setInputFiles({ name: `格式验证.${format}`, mimeType: format === 'pdf' ? 'application/pdf' : 'application/epub+zip', buffer: format === 'pdf' ? textPdf() : epub() });
+    await page.getByLabel('书籍文件', { exact: true }).setInputFiles({ name: `格式验证.${format}`, mimeType: format === 'pdf' ? 'application/pdf' : 'application/epub+zip', buffer: format === 'pdf' ? textPdf() : multiPageEpub() });
     await page.getByRole('button', { name: '导入', exact: true }).click();
     await expect(page.locator('.reading-toolbar h2')).toHaveText('格式验证', { timeout: 20_000 });
     expect(uploads).toEqual(['application/octet-stream']);
@@ -23,7 +31,9 @@ for (const format of ['pdf', 'epub'] as const) {
     await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: '下一页', exact: true }).click();
     await expect(page.getByLabel('页码', { exact: true })).toHaveValue('2');
+    if (format === 'epub') await expect(page.getByLabel('书籍正文')).toContainText('第二章的续文。');
     await page.getByRole('button', { name: '上一页', exact: true }).click();
+    await expect(page.getByLabel('页码', { exact: true })).toHaveValue('1');
     await page.getByRole('button', { name: '当前页书签' }).click();
     await expect(page.getByRole('button', { name: '当前页书签' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: '为当前页写笔记' }).click();
