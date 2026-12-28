@@ -195,11 +195,11 @@ test('Responses 连接检查遵循保存的默认推理等级，未配置时让�
     endpoint: `http://127.0.0.1:${port}/v1` };
   const backend = new PiModelAccessBackend({ authPath: join(root, 'auth.json') });
   try {
-    const signal = AbortSignal.timeout(5000);
-    await backend.configure(candidate, 'local-test-only', signal);
-    await backend.check({ ...candidate, defaultThinkingLevel: 'high' }, signal);
-    await backend.check(candidate, signal);
-    await assert.rejects(backend.check({ ...candidate, defaultThinkingLevel: 'off' }, signal),
+    // 配置和三次独立的连接检查各自计时，后一请求不消耗在前一请求的耗时上。
+    await backend.configure(candidate, 'local-test-only', AbortSignal.timeout(5000));
+    await backend.check({ ...candidate, defaultThinkingLevel: 'high' }, AbortSignal.timeout(5000));
+    await backend.check(candidate, AbortSignal.timeout(5000));
+    await assert.rejects(backend.check({ ...candidate, defaultThinkingLevel: 'off' }, AbortSignal.timeout(5000)),
       (error: unknown) => error instanceof ModelAccessError && error.code === 'CHECK_FAILED');
     assert.deepEqual(requests.map(body => body.reasoning?.effort), ['high', undefined, 'none']);
     for (const body of requests) {
