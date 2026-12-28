@@ -331,8 +331,9 @@ test('turn HTTP 校验 12 KiB/80 KiB/contextRefs、幂等冲突和命令对账',
   }
 });
 
-test('POST 客户端断开不触发 abort，稍后可按 commandId 看到真实终态', async () => {
-  const target = await harness({ promptDelayMs: 80 });
+test('POST 客户端断开不触发 abort，稍后可按 commandId 看到真实终态', { timeout: 15_000 }, async () => {
+  const target = await harness();
+  target.adapter.armPromptCompletionBarrier();
   try {
     const body = JSON.stringify(sendBody('disconnect-1', '客户端会提前断开'));
     const req = request({
@@ -340,11 +341,19 @@ test('POST 客户端断开不触发 abort，稍后可按 commandId 看到真实�
       headers: { 'content-type': 'application/json' },
     });
     req.on('error', () => {});
+    const closed = new Promise<void>(resolve => req.once('close', resolve));
     req.end(body);
-    setTimeout(() => req.destroy(), 10);
+    // 确认服务已接收命令且仍在执行，避免先断开尚未完成连接的套接字。
+    const state = await Promise.race([
+      target.adapter.waitForPromptCompletionBarrierEntry().then(() => 'running'),
+      closed.then(() => 'closed'),
+    ]);
+    assert.equal(state, 'running');
+    req.destroy();
+    await closed;
+    target.adapter.releasePromptCompletionBarrier();
 
-    // 轮询到终态为止：固定等待在全量并行测试的负载下会偶发早于 prompt 完成
-    const deadline = Date.now() + 2_000;
+    const deadline = Date.now() + 5_000;
     let result = await jsonRequest(target.port, '/api/assistant/commands/disconnect-1');
     while (result.body.status !== 'terminal' && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -353,7 +362,9 @@ test('POST 客户端断开不触发 abort，稍后可按 commandId 看到真实�
     assert.equal(result.body.status, 'terminal');
     assert.equal(result.body.receipt.terminalOutcome, 'succeeded');
     assert.equal(target.adapter.calls.some((call) => call.method === 'abort'), false);
+    assert.equal(target.adapter.calls.filter((call) => call.method === 'prompt').length, 1);
   } finally {
+    target.adapter.releasePromptCompletionBarrier();
     await target.close();
   }
 });
