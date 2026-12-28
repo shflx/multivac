@@ -1634,16 +1634,29 @@ test('压缩失败只显示中间状态，后续 terminal 决定命令成功或�
   await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
 });
 
-test('SSE 断线重连会 replay 终态且消息按稳定 ID 去重', async ({ page, context }, testInfo) => {
+test('SSE 断线重连会 replay 终态且消息按稳定 ID 去重', async ({ page, context, request }, testInfo) => {
   const text = 'SSE 断线期间完成的唯一消息';
   const draft = page.getByLabel('Multivac 草稿');
+  const barrier = `${fakeApiRoot}/api/__e2e/assistant/prompt-completion`;
+  expect((await request.post(`${barrier}/arm`)).ok()).toBe(true);
+  const sent = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/assistant/turns'));
   await draft.fill(text);
   await draft.press('Enter');
+  const { commandId } = (await sent).postDataJSON() as { commandId: string };
   await expectTurnRunning(page);
+  expect((await request.get(`${barrier}/entered`)).ok()).toBe(true);
 
+  // 浏览器先断网，由独立 API 客户端核对原命令已结束，再恢复浏览器连接。
   await context.setOffline(true);
-  await page.waitForTimeout(800);
-  await context.setOffline(false);
+  try {
+    expect((await request.post(`${barrier}/release`)).ok()).toBe(true);
+    await expect.poll(async () => {
+      const response = await request.get(`${fakeApiRoot}/api/assistant/commands/${encodeURIComponent(commandId)}`);
+      return (await response.json()).status;
+    }).toBe('terminal');
+  } finally {
+    await context.setOffline(false);
+  }
 
   await expectTurnSettled(page);
   await expect(page.getByText(text, { exact: true })).toHaveCount(1);

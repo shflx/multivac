@@ -504,6 +504,17 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     return this.sessions.get(sessionId)?.streaming === false;
   }
 
+  private async waitForPromptCompletionControl(): Promise<void> {
+    const promptCompletionControl = this.promptCompletionControl;
+    if (promptCompletionControl) {
+      promptCompletionControl.markEntered();
+      await promptCompletionControl.release;
+      if (this.promptCompletionControl === promptCompletionControl) {
+        this.promptCompletionControl = null;
+      }
+    }
+  }
+
   waitForPromptCompletionBarrierEntry(): Promise<void> {
     if (!this.promptCompletionControl) {
       return Promise.reject(new Error('Fake prompt completion barrier 尚未武装。'));
@@ -706,14 +717,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     const toolSteers: FakeSteer[] | undefined = scenario === 'toolFailureThenSuccess' || scenario === 'toolFailureThenFailure' ? [] : undefined;
     session.queuedSteers = toolSteers;
     await this.promptCompletionBarrier;
-    const promptCompletionControl = this.promptCompletionControl;
-    if (promptCompletionControl) {
-      promptCompletionControl.markEntered();
-      await promptCompletionControl.release;
-      if (this.promptCompletionControl === promptCompletionControl) {
-        this.promptCompletionControl = null;
-      }
-    }
+    await this.waitForPromptCompletionControl();
     if (session.generation !== generation || session.promptNumber !== promptNumber) return ok({ status: 'cancelled' });
     if (this.promptDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.promptDelayMs));
@@ -1158,8 +1162,9 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
         ...base[0]!, type: 'coordinator.tool.started', toolCallId: secondToolCallId, toolName: 'read',
         argumentKeys: ['path'], inputText: 'path: 按调整继续的第二步', inputTruncated: false,
       }]);
-      // 留出可观察的执行时间，界面能看到调整后的工具在调整消息之下执行。
-      await pause(1200);
+      // 自动化场景在第二个工具可见时核对消息归属，手动体验沿用短暂停顿。
+      if (this.promptCompletionControl) await this.waitForPromptCompletionControl();
+      else await pause(1200);
       if (interrupted()) return ok({ status: 'cancelled' });
       this.emitEvents(session, [{
         ...base[0]!, type: 'coordinator.tool.ended', toolCallId: secondToolCallId, toolName: 'read', isError: false,
