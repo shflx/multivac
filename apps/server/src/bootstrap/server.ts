@@ -475,6 +475,9 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
       else response.destroy();
     });
   });
+  // Playwright 的请求夹具在浏览器操作之间复用连接。仅延长隔离测试实例的空闲期，
+  // 避免恰好在收回连接时发送下一条控制指令，也不自动重发有副作用的请求。
+  if (options.testRequestHandler) server.keepAliveTimeout = 120_000;
   const closeTerminals = options.terminals ? attachTerminalWebSockets(server, options.terminals, terminalAccess) : () => {};
   const closeServer = server.close.bind(server);
   // 原生 server.close 会等待 keep-alive/SSE 长连接；必须先释放事件流连接才能完成关闭。
