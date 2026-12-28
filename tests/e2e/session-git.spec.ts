@@ -5,6 +5,8 @@ import { expect, test } from '@playwright/test';
 import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 test('普通工作会话只读浏览工作树、历史与原文，刷新保持选择', async ({ page, request }, testInfo) => {
+  // 同一仓库连续验证工作树、关联工作树、远程跟踪分支和刷新快照。
+  test.slow();
   await resetE2eState(request);
   const sessionId = crypto.randomUUID();
   const response = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '订单导出与汇总' } });
