@@ -11,7 +11,10 @@ export class FocusCycleService {
 
   /** 首次使用时从处理开始；已有记录原样保留。 */
   initialize(): void {
-    const plan = this.repository.update(current => current ? null : initial(this.now()), this.capture);
+    const plan = this.repository.update(current => {
+      const at = this.now();
+      return { kind: 'initialize', at, initial: current ? null : initial(at) };
+    }, this.capture);
     if (plan) this.publish(plan, UNKNOWN_CHANGE_ORIGIN);
   }
 
@@ -24,7 +27,7 @@ export class FocusCycleService {
   execute(input: Command, origin = UNKNOWN_CHANGE_ORIGIN): FocusWriteResult {
     const plan = this.repository.update(current => {
       if (!current) conflict();
-      return transition(current.cycle, input, this.now());
+      return { kind: 'change', plan: transition(current.cycle, input, this.now()) };
     }, previous => {
       const ids = this.capture();
       if (input.action === 'pull' && ![...ids].some(id => !previous.has(id))) conflict();

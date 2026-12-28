@@ -9,7 +9,7 @@ import { ReminderService } from '../src/application/reminder-service.js';
 import { ReminderScheduler } from '../src/application/reminder-scheduler.js';
 import { NotificationDeliveryService } from '../src/application/notification-delivery-service.js';
 import { FocusCycleService } from '../src/application/focus-cycle-service.js';
-import { FOCUS_CYCLE_MIGRATION, SqliteFocusCycleRepository } from '../src/storage/sqlite-focus-cycle-repository.js';
+import { FOCUS_CYCLE_MIGRATION, FOCUS_TIME_MIGRATION, SqliteFocusCycleRepository } from '../src/storage/sqlite-focus-cycle-repository.js';
 import { InboxService } from '../src/application/inbox-service.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { WechatBindingService, WECHAT_CHANNEL_ID } from '../src/application/wechat-binding-service.js';
@@ -99,7 +99,7 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
       return { outcome: 'unknown', diagnostic: '测试模拟已收到但响应丢失' };
     },
   }], now);
-  f.db.exec(FOCUS_CYCLE_MIGRATION);
+  f.db.exec(FOCUS_CYCLE_MIGRATION + FOCUS_TIME_MIGRATION);
   const focus = new FocusCycleService(new SqliteFocusCycleRepository(f.db), () => inbox.deferredPendingIds(), events, () => clock);
   function add(id, kind = 'clarification') {
     const request = { requestId: id, kind, status: 'pending', question: `私有名称 ${id}`, createdAt: now(), updatedAt: now() };

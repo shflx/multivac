@@ -156,7 +156,8 @@ test('旧库重复升级：保留项目、工作区、名称与迁移前备份',
   const db = new DatabaseSync(path);
   db.exec(`DROP TABLE project_lifecycle_command; ALTER TABLE project DROP COLUMN deleted_at;
     ALTER TABLE assistant_session_registry DROP COLUMN project_archive_command;
-    DELETE FROM schema_migrations WHERE version=(SELECT max(version) FROM schema_migrations)`);
+    DROP TABLE focus_time_meta; DROP TABLE focus_time_segment;
+    DELETE FROM schema_migrations WHERE version>=88`);
   db.close();
   for (let i = 0; i < 2; i++) {
     const upgraded = new SqliteAssistantStore(path);

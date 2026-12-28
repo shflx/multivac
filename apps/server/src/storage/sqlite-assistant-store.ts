@@ -1,4 +1,4 @@
-import { FOCUS_CYCLE_MIGRATION, SqliteFocusCycleRepository } from './sqlite-focus-cycle-repository.js';
+import { FOCUS_CYCLE_MIGRATION, FOCUS_TIME_MIGRATION, SqliteFocusCycleRepository } from './sqlite-focus-cycle-repository.js';
 import { SqliteWhiteboardRepository, WHITEBOARD_MIGRATION } from './sqlite-whiteboard-repository.js';
 import { DAILY_ONGOING_MIGRATION, migrateDailyItems } from '../modules/daily/migration.js';
 import { DAILY_IMAGE_MIGRATION, DAILY_MIGRATION, DAILY_SESSION_MIGRATION, DailyRepository } from '../modules/daily/repository.js';
@@ -414,6 +414,7 @@ const MIGRATIONS = [
   DAILY_ONGOING_MIGRATION,
   FOCUS_CYCLE_MIGRATION,
   PROJECT_LIFECYCLE_MIGRATION,
+  FOCUS_TIME_MIGRATION,
 ] as const;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -633,7 +634,7 @@ export class SqliteAssistantStore {
   resetTasksForTest(): void {
     if (this.taskRuns.active().length || this.managedProcesses.all().some((record) => !['exited', 'failed'].includes(record.public.state))) throw new Error('尚有未停止的任务执行或托管进程，不能重置。');
     this.database.exec('DELETE FROM managed_process_command; DELETE FROM managed_process;');
-    this.database.exec('BEGIN; DELETE FROM focus_cycle; DELETE FROM notification_wechat_binding; DELETE FROM notification_delivery_attempt; DELETE FROM notification_delivery; DELETE FROM notification_channel_range; DELETE FROM notification_channel_command; DELETE FROM notification_channel; DELETE FROM reminder_command; DELETE FROM inbox_notification; DELETE FROM reminder_timer; DELETE FROM reminder; DELETE FROM inbox_state; DELETE FROM inbox_external; DELETE FROM inbox_command; DELETE FROM task_artifact_version; DELETE FROM task_human_request; DELETE FROM task_run; DELETE FROM task_event; DELETE FROM task_command; DELETE FROM task_dependency; DELETE FROM task; DELETE FROM task_group; COMMIT;');
+    this.database.exec('BEGIN; DELETE FROM focus_time_segment; DELETE FROM focus_time_meta; DELETE FROM focus_cycle; DELETE FROM notification_wechat_binding; DELETE FROM notification_delivery_attempt; DELETE FROM notification_delivery; DELETE FROM notification_channel_range; DELETE FROM notification_channel_command; DELETE FROM notification_channel; DELETE FROM reminder_command; DELETE FROM inbox_notification; DELETE FROM reminder_timer; DELETE FROM reminder; DELETE FROM inbox_state; DELETE FROM inbox_external; DELETE FROM inbox_command; DELETE FROM task_artifact_version; DELETE FROM task_human_request; DELETE FROM task_run; DELETE FROM task_event; DELETE FROM task_command; DELETE FROM task_dependency; DELETE FROM task; DELETE FROM task_group; COMMIT;');
   }
 
   private appliedVersion(): number {

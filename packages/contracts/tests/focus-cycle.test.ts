@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Check } from 'typebox/value';
-import { FocusCycleSchema, FocusControlSchema, InboxPullSchema, InboxViewQuerySchema, WorkbenchEventSchema } from '../src/index.js';
+import { FocusSegmentSchema, FocusCycleSchema, FocusControlSchema, InboxPullSchema, InboxViewQuerySchema, WorkbenchEventSchema } from '../src/index.js';
 
 test('循环计时与关闭互斥，分钟和拉取命令严格校验', () => {
   const off = { revision: 1, phase: 'off', minutes: { harvest: 10, focus: 40, rest: 5 }, lastPulledAt: 0 };
@@ -20,5 +20,13 @@ test('循环事件仅携带版本及拉取标志', () => {
     const event = { type: 'focus-cycle.changed', seq: 1, origin: { windowId: null, commandId: null }, revision: 2, pulled };
     assert.ok(Check(WorkbenchEventSchema, event));
     assert.ok(!Check(WorkbenchEventSchema, { ...event, phase: 'focus' }));
+  }
+});
+
+test('时段仅包含计时阶段和安全整数毫秒', () => {
+  const segment = { phase: 'rest', startedAt: 0, endedAt: 1 };
+  assert.ok(Check(FocusSegmentSchema, segment));
+  for (const patch of [{ phase: 'off' }, { startedAt: -1 }, { endedAt: 2 ** 53 }, { revision: 1 }]) {
+    assert.ok(!Check(FocusSegmentSchema, { ...segment, ...patch }));
   }
 });

@@ -29,3 +29,8 @@ export type FocusControl = Type.Static<typeof FocusControlSchema>;
 export type InboxPull = Type.Static<typeof InboxPullSchema>;
 export type FocusWriteResult = Type.Static<typeof FocusWriteResultSchema>;
 export type DesktopClock = Type.Static<typeof DesktopClockSchema>;
+
+export const FocusSegmentSchema = Type.Object({
+  phase: Phase, startedAt: FocusTimeSchema, endedAt: FocusTimeSchema,
+}, strict);
+export type FocusSegment = Type.Static<typeof FocusSegmentSchema>;
