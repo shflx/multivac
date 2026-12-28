@@ -23,7 +23,7 @@ async function decrypt(page: Page) {
 }
 
 test('逐篇加密、跨窗口隔离、密文草稿恢复、讨论、换密码与取消加密', async ({ page, context, request }, testInfo) => {
-  test.setTimeout(45_000);
+  test.slow();
   const errors: string[] = [], contextRequests: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => {
@@ -56,9 +56,23 @@ test('逐篇加密、跨窗口隔离、密文草稿恢复、讨论、换密码�
   await expect(page.getByRole('alert').filter({ hasText: '未保存草稿' })).toBeVisible();
   expect((await request.get(`${fakeApiRoot}/api/notes/${id}`)).status()).toBe(200);
   await editor(peer).getByLabel('笔记标题', { exact: true }).fill(title);
+  // 模拟完成通知抢在浏览器同步密文之前到达。只延迟这个窗口第一次读取新草稿包。
+  await peer.evaluate(noteId => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      const value = get.call(this, key);
+      if (this !== localStorage || !key.startsWith(`multivac:note-vault:${noteId}:`) || !value) return value;
+      Storage.prototype.getItem = get;
+      setTimeout(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage, newValue: value }));
+      }, 50);
+      return null;
+    };
+  }, id);
   await dialog.getByRole('button', { name: '加密', exact: true }).click();
   await expect(editor(page).getByRole('button', { name: '锁定笔记', exact: true })).toBeVisible();
   await expect(peer.getByRole('button', { name: '解锁笔记', exact: true })).toBeVisible();
+  expect(await peer.evaluate(noteId => sessionStorage.getItem(`multivac:note-vault-pointer:${noteId}`), id)).toBeTruthy();
   expect((await request.get(`${fakeApiRoot}/api/notes/${id}`)).status()).toBe(423);
   await expect(editor(page).getByLabel('笔记标题', { exact: true })).toHaveValue(title);
   await expect.poll(() => editor(page).locator('.note-image img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(16);
@@ -69,7 +83,7 @@ test('逐篇加密、跨窗口隔离、密文草稿恢复、讨论、换密码�
   await expect(editor(page).locator('.note-block-folded')).toHaveCount(1);
   await editor(page).getByRole('button', { name: '展开块 1', exact: true }).click();
   await editor(page).locator('.note-block-chrome').first().locator('summary').click();
-  await editor(page).getByRole('button', { name: '复制块', exact: true }).click();
+  await editor(page).getByRole('button', { name: '创建副本', exact: true }).click();
   await expect(editor(page).locator('.note-block-chrome')).toHaveCount(2);
   await expect(editor(page).getByText('加密草稿已保存', { exact: true })).toBeVisible();
   expect(await page.evaluate(body => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }).includes(body), body)).toBe(false);
