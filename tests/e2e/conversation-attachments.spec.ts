@@ -22,7 +22,9 @@ test('全局附上两个文件，失败重试后发送并创建任务，刷新�
     await route.continue();
   });
   const text = '# 需求\n浏览器原文=7391😀';
-  await home.getByLabel('选择附件文件').setInputFiles([
+  const chooser = page.waitForEvent('filechooser');
+  await home.getByRole('menuitem', { name: /添加文件/ }).click();
+  await (await chooser).setFiles([
     { name: '需求.md', mimeType: 'text/markdown', buffer: Buffer.from(text) },
     { name: '补充说明-很长的中文文件名用于窄屏换行展示.md', mimeType: 'text/plain', buffer: Buffer.from('第二份输入') },
   ]);
@@ -199,7 +201,8 @@ test('文件独立发送的未知结果按原身份重试，保留新正文', as
   let dispatch = false; const commands: Record<string, unknown>[] = [];
   await page.route('**/api/assistant/turns', async route => { commands.push(route.request().postDataJSON()); if (dispatch) await route.continue(); else await route.abort('failed'); });
   await page.clock.install(); await view.getByRole('button', { name: '发送消息', exact: true }).click();
-  await expect(view.getByText('正在确认消息是否已接受', { exact: true })).toBeVisible();
+  await expect(view.getByText('发送结果尚未确认。', { exact: true })).toBeVisible();
+  await expect(view.getByRole('button', { name: '核对发送结果', exact: true })).toBeVisible();
   await page.clock.runFor(13000); await expect(view.getByRole('button', { name: '按原命令重试', exact: true })).toBeEnabled();
   await screenshot(page, info.outputPath('unknown-original.png'));
   await page.reload(); await expect(view.getByLabel('待发送文件')).toContainText('只发送文件.txt');
@@ -209,7 +212,11 @@ test('文件独立发送的未知结果按原身份重试，保留新正文', as
   await expect(view.getByLabel('消息附件').filter({ hasText: '只发送文件.txt' })).toBeVisible();
   expect(commands).toHaveLength(2);
   // 视图仅为本次窗口的临时来源，不属于持久命令指纹；重试保留全部命令内容。
-  const { view: _view, ...original } = commands[0]!; expect(commands[1]).toEqual(original);
+  const { view: initialView, ...original } = commands[0]!;
+  const { view: retryView, ...retried } = commands[1]!;
+  expect(initialView).toMatchObject({ panel: 'home' });
+  expect(retryView).toMatchObject({ panel: 'home' });
+  expect(retried).toEqual(original);
   await expect(body).toHaveValue('下一条正文保持不变');
   await expect(view.getByLabel('待发送文件')).toHaveCount(0);
   await screenshot(page, info.outputPath('unknown-recovered.png'));
