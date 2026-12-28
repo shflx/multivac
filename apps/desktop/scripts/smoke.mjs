@@ -119,12 +119,18 @@ try {
   stream.setTimeout(0); stream.resume();
 
   console.log('图片与远程权限验证完成。');
-  await expect(page.getByRole('textbox', { name: 'Multivac 草稿' })).toBeVisible();
+  // 窗口创建和 HTTP 可用时，渲染器可能还在核对入口。等到草稿可编辑再操作工作台。
+  const draft = page.getByRole('textbox', { name: 'Multivac 草稿' });
+  await expect(draft).toBeVisible({ timeout: 25_000 });
+  await expect(draft).toBeEditable();
   await page.keyboard.press('ControlOrMeta+G');
   await expect(page.getByRole('dialog', { name: '面板跳转' })).toBeVisible();
   await page.keyboard.press('2');
   const rail = page.getByRole('complementary', { name: '工作区会话导航' });
+  // 面板切换期间两者都可能不可见，过早切换反而会把已展开的侧栏收起。
+  await expect(rail.or(page.locator('.workspace-rail-edge'))).toBeVisible({ timeout: 12_000 });
   if (!await rail.isVisible()) await page.keyboard.press('ControlOrMeta+B');
+  await expect(rail).toBeVisible();
   const create = page.getByRole('button', { name: '在「默认工作区」新建会话或终端' });
   await create.click();
   await page.getByRole('menuitem', { name: /^空白终端/ }).click();
