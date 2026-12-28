@@ -6,6 +6,8 @@
 .file-action-inline-button:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: -2px; }
 .file-action-caret { flex: none; width: 13px; height: 13px; color: var(--faint); opacity: 0; transition: opacity 120ms ease; }
 .file-action-inline-button:hover .file-action-caret, .file-action-inline-button[aria-expanded="true"] .file-action-caret, .file-action-inline-button:focus-visible .file-action-caret { opacity: 1; }
+/* 预览受限时文件菜单是主要出路，展开箭头常显。 */
+.file-browser:has(.preview-unavailable) .browser-toolbar .file-action-caret { opacity: 1; }
 .browser-tree .file-action-target > button:first-child { width: auto; }
 .browser-tree .file-action-target > .file-action-trigger, .file-action-target > .file-action-trigger { width: 32px; min-width: 32px; flex: 0 0 32px; padding: 6px; }
 /* 文件操作菜单：与输入区弹层同一套视觉，紧凑行高，引用、复制、系统定位分组。 */

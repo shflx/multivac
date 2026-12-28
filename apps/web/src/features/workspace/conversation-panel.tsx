@@ -15,7 +15,7 @@ import { FileBrowser } from './file-browser.js';
 import { useReadingScene, type UpdateReading } from './use-reading-scene.js';
 import { openReferencedReading } from './reading-scene.js';
 import { fileLineRangeError } from './file-preview.js';
-import { readSessionFile } from '../../data/session-files-api.js';
+import { isFilePreviewUnavailable, readSessionFile } from '../../data/session-files-api.js';
 import { assistantQuoteWithinLimit } from '@multivac/contracts';
 import type { FileSelection } from './file-selection.js';
 import { ToolReviewMenuItem, ToolReviewStatus, editableToolReview, type ToolReviewModelState } from './tool-auto-review.js';
@@ -184,8 +184,11 @@ export function ConversationPanel({
     setFileOpenError('');
     try {
       if (!workingDirectory || reference.root !== workingDirectory.path) throw new Error('来源工作目录已变化，无法打开此文件引用。');
-      const content = await readSessionFile(sessionId, reference.path, reference.root, abort.signal);
-      const locationError = fileLineRangeError(content.text, reference);
+      const content = await readSessionFile(sessionId, reference.path, reference.root, abort.signal).catch((error: unknown) => {
+        if (isFilePreviewUnavailable(error)) return null;
+        throw error;
+      });
+      const locationError = content && fileLineRangeError(content.text, reference);
       if (locationError) throw new Error(locationError);
       if (abort.signal.aborted || request !== fileOpenRequest.current) return;
       setReveal({ root, path: reference.path });

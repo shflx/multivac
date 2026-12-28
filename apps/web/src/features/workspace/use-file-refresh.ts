@@ -26,7 +26,7 @@ export function useFileResource<T>(read: (signal: AbortSignal) => Promise<T>, de
   const group = useContext(FileRefresh);
   const readers = group?.readers;
   const [value, setValue] = useState<T | null>(null);
-  const [error, setError] = useState('');
+  const [cause, setCause] = useState<Error | null>(null);
   const request = useRef<AbortController | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const reload = useCallback(async () => {
@@ -39,11 +39,11 @@ export function useFileResource<T>(read: (signal: AbortSignal) => Promise<T>, de
       const result = await read(signal);
       if (signal.aborted) return;
       setValue(previous => previous && equal?.(previous, result) ? previous : result);
-      setError('');
+      setCause(null);
     } catch (reason) {
       if (signal.aborted) return;
       if (reason instanceof AssistantApiError && reason.status >= 400 && reason.status < 500) setValue(null);
-      setError(reason instanceof Error ? reason.message : '读取失败。');
+      setCause(reason instanceof Error ? reason : new Error('读取失败。'));
     }
   }, [read, equal]);
   useLayoutEffect(() => {
@@ -55,5 +55,6 @@ export function useFileResource<T>(read: (signal: AbortSignal) => Promise<T>, de
       request.current?.abort();
     };
   }, [readers, reload, delay]);
-  return { value, reload, busy: group?.busy, error: error && value ? `刷新失败，显示的是上次内容。${error}` : error };
+  const error = cause?.message ?? '';
+  return { value, reload, cause, busy: group?.busy, error: error && value ? `刷新失败，显示的是上次内容。${error}` : error };
 }

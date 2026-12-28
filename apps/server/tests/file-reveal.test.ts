@@ -30,7 +30,8 @@ async function fixture(platform: NodeJS.Platform = 'darwin') {
   const service = new SessionFilesService({ get: () => session }, join(root, 'data'), { platform, run: async (executable, args) => { calls.push({ executable, args }); } });
   const handler = createSessionFilesRequestHandler(service);
   const url = (path = file, kind = 'file', expectedRoot = root) => `/api/sessions/work/files/reveal?${new URLSearchParams({ path, root: expectedRoot, kind })}`;
-  return { root, file, session, service, handler, calls, url, close: () => rm(root, { recursive: true, force: true }) };
+  const openUrl = (path = file) => `/api/sessions/work/files/open?${new URLSearchParams({ path, root })}`;
+  return { root, file, session, service, handler, calls, url, openUrl, close: () => rm(root, { recursive: true, force: true }) };
 }
 
 test('Finder定位只用固定open与独立参数，文件选中、目录指定Finder且不读取正文', async () => {
@@ -86,6 +87,8 @@ test('非macOS明确不支持，启动异常如实反馈，准备期间会话变
   for (const platform of ['linux', 'win32'] as const) {
     const f = await fixture(platform);
     try {
+      const opened = await call(f.handler, request(f.openUrl()), local);
+      assert.equal(opened.status, 400); assert.match(opened.body.error.message, /当前平台不支持/);
       const result = await call(f.handler, request(f.url()), local);
       assert.equal(result.status, 400); assert.match(result.body.error.message, /当前平台不支持/); assert.equal(f.calls.length, 0);
     } finally { await f.close(); }
@@ -99,6 +102,36 @@ test('非macOS明确不支持，启动异常如实反馈，准备期间会话变
     let checks = 0;
     f.service.target = async (...args) => { const value = await target(...args); if (++checks === 2) f.session.archivedAt = '2026-10-20'; return value; };
     assert.equal((await call(f.handler, request(f.url()), local)).status, 409);
+    assert.equal(f.calls.length, 0);
+  } finally { await f.close(); }
+});
+
+test('预览超限不影响文件定位、打开父目录和默认程序打开', async () => {
+  const f = await fixture();
+  try {
+    const path = 'logs/large.txt';
+    await mkdir(join(f.root, 'logs'));
+    await writeFile(join(f.root, path), Buffer.alloc(512 * 1024 + 1, 'x'));
+    const content = `/api/sessions/work/files/content?${new URLSearchParams({ path, root: f.root })}`;
+    assert.equal((await call(f.handler, request(content, browserHeaders, '127.0.0.1', 'GET'), local)).status, 413);
+    for (const url of [f.url(path), f.url('logs', 'directory'), f.openUrl(path)]) {
+      assert.equal((await call(f.handler, request(url), local)).status, 200);
+    }
+    const root = await realpath(f.root);
+    assert.deepEqual(f.calls, [
+      { executable: '/usr/bin/open', args: ['-R', join(root, path)] },
+      { executable: '/usr/bin/open', args: ['-a', '/System/Library/CoreServices/Finder.app', join(root, 'logs')] },
+      { executable: '/usr/bin/open', args: [join(root, path)] },
+    ]);
+  } finally { await f.close(); }
+});
+
+test('默认程序拒绝打开会直接运行的文件', async () => {
+  const f = await fixture();
+  try {
+    await writeFile(join(f.root, 'run.command'), '');
+    const result = await call(f.handler, request(f.openUrl('run.command')), local);
+    assert.equal(result.status, 400); assert.match(result.body.error.message, /直接运行/);
     assert.equal(f.calls.length, 0);
   } finally { await f.close(); }
 });

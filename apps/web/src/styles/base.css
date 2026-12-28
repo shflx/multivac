@@ -5819,6 +5819,13 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 .browser-tree small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--faint); }
 .browser-reader { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .browser-empty { padding: 16px; color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
+/* 阅读区错误态：与任务空状态同一层级；面板过矮时从顶部开始滚动，避免居中内容被裁切。 */
+.file-reader-error { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; min-height: 0; padding: 32px 20px; overflow-y: auto; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.file-reader-error-icon { display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin-bottom: 4px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-subtle); }
+.file-reader-error .file-reader-error-icon svg { width: 20px; height: 20px; }
+.file-reader-error strong { color: var(--ink); font-size: 15px; font-weight: 600; }
+.file-reader-error p { max-width: 320px; margin: 0; font-size: 13px; line-height: 1.6; }
+.file-reader-error small { max-width: 320px; color: var(--faint); font-size: var(--t-xs); line-height: 1.6; }
 .file-reader { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .discussion-content-scroll { flex: 1; min-height: 0; }
 .discussion-content { padding: 20px 24px 28px; font-size: var(--t-md); outline: none; }

@@ -206,3 +206,31 @@ for (const manual of [false, true]) {
     } else await expect(target).toBeInViewport({ ratio: 0.99 });
   });
 }
+
+test('消息文件链接打开超限文件时选中原文件并保留定位入口', async ({ page, request }) => {
+  await resetE2eState(request);
+  const sessionId = crypto.randomUUID();
+  const created = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '大文件引用' } });
+  const root = (await created.json()).workingDirectory.path as string;
+  writeFileSync(join(root, 'large.txt'), Buffer.alloc(512 * 1024 + 1, 'x'));
+  writeFileSync(join(root, 'small.txt'), '正常预览');
+  await page.goto('/'); await openPanel(page, 'workspace');
+  const panel = page.locator(`.conversation-panel[data-session-id="${sessionId}"]`);
+  await expect(panel.getByLabel('Multivac 草稿')).toBeEditable();
+  await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, { data: { sessionId, messageId: 'large-file', delta: '[日志](large.txt) 和 [说明](small.txt)', completed: true } });
+  await panel.getByRole('button', { name: '打开原文 large.txt' }).click();
+  const browser = panel.getByRole('region', { name: '工作目录文件浏览' });
+  await expect(browser.locator('.file-reader-name')).toHaveText('large.txt');
+  await expect(browser.getByRole('alert')).toContainText('512 KiB');
+  await expect(browser.locator('.file-reader').getByRole('button')).toHaveCount(0);
+  await browser.locator('.browser-toolbar').getByRole('button', { name: '「large.txt」的文件操作', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: '在文件管理器中显示', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await panel.getByRole('button', { name: '打开原文 small.txt' }).click();
+  await expect(browser.getByRole('article')).toContainText('正常预览');
+  await expect(browser.locator('.file-reader').getByRole('alert')).toHaveCount(0);
+  unlinkSync(join(root, 'large.txt'));
+  await panel.getByRole('button', { name: '打开原文 large.txt' }).click();
+  await expect(panel.getByRole('alert')).toContainText('不存在');
+  await expect(browser.getByRole('article')).toContainText('正常预览');
+});

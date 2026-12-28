@@ -1,10 +1,10 @@
-import { ArrowDown, ArrowUp, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, EyeOff, FileX, Search, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import type { SessionFileContent } from '@multivac/contracts';
 import { useFileResource } from './use-file-refresh.js';
-import { readSessionFile } from '../../data/session-files-api.js';
+import { isFilePreviewUnavailable, readSessionFile } from '../../data/session-files-api.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { fileLineRangeError, fileLocationElement, findTextRanges, isolatedHtml } from './file-preview.js';
 import type { ReadingPosition } from './reading-scene.js';
@@ -21,7 +21,8 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
   onReadyChange?: (ready: boolean) => void;
 }) {
   const read = useCallback((signal: AbortSignal) => readSessionFile(sessionId, path, root, signal), [sessionId, path, root]);
-  const { value: content, error } = useFileResource(read, 0, sameContent);
+  const { value: content, error, cause } = useFileResource(read, 0, sameContent);
+  const previewUnavailable = isFilePreviewUnavailable(cause);
   const [locationError, setLocationError] = useState('');
   const lineTarget = position.line !== undefined || position.endLine !== undefined;
   const htmlPreview = content?.kind === 'html' && !lineTarget;
@@ -164,7 +165,13 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
       </div>
     )}
     {content && locationError && <p className="browser-empty" role="alert">{locationError}</p>}
-    {error && <p className="browser-empty" role="alert">{error}</p>}
+    {content && error && <p className="browser-empty" role="alert">{error}</p>}
+    {!content && error && <div className={`file-reader-error${previewUnavailable ? ' preview-unavailable' : ''}`} role="alert">
+      <span className="file-reader-error-icon" aria-hidden="true">{previewUnavailable ? <EyeOff /> : <FileX />}</span>
+      <strong>{previewUnavailable ? '无法预览此文件' : '无法读取文件'}</strong>
+      <p>{error}</p>
+      {previewUnavailable && <small>可点击上方文件名，用其他方式打开</small>}
+    </div>}
     {!content ? !error && <p className="browser-empty loading-reveal" role="status">正在读取文件…</p> : htmlPreview ?
       <iframe ref={frame} title={`预览 ${path}`} className="discussion-html" sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={html} onLoad={() => setFrameVersion((value) => value + 1)} /> :
       <ScrollArea className="discussion-content-scroll" viewportRef={scrollViewport} orientation={markdownPreview ? 'vertical' : 'both'} fade>
