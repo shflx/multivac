@@ -70,7 +70,7 @@ test('任务操作菜单支持鼠标取消，键盘离开和 Esc 关闭后不丢
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务', exact: true });
   const title = '核对菜单取消操作';
   await dialog.getByLabel('任务名称', { exact: true }).fill(title);

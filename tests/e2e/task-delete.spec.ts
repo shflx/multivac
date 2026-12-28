@@ -58,7 +58,7 @@ test('任务分组仅在详情删除，删除需确认，失败可重试，其�
   await page.reload();
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await expect(page.getByText('没有待开始的任务', { exact: true })).toBeVisible();
+  await expect(page.getByText('还没有任务', { exact: true })).toBeVisible();
   expect((await (await request.get(`${fakeApiRoot}/api/tasks`)).json()).total).toBe(0);
 });
 
