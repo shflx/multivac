@@ -13,13 +13,13 @@ test('任务页面真实创建、筛选、详情、分组、启动与取消，�
   await nav.getByRole('button', { name: '任务', exact: true }).click();
   await expect(page.getByRole('heading', { name: '任务', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '刷新任务', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务' });
   await expect(dialog.getByLabel('任务名称', { exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '新建任务', exact: true })).toBeFocused();
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await expect(page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true })).toBeFocused();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const title = `来源核对 ${Date.now()}`;
   await dialog.getByLabel('任务名称', { exact: true }).fill(title);
   await dialog.getByLabel('目标说明', { exact: true }).fill('比较项目文档并生成可核对的报告。');

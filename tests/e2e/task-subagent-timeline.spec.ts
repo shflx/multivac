@@ -78,6 +78,8 @@ test('任务完整详情把委派排入进展时间轴，状态、失败与只�
   ];
   let subagentReads = 0;
   await page.route(/\/api\/subagents\?/, async (route: Route) => {
+    // 首页也会读取全局协调者的委派，只拦截目标任务，避免改写其它会话的历史。
+    if (new URL(route.request().url()).searchParams.get('taskId') !== task.taskId) return route.fallback();
     subagentReads++;
     const items = subagents();
     await route.fulfill({ json: { items, total: items.length, nextOffset: null } });
@@ -107,6 +109,7 @@ test('任务完整详情把委派排入进展时间轴，状态、失败与只�
   const rows = inspector.locator('.task-events > li:not(.task-events-more)');
   // 翻页读到最早进展后，委派按创建时间各归其位；并发的两项合并为一个节点。
   await expect(rows).toHaveCount(8);
+  expect(subagentReads).toBeGreaterThan(0);
   await expect(rows.nth(0)).toContainText('目标 failed');
   await expect(rows.nth(0)).toHaveClass(/danger/);
   await expect(rows.nth(0)).toContainText('失败');

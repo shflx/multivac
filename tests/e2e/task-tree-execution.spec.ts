@@ -16,6 +16,7 @@ test('父任务一次启动固定子任务范围，子项跳转到统一执行�
   const inspector = page.getByRole('complementary', { name: '任务详情' });
   await inspector.getByRole('button', { name: `启动任务：${parent.title}`, exact: true }).click();
   await expect(inspector.getByRole('region', { name: '任务树执行' })).toContainText('本次固定范围 1 项');
+  await page.getByRole('button', { name: `展开子任务：${parent.title}`, exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${child.title}`, exact: true }).click();
   await expect(inspector).toContainText('没有独立子任务运行');
   await expect(inspector.locator('.task-state-control .task-status')).toHaveText('待处理');
