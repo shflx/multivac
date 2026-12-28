@@ -153,6 +153,49 @@ test('任务完整详情把委派排入进展时间轴，状态、失败与只�
   await expect(page.getByRole('heading', { name: '管理请在桌面使用' })).toBeVisible();
 });
 
+test('任务时间轴把第二层列在所属第一层之下，上级未读到时保留并可打开', async ({ page, request }, testInfo) => {
+  await resetE2eState(request);
+  const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '两层委派验证', goal: '核对层级' } })).json();
+  const nested = item('nested', at(30), { taskId: task.taskId, depth: 2, parentSessionId: 's-upper', parentCommandId: 'send-upper', rootSessionId: 'parent', rootCommandId: 'cmd', batchId: 'cmd:nested' });
+  const top = [item('sibling', at(6), { taskId: task.taskId, batchId: 'batch' }), item('upper', at(5), { taskId: task.taskId, batchId: 'batch' })];
+  let upperLoaded = false;
+  await page.route(/\/api\/subagents\?/, route => {
+    const items = upperLoaded ? [nested, ...top] : [nested];
+    return route.fulfill({ json: { items, total: items.length, nextOffset: null } });
+  });
+  await page.route(/\/api\/subagents\/[^/?]+\/process/, route => route.fulfill({ json: { items: [], total: 0, nextOffset: null, available: true } }));
+  await page.goto('/'); await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
+  await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
+  await expandTaskDetail(page);
+  const inspector = page.getByRole('complementary', { name: '任务详情' });
+  const open = inspector.locator('.subagent-open');
+  await expect(open).toHaveCount(1);
+  await expect(open).toHaveAccessibleName('查看子智能体过程：目标 nested，第二层，上级记录未读取');
+
+  // 补读到上级后归位：同一委派节点，第二层紧跟所属第一层。
+  upperLoaded = true;
+  await expect(open).toHaveCount(3, { timeout: 8000 });
+  await expect(inspector.locator('.subagent-group')).toHaveCount(1);
+  await expect(inspector.locator('.subagent-group')).toContainText('3 项（含第二层 1 项）');
+  await expect(inspector.locator('.subagent-item').nth(2)).toHaveClass(/nested/);
+  await expect(open.nth(2)).toHaveAccessibleName('查看子智能体过程：目标 nested，第二层，由 检查「目标 upper」委派');
+  await page.screenshot({ path: testInfo.outputPath('task-two-level.png') });
+  // 过程记录为空时，第一层仍能打开自己的第二层。
+  await open.nth(1).click();
+  const upperView = page.getByRole('dialog', { name: '子智能体会话', exact: true });
+  const summary = upperView.locator('.run-trace:not([open]) > summary');
+  if (await summary.count()) await summary.click();
+  await upperView.locator('.run-trace-tool.linked').click();
+  const child = page.getByRole('dialog', { name: '第二层子智能体会话' });
+  await expect(child).toBeVisible();
+  await child.getByRole('button', { name: '返回第一层子智能体会话' }).click();
+  await expect(upperView.locator('.run-trace-tool.linked')).toBeFocused();
+  await upperView.getByRole('button', { name: '关闭子智能体会话' }).click();
+  await page.setViewportSize({ width: 761, height: 760 });
+  expect(await open.evaluateAll(items => items.every(element => element.scrollWidth <= element.clientWidth + 1))).toBe(true);
+});
+
 test('任务完整详情首批进展全部被过滤时自动读取更早进展', async ({ page, request }) => {
   await resetE2eState(request);
   const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '过滤进展验证', goal: '读取进展' } })).json();

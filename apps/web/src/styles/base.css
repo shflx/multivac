@@ -2011,6 +2011,9 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   font-size: inherit;
   white-space: nowrap;
 }
+/* 第二层委派缩进在所属第一层之下，以左侧细线相连。 */
+.run-trace-nested { display: grid; gap: 6px; margin-left: 17px; padding-left: 12px; border-left: 1px solid var(--line); }
+.run-trace-nested > * { min-width: 0; }
 /* 等待授权：本轮暂停在用户决定上，用警告色柔和底框而不是运行中的强调色。 */
 .run-trace.awaiting-authorization > summary { color: var(--warn); }
 .run-trace-tool.awaiting-authorization {

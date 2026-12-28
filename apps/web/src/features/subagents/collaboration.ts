@@ -2,6 +2,7 @@ import type { AssistantCommandAnchor, AssistantRunTraceView, SubagentListItem, T
 import type { AssistantGroupedTimelineItem } from '../assistant/tool-executions.js';
 import type { ToolLink } from '../assistant/tool-execution.js';
 import { SUBAGENT_STATES } from './subagent-labels.js';
+import { isNested, levelNote, nestSubagents, rootCommandId, rootSessionId, subagentHeading, upperOf } from './subagent-tree.js';
 
 export const modes = { read: '只读', write: '分工写', execute: '执行' } as const;
 
@@ -58,7 +59,9 @@ export function collaboration(items: readonly SubagentListItem[], timeline: read
   const after = new Map<number, SubagentListItem[]>();
   const calls = new Set<string>();
   for (const item of [...items].reverse()) {
-    const index = byCall.get(item.parentToolCallId) ?? byCommand.get(item.parentCommandId);
+    // 第二层随所属第一层展示；上级记录缺失时按根轮次定位，不冒充主智能体的工具调用。
+    if (upperOf(item, items)) continue;
+    const index = (isNested(item) ? undefined : byCall.get(item.parentToolCallId)) ?? byCommand.get(rootCommandId(item));
     if (index === undefined) continue;
     calls.add(item.parentToolCallId);
     const group = after.get(index) ?? [];
@@ -85,15 +88,15 @@ export type TaskFacts = { task: Pick<Task, 'taskId' | 'currentRunId'>; runs?: Ru
 /** 当前运行有委派时优先展示，否则保留本会话最近有委派的运行。 */
 export function selectTaskRound(items: readonly SubagentListItem[], taskId: string, sessionId: string, detail: TaskFacts | null): Round | null {
   if (!detail?.runs || detail.task.taskId !== taskId) return null;
-  const own = items.filter(item => item.taskId === taskId && item.parentSessionId === sessionId);
+  const own = items.filter(item => item.taskId === taskId && rootSessionId(item) === sessionId);
   const delegated = new Set(own.map(item => item.taskRunId));
   const runs = detail.runs.filter(run => run.taskId === taskId && run.sessionId === sessionId && delegated.has(run.runId));
   const current = runs.find(run => run.runId === detail.task.currentRunId && !run.stopConfirmed);
   const run = current ?? runs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
   if (!run) return null;
 
-  const round = { commandId: run.commandId, runId: run.runId, items: own.filter(item => item.taskRunId === run.runId)
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)) };
+  const round = { commandId: run.commandId, runId: run.runId, items: nestSubagents(own.filter(item => item.taskRunId === run.runId)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))) };
   const startedAt = run.startedAt ?? run.createdAt;
   if (!current) {
     return { ...round, main: run.stopConfirmed
@@ -106,16 +109,16 @@ export function selectTaskRound(items: readonly SubagentListItem[], taskId: stri
 }
 
 /**
- * 选出协作条展示的轮次：有委派的活动命令优先，否则取最新委派所属命令。
+ * 选出协作条展示的轮次，第二层归入根轮次：有委派的活动命令优先，否则取最新委派所属命令。
  * items 须为服务端 created_at 降序；始终只看最新一轮，关闭后不会回退到更早的轮次。
  */
 export function selectRound(items: readonly SubagentListItem[], activeCommandId: string | null,
   traces: readonly RoundTrace[]): Round | null {
-  const commandId = activeCommandId && items.some(item => item.parentCommandId === activeCommandId)
-    ? activeCommandId : items[0]?.parentCommandId;
+  const commandId = activeCommandId && items.some(item => rootCommandId(item) === activeCommandId)
+    ? activeCommandId : items[0] && rootCommandId(items[0]);
   if (!commandId) return null;
-  const own = items.filter(item => item.parentCommandId === commandId)
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const own = nestSubagents(items.filter(item => rootCommandId(item) === commandId)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)));
   const trace = traces.find(entry => entry.commandId === commandId);
   // 新命令的主状态不能套到旧轮上：旧轮只依据自身轨迹判断是否结束。
   const main: MainState = commandId === activeCommandId ? { kind: 'active', startedAt: trace?.startedAt ?? null }
@@ -128,7 +131,7 @@ export function summarizeRound(items: readonly SubagentListItem[]) {
   const { running, completed, failed } = partition(items);
   const files = new Set(items.flatMap(item => item.changedFiles));
   const commits = [...new Set(items.flatMap(item => item.commitHashes))];
-  return { total: items.length, running, completed, failed, changedFiles: files.size, commits };
+  return { total: items.length, nested: items.filter(isNested).length, running, completed, failed, changedFiles: files.size, commits };
 }
 
 /** 服务端按 createdAt 扣减时限；剩余不足 20% 或 1 分钟才提示，平时不显示。 */
@@ -221,9 +224,9 @@ export function tokens(count: number) {
 }
 
 /** 将子智能体委派映射为运行轨迹内的可点击步骤条数据（对齐 RunTrace 统一纵线呈现）。 */
-export function subagentToolLink(item: SubagentListItem, nowMs: number, open: () => void): ToolLink {
+export function subagentToolLink(item: SubagentListItem, nowMs: number, open: () => void, level = ''): ToolLink {
   const state = phase(item);
-  const subject = item.title?.trim() || item.goal;
+  const subject = subagentHeading(item);
   const heading = item.targetProject ? `${item.targetProject.name} · ${subject}` : subject;
   // 服务端按 createdAt 计时，只在事件时更新 elapsedMs；停止待核对时不能推算仍在执行。
   const live = item.status === 'running' && !item.stopConfirmed ? nowMs - Date.parse(item.createdAt) : 0;
@@ -236,8 +239,8 @@ export function subagentToolLink(item: SubagentListItem, nowMs: number, open: ()
     ? `${labelState}${failureReason ? `：${failureReason}` : ''} · ${item.agent.name} · ${elapsed}`
     : `${item.agent.name}${modeLabel ? ` · ${modeLabel}` : ''} · ${labelState} · ${elapsed}`;
   return {
-    label: `查看子智能体过程：${heading}，${item.agent.name}，${labelState}`,
-    action: '委派',
+    label: `查看子智能体过程：${heading}，${item.agent.name}，${level ? `${level}，` : ''}${labelState}`,
+    action: isNested(item) ? '第二层委派' : '委派',
     actor: item.agent.name,
     text: heading,
     title: item.goal,
@@ -247,4 +250,21 @@ export function subagentToolLink(item: SubagentListItem, nowMs: number, open: ()
     state: state === 'completed' ? 'succeeded' : state,
     open,
   };
+}
+
+/**
+ * 某个会话直接发起的委派，按工具调用 ID 索引；第二层附在所属第一层之下。
+ * items 按 createdAt 降序；上级记录缺失的第二层归入根会话，仍可打开。
+ */
+export function subagentToolLinks(items: readonly SubagentListItem[], sessionId: string, nowMs: number, open: (id: string) => void) {
+  const link = (item: SubagentListItem) => subagentToolLink(item, nowMs, () => open(item.id), levelNote(item, items));
+  const links = new Map<string, ToolLink>();
+  for (const item of items) {
+    const orphan = isNested(item) && rootSessionId(item) === sessionId && !upperOf(item, items);
+    if (item.parentSessionId !== sessionId && !orphan) continue;
+    const nested = items.filter(child => isNested(child) && child.parentSessionId === item.sessionId).reverse();
+    links.set(item.parentToolCallId, { ...link(item),
+      ...(nested.length ? { nested: nested.map(child => ({ toolCallId: child.parentToolCallId, link: link(child) })) } : {}) });
+  }
+  return links;
 }

@@ -1,7 +1,7 @@
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { SpeechInputButton } from '../speech/speech-input-button.js';
-import { collaboration, roundKey, selectRound, selectTaskRound, subagentToolLink } from '../subagents/collaboration.js';
+import { collaboration, roundKey, selectRound, selectTaskRound, subagentToolLinks } from '../subagents/collaboration.js';
 import { CollaborationBar } from '../subagents/collaboration-view.js';
 import { useSubagents, useTaskRunDetail } from '../subagents/subagent-activity.js';
 import { SubagentSessionView } from '../subagents/subagent-session-view.js';
@@ -71,7 +71,7 @@ import { WorkSessionAgentPanel, WorkSessionAgentPicker, type AgentPickerRequest 
 import { ExecutorLabel } from './executor-label.js';
 import { messageBelongsToCommand, messageExecutor } from './message-executor.js';
 import { useRemoteConversation } from './remote-context.js';
-import { ToolExecutionGroup, type ToolLink } from './tool-execution';
+import { ToolExecutionGroup } from './tool-execution';
 import type { AssistantGroupedTimelineItem } from './tool-executions.js';
 import type { VisibleAssistantMessage } from './streaming-messages.js';
 import { ToolReceipts } from './tool-receipt.js';
@@ -336,7 +336,7 @@ function AssistantSessionView({
   const isCoordinator = session.sessionId === GLOBAL_ASSISTANT_SESSION_ID;
   const collaborative = variant === 'panel' && !remote && !isCoordinator;
   const taskDetail = useTaskRunDetail(active && collaborative ? taskId : null, session.sessionId);
-  const subagents = useSubagents({ parentSessionId: session.sessionId, active: active && !remote, limit: 100, history: collaborative || isCoordinator });
+  const subagents = useSubagents({ rootSessionId: session.sessionId, active: active && !remote, limit: 100, history: collaborative || isCoordinator });
   const children = remote ? [] : subagents.page?.items ?? [];
   const delegation = collaborative && children.length ? collaboration(children, timeline, session.commandAnchors, taskId ? 'task' : 'work') : null;
   const subagentItems = subagents.page?.items;
@@ -358,10 +358,7 @@ function AssistantSessionView({
     : runFeedback.phase === 'retry' ? '重试中' : runFeedback.phase === 'compaction' ? '压缩中'
     : runFeedback.phase === 'unknown' ? '待核对' : '执行中';
   // 子智能体委派统一并入 RunTrace 纵线，点击打开对应只读子智能体会话。
-  const subagentLinks = new Map<string, ToolLink>(children.map(child => [
-    child.parentToolCallId,
-    subagentToolLink(child, subagentNow, () => setOpenedSubagent(child.id)),
-  ]));
+  const subagentLinks = subagentToolLinks(children, session.sessionId, subagentNow, setOpenedSubagent);
   const openedSubagentItem = children.find(child => child.id === openedSubagent);
   const proposalState = useProposals(isCoordinator);
   const proposals = isCoordinator ? proposalState.proposals ?? [] : [];
@@ -1256,7 +1253,7 @@ function AssistantSessionView({
                     </article>
                   )])}
                   {quoteLocationError && <p role="alert">{quoteLocationError}</p>}
-                  {openedSubagentItem && <SubagentSessionView item={openedSubagentItem} onClose={() => setOpenedSubagent(null)} />}
+                  {openedSubagentItem && <SubagentSessionView item={openedSubagentItem} items={children} onClose={() => setOpenedSubagent(null)} />}
                   {taskReplies?.tail.map((request) => <TaskRequestReply key={`request:${request.requestId}`} request={request} time={taskReplyTimes.get(request.requestId) ?? ''} />)}
                   {session.authorizations
                     .filter((request) => request.status === 'pending' && !underReview(request) &&

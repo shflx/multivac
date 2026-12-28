@@ -1,4 +1,5 @@
 import type { SubagentListItem } from '@multivac/contracts';
+import { isNested } from '../subagents/subagent-tree.js';
 import { groupSubagents, type SubagentBatch } from '../subagents/subagent-groups.js';
 import type { PresentedTaskEvent } from './task-event-presentation.js';
 
@@ -16,10 +17,11 @@ export interface TaskActivityTimeline {
 
 const timeOf = (value: string) => Date.parse(value);
 
-/** 组内最早一项的创建时间；都无法解析时为 null。 */
+/** 组内最早一项的创建时间；都无法解析时为 null。第一层时间缺失时不用第二层推测。 */
 function batchTime(items: readonly SubagentListItem[]): { at: string; time: number } | null {
   let earliest: { at: string; time: number } | null = null;
   for (const item of items) {
+    if (isNested(item) && !isNested(items[0]!)) continue;
     const time = timeOf(item.createdAt);
     if (!Number.isNaN(time) && (!earliest || time < earliest.time)) earliest = { at: item.createdAt, time };
   }

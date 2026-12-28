@@ -6,6 +6,9 @@ import { fetchJson } from '../../data/assistant-api.js';
 import { MarkdownBody } from '../assistant/markdown-body.js';
 import { ReadonlySessionDialog } from '../assistant/readonly-session-dialog.js';
 import { ScrollArea } from '../../components/scroll-area.js';
+import { phase, subagentToolLinks } from './collaboration.js';
+import { isNested, levelNote, subagentHeading, upperOf } from './subagent-tree.js';
+import { useClock } from './use-clock.js';
 import { SUBAGENT_STATES } from './subagent-labels.js';
 import { delegationMarkdown, subagentOutcome, subagentTimeline } from './subagent-timeline.js';
 
@@ -26,7 +29,7 @@ function Reply({ entry, item }: { entry: SubagentProcessEntry; item: SubagentLis
 }
 
 /** 委派输入沿用用户气泡；来源写在气泡上方，过长时默认收起。 */
-function DelegationInput({ entry, item }: { entry: SubagentProcessEntry; item: SubagentListItem }) {
+function DelegationInput({ entry, item, source }: { entry: SubagentProcessEntry; item: SubagentListItem; source: string }) {
   const body = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false), [overflows, setOverflows] = useState(false);
   useLayoutEffect(() => {
@@ -37,7 +40,7 @@ function DelegationInput({ entry, item }: { entry: SubagentProcessEntry; item: S
     <article className="chat-row user subagent-input">
       <span className="avatar" aria-hidden="true"><Forward /></span>
       <div className="chat-content">
-        <span className="subagent-input-source">来自「{item.parentTitle}」的委派</span>
+        <span className="subagent-input-source">{source}</span>
         <div ref={body} className={`subagent-input-body${expanded ? '' : ' clamped'}`}>
           <MarkdownBody text={delegationMarkdown(entry.text)} identity={`${item.id}:${entry.id}`} />
         </div>
@@ -50,27 +53,38 @@ function DelegationInput({ entry, item }: { entry: SubagentProcessEntry; item: S
 /**
  * 子智能体的只读会话：按普通对话呈现完整过程，输入区换成只读说明。
  * 子智能体会话是一次冻结委派，只由委派器推进，这里不提供发送入口。
+ * 从第一层打开的第二层叠在上面，返回时第一层保留已读内容、滚动位置与焦点。
  */
-export function SubagentSessionView({ item, onClose }: { item: SubagentListItem; onClose: () => void }) {
+export function SubagentSessionView({ item, items, onClose, closeLabel = '关闭子智能体会话' }: {
+  item: SubagentListItem; items: readonly SubagentListItem[]; onClose: () => void; closeLabel?: string;
+}) {
+  const [openedId, setOpenedId] = useState<string | null>(null);
+  const opened = items.find(child => child.id === openedId && child.parentSessionId === item.sessionId);
   const running = !item.stopConfirmed;
-  return (
+  const level = levelNote(item, items);
+  const upper = upperOf(item, items);
+  const source = !level ? `来自「${item.parentTitle}」的委派` : upper ? `来自第一层「${subagentHeading(upper)}」的委派` : '来自第一层的委派';
+  return <>
     <ReadonlySessionDialog
-      label="子智能体会话"
-      closeLabel="关闭子智能体会话"
+      label={level ? '第二层子智能体会话' : '子智能体会话'}
+      closeLabel={closeLabel}
+      covered={!!opened}
       contentLabel="子智能体过程"
       header={<>
         <strong className="subagent-session-title" title={`子智能体 ${item.agent.name}`}>{item.agent.name}{item.targetProject && ` · ${item.targetProject.name}`}</strong>
+        {level && <span className="subagent-session-level" title={level}>{level}</span>}
         <span className={`subagent-state ${item.status}`}>{SUBAGENT_STATES[item.status]}</span>
       </>}
       notice={<>
         {running ? <LoaderCircle className="spin" aria-hidden="true" /> : <Info aria-hidden="true" />}
-        {running ? '执行中，结论会交回父会话' : '已结束'} · 子智能体会话只读，不能继续对话
+        {running ? `执行中，结论会交回${isNested(item) ? '上级子智能体' : '父会话'}` : '已结束'} · 子智能体会话只读，不能继续对话
       </>}
       onClose={onClose}
     >
-      <ProcessStream key={item.id} item={item} />
+      <ProcessStream key={item.id} item={item} items={items} source={source} onOpen={setOpenedId} />
     </ReadonlySessionDialog>
-  );
+    {opened && <SubagentSessionView item={opened} items={items} closeLabel="返回第一层子智能体会话" onClose={() => setOpenedId(null)} />}
+  </>;
 }
 
 const PROCESS_UNAVAILABLE = '过程暂时不可读；未重新启动执行。';
@@ -99,7 +113,9 @@ async function readProcess(id: string, { page, offset }: ProcessRead, signal: Ab
   }
 }
 
-function ProcessStream({ item }: { item: SubagentListItem }) {
+function ProcessStream({ item, items, source, onOpen }: {
+  item: SubagentListItem; items: readonly SubagentListItem[]; source: string; onOpen: (id: string) => void;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null), endRef = useRef<HTMLParagraphElement>(null), followRef = useRef(false);
   const [state, setState] = useState<ProcessState>({ status: 'reading', offset: 0, page: null });
   const running = !item.stopConfirmed;
@@ -141,6 +157,10 @@ function ProcessStream({ item }: { item: SubagentListItem }) {
     if (scroll && state.status === 'ready' && followRef.current) scroll.scrollTop = scroll.scrollHeight;
   }, [state]);
 
+  // 委派步骤可打开对应的第二层；所在过程页尚未读取时补在轨迹末尾，不等翻页才出现。
+  const nowMs = useClock(items.some(child => child.parentSessionId === item.sessionId && phase(child) === 'running'));
+  const links = subagentToolLinks(items, item.sessionId, nowMs, onOpen);
+  const pendingLinks = [...links].reverse().map(([toolCallId, link]) => ({ toolCallId, link }));
   const timeline = subagentTimeline(item, page?.items ?? []);
   const outcome = subagentOutcome(item);
   return (
@@ -152,8 +172,9 @@ function ProcessStream({ item }: { item: SubagentListItem }) {
       <div className="message-stream">
         {!page && state.status === 'reading' && <p className="subagent-session-state loading-reveal" role="status">正在读取过程…</p>}
         {page && !page.available && <p className="subagent-session-state" role="status">{PROCESS_UNAVAILABLE}</p>}
-        {timeline.input && <DelegationInput entry={timeline.input} item={item} />}
-        {timeline.trace && <ToolExecutionGroup records={timeline.records} trace={timeline.trace} replyVisible={!!timeline.reply} />}
+        {timeline.input && <DelegationInput entry={timeline.input} item={item} source={source} />}
+        {(timeline.trace || pendingLinks.length > 0) && <ToolExecutionGroup records={timeline.records} {...(timeline.trace ? { trace: timeline.trace } : {})}
+          toolLinks={links} extraToolLinks={pendingLinks} replyVisible={!!timeline.reply} />}
         {timeline.reply && <Reply entry={timeline.reply} item={item} />}
         {outcome && <p className={`subagent-outcome ${item.status}`} role="status"><CircleAlert aria-hidden="true" />{outcome}</p>}
         {state.status === 'failed' ? <>

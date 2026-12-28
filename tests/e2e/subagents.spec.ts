@@ -165,6 +165,93 @@ test('协作条按轮汇总，泳道可查看只读过程，关闭状态保留�
   await expect(bar).toContainText('1 项委派 · 1 项完成');
 });
 
+test('两层委派在会话与协作现场按层级展示，可逐层打开只读过程并返回', async ({ page, request }, testInfo) => {
+  const { panel, draft, delegate, cards, view, sessionId } = await startParallelDelegations(page, request);
+  const bar = panel.locator('.collaboration-bar');
+  await expect(bar).toContainText('2 项委派 · 2 项完成');
+  await openAllTraces(panel);
+  await expect(panel.locator('.run-trace-nested')).toHaveCount(0);
+  await bar.getByRole('button', { name: /查看/ }).click();
+  const scene = panel.getByRole('complementary', { name: '协作现场' });
+  await expect(scene.locator('.lane')).toHaveCount(2);
+  await expect(scene).not.toContainText('第二层');
+  await page.screenshot({ path: testInfo.outputPath('single-level.png') });
+
+  // 第二层停在完成前，确认运行状态与结束都实时更新。
+  const barrier = `${fakeApiRoot}/api/__e2e/assistant/prompt-completion`;
+  expect((await request.post(`${barrier}/arm`)).ok()).toBe(true);
+  const nestedStep = panel.locator('.run-trace-nested .run-trace-tool.linked');
+  const child = page.getByRole('dialog', { name: '第二层子智能体会话' });
+  const parentView = page.getByRole('dialog', { name: '子智能体会话', exact: true });
+  try {
+    await draft.fill(delegate('汇总来源', { context: delegate('核对引用') }));
+    await panel.getByRole('button', { name: '发送消息', exact: true }).click();
+    await expect(bar).toContainText('2 个智能体工作中');
+    await expect(nestedStep).toHaveClass(/running/);
+    await expect(nestedStep).toContainText('第二层委派');
+    // 新一轮的协作现场默认收起。
+    await bar.getByRole('button', { name: /查看/ }).click();
+    await expect(scene.locator('.lane')).toHaveCount(2);
+    const lane = scene.locator('.lane').nth(1);
+    await expect(lane).toHaveClass(/nested/);
+    await expect(lane).toHaveAccessibleName(/核对引用，W+，第二层，由 W+「汇总来源」委派，执行中$/);
+    await page.screenshot({ path: testInfo.outputPath('two-level-running.png') });
+  } finally {
+    await request.post(`${barrier}/release`);
+  }
+  await expect(scene.getByRole('region', { name: '本轮交付' })).toContainText('2 项委派（含第二层 1 项）');
+  await expect(bar).toContainText('2 项委派 · 2 项完成');
+  await expect(cards).toHaveCount(4);
+  const { items } = await (await request.get(`${fakeApiRoot}/api/subagents?rootSessionId=${sessionId}`)).json();
+  expect(items.filter((item: any) => item.depth === 2)).toHaveLength(1);
+  await openAllTraces(panel);
+  await expect(nestedStep).toHaveClass(/succeeded/);
+  await page.screenshot({ path: testInfo.outputPath('two-level-ended.png') });
+
+  // 键盘打开第一层，再从其委派步骤打开第二层；返回后焦点回到该步骤。
+  const upperStep = panel.locator('.run-trace-tool.linked').filter({ hasText: '汇总来源' });
+  await upperStep.focus();
+  await page.keyboard.press('Enter');
+  await expect(parentView).toContainText('来自「委派验证」的委派');
+  await openAllTraces(parentView);
+  const step = parentView.locator('.run-trace-tool.linked');
+  await expect(step).toHaveCount(1);
+  await step.focus();
+  await page.keyboard.press('Enter');
+  await expect(child).toContainText('来自第一层「汇总来源」的委派');
+  await expect(child.locator('.subagent-session-level')).toContainText('第二层，由');
+  await expect(child.locator('textarea,input,[contenteditable=true]')).toHaveCount(0);
+  await expect(child.getByRole('button', { name: '返回第一层子智能体会话' })).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath('second-level-process.png') });
+  // 键盘聚焦会弹出按钮提示：先收起提示，再返回。
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(child).toHaveCount(0);
+  await expect(step).toBeFocused();
+  await step.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await child.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(child.locator('.subagent-state')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('second-level-process-narrow.png') });
+  await child.getByRole('button', { name: '返回第一层子智能体会话' }).click();
+  expect(await parentView.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await parentView.getByRole('button', { name: '关闭子智能体会话' }).click();
+  await expect(view).toHaveCount(0);
+
+  // 窄宽度不溢出；从协作现场直接打开第二层，关闭后回到现场。
+  await page.setViewportSize({ width: 800, height: 900 });
+  const nestedLane = scene.locator('.lane.nested');
+  expect(await scene.locator('.panel-body').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await nestedLane.click();
+  await expect(child).toContainText('来自第一层「汇总来源」的委派');
+  await child.getByRole('button', { name: '关闭子智能体会话' }).click();
+  await expect(nestedLane).toBeFocused();
+  await scene.getByRole('button', { name: '关闭协作现场' }).click();
+  expect(await panel.locator('.message-scroll').evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath('two-level-narrow.png') });
+});
+
 test('切换会话再返回后协作现场仍停靠右侧，且不影响其他会话', async ({ page, request }, testInfo) => {
   const { panel } = await startParallelDelegations(page, request);
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: crypto.randomUUID(), title: '对照会话' } })).ok()).toBe(true);

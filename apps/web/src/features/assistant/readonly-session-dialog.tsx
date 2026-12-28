@@ -12,9 +12,11 @@ import '../subagents/subagents.css';
  * 桌面外壳里只覆盖全局顶栏以下的区域，顶栏仍可操作，因此按非模态对话框声明；
  * 顶栏切换页面或模式使来源视图隐藏时随之关闭。窄屏与远程入口没有全局顶栏，仍整屏模态覆盖。
  */
-export function ReadonlySessionDialog({ label, closeLabel, contentLabel, header, notice, children, onClose }: {
+export function ReadonlySessionDialog({ label, closeLabel, contentLabel, header, notice, children, onClose, covered = false }: {
   label: string; closeLabel: string; contentLabel: string;
   header: ReactNode; notice: ReactNode; children: ReactNode; onClose: () => void;
+  /** 上面叠着下一级只读会话：暂不接受操作，露出后恢复原焦点。 */
+  covered?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null), previous = useRef(document.activeElement);
   // 原位锚点：浮层挂到 body，借锚点找到来源视图所在的外壳与隐藏状态。
@@ -27,6 +29,13 @@ export function ReadonlySessionDialog({ label, closeLabel, contentLabel, header,
   }, []);
 
   useLayoutEffect(() => { setInShell(!!anchor.current?.closest('.app-shell')); }, []);
+
+  const lastFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    // React 18 不识别 inert 属性，直接写 DOM；须先解除再恢复焦点。
+    if (root.current) root.current.inert = covered;
+    if (!covered) lastFocus.current?.focus({ preventScroll: true });
+  }, [covered]);
 
   // 外壳各页面切换时只加 hidden 隐藏不卸载；来源视图被隐藏即说明已离开该页，关闭浮层。
   // 观察器只随 framed 重建：若跟着父级重渲染重建，同一次提交里的 hidden 变化会随旧观察器断开而丢失。
@@ -44,6 +53,7 @@ export function ReadonlySessionDialog({ label, closeLabel, contentLabel, header,
 
   return <><span ref={anchor} hidden />{createPortal(
     <div className={`subagent-session${framed ? ' framed' : ''}`} ref={root} role="dialog" aria-modal={framed ? undefined : true} aria-label={label}
+      onFocus={event => { lastFocus.current = event.target; }}
       onPointerDown={framed ? undefined : event => event.stopPropagation()}
       onKeyDown={event => {
         if (!framed || event.key === 'Escape' || event.key === 'Tab') event.stopPropagation();

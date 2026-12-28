@@ -8,7 +8,7 @@ import {
   ShieldAlert,
   ShieldX,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ASSISTANT_FAILURE_REASON_UNAVAILABLE } from '@multivac/contracts';
 import { formatRunDuration, runTraceExpandable, runTraceSummary, type RunTraceTiming } from './run-trace-summary.js';
 import {
@@ -61,6 +61,8 @@ export interface ToolLink {
   statusTitle?: string;
   state: 'running' | 'succeeded' | 'failed';
   open: () => void;
+  /** 该委派再次委派出的第二层，缩进列在其下。 */
+  nested?: readonly { toolCallId: string; link: ToolLink }[];
 }
 
 /** 超过 3 行阈值的思考段落允许在展开轨迹内行内折叠，避免长推理淹没工具步骤。 */
@@ -220,10 +222,10 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
   // 失败说明与任务系统指令也是可展开内容，没有工具或思考时仍可查看。
   const expandable = failed || Boolean(taskCommand) || runTraceExpandable({ running: waitingForContent, entryCount: entries.length + extraLinks.length + images.length });
 
-  function renderLinkedTool(toolCallId: string, link: ToolLink) {
+  function renderLinkedTool(toolCallId: string, link: ToolLink): ReactNode {
     const LinkIcon = link.state === 'running' ? LoaderCircle : link.state === 'failed' ? CircleAlert : CheckCircle2;
     const statusTitle = link.statusTitle ?? [link.status, link.meta].filter(Boolean).join(' · ');
-    return (
+    const row = (
       <button
         type="button"
         className={`run-trace-tool linked ${link.state}`}
@@ -255,6 +257,13 @@ export function ToolExecutionGroup({ records, trace, notes = [], images = [], fe
         </Tooltip>
       </button>
     );
+    if (!link.nested?.length) return row;
+    return <Fragment key={`tool:${toolCallId}`}>
+      {row}
+      <div className="run-trace-nested" role="group" aria-label={`第二层委派：${link.text}`}>
+        {link.nested.map(child => renderLinkedTool(child.toolCallId, child.link))}
+      </div>
+    </Fragment>;
   }
 
   function toolEntry(record: ToolExecution) {

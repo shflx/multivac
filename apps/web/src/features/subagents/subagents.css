@@ -4,6 +4,8 @@
 .subagent-group > header small { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-item + .subagent-item { border-top: 1px solid var(--line); }
 .subagent-open { display: flex; gap: 10px; align-items: center; width: 100%; padding: 9px 12px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+/* 第二层缩进在所属第一层之下。 */
+.subagent-item.nested .subagent-open { padding-left: 36px; }
 .subagent-open:hover { background: var(--surface-subtle); }
 .subagent-open:focus-visible { outline: 0; box-shadow: inset var(--focus-halo); }
 .subagent-open > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--faint); }
@@ -34,6 +36,8 @@
 .subagent-session-header { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 20px; border-bottom: 1px solid var(--line); }
 .subagent-session-header > button { flex-shrink: 0; }
 .subagent-session-title { min-width: 0; overflow: hidden; font-size: var(--t-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+/* 第二层标题栏的层级与上级说明，空间不足时与标题一起省略。 */
+.subagent-session-level { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--t-xs); text-overflow: ellipsis; white-space: nowrap; }
 .subagent-state { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: var(--surface-subtle); color: var(--muted); font-size: var(--t-xs); }
 .subagent-state:is(.preparing, .running, .stopping) { background: var(--accent-soft); color: var(--accent); }
 .subagent-state.succeeded { background: var(--success-soft); color: var(--success); }

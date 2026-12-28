@@ -204,7 +204,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
       {timeline.untimed.map(group => <SubagentGroupCard key={group.key} items={group.items} onOpen={openSubagent} />)}
     </section>}
     {page && subagents.error && <p className="task-panel-error" role="alert"><span>委派读取失败：{subagents.error}</span><button type="button" className="inline-link" onClick={() => void subagents.refresh()}>重试</button></p>}
-    {opened && <SubagentSessionView item={subagentItems.find(item => item.id === opened.id) ?? opened} onClose={() => setOpenedSubagent(null)} />}
+    {opened && <SubagentSessionView item={subagentItems.find(item => item.id === opened.id) ?? opened} items={subagentItems} onClose={() => setOpenedSubagent(null)} />}
   </section>;
 
   const editableAttachments = !!detail && ['idle', 'paused', 'failed'].includes(task.status) && !task.executionTaskId && !detail.runs?.some(run => !run.stopConfirmed);

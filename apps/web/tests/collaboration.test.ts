@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SubagentListItem } from '@multivac/contracts';
-import { batches, buildAxis, collaboration, laneGeometry, lowBudget, partition, roundElapsedMs, roundKey, selectRound, selectTaskRound, type TaskFacts, statusLabel, subagentToolLink, summarizeRound }
+import { batches, buildAxis, collaboration, laneGeometry, lowBudget, partition, roundElapsedMs, roundKey, selectRound, selectTaskRound, type TaskFacts, statusLabel, subagentToolLink, subagentToolLinks, summarizeRound }
   from '../src/features/subagents/collaboration.js';
 
+import { levelNote, nestSubagents } from '../src/features/subagents/subagent-tree.js';
+import { groupSubagents } from '../src/features/subagents/subagent-groups.js';
+import { placeSubagentsInActivity } from '../src/features/tasks/task-activity-timeline.js';
 import { readHistory, taskRunReader } from '../src/features/subagents/collaboration-data.js';
 
 function child(id: string, fields: Partial<SubagentListItem> = {}): SubagentListItem {
@@ -278,4 +281,70 @@ test('subagentToolLink 生成统一轨迹委派步骤条数据：智能体前置
   assert.equal(failedEmpty.state, 'failed');
   assert.equal(failedEmpty.status, '已中断');
   assert.equal(failedEmpty.meta, '0:09');
+});
+
+/** 第二层以第一层的执行会话为直接父级，根身份指向主会话。 */
+const second = (id: string, upper: string, fields: Partial<SubagentListItem> = {}) => child(id, {
+  depth: 2, rootSessionId: 'work', rootCommandId: 'turn',
+  parentSessionId: `child:${upper}`, parentCommandId: `subagent-send:${upper}`, batchId: `turn:${upper}`, ...fields,
+});
+const ids = (items: readonly SubagentListItem[]) => items.map(item => item.id);
+
+test('两层委派归入同一根轮次，第二层紧跟所属第一层，汇总不重不漏', () => {
+  // 服务端降序：第二层晚于两项第一层创建，最新一项决定轮次时也要回到根轮次。
+  const items = [second('a2', 'a', { createdAt: iso(40), status: 'failed', changedFiles: ['x', 'y'], commitHashes: ['h1'] }),
+    second('b1', 'b', { createdAt: iso(35), status: 'running', stopConfirmed: false }), second('a1', 'a', { createdAt: iso(30) }),
+    child('b', { createdAt: iso(20) }), child('a', { createdAt: iso(10), changedFiles: ['x'], commitHashes: ['h1'] })];
+  for (const active of ['turn', null]) {
+    const round = selectRound(items, active, [])!;
+    assert.equal(round.commandId, 'turn');
+    assert.deepEqual(ids(round.items), ['a', 'a1', 'a2', 'b', 'b1']);
+  }
+  const summary = summarizeRound(selectRound(items, 'turn', [])!.items);
+  assert.deepEqual([summary.total, summary.nested, summary.completed.length, summary.failed.length, summary.running.length], [5, 3, 3, 1, 1]);
+  assert.deepEqual([summary.changedFiles, summary.commits], [2, ['h1']]);
+
+  const task = items.map(item => ({ ...item, taskId: 'task', taskRunId: 'r2' }));
+  assert.deepEqual(ids(selectTaskRound(task, 'task', 'work', facts('r2'))!.items), ['a', 'a1', 'a2', 'b', 'b1']);
+});
+
+test('第二层不作为主智能体的调用，附在第一层步骤之下，并能在第一层过程中按调用打开', () => {
+  const upper = child('a', { goal: '核对来源' });
+  // 不同会话的工具调用 ID 可能相同，不能串到主智能体的步骤上。
+  const items = [second('a2', 'a', { parentToolCallId: 'call:a' }), second('a1', 'a'), upper];
+  const placed = collaboration(items, [{ kind: 'trace', key: 't', commandId: 'turn', tools: [] }], []);
+  assert.deepEqual(ids(placed.after.get(0)!), ['a']);
+
+  const opened: string[] = [];
+  const main = subagentToolLinks(items, 'work', T0, id => opened.push(id));
+  assert.deepEqual([...main.keys()], ['call:a']);
+  assert.equal(main.get('call:a')!.action, '委派');
+  const nested = main.get('call:a')!.nested!;
+  assert.deepEqual(nested.map(entry => entry.toolCallId), ['call:a1', 'call:a']);
+  assert.equal(nested[0]!.link.action, '第二层委派');
+  assert.match(nested[0]!.link.label, /第二层，由 检查员「核对来源」委派，已完成$/);
+  nested[0]!.link.open();
+  subagentToolLinks(items, 'child:a', T0, id => opened.push(id)).get('call:a')!.open();
+  assert.deepEqual(opened, ['a1', 'a2']);
+});
+
+test('上级记录缺失的第二层留在根轮次并注明，旧记录按第一层处理', () => {
+  const orphan = second('lost', 'gone');
+  assert.deepEqual(ids(nestSubagents([orphan, child('a')])), ['lost', 'a']);
+  assert.deepEqual(ids(selectRound([orphan], null, [])!.items), ['lost']);
+  assert.equal(levelNote(orphan, [orphan]), '第二层，上级记录未读取');
+  assert.deepEqual(ids(collaboration([orphan], [{ kind: 'trace', key: 't', commandId: 'turn', tools: [] }], []).after.get(0)!), ['lost']);
+  assert.ok(subagentToolLinks([orphan], 'work', T0, () => {}).has('call:lost'));
+  const link = subagentToolLinks([child('a')], 'work', T0, () => {}).get('call:a')!;
+  assert.deepEqual([levelNote(child('a'), []), link.action, 'nested' in link], ['', '委派', false]);
+});
+
+test('任务进展中第二层并入所属第一层的委派，不另成节点，也不改变委派时间', () => {
+  const items = [second('a1', 'a', { createdAt: iso(50) }), child('b', { createdAt: iso(20) }), child('a', { createdAt: iso(10) }),
+    child('later', { batchId: 'other', createdAt: iso(5) })];
+  assert.deepEqual(groupSubagents(items).map(group => ids(group.items)), [['b', 'a', 'a1'], ['later']]);
+  const [first] = placeSubagentsInActivity([], items, null).entries;
+  assert.equal(first?.kind === 'subagents' && first.at, iso(10));
+  const untimed = placeSubagentsInActivity([], [second('a1', 'a', { createdAt: iso(50) }), child('a', { createdAt: 'bad' })], null).untimed;
+  assert.deepEqual(untimed.map(group => ids(group.items)), [['a', 'a1']]);
 });

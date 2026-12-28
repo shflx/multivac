@@ -164,6 +164,11 @@
 .lane .tag { flex: none; padding: 0 5px; border-radius: var(--r-sm); background: var(--surface-strong); line-height: 17px; }
 .lane .tag.write { background: var(--warn-soft); color: var(--warn); }
 
+/* 第二层：标题区缩进并以折线接在所属第一层之下；轨道仍占整行，与其他泳道共用刻度。 */
+.lane.nested { grid-template-columns: 16px 16px minmax(0, 1fr) auto; }
+.lane.nested > .branch { margin-top: 2px; color: var(--faint); }
+.lane.nested :is(.meta, .step, .out) { grid-column: 3 / -1; }
+
 .lane .track { grid-column: 1 / -1; position: relative; height: 10px; margin: 3px 0 1px; border-radius: 2px; background: var(--surface-subtle); }
 .lane:hover .track { background: var(--surface-strong); }
 .track > i { position: absolute; top: 0; bottom: 0; }

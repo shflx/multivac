@@ -1,8 +1,9 @@
 import type { CSSProperties } from 'react';
-import { CircleAlert, CircleCheck, LoaderCircle } from 'lucide-react';
+import { CircleAlert, CircleCheck, CornerDownRight, LoaderCircle } from 'lucide-react';
 import { SUBAGENT_MAX_CONCURRENT, type SubagentListItem } from '@multivac/contracts';
 import { buildAxis, clock, laneGeometry, lowBudget, modes, phase, roundElapsedMs, roundWindow, statusLabel, summarizeRound, tokens,
   type Round } from './collaboration.js';
+import { isNested, levelNote, subagentHeading } from './subagent-tree.js';
 
 type Summary = ReturnType<typeof summarizeRound>;
 type Open = (id: string) => void;
@@ -32,7 +33,7 @@ export function RoundOverview({ round, summary, mainLabel, nowMs }: { round: Rou
   }
   return <section className="harvest" aria-label="本轮交付">
     <div className="title"><CircleCheck aria-hidden="true" />本轮交付
-      <small>{summary.total} 项委派{round.main.kind === 'ended' && ` · ${clock(roundElapsedMs(round, nowMs))}`}</small>
+      <small>{summary.total} 项委派{summary.nested > 0 && `（含第二层 ${summary.nested} 项）`}{round.main.kind === 'ended' && ` · ${clock(roundElapsedMs(round, nowMs))}`}</small>
     </div>
     <dl>
       <dt>完成</dt><dd>{summary.completed.length} 项</dd>
@@ -47,7 +48,7 @@ export function RoundOverview({ round, summary, mainLabel, nowMs }: { round: Rou
   </section>;
 }
 
-/** 按 createdAt 升序排列的委派泳道；所有泳道共用同一时间刻度与同一个 nowMs。 */
+/** 委派泳道：第一层按 createdAt 升序，第二层紧跟所属第一层；所有泳道共用同一时间刻度与同一个 nowMs。 */
 export function RoundTimeline({ round, nowMs, open }: { round: Round; nowMs: number; open: Open }) {
   const live = round.items.some(item => !item.stopConfirmed);
   const { startMs } = roundWindow(round, nowMs);
@@ -58,29 +59,32 @@ export function RoundTimeline({ round, nowMs, open }: { round: Round; nowMs: num
       <div className="axis" aria-hidden="true">
         {axis.ticks.map(tick => <span key={tick.label} className={`${tick.align}${tick.label === '现在' ? ' now' : ''}`} style={at(tick.pct)}>{tick.label}</span>)}
       </div>
-      {round.items.map(item => <Lane key={item.id} item={item} originMs={startMs} spanMs={axis.spanMs} nowMs={nowMs} nowPct={axis.nowPct} open={open} />)}
+      {round.items.map(item => <Lane key={item.id} item={item} level={levelNote(item, round.items)} originMs={startMs} spanMs={axis.spanMs} nowMs={nowMs} nowPct={axis.nowPct} open={open} />)}
     </div>
   </>;
 }
 
-function Lane({ item, originMs, spanMs, nowMs, nowPct, open }: {
-  item: SubagentListItem; originMs: number; spanMs: number; nowMs: number; nowPct: number | null; open: Open;
+function Lane({ item, level, originMs, spanMs, nowMs, nowPct, open }: {
+  item: SubagentListItem; level: string; originMs: number; spanMs: number; nowMs: number; nowPct: number | null; open: Open;
 }) {
   const state = phase(item);
   const Icon = state === 'running' ? LoaderCircle : state === 'completed' ? CircleCheck : CircleAlert;
-  const heading = item.title?.trim() || item.goal;
+  const heading = subagentHeading(item);
+  const nested = isNested(item);
   const { queue, run, limit } = laneGeometry(item, originMs, spanMs, nowMs);
   const budget = lowBudget(item, nowMs);
   // 服务端按 createdAt 计时，只在事件时更新 elapsedMs；停止待核对时不能推算仍在执行。
   const live = item.status === 'running' && !item.stopConfirmed ? nowMs - Date.parse(item.createdAt) : 0;
   const failure = state === 'failed' ? `${statusLabel(item)}：${item.summary.trim() || '未记录具体原因'}` : '';
   const step = state === 'running' ? item.currentStep?.trim() : '';
-  return <button type="button" className={`lane ${state}`} aria-haspopup="dialog" onClick={() => open(item.id)}
-    aria-label={`查看子智能体过程：${heading}，${item.agent.name}，${statusLabel(item)}`}>
+  return <button type="button" className={`lane ${state}${nested ? ' nested' : ''}`} aria-haspopup="dialog" onClick={() => open(item.id)}
+    aria-label={`查看子智能体过程：${heading}，${item.agent.name}，${level ? `${level}，` : ''}${statusLabel(item)}`}>
+    {nested && <CornerDownRight className="branch" aria-hidden="true" />}
     <Icon className={`st${state === 'running' ? ' spin' : ''}`} aria-hidden="true" />
     <span className="goal" title={item.goal}>{heading}</span>
     <span className="time">{clock(Math.max(live, item.elapsedMs))}</span>
     <span className="meta">
+      {nested && <span className="tag" title={level}>第二层</span>}
       <span className="agent" title={item.agent.name}>{item.agent.name}</span>
       {item.mode !== 'read' && <span className={`tag ${item.mode}`}>{modes[item.mode]}</span>}
       <span>· {item.toolCalls} 次工具{item.totalTokens !== null && ` · ${tokens(item.totalTokens)}`}</span>

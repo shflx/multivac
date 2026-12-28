@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CircleCheck, LoaderCircle, X } from 'lucide-react';
 import { Tooltip } from '../../components/tooltip.js';
 import { clock, lowBudget, roundKey, summarizeRound, type Round } from './collaboration.js';
+import { useClock } from './use-clock.js';
 import { RoundOverview, RoundTimeline, Slots } from './collaboration-timeline.js';
 import './collaboration.css';
 
@@ -19,17 +20,6 @@ type BarProps = {
 /** 跨会话切换、工作区并排/聚焦切换重挂保留每轮协作现场的展开与关闭意图；按会话和命令或任务运行隔离。 */
 const expandedCommands = new Set<string>();
 const dismissedCommands = new Set<string>();
-
-function useClock(active: boolean) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
-}
 
 function Failures({ count }: { count: number }) {
   return count > 0 ? <span> · <span className="fail">{count} 项失败</span></span> : null;
