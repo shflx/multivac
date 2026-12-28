@@ -79,6 +79,12 @@ function UnassignedRow({ work, groups, busy, actions }: {
   </WorkRow>;
 }
 
+export type OngoingRowExtra = {
+  onPark?: () => void;
+  parkExpanded?: boolean;
+  hideTime?: boolean;
+};
+
 /**
  * 今天顶部的「进行中」卡片。desktop 为假时只有事项本身和收起、继续，
  * 不渲染关联、状态和未归入；row 与完成确认由页面提供，和其他列表共用。
@@ -87,7 +93,7 @@ export function DailyOngoing({ desktop, items, parked, unassigned, links, busy, 
   desktop: boolean; items: readonly DailyItem[]; parked: readonly DailyItem[];
   unassigned: Pick<DailyUnassignedPage, 'items' | 'targets'>; links: Readonly<Record<string, DailyWork[]>>;
   busy: boolean; actions: OngoingActions;
-  row: (item: DailyItem, extraActions?: ReactNode) => ReactNode; confirmation: (item: DailyItem) => ReactNode;
+  row: (item: DailyItem, extra?: OngoingRowExtra) => ReactNode; confirmation: (item: DailyItem) => ReactNode;
 }) {
   const [panel, setPanel] = useState<{ id: string; kind: 'park' | 'links' } | null>(null);
   const [showUnassigned, setShowUnassigned] = useState(false);
@@ -113,8 +119,7 @@ export function DailyOngoing({ desktop, items, parked, unassigned, links, busy, 
     const only = own.length === 1 ? own[0] : null;
     return <div className="daily-ongoing-item" key={item.id}>
       <div className="daily-ongoing-head">
-        {row(item, <Tooltip content="稍后继续：现在推不动，先收起来"><button type="button" aria-label={`稍后继续 ${item.title}`}
-          aria-expanded={isOpen(item, 'park')} onClick={() => toggle(item, 'park')}><Hourglass aria-hidden="true" /></button></Tooltip>)}
+        {row(item, { onPark: () => toggle(item, 'park'), parkExpanded: isOpen(item, 'park'), hideTime: true })}
         {desktop && !own.length && <div className="daily-ongoing-state"><StateBadge state={state}>{label}</StateBadge></div>}
         {desktop && !!own.length && <Tooltip content={target ? openWorkLabel(target) : '展开查看每一项'}>
           <button type="button" className="daily-ongoing-state"
@@ -146,7 +151,7 @@ export function DailyOngoing({ desktop, items, parked, unassigned, links, busy, 
     const reason = item.phase.state === 'parked' ? item.phase.reason : undefined;
     return <div className="daily-ongoing-item" key={item.id}>
       <div className="daily-ongoing-head">
-        {row(item)}
+        {row(item, { hideTime: true })}
         <div className="daily-ongoing-state">
           {fresh.length > 0 && <Tooltip content="查看新结果"><button type="button" className="daily-new-result" onClick={() => {
             const only = fresh.length === 1 ? fresh[0]! : null;

@@ -36,7 +36,8 @@
 .daily-project-group .daily-tag.project { display: none; }
 /* 左右内边距与「进行中」卡片一致，勾选框落在同一条左轴 */
 .daily-row { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 6px 15px; min-height: 36px; border-radius: var(--r-md); transition: background-color 140ms ease; }
-.daily-row:hover, .daily-row:has(:focus-visible), .daily-row.editing, .daily-row.confirming-delete { background: var(--surface-subtle); }
+.daily-row:hover, .daily-row:has(:focus-visible), .daily-row.editing, .daily-row.menu-open { background: var(--surface-subtle); }
+.daily-row.menu-open { z-index: 30; }
 .daily-row-content, .daily-row-label, .daily-row-meta { display: flex; align-items: center; }
 .daily-row-content { flex-wrap: wrap; gap: 4px 10px; min-height: 24px; }
 /* 标签紧跟标题；编辑时输入框才占满剩余宽度 */
@@ -54,27 +55,34 @@
 .daily-row .daily-check[aria-checked="true"] { background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 45%, transparent); color: var(--success); }
 .daily-row .daily-check[aria-checked="true"]:hover:not(:disabled) { border-color: var(--success); }
 .daily-title, .daily-title-edit { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--t-sm); }
-.daily-title { color: var(--ink); font-weight: 400; cursor: default; }
+.daily-title { color: var(--ink); font-weight: 400; cursor: pointer; transition: color 120ms ease; }
+.daily-title:hover { color: var(--accent-hover); }
 .daily-title-edit { padding: 2px 6px; }
 .daily-row.starred .daily-title { font-weight: 650; }
 .daily-row.finished .daily-title { color: var(--muted); font-weight: 400; }
-.daily-row-actions { display: flex; gap: 2px; }
-.daily-row-actions button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); opacity: 0; transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease; }
-.daily-row-actions svg { width: 13px; height: 13px; stroke-width: 1.75; }
-.daily-row:hover .daily-row-actions button:not(:disabled), .daily-row:has(:focus-visible) .daily-row-actions button:not(:disabled), .daily-row.editing .daily-row-actions button:not(:disabled), .daily-row-actions button[aria-expanded="true"] { opacity: 1; }
-.daily-row-actions button:hover:not(:disabled), .daily-row-actions button[aria-expanded="true"] { background: var(--surface-strong); color: var(--ink); }
-.daily-row-actions .has-memo { color: var(--accent); }
-.daily-row-actions .has-memo svg { fill: var(--accent-soft); }
+.daily-row-actions { display: flex; align-items: center; gap: 2px; }
+.daily-row-more-inline { position: relative; display: flex; }
+.daily-row-actions > button,
+.daily-row-more-inline > button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); opacity: 0; transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease; }
+.daily-row-actions > button svg,
+.daily-row-more-inline > button svg { width: 13px; height: 13px; stroke-width: 1.75; }
+.daily-row:hover .daily-row-actions > button:not(:disabled),
+.daily-row:hover .daily-row-more-inline > button:not(:disabled),
+.daily-row:has(:focus-visible) .daily-row-actions > button:not(:disabled),
+.daily-row:has(:focus-visible) .daily-row-more-inline > button:not(:disabled),
+.daily-row.editing .daily-row-actions > button:not(:disabled),
+.daily-row.editing .daily-row-more-inline > button:not(:disabled),
+.daily-row.menu-open .daily-row-actions > button:not(:disabled),
+.daily-row.menu-open .daily-row-more-inline > button:not(:disabled),
+.daily-row-actions > button[aria-expanded="true"],
+.daily-row-more-inline > button[aria-expanded="true"] { opacity: 1; }
+.daily-row-actions > button:hover:not(:disabled),
+.daily-row-more-inline > button:hover:not(:disabled),
+.daily-row-actions > button[aria-expanded="true"],
+.daily-row-more-inline > button[aria-expanded="true"] { background: var(--surface-strong); color: var(--ink); }
 .daily-row-actions .daily-star[aria-pressed="true"] { color: var(--warn); }
 .daily-row-actions .daily-star[aria-pressed="true"] svg { fill: currentColor; }
 .daily-row-actions .daily-star:hover:not(:disabled) { background: var(--warn-soft); color: var(--warn); }
-.daily-row-actions .daily-row-delete:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
-.daily-delete-confirm { display: inline-flex; align-items: center; gap: 4px; }
-.daily-delete-confirm button { height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; font-size: var(--t-xs); font-weight: 550; line-height: 1; white-space: nowrap; }
-.daily-delete-cancel { color: var(--muted); }
-.daily-delete-cancel:hover:not(:disabled) { background: var(--surface-strong); color: var(--ink); }
-.daily-delete-submit { border-color: var(--danger-line); background: var(--danger-soft); color: var(--danger); }
-.daily-delete-submit:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); color: var(--n-0); }
 .daily-tag { display: inline-flex; align-items: center; gap: 3px; border: 0; min-height: 20px; padding: 0 7px; border-radius: 10px; background: var(--surface-strong); color: var(--muted); font-size: 11px; white-space: nowrap; }
 button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .daily-tag.project { background: var(--accent-soft); color: var(--accent); }
@@ -108,62 +116,369 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 }
 .daily-memo-dialog .daily-memo-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  padding: 12px 14px 11px 18px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  gap: 8px;
+  padding: 14px 14px 10px 18px;
+  border-bottom: 0;
 }
-.daily-memo-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  min-width: 0;
+.daily-memo-dialog .daily-detail-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-top: 5px;
+  padding: 0;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.daily-memo-dialog .daily-detail-check:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+.daily-memo-dialog .daily-detail-check[aria-checked="true"] {
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  color: var(--success);
+}
+.daily-detail-title {
   flex: 1;
-}
-.daily-memo-heading h2 {
-  margin: 0;
-  font-size: 15px;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  padding: 3px 6px;
+  margin: -3px 0 -3px -4px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.4;
-  color: var(--ink);
-  overflow-wrap: anywhere;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
 }
-.daily-memo-heading h2.finished {
+.daily-detail-title:hover {
+  background: var(--surface-subtle);
+}
+.daily-detail-title:focus {
+  outline: none;
+  background: var(--surface);
+  border-color: var(--accent-focus);
+  box-shadow: var(--focus-halo);
+}
+.daily-detail-title.finished {
   color: var(--muted);
   text-decoration: line-through;
   text-decoration-color: var(--line-strong);
 }
-.daily-memo-meta {
-  display: inline-flex;
+.daily-detail-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.daily-memo-dialog .daily-detail-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--faint);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.daily-memo-dialog .daily-detail-icon-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+.daily-memo-dialog .daily-detail-star.starred {
+  color: var(--warn);
+}
+.daily-memo-dialog .daily-detail-star.starred svg {
+  fill: currentColor;
+}
+.daily-memo-dialog .daily-detail-star.starred:hover:not(:disabled) {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.daily-detail-props {
+  position: relative;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  padding: 2px 18px 12px 43px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+.daily-prop-wrap {
+  position: relative;
+}
+.daily-prop-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--faint);
   font-size: var(--t-xs);
-  color: var(--muted);
+  font-weight: 500;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
-.daily-memo-meta-time {
-  font: 550 var(--t-xs) ui-monospace, monospace;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
+.daily-prop-pill:hover {
+  background: var(--surface-strong);
+  color: var(--ink);
 }
-.daily-memo-meta-project {
-  padding: 1px 6px;
-  border-radius: var(--r-sm);
+.daily-prop-pill.set {
+  background: var(--surface-strong);
+  color: var(--ink);
+}
+.daily-prop-pill.project.set {
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11px;
-  line-height: 1.45;
 }
-.daily-memo-meta-deadline {
-  color: var(--muted);
+.daily-prop-pill.deadline.set {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.daily-prop-pill.active {
+  border-color: var(--accent-focus);
+  box-shadow: var(--focus-halo);
+}
+.daily-memo-dialog .daily-prop-trigger,
+.daily-prop-readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 9px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+.daily-prop-pill.set .daily-prop-trigger,
+.daily-prop-pill.set .daily-prop-readonly {
+  padding-right: 4px;
+}
+.daily-prop-trigger svg,
+.daily-prop-readonly svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.9;
+  flex: none;
+}
+.daily-memo-dialog .daily-prop-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+.daily-memo-dialog .daily-prop-clear:hover:not(:disabled) {
+  opacity: 1;
+  background: rgb(0 0 0 / 8%);
+}
+.daily-prop-clear svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.2;
+}
+.daily-prop-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  animation: daily-pop 130ms var(--ease-out);
+}
+.daily-mini-cal {
+  width: 236px;
+  display: grid;
+  gap: 8px;
+}
+.daily-mini-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+.daily-mini-cal-title {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-.daily-memo-meta-done {
-  color: var(--success);
+.daily-mini-cal-nav {
+  display: flex;
+  gap: 2px;
+}
+.daily-memo-dialog .daily-mini-cal-nav button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+}
+.daily-memo-dialog .daily-mini-cal-nav button:hover {
+  background: var(--surface-strong);
+  color: var(--ink);
+}
+.daily-mini-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+.daily-mini-cal-dow {
+  height: 22px;
+  line-height: 22px;
   font-size: 11px;
+  color: var(--faint);
+  font-weight: 500;
+}
+.daily-memo-dialog .daily-mini-cal-day {
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.daily-memo-dialog .daily-mini-cal-day:hover {
+  background: var(--surface-strong);
+}
+.daily-memo-dialog .daily-mini-cal-day.outside {
+  color: var(--n-400);
+}
+.daily-memo-dialog .daily-mini-cal-day.today {
+  font-weight: 650;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.daily-memo-dialog .daily-mini-cal-day.selected {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  box-shadow: none;
+}
+.daily-time-picker {
+  width: 196px;
+  display: grid;
+  gap: 8px;
+}
+.daily-time-picker-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 var(--t-xs) ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+.daily-time-picker-input:focus {
+  outline: none;
+  border-color: var(--accent-focus);
+  box-shadow: var(--focus-halo);
+}
+.daily-time-picker-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.daily-memo-dialog .daily-time-picker-opt {
+  height: 27px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font: 500 var(--t-xs) ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.daily-memo-dialog .daily-time-picker-opt:hover {
+  background: var(--surface-strong);
+}
+.daily-memo-dialog .daily-time-picker-opt.selected {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.daily-prop-project-popover {
+  min-width: 176px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 5px;
+  display: grid;
+  gap: 2px;
+}
+.daily-memo-dialog .daily-prop-opt {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  text-align: left;
+}
+.daily-memo-dialog .daily-prop-opt:hover {
+  background: var(--surface-strong);
+}
+.daily-memo-dialog .daily-prop-opt.selected {
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 550;
+}
+.daily-detail-confirm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--t-xs);
+}
+.daily-detail-confirm-actions {
+  display: flex;
+  gap: 6px;
+}
+.daily-detail-images {
+  margin-bottom: -4px;
 }
 .daily-memo-dialog .daily-memo-close {
   flex: none;
@@ -511,6 +826,26 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 .daily-memo-dialog .daily-memo-footer button.secondary-button:hover:not(:disabled) {
   background: var(--surface-strong);
 }
+.daily-memo-dialog .daily-memo-footer button.daily-detail-delete {
+  border-color: transparent;
+  background: transparent;
+  color: var(--faint);
+  padding: 5px 8px;
+}
+.daily-memo-dialog .daily-memo-footer button.daily-detail-delete:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.daily-memo-dialog .daily-memo-footer button.daily-detail-delete.confirming {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.daily-memo-dialog .daily-memo-footer button.daily-detail-delete.confirming:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--n-0);
+}
 .daily-layout.mobile .daily-memo-dialog {
   width: 100%;
   max-width: 100%;
@@ -537,6 +872,12 @@ button.daily-tag:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-s
 }
 .daily-layout.mobile .daily-memo-shortcut {
   display: none;
+}
+.daily-layout.mobile .daily-detail-props {
+  padding-left: 18px;
+}
+.daily-layout.mobile .daily-detail-title {
+  font-size: 16px;
 }
 .daily-layout.mobile .daily-memo-dialog .daily-memo-footer button {
   min-height: 36px;
@@ -735,7 +1076,7 @@ button.daily-recap.single:hover { color: var(--ink); }
 
 /* 悬停或聚焦这件事的任何位置都显示操作，不必对准标题那一行 */
 .daily-unlink { opacity: 0; }
-.daily-ongoing-item:is(:hover, :has(:focus-visible)) :is(.daily-row-actions button, .daily-unlink) { opacity: 1; }
+.daily-ongoing-item:is(:hover, :has(:focus-visible)) :is(.daily-row-actions > button, .daily-row-more-inline > button, .daily-unlink) { opacity: 1; }
 
 /* 稍后继续与完成确认；普通列表里的完成确认沿用同一面板 */
 .daily-ongoing-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 var(--pad, 15px) 12px calc(var(--pad, 15px) + var(--axis, 28px)); padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--muted); font-size: var(--t-xs); animation: daily-fade 140ms ease; }
@@ -828,12 +1169,14 @@ button.daily-recap.single:hover { color: var(--ink); }
 .daily-done-item:is(:hover, :focus-within) .daily-done-menu, .daily-done-menu[aria-expanded="true"] { opacity: 1; }
 .daily-done-menu:hover, .daily-done-menu[aria-expanded="true"] { background: var(--surface-strong); color: var(--ink); }
 @media (hover: none) { .daily-done-menu { opacity: 1; } }
-.daily-row-menu { position: absolute; top: 26px; right: 0; width: 136px; padding: 5px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-float); transform-origin: top right; animation: daily-pop 140ms var(--ease-out); }
-.daily-row-menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font-size: var(--t-sm); }
-.daily-row-menu svg { width: 13px; height: 13px; color: var(--muted); stroke-width: 1.75; }
+.daily-row-menu { position: absolute; z-index: 40; top: 26px; right: 0; width: 140px; padding: 5px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-float); transform-origin: top right; animation: daily-pop 140ms var(--ease-out); }
+.daily-row-menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font-size: var(--t-sm); text-align: left; }
+.daily-row-menu svg { width: 13px; height: 13px; color: var(--muted); stroke-width: 1.75; flex: none; }
 .daily-row-menu button:hover:not(:disabled), .daily-row-menu button:focus-visible { background: var(--surface-strong); }
+.daily-row-menu-divider { height: 1px; margin: 4px; background: var(--line-subtle); }
 .daily-row-menu .daily-row-delete, .daily-row-menu .daily-row-delete svg { color: var(--danger); }
 .daily-row-menu .daily-row-delete:hover:not(:disabled) { background: var(--danger-soft); }
+.daily-row-menu .daily-row-delete.confirming { background: var(--danger-soft); font-weight: 600; }
 
 /* 归属类操作的一句回执，不挤占列表 */
 .daily-toast { position: fixed; z-index: 40; bottom: 20px; left: 50%; max-width: calc(100vw - 32px); padding: 7px 14px; transform: translateX(-50%); border-radius: 8px; background: var(--n-900); color: var(--n-0); font-size: var(--t-xs); animation: daily-fade 140ms ease; }
@@ -953,13 +1296,15 @@ button.daily-recap.single:hover { color: var(--ink); }
   color: var(--ink);
 }
 
-.daily-layout.mobile .daily-row-actions button:not(:disabled) {
+.daily-layout.mobile .daily-row-actions > button:not(:disabled),
+.daily-layout.mobile .daily-row-more-inline > button:not(:disabled) {
   width: 30px;
   height: 30px;
   opacity: 0.72;
 }
 
-.daily-layout.mobile .daily-row-actions button:not(:disabled):active {
+.daily-layout.mobile .daily-row-actions > button:not(:disabled):active,
+.daily-layout.mobile .daily-row-more-inline > button:not(:disabled):active {
   border-radius: 8px;
   background: var(--surface-subtle);
 }

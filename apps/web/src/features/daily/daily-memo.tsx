@@ -1,36 +1,60 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
-import type { DailyCommand, DailyItem } from '@multivac/contracts';
+import { Check, Plus, Star, X } from 'lucide-react';
+import type { DailyCommand, DailyDraft, DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
-import { dailyCommand, DailyConflict } from './daily-api.js';
+import { dailyCommand, DailyConfirmationRequired, DailyConflict } from './daily-api.js';
+import { DailyDetailProps } from './daily-detail-props.js';
+import { DailyItemImages } from './daily-image-thumbnail.js';
 import {
   newChecklistItemId,
   parseMemoContent,
   serializeMemoContent,
   type MemoChecklistItem,
 } from './daily-memo-content.js';
-import { memoConflictAction } from './daily-view.js';
+import { dailyDraft, memoConflictAction, type DailyProject } from './daily-view.js';
 
 export type MemoPanel = 'memo' | 'saving' | null;
 
 const MAX_MEMO_LENGTH = 10000;
 
-export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChange }: {
-  item: DailyItem; projectName?: string; saving: boolean;
-  onSaving: (saving: boolean) => void; onClose: () => void; onChange: () => void;
+function sameDraft(a: DailyDraft, b: DailyDraft): boolean {
+  return a.title === b.title
+    && a.date === b.date
+    && a.time === b.time
+    && a.important === b.important
+    && a.projectId === b.projectId
+    && a.deadline?.date === b.deadline?.date
+    && a.deadline?.time === b.deadline?.time;
+}
+
+/** 统一的事项详情弹窗：合并标题/属性编辑、子项清单、自由笔记与删除确认。 */
+export function DailyMemo({ item, today, projects, projectNames, saving, onSaving, onClose, onChange }: {
+  item: DailyItem;
+  today: string;
+  projects: readonly DailyProject[];
+  projectNames: readonly DailyProject[];
+  saving: boolean;
+  onSaving: (saving: boolean) => void;
+  onClose: () => void;
+  onChange: () => void;
 }) {
   // 列表刷新不能推进草稿的基准版本，否则可能覆盖尚未看到的修改。
-  const [base] = useState(item);
-  const [initial] = useState(() => parseMemoContent(item.memo));
-  const [checklist, setChecklist] = useState<MemoChecklistItem[]>(initial.checklist);
+  const [base, setBase] = useState(item);
+  const [draft, setDraft] = useState<DailyDraft>(() => dailyDraft(item));
+  const [initialMemo] = useState(() => parseMemoContent(item.memo));
+  const [checklist, setChecklist] = useState<MemoChecklistItem[]>(initialMemo.checklist);
   const [newItemText, setNewItemText] = useState('');
-  const [note, setNote] = useState(initial.note);
+  const [note, setNote] = useState(initialMemo.note);
+  const [openPopover, setOpenPopover] = useState<'date' | 'time' | 'project' | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmRunningComplete, setConfirmRunningComplete] = useState(false);
   const [conflict, setConflict] = useState<DailyItem | null>(null);
   const [error, setError] = useState('');
 
   const dialog = useRef<HTMLDialogElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
-  const pending = useRef<Extract<DailyCommand, { kind: 'memo' }> | null>(null);
+  const pending = useRef<Extract<DailyCommand, { kind: 'memo' | 'edit' }> | null>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
   const itemInputs = useRef(new Map<string, HTMLInputElement>());
@@ -47,8 +71,12 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
     ? [...checklist, { id: 'draft', text: newItemText.trim(), done: false }]
     : checklist;
   const serialized = serializeMemoContent(currentChecklist, note);
-  const dirty = serialized !== serializeMemoContent(initial.checklist, initial.note);
-  const hasContent = checklist.length > 0 || newItemText.trim().length > 0 || note.length > 0;
+  const initialSerialized = serializeMemoContent(initialMemo.checklist, initialMemo.note);
+  const normalizedDraft: DailyDraft = { ...draft, title: draft.title.trim() };
+  const baseDraft = dailyDraft(base);
+  const metaDirty = !sameDraft(normalizedDraft, baseDraft);
+  const memoDirty = serialized !== initialSerialized;
+  const dirty = metaDirty || memoDirty;
   const doneCount = checklist.filter(entry => entry.done).length;
   const totalCount = checklist.length;
   const progress = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
@@ -56,6 +84,11 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
   function finish() {
     onClose();
     onChange();
+  }
+
+  function patchDraft(patch: Partial<DailyDraft>) {
+    setDraft(current => ({ ...current, ...patch }));
+    setError('');
   }
 
   function addSubItem() {
@@ -89,16 +122,63 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
     }
   }
 
-  function clearAll() {
-    if (saving) return;
-    setChecklist([]);
-    setNewItemText('');
-    setNote('');
+  async function toggleComplete(confirmRunning = false) {
+    if (saving || inFlight.current) return;
+    const target = conflict ?? base;
+    inFlight.current = true;
+    onSaving(true);
     setError('');
-    noteInput.current?.focus();
+    setConfirmRunningComplete(false);
+    try {
+      const receipt = await dailyCommand({
+        kind: 'complete',
+        commandId: newCommandId(),
+        id: target.id,
+        revision: target.revision,
+        completed: !target.completedAt,
+        ...(confirmRunning ? { confirmRunning: true } : {}),
+      });
+      const updated = receipt.items[0];
+      if (updated) {
+        setBase(updated);
+        setConflict(null);
+      }
+      onChange();
+    } catch (failure) {
+      if (failure instanceof DailyConfirmationRequired) {
+        setConfirmRunningComplete(true);
+      } else {
+        setError(failure instanceof Error ? failure.message : '更新完成状态失败');
+      }
+    } finally {
+      inFlight.current = false;
+      onSaving(false);
+    }
   }
 
-  function closeMemo() {
+  async function handleDelete() {
+    if (saving || inFlight.current) return;
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      return;
+    }
+    const target = conflict ?? base;
+    inFlight.current = true;
+    onSaving(true);
+    setError('');
+    try {
+      await dailyCommand({ kind: 'delete', commandId: newCommandId(), id: target.id, revision: target.revision });
+      finish();
+    } catch (failure) {
+      setConfirmingDelete(false);
+      setError(failure instanceof Error ? failure.message : '删除失败，请重试。');
+      onSaving(false);
+    } finally {
+      inFlight.current = false;
+    }
+  }
+
+  function closeDetail() {
     if (conflict) {
       setError('请选择「采用最新」或「用我的覆盖」，也可点「取消」放弃修改。');
       return;
@@ -110,6 +190,10 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
 
   async function save() {
     if (saving || inFlight.current) return;
+    if (!normalizedDraft.title) {
+      setError('事项标题不能为空。');
+      return;
+    }
     if (serialized && serialized.length > MAX_MEMO_LENGTH) {
       setError(`便签内容已超出 ${MAX_MEMO_LENGTH} 字上限，请精简后再保存。`);
       return;
@@ -118,44 +202,73 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
       setChecklist([...checklist, { id: newChecklistItemId(), text: newItemText.trim(), done: false }]);
       setNewItemText('');
     }
+    if (!dirty && !pending.current) {
+      onClose();
+      return;
+    }
     inFlight.current = true;
     onSaving(true);
     setError('');
     try {
-      await persist(serialized);
+      await persist(normalizedDraft, serialized);
     } finally {
       inFlight.current = false;
     }
   }
 
-  async function persist(memo: string | null) {
+  async function persist(nextDraft: DailyDraft, memo: string | null) {
     const target = conflict ?? base;
+    const onlyMemo = !metaDirty;
+
     // 自动重试也可能丢失响应，手动重试时复用最后发出的命令。
     let command = pending.current;
-    if (!command || command.memo !== memo || command.revision < target.revision) {
-      command = { kind: 'memo', commandId: newCommandId(), id: base.id, revision: target.revision, memo };
+    const samePending = command && command.revision >= target.revision && (
+      onlyMemo
+        ? command.kind === 'memo' && command.memo === memo
+        : command.kind === 'edit'
+          && sameDraft(command.item, nextDraft)
+          && (memoDirty ? command.memo === memo : command.memo === undefined)
+    );
+    if (!samePending) {
+      command = onlyMemo
+        ? { kind: 'memo', commandId: newCommandId(), id: base.id, revision: target.revision, memo }
+        : {
+          kind: 'edit',
+          commandId: newCommandId(),
+          id: base.id,
+          revision: target.revision,
+          item: nextDraft,
+          ...(memoDirty ? { memo } : {}),
+        };
     }
+
     for (const retried of [false, true]) {
-      pending.current = command;
+      pending.current = command!;
       try {
-        await dailyCommand(command);
+        await dailyCommand(command!);
         finish();
         return;
       } catch (failure) {
         if (failure instanceof DailyConflict) {
-          const action = memoConflictAction(target, failure.current, retried);
-          if (action === 'retry') {
-            command = { ...command, revision: failure.current.revision, commandId: newCommandId() };
-            continue;
-          }
-          if (action === 'compare') {
+          if (command!.kind === 'memo') {
+            const action = memoConflictAction(target, failure.current, retried);
+            if (action === 'retry') {
+              command = { ...command!, revision: failure.current.revision, commandId: newCommandId() };
+              continue;
+            }
+            if (action === 'compare') {
+              setConflict(failure.current);
+              onSaving(false);
+              return;
+            }
+          } else {
             setConflict(failure.current);
             onSaving(false);
             return;
           }
         }
         const retry = conflict ? '可再次点击「用我的覆盖」重试。' : '可再次点击关闭或保存重试。';
-        setError(`${failure instanceof Error ? failure.message : '便签保存失败'} ${retry}`);
+        setError(`${failure instanceof Error ? failure.message : '保存失败'} ${retry}`);
         onSaving(false);
         return;
       }
@@ -165,39 +278,108 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
   return <dialog ref={dialog} className="daily-dialog daily-memo-dialog" aria-modal="true" aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault();
-      if (!saving) onClose();
+      if (saving) return;
+      if (openPopover) setOpenPopover(null);
+      else if (confirmingDelete) setConfirmingDelete(false);
+      else onClose();
     }}
     onClick={event => {
-      if (event.target === dialog.current && !saving && !dirty && !pending.current) onClose();
-    }}>
-    <form className="daily-memo-panel" onSubmit={event => { event.preventDefault(); void save(); }} onKeyDown={event => {
-      if (event.nativeEvent.isComposing) return;
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        event.preventDefault();
-        if (!saving) onClose();
-      } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-        event.stopPropagation();
-        event.preventDefault();
-        if (!conflict) void save();
+      if (event.target === dialog.current) {
+        if (openPopover) { setOpenPopover(null); return; }
+        if (confirmingDelete) { setConfirmingDelete(false); return; }
+        if (!saving && !dirty && !pending.current) onClose();
       }
     }}>
-      <header className="daily-memo-header">
-        <div className="daily-memo-heading">
-          <h2 id={titleId} className={base.completedAt ? 'finished' : undefined}>{base.title}</h2>
-          {(base.time || projectName || base.deadline || base.completedAt) && <div className="daily-memo-meta">
-            {base.time && <span className="daily-memo-meta-time">{base.time}</span>}
-            {projectName && <span className="daily-memo-meta-project">{projectName}</span>}
-            {base.deadline && <span className="daily-memo-meta-deadline">{base.deadline.time} 前</span>}
-            {base.completedAt && <span className="daily-memo-meta-done">已完成</span>}
-          </div>}
-        </div>
-        <button type="button" className="daily-memo-close" aria-label="关闭便签" disabled={saving} onClick={closeMemo}>
-          <X size={15} strokeWidth={1.9} aria-hidden="true" />
+    <form className="daily-memo-panel"
+      onClick={event => {
+        if (confirmingDelete && event.target instanceof Node && !deleteButton.current?.contains(event.target)) {
+          setConfirmingDelete(false);
+        }
+      }}
+      onSubmit={event => { event.preventDefault(); void save(); }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          event.preventDefault();
+          if (saving) return;
+          if (openPopover) setOpenPopover(null);
+          else if (confirmingDelete) setConfirmingDelete(false);
+          else onClose();
+        } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.stopPropagation();
+          event.preventDefault();
+          if (!conflict) void save();
+        }
+      }}>
+      <header className="daily-memo-header daily-detail-header">
+        <button
+          type="button"
+          className="daily-check daily-detail-check"
+          role="checkbox"
+          aria-checked={!!base.completedAt}
+          aria-label={base.completedAt ? `取消完成 ${base.title}` : `完成 ${base.title}`}
+          disabled={saving}
+          onClick={() => void toggleComplete()}
+        >
+          {base.completedAt && <Check size={10} strokeWidth={2.5} aria-hidden="true" />}
         </button>
+        <input
+          id={titleId}
+          type="text"
+          className={`daily-detail-title${base.completedAt ? ' finished' : ''}`}
+          aria-label="事项标题"
+          maxLength={200}
+          value={draft.title}
+          readOnly={saving}
+          onChange={event => patchDraft({ title: event.target.value })}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+            }
+          }}
+        />
+        <div className="daily-detail-head-actions">
+          <button
+            type="button"
+            className={`daily-detail-icon-btn daily-detail-star${draft.important ? ' starred' : ''}`}
+            aria-pressed={draft.important}
+            aria-label={draft.important ? '取消重点' : '标为重点'}
+            disabled={saving}
+            onClick={() => patchDraft({ important: !draft.important })}
+          >
+            <Star size={15} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+          <button type="button" className="daily-memo-close" aria-label="关闭详情" disabled={saving} onClick={closeDetail}>
+            <X size={15} strokeWidth={1.9} aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
+      <DailyDetailProps
+        draft={draft}
+        today={today}
+        projects={projects}
+        projectNames={projectNames}
+        disabled={saving}
+        openPopover={openPopover}
+        onOpenPopover={setOpenPopover}
+        onChange={patchDraft}
+      />
+
+      {confirmRunningComplete && <div className="daily-detail-confirm-bar" role="alert">
+        <span>AI 还在处理，标为完成后它不会停止。</span>
+        <div className="daily-detail-confirm-actions">
+          <button type="button" className="secondary-button compact" onClick={() => setConfirmRunningComplete(false)}>取消</button>
+          <button type="button" className="primary-button compact" onClick={() => void toggleComplete(true)}>仍标为完成</button>
+        </div>
+      </div>}
+
       <div className="daily-memo-body">
+        {!!base.images?.length && <div className="daily-detail-images">
+          <DailyItemImages images={base.images} portalRoot={dialog.current} />
+        </div>}
+
         <section className="daily-memo-section daily-memo-checklist-section" aria-label="子项清单">
           <div className="daily-memo-section-head">
             <span className="daily-memo-section-title">子项</span>
@@ -276,7 +458,7 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
         </section>
 
         {conflict && <div className="daily-memo-conflict" role="alert">
-          <strong>便签已在别处更新</strong>
+          <strong>{metaDirty ? '事项已在别处更新' : '便签已在别处更新'}</strong>
           <div>{conflict.memo ?? '（已清空）'}</div>
         </div>}
         {error && <div className="daily-memo-error" role="alert">{error}</div>}
@@ -284,15 +466,23 @@ export function DailyMemo({ item, projectName, saving, onSaving, onClose, onChan
 
       <footer className="daily-memo-footer">
         <div className="daily-memo-footer-left">
-          {hasContent && <button type="button" className="secondary-button compact daily-memo-clear" disabled={saving} onClick={clearAll}>
-            清空
-          </button>}
+          <button
+            ref={deleteButton}
+            type="button"
+            className={`daily-detail-delete${confirmingDelete ? ' confirming' : ''}`}
+            disabled={saving}
+            onClick={() => void handleDelete()}
+          >
+            {confirmingDelete ? '确认删除？' : '删除'}
+          </button>
           <span className="daily-memo-shortcut">⌘ / Ctrl + Enter 保存</span>
         </div>
         <div className="daily-memo-actions">
           <button type="button" className="secondary-button compact" disabled={saving} onClick={onClose}>取消</button>
           {conflict && <button type="button" className="secondary-button compact" disabled={saving} onClick={finish}>采用最新</button>}
-          <button type="submit" className="primary-button compact" disabled={saving}>{conflict ? '用我的覆盖' : '保存'}</button>
+          <button type="submit" className="primary-button compact" disabled={saving || !normalizedDraft.title}>
+            {conflict ? '用我的覆盖' : '保存'}
+          </button>
         </div>
       </footer>
     </form>

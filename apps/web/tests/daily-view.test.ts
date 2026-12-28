@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DailyItem, DailyWork } from '@multivac/contracts';
+import { parseLooseTime } from '../src/features/daily/daily-detail-props.js';
 import { parseMemoContent, serializeMemoContent } from '../src/features/daily/daily-memo-content.js';
 import { memoConflictAction, parkReason, sortDaily, sortDoing, sortWork, summarizeWork, workSummary } from '../src/features/daily/daily-view.js';
 
@@ -84,4 +85,16 @@ test('稍后继续的原因去掉重复的「在等」开头', () => {
   assert.equal(parkReason('在等 设计稿'), '设计稿');
   assert.equal(parkReason('等'), '');
   assert.equal(parkReason('后端在等评审'), '后端在等评审');
+});
+
+test('时间弹层输入支持常见格式并拒绝越界值', () => {
+  assert.equal(parseLooseTime('9:30'), '09:30');
+  assert.equal(parseLooseTime('14:05'), '14:05');
+  assert.equal(parseLooseTime('930'), '09:30');
+  assert.equal(parseLooseTime('1425'), '14:25');
+  assert.equal(parseLooseTime('14：30'), '14:30');
+  assert.equal(parseLooseTime('14.30'), '14:30');
+  assert.equal(parseLooseTime('24:00'), null);
+  assert.equal(parseLooseTime('12:60'), null);
+  assert.equal(parseLooseTime('abc'), null);
 });

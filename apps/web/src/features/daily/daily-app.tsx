@@ -30,7 +30,7 @@ const WIDE_QUERY = '(min-width: 1100px)';
 const NOTICE_MS = 2800;
 
 type DailyTabId = (typeof tabs)[number][0];
-type RowOptions = { draggable?: boolean; soon?: boolean; overdue?: boolean; menu?: boolean; extraActions?: ReactNode };
+type RowOptions = { draggable?: boolean; soon?: boolean; overdue?: boolean; menu?: boolean; hideTime?: boolean; onPark?: () => void; parkExpanded?: boolean };
 /** 转任务对话框的来源：已有事项，或等待补选项目的录入草稿；后者用 resolve 告诉输入框是否已创建。 */
 type Converting = { item: DailyItem } | { item: DailyDraft; resolve: (created: boolean) => void };
 
@@ -319,7 +319,7 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
         </div>
         {loaded && view === 'today' && <>
           <DailyOngoing desktop={desktop} items={doing} parked={board.parked.items} unassigned={board.unassigned} links={board.links}
-            busy={busy} actions={ongoingActions} row={(item, extraActions) => row(item, { extraActions })} confirmation={confirmation} />
+            busy={busy} actions={ongoingActions} row={(item, extra) => row(item, extra)} confirmation={confirmation} />
           {!board.today.total && <p className="daily-empty">{finished.total ? '今天的事项已完成' : '今天还没有事项'}</p>}
           {!!timed.length && <section className="daily-section">
             <h3 className="daily-group">有时间 <small>{timed.length}</small></h3>

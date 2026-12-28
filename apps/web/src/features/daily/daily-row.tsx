@@ -1,34 +1,24 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import type { DailyCommand, DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { Tooltip } from '../../components/tooltip.js';
-import { Check, Ellipsis, ListChecks, MessageCircle, Pencil, Star, StickyNote, Trash2, type LucideIcon } from 'lucide-react';
+import { Check, Ellipsis, Hourglass, ListChecks, MessageCircle, Star, Trash2 } from 'lucide-react';
 import { DailyItemImages } from './daily-image-thumbnail.js';
 import { DailyMemo, type MemoPanel } from './daily-memo.js';
-import { memoPreview } from './daily-memo-content.js';
-import { DailyFields } from './daily-tags.js';
 import { dailyDraft, type DailyProject } from './daily-view.js';
 import { useDailyMenu } from './use-daily-menu.js';
 
 export type DailyMutate = (command: DailyCommand) => Promise<boolean>;
 
-/** 行操作的两种形态：行尾图标带提示，窄栏菜单直接写出文字。可读名称始终带事项标题，两处一致。 */
-function RowAction({ icon: Icon, text, tip = text, name, inMenu, className, buttonRef, expanded, description, disabled, onClick }: {
-  icon: LucideIcon; text: string; tip?: string; name: string; inMenu: boolean; className?: string;
-  buttonRef?: RefObject<HTMLButtonElement | null>; expanded?: boolean; description?: string | undefined; disabled?: boolean; onClick: () => void;
-}) {
-  const button = <button type="button" ref={buttonRef} className={className} aria-label={name} aria-expanded={inMenu ? undefined : expanded}
-    aria-description={description} disabled={disabled} onClick={onClick}>
-    <Icon aria-hidden="true" />{inMenu && <span>{text}</span>}
-  </button>;
-  return inMenu ? button : <Tooltip content={tip}>{button}</Tooltip>;
-}
-
-export function DailyRow({ item, hasSession, onConvert, today, projects, projectNames, mutate, onChange, onOpenSession, openingSession, soon, overdue, onDrag, onDrop, extraActions, menu = false }: {
-  hasSession: boolean; onConvert?: (item: DailyItem) => void;
-  /** 插在删除之前的附加操作，如「稍后继续」。 */
-  extraActions?: ReactNode;
-  /** 窄栏形态：行尾只留一个「更多」，操作收进带文字的菜单。 */
+export function DailyRow({ item, hasSession, onConvert, onPark, parkExpanded, hideTime = false, today, projects, projectNames, mutate, onChange, onOpenSession, openingSession, soon, overdue, onDrag, onDrop, menu = false }: {
+  hasSession: boolean;
+  onConvert?: (item: DailyItem) => void;
+  /** 进行中事项的「稍后继续」入口，收纳在更多菜单中。 */
+  onPark?: () => void;
+  parkExpanded?: boolean;
+  /** 进行中卡片内标题旁只显示项目，不显示时间和截止时间。 */
+  hideTime?: boolean;
+  /** 窄栏形态（已完成右栏）：行尾只留一个「更多」，操作收进带文字的菜单。 */
   menu?: boolean;
   item: DailyItem; today: string; projects: readonly DailyProject[]; projectNames: readonly DailyProject[]; mutate: DailyMutate; onChange: () => void;
   onOpenSession?: (item: DailyItem) => void; openingSession: boolean;
@@ -36,129 +26,139 @@ export function DailyRow({ item, hasSession, onConvert, today, projects, project
   onDrag?: (event: DragEvent, item: DailyItem) => void;
   onDrop?: (event: DragEvent, item: DailyItem) => void;
 }) {
-  const [panel, setPanel] = useState<'tags' | MemoPanel>(null);
-  const tags = panel === 'tags';
-  const project = projectNames.find(p => p.projectId === item.projectId);
-  const more = useDailyMenu<HTMLDivElement>();
-  const memoButton = useRef<HTMLButtonElement>(null);
+  const [panel, setPanel] = useState<MemoPanel>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const deleteArea = useRef<HTMLDivElement>(null);
-  const deleteButton = useRef<HTMLButtonElement>(null);
-  const [patch, setPatch] = useState<Partial<ReturnType<typeof dailyDraft>>>({});
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const more = useDailyMenu<HTMLDivElement>();
+  const project = projectNames.find(p => p.projectId === item.projectId);
   const draft = dailyDraft(item);
-  const edited = { ...draft, ...patch };
   const version = () => ({ commandId: newCommandId(), id: item.id, revision: item.revision });
   const sessionLabel = hasSession ? '打开会话' : '新建会话';
-  // 菜单项在执行后随菜单消失，焦点回到始终存在的「更多」。
-  const returnFocus = (action: RefObject<HTMLButtonElement | null>) =>
-    requestAnimationFrame(() => (menu ? more.trigger : action).current?.focus());
-  const openTags = () => {
+
+  const openDetail = () => {
     if (panel === 'saving') return;
+    more.setOpen(false);
     setConfirmingDelete(false);
-    setPatch({});
-    setPanel(tags ? null : 'tags');
+    setPanel('memo');
   };
-  const closeTags = () => {
-    setPatch({});
+
+  const closeDetail = () => {
     setPanel(null);
-    if (menu) returnFocus(more.trigger);
+    requestAnimationFrame(() => titleButton.current?.focus());
   };
-  const closeMemo = () => { setPanel(null); returnFocus(memoButton); };
-  async function saveEdit() {
-    const nextTitle = edited.title.trim();
-    if (!nextTitle) return;
-    if (await mutate({ ...version(), kind: 'edit', item: { ...edited, title: nextTitle } })) closeTags();
-  }
-  function cancelDelete(restoreFocus = false) {
+
+  const closeMenu = () => {
+    more.setOpen(false);
     setConfirmingDelete(false);
-    if (restoreFocus) returnFocus(deleteButton);
-  }
-  async function confirmDelete() {
+  };
+
+  const toggleMenu = () => {
+    setConfirmingDelete(false);
+    more.setOpen(!more.open);
+  };
+
+  async function handleMenuDelete() {
     if (deleting) return;
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      return;
+    }
     setDeleting(true);
     try {
-      if (await mutate({ ...version(), kind: 'delete' })) setConfirmingDelete(false);
-    } finally { setDeleting(false); }
+      if (await mutate({ ...version(), kind: 'delete' })) closeMenu();
+    } finally {
+      setDeleting(false);
+    }
   }
-  useEffect(() => {
-    if (!confirmingDelete) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !deleteArea.current?.contains(event.target)) setConfirmingDelete(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) {
-        event.preventDefault();
-        event.stopPropagation();
-        cancelDelete(true);
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [confirmingDelete]);
-  const run = (action: () => void) => () => { more.setOpen(false); action(); };
-  const actions = <>
-    {!menu && <Tooltip content={item.important ? '取消重点' : '标为重点'}><button type="button" className="daily-star" aria-pressed={item.important}
-      aria-label={item.important ? '取消重点' : '标为重点'}
-      onClick={() => void mutate({ ...version(), kind: 'edit', item: { ...draft, important: !item.important } })}>
-      <Star aria-hidden="true" />
-    </button></Tooltip>}
-    <RowAction icon={StickyNote} text="便签" tip={item.memo ? memoPreview(item.memo) : '添加便签'} name={`便签 ${item.title}`} inMenu={menu}
-      buttonRef={memoButton} className={item.memo ? 'has-memo' : ''} description={item.memo ? '已有便签' : undefined}
-      expanded={!!panel && !tags} disabled={panel === 'saving'} onClick={run(() => setPanel('memo'))} />
-    <RowAction icon={Pencil} text="编辑" tip="编辑详情" name={`编辑详情 ${item.title}`} inMenu={menu} expanded={tags} onClick={run(openTags)} />
-    {onOpenSession && <RowAction icon={MessageCircle} text={sessionLabel} name={`${sessionLabel} ${item.title}`} inMenu={menu}
-      disabled={openingSession} onClick={run(() => onOpenSession(item))} />}
-    {onConvert && <RowAction icon={ListChecks} text="转任务" name={`转任务 ${item.title}`} inMenu={menu} onClick={run(() => onConvert(item))} />}
-    {extraActions}
-    <RowAction icon={Trash2} text="删除" tip="删除事项" name={`删除事项 ${item.title}`} inMenu={menu} buttonRef={deleteButton}
-      className="daily-row-delete" onClick={run(() => setConfirmingDelete(true))} />
-  </>;
+
+  const showTime = !!item.time && !hideTime;
+  const showDeadline = !!item.deadline && !hideTime;
+  const hasTopMenuItems = (menu && !!onOpenSession) || !!onConvert || !!onPark;
+
+  const menuContent = <div ref={more.menu} className="daily-row-menu">
+    {menu && onOpenSession && <button type="button" aria-label={`${sessionLabel} ${item.title}`} disabled={openingSession}
+      onClick={() => { closeMenu(); onOpenSession(item); }}>
+      <MessageCircle aria-hidden="true" /><span>{sessionLabel}</span>
+    </button>}
+    {onConvert && <button type="button" aria-label={`转任务 ${item.title}`}
+      onClick={() => { closeMenu(); onConvert(item); }}>
+      <ListChecks aria-hidden="true" /><span>转任务</span>
+    </button>}
+    {onPark && <button type="button" aria-label={`稍后继续 ${item.title}`} aria-expanded={parkExpanded}
+      onClick={() => { closeMenu(); onPark(); }}>
+      <Hourglass aria-hidden="true" /><span>稍后继续</span>
+    </button>}
+    {hasTopMenuItems && <div className="daily-row-menu-divider" role="separator" />}
+    <button
+      type="button"
+      className={`daily-row-delete${confirmingDelete ? ' confirming' : ''}`}
+      aria-label={confirmingDelete ? `确认删除 ${item.title}` : `删除事项 ${item.title}`}
+      disabled={deleting}
+      onClick={() => void handleMenuDelete()}
+    >
+      <Trash2 aria-hidden="true" />
+      <span>{deleting ? '删除中…' : confirmingDelete ? '确认删除？' : '删除事项'}</span>
+    </button>
+  </div>;
+
   return <div className="daily-row-wrap">
-    <div className={`daily-row${item.completedAt ? ' finished' : ''}${item.important ? ' starred' : ''}${soon ? ' soon' : ''}${overdue ? ' overdue' : ''}${panel ? ' editing' : ''}${confirmingDelete ? ' confirming-delete' : ''}`}
-      draggable={!!onDrag && !panel && !confirmingDelete} onDragStart={event => onDrag?.(event, item)}
+    <div className={`daily-row${item.completedAt ? ' finished' : ''}${item.important ? ' starred' : ''}${soon ? ' soon' : ''}${overdue ? ' overdue' : ''}${panel ? ' editing' : ''}${more.open ? ' menu-open' : ''}`}
+      draggable={!!onDrag && !panel && !more.open} onDragStart={event => onDrag?.(event, item)}
       onDragOver={onDrop ? event => event.preventDefault() : undefined} onDrop={event => onDrop?.(event, item)}>
       <button type="button" className="daily-check" role="checkbox" aria-checked={!!item.completedAt}
         aria-label={item.completedAt ? `取消完成 ${item.title}` : `完成 ${item.title}`}
-        onClick={() => void mutate({ ...version(), kind: 'complete', completed: !item.completedAt })}>{item.completedAt && <Check size={10} strokeWidth={2.5} aria-hidden="true" />}</button>
+        onClick={() => void mutate({ ...version(), kind: 'complete', completed: !item.completedAt })}>
+        {item.completedAt && <Check size={10} strokeWidth={2.5} aria-hidden="true" />}
+      </button>
       <div className="daily-row-content">
         <div className="daily-row-label">
-          {item.time && <Tooltip content={overdue && !item.completedAt ? `已过预定时间 ${item.time}` : undefined}><button type="button" className="daily-time" aria-label={`修改时间 ${item.time}`} onClick={openTags}>{item.time}</button></Tooltip>}
-          {!tags ? <button type="button" className="daily-title" onDoubleClick={openTags}>
+          {showTime && <Tooltip content={overdue && !item.completedAt ? `已过预定时间 ${item.time}` : undefined}>
+            <button type="button" className="daily-time" aria-label={`查看时间 ${item.time}`} onClick={openDetail}>{item.time}</button>
+          </Tooltip>}
+          <button ref={titleButton} type="button" className="daily-title" onClick={openDetail}>
             {item.title}
-          </button> : <input className="daily-title-edit" aria-label="事项标题" value={edited.title} maxLength={200}
-            onChange={event => setPatch(current => ({ ...current, title: event.target.value }))} onKeyDown={event => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.stopPropagation(); closeTags(); }
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void saveEdit(); }
-            }} />}
+          </button>
         </div>
-        {(project || item.deadline) && <div className="daily-row-meta">
-          {project && <button type="button" className="daily-tag project" onClick={openTags}>{project.name}</button>}
-          {item.deadline && <Tooltip content={`${item.deadline.date} ${item.deadline.time}`}><button type="button" className="daily-tag" onClick={openTags}>{item.deadline.date !== (item.date ?? today) && `${item.deadline.date.slice(5)} `}{item.deadline.time} 前</button></Tooltip>}
+        {(project || showDeadline) && <div className="daily-row-meta">
+          {project && <button type="button" className="daily-tag project" onClick={openDetail}>{project.name}</button>}
+          {showDeadline && <Tooltip content={`${item.deadline!.date} ${item.deadline!.time}`}>
+            <button type="button" className="daily-tag" onClick={openDetail}>
+              {item.deadline!.date !== (item.date ?? today) && `${item.deadline!.date.slice(5)} `}{item.deadline!.time} 前
+            </button>
+          </Tooltip>}
         </div>}
       </div>
-      {confirmingDelete ? <div key="confirm-delete" ref={deleteArea} className="daily-delete-confirm" role="group" aria-label={`确认删除 ${item.title}`}>
-        <button type="button" className="daily-delete-cancel" disabled={deleting} autoFocus onClick={() => cancelDelete(true)}>取消</button>
-        <button type="button" className="daily-delete-submit" disabled={deleting} onClick={() => void confirmDelete()}>{deleting ? '删除中…' : '确认删除'}</button>
-      </div> : menu ? !tags && <div ref={more.area} className="daily-row-more" onKeyDown={more.onKeyDown}>
+      {menu ? <div ref={more.area} className="daily-row-more" onKeyDown={more.onKeyDown}>
         <button ref={more.trigger} type="button" className="daily-done-menu" aria-label={`更多操作 ${item.title}`} aria-expanded={more.open}
-          onClick={() => more.setOpen(!more.open)}><Ellipsis aria-hidden="true" /></button>
-        {more.open && <div ref={more.menu} className="daily-row-menu">{actions}</div>}
-      </div> : <div className="daily-row-actions">{actions}</div>}
+          onClick={toggleMenu}><Ellipsis aria-hidden="true" /></button>
+        {more.open && menuContent}
+      </div> : <div className="daily-row-actions">
+        <Tooltip content={item.important ? '取消重点' : '标为重点'}>
+          <button type="button" className="daily-star" aria-pressed={item.important}
+            aria-label={item.important ? '取消重点' : '标为重点'}
+            onClick={() => void mutate({ ...version(), kind: 'edit', item: { ...draft, important: !item.important } })}>
+            <Star aria-hidden="true" />
+          </button>
+        </Tooltip>
+        {onOpenSession && <Tooltip content={sessionLabel}>
+          <button type="button" aria-label={`${sessionLabel} ${item.title}`} disabled={openingSession}
+            onClick={() => onOpenSession(item)}>
+            <MessageCircle aria-hidden="true" />
+          </button>
+        </Tooltip>}
+        <div ref={more.area} className="daily-row-more-inline" onKeyDown={more.onKeyDown}>
+          <Tooltip content="更多操作">
+            <button ref={more.trigger} type="button" aria-label={`更多操作 ${item.title}`} aria-expanded={more.open}
+              onClick={toggleMenu}><Ellipsis aria-hidden="true" /></button>
+          </Tooltip>
+          {more.open && menuContent}
+        </div>
+      </div>}
       {!!item.images?.length && <DailyItemImages images={item.images} />}
     </div>
-    {panel && !tags && <DailyMemo item={item} {...(project ? { projectName: project.name } : {})} saving={panel === 'saving'}
-      onSaving={value => setPanel(value ? 'saving' : 'memo')} onClose={closeMemo} onChange={onChange} />}
-    {tags && <form className="daily-edit-tags" onSubmit={event => {
-      event.preventDefault();
-      void saveEdit();
-    }}>
-      <DailyFields item={edited} projects={projects} today={today} showImportant={false} onChange={value => setPatch(current => ({ ...current, ...value }))}
-        actions={<><button type="button" className="secondary-button compact" onClick={closeTags}>取消</button><button type="submit" className="primary-button compact" disabled={!edited.title.trim()}>保存</button></>} />
-    </form>}
+    {panel && <DailyMemo item={item} today={today} projects={projects} projectNames={projectNames}
+      saving={panel === 'saving'} onSaving={value => setPanel(value ? 'saving' : 'memo')}
+      onClose={closeDetail} onChange={onChange} />}
   </div>;
 }
