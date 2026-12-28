@@ -12,7 +12,8 @@ async function openWeb(page: Page) {
   await page.goto('/');
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '能力', exact: true }).click();
-  await page.getByRole('navigation', { name: '能力类型' }).getByRole('button', { name: '网页', exact: true }).click();
+  await page.getByRole('navigation', { name: '能力类型' }).getByRole('button', { name: '内置', exact: true }).click();
+  await page.getByRole('list', { name: '内置能力' }).getByRole('button', { name: /网页搜索与读取/ }).click();
   await expect(page.getByRole('region', { name: '网页搜索与读取' })).toBeVisible();
   await expect(page.getByLabel('网页 API Key')).toBeEnabled();
 }

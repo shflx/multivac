@@ -1,12 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState } from './test-state.js';
 
-async function useSyntheticMic(page: Page) {
+async function usePromptPermission(page: Page) {
   await page.addInitScript(() => {
     const query = navigator.permissions.query.bind(navigator.permissions);
     navigator.permissions.query = descriptor => descriptor.name === ('microphone' as PermissionName)
       ? Promise.resolve(Object.assign(new EventTarget(), { state: 'prompt', name: 'microphone', onchange: null }) as PermissionStatus)
       : query(descriptor);
+  });
+}
+
+async function useSyntheticMic(page: Page) {
+  await usePromptPermission(page);
+  await page.addInitScript(() => {
     const tracks: MediaStreamTrack[] = [];
     Object.assign(window, { speechFixtureTracks: tracks });
     Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: async () => {
@@ -114,6 +120,7 @@ test('达到录音时限自动转写，并释放麦克风', async ({ page }) => 
 });
 
 test('麦克风权限被拒绝时禁用按钮并提示', async ({ page }) => {
+  await usePromptPermission(page);
   await page.addInitScript(() => {
     Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: async () => { throw new DOMException('fixture', 'NotAllowedError'); } });
   });
@@ -144,6 +151,7 @@ test('转写失败时显示服务端说明并保留草稿', async ({ page }) => 
 
 
 test('语音设置保存后即时可用，界面只显示密钥状态', async ({ page, request }) => {
+  await usePromptPermission(page);
   const url = `${fakeApiRoot}/api/speech-settings`;
   const current = await (await request.get(url)).json();
   expect((await request.put(url, { data: { revision: current.revision, provider: 'deepseek', enabled: false, clearKey: true } })).ok()).toBe(true);
@@ -151,7 +159,8 @@ test('语音设置保存后即时可用，界面只显示密钥状态', async ({
   await expect(page.getByRole('button', { name: /语音输入未启用/u })).toBeDisabled();
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '能力', exact: true }).click();
-  await page.getByRole('navigation', { name: '能力类型' }).getByRole('button', { name: '语音', exact: true }).click();
+  await page.getByRole('navigation', { name: '能力类型' }).getByRole('button', { name: '内置', exact: true }).click();
+  await page.getByRole('list', { name: '内置能力' }).getByRole('button', { name: /语音识别/ }).click();
   const card = page.getByRole('region', { name: '语音输入' });
   const key = card.getByLabel('语音 API Key');
   await key.fill('fixture-browser-speech-key');

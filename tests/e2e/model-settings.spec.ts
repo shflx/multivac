@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { escapeFromManagement, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+import { escapeFromManagement, expectTooltip, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
 
 /** 列表栏标题的总数胶囊；悬停提示里给出可用数。 */
 async function expectModelCount(page: Page, total: number, available: number): Promise<void> {
@@ -122,8 +122,8 @@ test('模型页的放弃确认：默认聚焦“继续编辑”，Esc 只关闭�
   await expect(page.locator('.app-shell')).toHaveClass(/management-mode/);
   await expect(page.getByLabel('显示名称')).toHaveValue('尚未保存的名称');
 
-  // 没有确认卡时，Esc 照常先收起侧栏。
-  await page.keyboard.press('Escape');
+  // 没有确认卡时，焦点离开输入框后 Esc 照常先收起侧栏。
+  await escapeFromManagement(page);
   await expect(sidebar).toBeHidden();
 
   // 切换到别的配置同样先确认：继续编辑时留在原配置，放弃后才切换。
@@ -373,7 +373,7 @@ test('模型页按原型排版：列表栏标题添加、列表的“默认”�
   // 与项目、智能体页一致：列表栏标题带总数胶囊，右侧是只有图标的“添加模型”，页头不再放操作。
   const add = main.locator('.pane-list-header').getByRole('button', { name: '添加模型', exact: true });
   await expect(add).toHaveClass(/pane-list-add/);
-  await expect(add).toHaveAttribute('title', '添加模型');
+  await expectTooltip(add, '添加模型');
   await expect(main.locator('.management-page-actions').getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '添加模型配置' })).toHaveCount(0);
   await expectModelCount(page, 3, 2);
@@ -401,8 +401,8 @@ test('模型页按原型排版：列表栏标题添加、列表的“默认”�
 
   // “配置”小节：单列 dl，协议写名称；配置 ID 与认证类型隔开放在下方，字号与上方一致。
   const config = page.locator('.model-section').filter({ has: page.getByRole('heading', { name: '配置', exact: true }) });
-  await expect(config.locator('.model-metadata dt')).toHaveText(['提供方', '协议', '模型 ID', 'API 端点', '上下文窗口', '图片输入', '推理能力', '默认推理等级']);
-  await expect(config.locator('.model-metadata dd')).toHaveText(['fixture', 'OpenAI Responses', 'gpt-fixture', 'https://fixture.example/v1', '128,000 token（内置目录）', '支持（内置目录）', '支持（内置目录）', '未设置']);
+  await expect(config.locator('.model-metadata dt')).toHaveText(['提供方', '协议', '模型 ID', 'API 端点', '上下文窗口', '原生网页搜索', '图片输入', '推理能力', '默认推理等级']);
+  await expect(config.locator('.model-metadata dd')).toHaveText(['fixture', 'OpenAI Responses', 'gpt-fixture', 'https://fixture.example/v1', '128,000 token（内置目录）', '未声明', '支持（内置目录）', '支持（内置目录）', '未设置']);
   await expect(config.locator('.model-technical dt')).toHaveText(['配置 ID', '认证类型']);
   await expect(config.locator('.model-technical dd')).toHaveText(['fixture-openai', 'API Key']);
   await expect(config.locator('.model-technical')).toHaveCSS('font-size', await config.locator('.model-metadata').evaluate((element) => getComputedStyle(element).fontSize));
@@ -413,7 +413,7 @@ test('模型页按原型排版：列表栏标题添加、列表的“默认”�
   await expect(heading.locator('.model-availability')).toHaveText('未认证');
   await expect(heading.locator('p')).toHaveText('当前未检测到有效认证。');
   await expect(heading.getByRole('button', { name: '设为默认' })).toBeDisabled();
-  await expect(heading.getByRole('button', { name: '设为默认' })).toHaveAttribute('title', '只有可用的模型才能设为默认');
+  await expectTooltip(heading.getByRole('button', { name: '设为默认' }), '只有可用的模型才能设为默认');
   await expect(page.locator('.model-default-warning')).toHaveCount(0);
 
   // 默认模型失效（改成未认证的提供方）：提示在页头下方、列表之上，选中其他模型时也看得到；“默认”标签变色。
@@ -463,8 +463,8 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   await expect(checkSection).toBeVisible();
   await expect(page.getByLabel('API Key', { exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: '检查连接', exact: true })).toBeDisabled();
-  await expect(keySection.locator('.model-key-form').getByRole('button').first()).toHaveAttribute('title', '正在编辑配置：保存或取消后才能操作');
-  await expect(page.getByRole('button', { name: '检查连接', exact: true })).toHaveAttribute('title', '正在编辑配置：保存或取消后才能操作');
+  await expectTooltip(keySection.locator('.model-key-form').getByRole('button').first(), '正在编辑配置：保存或取消后才能操作');
+  await expectTooltip(page.getByRole('button', { name: '检查连接', exact: true }), '正在编辑配置：保存或取消后才能操作');
   await expect(keySection).not.toContainText('正在编辑配置');
   await expect(checkSection).not.toContainText('正在编辑配置');
 
@@ -522,7 +522,7 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
   await expect(config.locator('.model-metadata')).toContainText('推理能力不支持（手动设置）');
   await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeFocused();
   // 认证状态同步完成后，凭据操作自动恢复。
-  await expect(page.getByRole('button', { name: '检查连接', exact: true })).not.toHaveAttribute('title', /正在编辑配置/);
+  await expect(page.getByRole('button', { name: '检查连接', exact: true })).not.toHaveAccessibleDescription(/正在编辑配置/);
 
   // 只读的“配置”里不列可选等级（与原型一致）。
   await expect(levels).toHaveCount(0);
@@ -566,7 +566,7 @@ test('模型改名和默认推理等级会同步到使用该配置的会话', as
   await expect(page.getByRole('radiogroup', { name: '默认推理等级' }).getByRole('radio', { name: '高', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await openPanel(page, 'home');
-  const currentModel = page.getByRole('button', { name: '当前会话模型', exact: true });
+  const currentModel = page.getByRole('button', { name: '当前会话模型与上下文', exact: true });
   await expect(currentModel).toContainText('GPT Fixture 改名');
   await expect(currentModel).toContainText('高');
   const sessionId = 'default-thinking-new-session';
