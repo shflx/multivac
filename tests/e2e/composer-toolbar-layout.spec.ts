@@ -1,14 +1,14 @@
+import { chooseAgent, openCapabilities } from './composer-helpers.js';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
-import type { McpManagementDetail, McpScopeEntry, McpService } from '@multivac/contracts';
+import type { McpScopeEntry, McpService } from '@multivac/contracts';
 import { expectTurnSettled, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode } from './test-state.js';
 
 const widths = [540, 460, 430, 400, 360, 320];
 const longName = '用于验证窄容器的超长模型名称 GPT Fixture Extended Reasoning';
 type McpState = 'hidden' | 'ready' | 'attention';
 
-/** 只模拟 MCP 的读取响应，不连接服务；由真实 McpSessionTools 渲染数量和待处理橙点。 */
+/** 只模拟 MCP 的读取响应，不连接服务；由真实会话能力菜单渲染服务与状态提醒。 */
 async function mockMcp(page: Page, state: McpState) {
-  const sessions = new Set<string>();
   const timestamp = '2026-01-01T00:00:00.000Z';
   const service: McpService = {
     serviceId: 'toolbar-ready', revision: 1, name: '布局工具', source: 'layout-fixture',
@@ -19,46 +19,16 @@ async function mockMcp(page: Page, state: McpState) {
     accountId: 'toolbar-account', serviceId: service.serviceId, revision: 1, label: '测试账号',
     credentialRef: null, auth: 'none' as const, state: 'ready' as const, createdAt: timestamp, updatedAt: timestamp,
   };
-  const tools = Array.from({ length: 12 }, (_, index) => ({
-    toolId: `tool-${index}`, name: `read_${index}`, description: '布局测试', inputSchema: {}, outputSchema: null,
-    definitionVersion: 'definition-1', annotations: {},
-  }));
   await page.route('**/api/mcp/scope?**', async route => {
-    const sessionId = new URL(route.request().url()).searchParams.get('id')!;
-    sessions.add(sessionId);
     const entries: McpScopeEntry[] = state === 'hidden' ? [] : [{
-      service, accounts: [account], rule: null, availability: null, reason: null, editable: false,
+      service, accounts: [account], rule: null, connected: true, reason: null, editable: false,
+      availability: { serviceId: service.serviceId, accountId: account.accountId, available: true, reasons: [], details: [], ruleVersions: [], preferred: false },
     }];
     if (state === 'attention') entries.push({
       service: { ...service, serviceId: 'toolbar-pending', name: '待连接服务' },
-      accounts: [], rule: null, availability: null, reason: null, editable: false,
+      accounts: [], rule: null, availability: null, reason: '需要连接', editable: false, connected: false,
     });
     await route.fulfill({ json: entries });
-  });
-  await page.route('**/api/mcp/detail?**', async route => {
-    const detail: McpManagementDetail = {
-      service, accounts: [account], rules: [], calls: [],
-      connections: [...sessions].map(sessionId => ({ usable: true, connection: {
-        connectionId: `connection-${sessionId}`, sessionId, serviceId: service.serviceId,
-        accountId: account.accountId, accountRevision: 1, configVersion: service.configVersion, revision: 1,
-        state: 'connected', protocolVersion: '2025-03-26', capabilities: { tools: true, resources: false, resourceTemplates: false },
-        errorCode: null, updatedAt: timestamp,
-      } })),
-      catalogs: [{ current: true, catalog: {
-        catalogId: 'toolbar-catalog', serviceId: service.serviceId, accountId: account.accountId,
-        accountRevision: 1, configVersion: service.configVersion, version: 'catalog-1', revision: 1,
-        tools, resources: [], resourceTemplates: [], discoveredAt: timestamp,
-      } }],
-      classifications: tools.map(tool => ({
-        classificationId: `classification-${tool.toolId}`, revision: 1, serviceId: service.serviceId,
-        accountId: account.accountId, accountRevision: 1, configVersion: service.configVersion,
-        catalogVersion: 'catalog-1', toolId: tool.toolId, definitionVersion: tool.definitionVersion,
-        effects: ['read'], sourceDecisionId: 'layout-fixture', confirmedAt: timestamp, revokedAt: null,
-      })),
-    };
-    // 待连接服务没有连接，须经真实组件计算橙点，不能手工插入标记。
-    if (new URL(route.request().url()).searchParams.get('serviceId') === 'toolbar-pending') detail.connections = [];
-    await route.fulfill({ json: detail });
   });
 }
 
@@ -103,21 +73,23 @@ async function measure(composer: Locator) {
     }));
     const name = card.querySelector('.model-selector-name')!;
     return { card: box(card), bar: box(bar), left: box(left), right: box(right), controls, buttons,
-      mcp: right.querySelector('.mcp-session-trigger') ? box(right.querySelector('.mcp-session-trigger')!) : null,
+      speech: right.querySelector('.speech-input') ? box(right.querySelector('.speech-input')!) : null,
+      model: box(right.querySelector('.model-selector-trigger')!),
       send: box(right.querySelector('.composer-send-button')!),
       modelName: { width: name.clientWidth, fullWidth: name.scrollWidth, overflow: getComputedStyle(name).textOverflow },
     };
   });
 }
 
-async function assertLayout(composer: Locator, width: number, hasAgent: boolean, hasMcp: boolean, hasSpeech = true) {
+async function assertLayout(composer: Locator, width: number, hasAgent: boolean, hasSpeech = true) {
   const value = await measure(composer);
   expect(Math.round(value.card.width)).toBe(width);
   expect(value.left.left).toBeGreaterThanOrEqual(value.bar.left - 1);
   expect(value.right.right).toBeLessThanOrEqual(value.bar.right + 1);
   expect(value.right.right).toBeCloseTo(value.bar.right, 0);
-  expect(value.controls).toHaveLength((hasAgent ? 4 : 3) + (hasSpeech ? 1 : 0));
-  expect(value.controls.some(control => control.name === 'speech-input')).toBe(hasSpeech);
+  expect(value.controls).toHaveLength(2);
+  await expect(composer.locator('.composer-meta .composer-capabilities-trigger')).toHaveCount(1);
+  expect(Boolean(value.speech)).toBe(hasSpeech);
   for (const [index, control] of value.controls.entries()) {
     expect(control.left).toBeGreaterThanOrEqual(value.left.left - 1);
     expect(control.right).toBeLessThanOrEqual(value.left.right + 1);
@@ -138,34 +110,43 @@ async function assertLayout(composer: Locator, width: number, hasAgent: boolean,
       expect(icon.right).toBeLessThanOrEqual(button.right);
     }
   }
-  expect(Boolean(value.mcp)).toBe(hasMcp);
-  if (value.mcp) {
-    expect(value.mcp.cy).toBeCloseTo(value.send.cy, 0);
-    expect(value.mcp.right).toBeLessThan(value.send.left);
+  expect(value.model.cy).toBeCloseTo(value.send.cy, 0);
+  expect(value.model.right).toBeLessThan(value.speech?.left ?? value.send.left);
+  if (value.speech) {
+    expect(value.speech.cy).toBeCloseTo(value.send.cy, 0);
+    expect(value.speech.right).toBeLessThan(value.send.left);
   }
-  const sameRow = Math.abs(value.left.cy - value.right.cy) < 1;
-  if (sameRow) expect(value.left.right).toBeLessThan(value.right.left);
-  else {
-    expect(value.left.right).toBeCloseTo(value.bar.right, 0);
-    expect(value.right.top).toBeGreaterThanOrEqual(value.left.bottom + 7);
-  }
-  if (width === 540) expect(sameRow).toBe(true);
-  if (hasAgent && hasMcp && width <= 430) expect(sameRow).toBe(false);
+  expect(value.left.cy).toBeCloseTo(value.right.cy, 0);
+  expect(value.left.right).toBeLessThan(value.right.left);
   expect(value.modelName.width).toBeGreaterThan(0);
   expect(value.modelName.overflow).toBe('ellipsis');
   if (hasAgent && width === 320) expect(value.modelName.fullWidth).toBeGreaterThan(value.modelName.width);
   return value;
 }
 
-async function checkMcp(composer: Locator, state: McpState) {
-  const trigger = composer.locator('.mcp-session-trigger');
-  if (state === 'hidden') { await expect(trigger).toHaveCount(0); return; }
-  await expect(trigger).toContainText('MCP · 12');
-  await expect(trigger.getByRole('img', { name: '有服务待处理' })).toHaveCount(state === 'attention' ? 1 : 0);
-  await trigger.click();
-  await expect(composer.getByRole('dialog', { name: '本会话的 MCP 工具' })).toBeVisible();
-  await composer.getByRole('dialog', { name: '本会话的 MCP 工具' }).getByRole('button').first().press('Escape');
-  await expect(composer.getByRole('dialog', { name: '本会话的 MCP 工具' })).toHaveCount(0);
+async function checkMcp(composer: Locator, state: McpState, hasAgent = false) {
+  const dialog = await openCapabilities(composer);
+  await expect(dialog.getByRole('region', { name: '智能体', exact: true })).toHaveCount(hasAgent ? 1 : 0);
+  await expect(dialog.getByRole('region', { name: 'Skill', exact: true })).toBeVisible();
+  const mcp = dialog.getByRole('region', { name: 'MCP', exact: true });
+  await expect(mcp).toHaveCount(state === 'hidden' ? 0 : 1);
+  if (state !== 'hidden') {
+    await expect(mcp.locator('.cap-row.ready')).toContainText('布局工具');
+    await expect(mcp.locator('.cap-row.blocked')).toHaveCount(state === 'attention' ? 1 : 0);
+  }
+  await expect(composer.locator('.composer-capabilities-trigger .composer-add-attention')).toHaveCount(state === 'attention' ? 1 : 0);
+  await dialog.press('Escape');
+  await expect(dialog).toHaveCount(0);
+}
+
+async function openSidebar(page: Page) {
+  await openPanel(page, 'management');
+  const sidebar = page.locator('.multivac-sidebar');
+  await expect(page.locator('.app-shell')).toHaveClass(/management-mode/);
+  await page.keyboard.press('ControlOrMeta+J');
+  await expect(sidebar.getByLabel('Multivac 草稿')).toBeFocused();
+  await sidebar.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+  return sidebar;
 }
 
 async function attachEvidence(testInfo: TestInfo, name: string, measurements: unknown[]) {
@@ -202,28 +183,26 @@ test.describe('输入工具栏按容器宽度分组', () => {
         await setCardWidth(composer, width);
         await draft.fill(`容器 ${width}px 的草稿`);
         // 等待 MCP 的异步读取稳定，避免将首次加载当作隐藏状态。
-        await checkMcp(composer, state);
-        measurements.push({ width, selected: false, ...await assertLayout(composer, width, true, state !== 'hidden') });
-        await composer.getByRole('button', { name: '选择本轮智能体' }).click();
-        const search = composer.getByRole('textbox', { name: '搜索执行智能体' });
-        await search.fill('通用执行');
-        await expect(composer.getByRole('option')).toHaveCount(1);
-        await search.press('Enter');
-        await expect(composer.getByRole('group', { name: '本轮智能体', exact: true })).toContainText('通用执行');
-        measurements.push({ width, selected: true, ...await assertLayout(composer, width, true, state !== 'hidden') });
+        await checkMcp(composer, state, true);
+        measurements.push({ width, selected: false, ...await assertLayout(composer, width, true) });
+        await chooseAgent(composer, '通用执行');
+        measurements.push({ width, selected: true, ...await assertLayout(composer, width, true) });
         if ([540, 430, 320].includes(width)) await testInfo.attach(`work-${state}-${width}.png`, { body: await composer.screenshot(), contentType: 'image/png' });
         await composer.getByRole('button', { name: '移除本轮智能体' }).click();
         await expect(composer.getByRole('group', { name: '本轮智能体', exact: true })).toHaveCount(0);
         await expect(draft).toHaveValue(`容器 ${width}px 的草稿`);
-        await assertLayout(composer, width, true, state !== 'hidden');
+        await assertLayout(composer, width, true);
       }
-      await composer.getByRole('button', { name: '添加图片或引用资源' }).click();
-      await expect(composer.getByRole('menu', { name: '添加材料' })).toBeVisible();
-      await composer.getByRole('menu', { name: '添加材料' }).getByRole('menuitem').first().press('Escape');
-      await composer.getByRole('button', { name: '选择 Skill' }).click();
-      await expect(composer.getByRole('textbox', { name: '搜索 Skill' })).toBeFocused();
-      await composer.getByRole('textbox', { name: '搜索 Skill' }).press('Escape');
-      await composer.getByRole('button', { name: '当前会话模型', exact: true }).click();
+      const fileChooser = page.waitForEvent('filechooser');
+      await composer.getByRole('button', { name: '添加图片', exact: true }).click();
+      const chooser = await fileChooser;
+      expect(chooser.isMultiple()).toBe(true);
+      await chooser.setFiles([]);
+      const capabilities = await openCapabilities(composer);
+      await expect(capabilities).toBeFocused();
+      await expect(capabilities.getByRole('region', { name: 'Skill', exact: true })).toBeVisible();
+      await capabilities.press('Escape');
+      await composer.getByRole('button', { name: /^当前会话模型(?:与上下文)?$/u }).click();
       const modelMenu = composer.locator('.model-selector-menu');
       await expect(modelMenu).toBeVisible();
       await expect(modelMenu.getByLabel('推理等级')).toBeVisible();
@@ -236,7 +215,7 @@ test.describe('输入工具栏按容器宽度分组', () => {
       await expect(panel.locator('article.chat-row.user').filter({ hasText: '窄容器发送回归' })).toHaveCount(1);
       await expect(draft).toHaveValue('');
       await expectTurnSettled(panel);
-      await checkMcp(composer, state);
+      await checkMcp(composer, state, true);
       await attachEvidence(testInfo, 'work', measurements);
     });
 
@@ -258,11 +237,10 @@ test.describe('输入工具栏按容器宽度分组', () => {
         const composer = page.locator(`[data-view="${view}"] .assistant-composer`);
         await expect(composer.getByLabel('Multivac 草稿')).toBeEditable();
         await expect(composer.locator('.model-selector-name')).toHaveText('GPT Fixture');
-        await expect(composer.getByRole('button', { name: '选择本轮智能体' })).toHaveCount(0);
         for (const width of widths) {
           await setCardWidth(composer, width);
           await checkMcp(composer, view === 'restricted' ? 'hidden' : state);
-          measurements.push({ view, width, ...await assertLayout(composer, width, false, view !== 'restricted' && state !== 'hidden', view !== 'restricted') });
+          measurements.push({ view, width, ...await assertLayout(composer, width, false, view !== 'restricted') });
         }
       }
       await attachEvidence(testInfo, 'shared', measurements);
@@ -273,10 +251,7 @@ test.describe('输入工具栏按容器宽度分组', () => {
       await useLongModelName(page);
       await page.goto('/');
       await expect(page.locator('.assistant-composer').first().getByLabel('Multivac 草稿')).toBeEditable();
-      await openPanel(page, 'workspace');
-      await page.keyboard.press('ControlOrMeta+J');
-      const sidebar = page.locator('.multivac-sidebar');
-      await expect(sidebar).toBeVisible();
+      const sidebar = await openSidebar(page);
       const composer = sidebar.locator('.assistant-composer');
       await expect(composer.locator('.model-selector-name')).toHaveText(longName);
       await checkMcp(composer, state);
@@ -303,13 +278,10 @@ test('真实侧栏模型菜单保持在视口内，选模与发送沿用共享�
   const home = page.locator('.assistant-composer').first();
   await expect(home.getByLabel('Multivac 草稿')).toBeEditable();
   await home.getByLabel('Multivac 草稿').fill('首页未发送草稿');
-  await openPanel(page, 'workspace');
-  await page.keyboard.press('ControlOrMeta+J');
-  const sidebar = page.locator('.multivac-sidebar');
-  await expect(sidebar).toBeVisible();
+  const sidebar = await openSidebar(page);
   const composer = sidebar.locator('.assistant-composer');
   await expect(composer.getByLabel('Multivac 草稿')).toHaveValue('首页未发送草稿');
-  const trigger = composer.getByRole('button', { name: '当前会话模型', exact: true });
+  const trigger = composer.getByRole('button', { name: /^当前会话模型(?:与上下文)?$/u });
   await trigger.click();
   const menu = composer.locator('.model-selector-menu');
   await expect(menu).toBeVisible();
