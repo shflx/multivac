@@ -78,7 +78,7 @@ import { PrivateWechatStore } from '../storage/private-wechat-store.js';
 import { WechatNotificationAdapter } from '../modules/notifications/wechat/adapter.js';
 import { ReminderService } from '../application/reminder-service.js';
 import { stopProcessKind } from '../application/proposals/process-proposals.js';
-import { ManagedProcessService } from '../application/managed-process-service.js';
+import { ManagedProcessService, type ManagedStart } from '../application/managed-process-service.js';
 import { RunsService } from '../application/runs-service.js';
 import { parseSkillFrontmatter } from '../runtime/executors/pi-skill-parser.js';
 import { McpResourceService } from '../application/mcp-resource-service.js';
@@ -901,33 +901,35 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   });
   const readingConfig = readingRuntimeConfig(workConfig);
   const noteConfig = noteRuntimeConfig(workConfig);
+  // 测试服务与任务工具共用启动入口，保持所有权、租约与预算核对一致。
+  const startManagedTaskProcess = async (sessionId: string, input: ManagedStart) => {
+    taskScheduler.assertOwner();
+    const run = store.taskRuns.bySession(sessionId);
+    if (!run?.directory || run.stopConfirmed || run.stopIntent) throw new Error('当前没有可托管的任务执行。');
+    const budget = taskExecution.budget(run.rootTaskId ?? run.taskId);
+    const boundary = { taskId: run.taskId, runId: run.runId, sessionId, directory: run.directory.path,
+      maxMillis: Math.min(300000, budget.remainingMillis), maxBytes: Math.min(1024 * 1024, budget.remainingBytes) };
+    return managedProcesses.startWorkspace(input, boundary, run.commandId, {
+      start: (marker, bytes) => {
+        taskExecution.nativeLease(sessionId, input.requiredWhileRunning ? 'starting' : 'check', marker, bytes);
+        return { maxBytes: boundary.maxBytes, maxMillis: boundary.maxMillis };
+      },
+      check: () => { if (input.requiredWhileRunning) taskExecution.nativeLease(sessionId, 'check', 'managed-check', 0); },
+      progress: (marker, bytes) => {
+        if (input.requiredWhileRunning) return taskExecution.nativeLease(sessionId, 'progress', marker, bytes);
+        // 独立长期进程按声明生命周期存活，输出仍计入原 Run，不能改变任务状态或新运行。
+        tasks.facts(facts => { const original = facts.runs.get(run.runId)!; original.outputBytes = (original.outputBytes ?? 0) + bytes; facts.runs.save(original); });
+        return taskExecution.budget(run.rootTaskId ?? run.taskId).remainingBytes;
+      },
+      settle: marker => { if (input.requiredWhileRunning) taskExecution.nativeLease(sessionId, 'settled', marker, 0); },
+    });
+  };
   const taskTools: InternalToolService = new InternalToolService({
     nativeSearch: nativeSearch('task'),
     tools: [...WORK_SESSION_TASK_TOOLS, ...TASK_EXECUTION_TOOLS, ...webTools],
     services: { ...internalToolServices,
       taskGit: { inspect: (id, input, signal) => taskGit.inspect(id, input, signal), commit: (id, input, signal) => taskGit.commit(id, input, signal) },
-      managedStart: { startSession: async (sessionId, input) => {
-        taskScheduler.assertOwner();
-        const run = store.taskRuns.bySession(sessionId);
-        if (!run?.directory || run.stopConfirmed || run.stopIntent) throw new Error('当前没有可托管的任务执行。');
-        const budget = taskExecution.budget(run.rootTaskId ?? run.taskId);
-        const boundary = { taskId: run.taskId, runId: run.runId, sessionId, directory: run.directory.path,
-          maxMillis: Math.min(300000, budget.remainingMillis), maxBytes: Math.min(1024 * 1024, budget.remainingBytes) };
-        return managedProcesses.startWorkspace(input, boundary, run.commandId, {
-          start: (marker, bytes) => {
-            taskExecution.nativeLease(sessionId, input.requiredWhileRunning ? 'starting' : 'check', marker, bytes);
-            return { maxBytes: boundary.maxBytes, maxMillis: boundary.maxMillis };
-          },
-          check: () => { if (input.requiredWhileRunning) taskExecution.nativeLease(sessionId, 'check', 'managed-check', 0); },
-          progress: (marker, bytes) => {
-            if (input.requiredWhileRunning) return taskExecution.nativeLease(sessionId, 'progress', marker, bytes);
-            // 独立长期进程按声明生命周期存活，输出仍计入原 Run，不能改变任务状态或新运行。
-            tasks.facts(facts => { const original = facts.runs.get(run.runId)!; original.outputBytes = (original.outputBytes ?? 0) + bytes; facts.runs.save(original); });
-            return taskExecution.budget(run.rootTaskId ?? run.taskId).remainingBytes;
-          },
-          settle: marker => { if (input.requiredWhileRunning) taskExecution.nativeLease(sessionId, 'settled', marker, 0); },
-        });
-      } },
+      managedStart: { startSession: startManagedTaskProcess },
       taskRequests: { askSession: (id, commandId, question, scope) => { taskScheduler.assertOwner(); return humanRequests.askSession(id, commandId, question, scope); } },
       taskArtifacts: { executionTree: (id, offset, limit) => artifacts.executionTree(id, offset, limit), reportChild: (id, commandId, taskId, summary, title, path) => { taskScheduler.assertOwner(); artifacts.reportChild(id, commandId, taskId, summary, title, path); }, registerSession: (id, commandId, title, path) => { taskScheduler.assertOwner(); artifacts.registerSession(id, commandId, title, path); } },
     },
@@ -1842,7 +1844,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const testRequestHandler = environment.MULTIVAC_E2E_CONTROL === '1' && fakeHarness && adapter === fakeHarness.adapter
     ? createFakeAssistantTestRequestHandler({
         ...createE2eControls({
-          focusCycle, terminals, store, tasks, taskExecution, managedProcesses, subagents, agents, toolAuthorization, proposals,
+          focusCycle, terminals, store, tasks, taskExecution, managedProcesses, startManagedTaskProcess, subagents, agents, toolAuthorization, proposals,
           workspaceSessions: workspaceSessionService, projects: projectService, workingDirectories, tempDirectoryCleaner,
           preferences: preferencesService, modelAccess: modelAccessService, modelSettings: modelSettingsService,
           fakeAccessBackend: fakeHarness.accessBackend, failedFakePrompts: fakeHarness.failedPrompts,

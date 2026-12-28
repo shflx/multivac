@@ -485,8 +485,8 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     <div className={`task-panel-layout ${rail.kind !== 'overview' ? 'inspecting' : ''}`}>
       <ScrollArea className="task-panel-main" fade aria-busy={loading}>
         {!tasksReady ? <PageSkeleton variant="list" label="正在读取任务…" /> : <>
-          {filtered && !loading && !matching.length && !running.length && <p className="task-empty"><Search />没有符合筛选条件的任务</p>}
-          {!filtered && !loading && !matching.length && !running.length && !runs.error && (
+          {filtered && !loading && runs.data && !matching.length && !running.length && <p className="task-empty"><Search />没有符合筛选条件的任务</p>}
+          {!filtered && !loading && runs.data && !matching.length && !running.length && !runs.error && (
             <div className="task-empty-state">
               <span className="task-empty-state-icon" aria-hidden="true"><CheckCircle2 size={20} strokeWidth={1.75} /></span>
               <strong>还没有任务</strong>

@@ -69,8 +69,13 @@ async function installStatusControl(page: Page, held: Path[] = []) {
 async function control(page: Page, method: string, path: Path, value?: unknown) {
   return page.evaluate(({ method, path, value }) => Reflect.get(window, '__indicatorControl')[method](path, value), { method, path, value });
 }
+async function expectIdle(page: Page) {
+  await expect(page.getByRole('status', { name: /^空闲：没有运行中的任务会话或进程/ })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '运行状态', exact: true })).toHaveCount(0);
+}
+
 async function open(page: Page) {
-  await page.locator('.run-indicator').click();
+  await page.locator('button.run-indicator').click();
   const popover = page.getByRole('dialog', { name: '运行状态', exact: true });
   await expect(popover).toBeVisible();
   return popover;
@@ -91,8 +96,8 @@ test('runs 计数为 1、进程首次读取延迟，先显示读取提示，再�
   await screenshot(page, info, 'initial-loading');
   await control(page, 'set', '/api/processes', active);
   await control(page, 'release', '/api/processes', active);
-  await expect(popover.getByRole('heading', { name: '进程（1）' })).toBeVisible();
-  await expect(popover).toContainText('1 个进程');
+  await expect(popover.getByRole('region', { name: '进程' }).locator('.run-popover-count')).toHaveText('1');
+  await expect(page.locator('.run-indicator')).toHaveAccessibleName(/1 个进程/u);
   await expect(popover).toContainText('短暂前台命令');
 });
 
@@ -101,18 +106,16 @@ test('明细先返回空列表、runs 后返回旧计数，短命进程出现并
   await page.goto('/');
   const popover = await open(page);
   await expect(popover.getByRole('status')).toContainText('正在读取任务运行状态');
-  await expect(popover).toContainText('没有活跃进程');
+  await expect(popover.getByRole('region', { name: '进程' })).toHaveCount(0);
   await control(page, 'release', '/api/runs', runs);
-  await expect(popover.locator('header strong')).toHaveText('空闲');
-  await expect(popover).not.toContainText('1 个进程');
+  await expectIdle(page);
   await control(page, 'set', '/api/processes', active);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await open(page);
   await expect(popover).toContainText('短暂前台命令');
   await control(page, 'set', '/api/processes', empty);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(popover.locator('header strong')).toHaveText('空闲');
-  await expect(popover).not.toContainText('短暂前台命令');
-  await expect(popover).not.toContainText('1 个进程');
+  await expectIdle(page);
   await screenshot(page, info, 'exited-empty');
 });
 
@@ -120,6 +123,7 @@ test('刷新失败保留已有列表和旧结果标记，恢复后迟到响应�
   await resetE2eState(request); await installStatusControl(page);
   await page.goto('/');
   await control(page, 'set', '/api/processes', active);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const popover = await open(page);
   await expect(popover).toContainText('短暂前台命令');
   await control(page, 'fail', '/api/processes');
@@ -135,10 +139,9 @@ test('刷新失败保留已有列表和旧结果标记，恢复后迟到响应�
   await control(page, 'allow', '/api/processes');
   await control(page, 'set', '/api/processes', empty);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(popover.locator('header strong')).toHaveText('空闲');
+  await expectIdle(page);
   await control(page, 'release', '/api/processes', active);
-  await expect(popover).not.toContainText('短暂前台命令');
-  await expect(popover.getByRole('alert')).toHaveCount(0);
+  await expectIdle(page);
 });
 
 for (const source of ['/api/runs', '/api/processes'] as const) {
@@ -147,12 +150,12 @@ for (const source of ['/api/runs', '/api/processes'] as const) {
     await page.goto('/');
     await expect(page.locator('.run-indicator')).toHaveAccessibleName(/^空闲：/);
     await control(page, 'hold', source);
-    const popover = await open(page);
-    await expect(popover).toHaveAttribute('aria-busy', 'true');
-    await expect(popover.locator('header strong')).toHaveText('空闲');
-    await expect(popover).toContainText('没有运行中的任务会话或进程。');
-    await expect(popover.getByRole('status')).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => control(page, 'pending', source)).toBeGreaterThan(0);
+    await expectIdle(page);
     await page.clock.fastForward(11_000);
+    await expect(page.locator('.run-indicator')).toHaveAccessibleName(/^状态待核对：/);
+    const popover = await open(page);
     await expect(popover.getByRole('alert')).toContainText('超时');
     await expect(popover.locator('header strong')).toHaveText('状态待核对');
     await expect(popover).not.toContainText('没有运行中的任务会话或进程。');
@@ -162,12 +165,10 @@ for (const source of ['/api/runs', '/api/processes'] as const) {
     await expect(popover.locator('header strong')).toHaveText('状态待核对');
     await control(page, 'allow', source);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(popover.locator('header strong')).toHaveText('空闲');
-    await expect(popover.getByRole('alert')).toHaveCount(0);
+    await expectIdle(page);
     await control(page, 'release', source, source === '/api/runs'
       ? { ...runs, counts: { ...runs.counts, running: 1 } } : active);
-    await expect(popover.locator('header strong')).toHaveText('空闲');
-    await expect(popover).not.toContainText('短暂前台命令');
+    await expectIdle(page);
   });
 }
 
@@ -180,12 +181,12 @@ async function geometry(page: Page) {
       return { x, y, width, height };
     };
     const button = document.querySelector('.run-indicator')!;
-    const popover = document.querySelector('.run-popover')!;
+    const popover = document.querySelector('.run-popover');
     return {
-      button: rect('.run-indicator'), neighbor: rect('.shell-inbox'), popover: rect('.run-popover'),
+      button: rect('.run-indicator'), neighbor: rect('.shell-inbox'), popover: popover ? rect('.run-popover') : null,
       label: button.textContent, summary: button.getAttribute('aria-label'),
       color: getComputedStyle(document.querySelector('.run-indicator-dot')!).backgroundColor,
-      content: popover.textContent,
+      content: popover?.textContent ?? null,
     };
   });
 }
@@ -201,8 +202,13 @@ for (const mode of ['active', 'task', 'idle', 'recovery'] as const) {
       counts: { ...runs.counts, running: mode === 'task' ? 1 : 0, processesRecovery: mode === 'recovery' ? 1 : 0 },
     };
     await control(page, 'set', '/api/runs', runSnapshot);
-    const popover = await open(page);
-    await expect(popover).toHaveAttribute('aria-busy', 'false');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const popover = page.getByRole('dialog', { name: '运行状态', exact: true });
+    if (mode === 'idle') await expectIdle(page);
+    else {
+      await open(page);
+      await expect(popover).toHaveAttribute('aria-busy', 'false');
+    }
     // 两次浏览器调用之间时钟仍在前进，使用稍后的时刻避免暂停目标落在过去。
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
     const baseline = await geometry(page);
@@ -219,12 +225,14 @@ for (const mode of ['active', 'task', 'idle', 'recovery'] as const) {
     async function checkRefresh(stage: string) {
       await expect.poll(() => control(page, 'pending', '/api/runs')).toBeGreaterThan(0);
       await expect.poll(() => control(page, 'pending', '/api/processes')).toBeGreaterThan(0);
-      await expect(popover).toHaveAttribute('aria-busy', 'true');
+      if (mode === 'idle') await expectIdle(page);
+      else await expect(popover).toHaveAttribute('aria-busy', 'true');
       await stable(`${stage}:both-pending`);
       await control(page, 'release', '/api/runs', runSnapshot);
       await stable(`${stage}:process-pending`);
       await control(page, 'release', '/api/processes', processList);
-      await expect(popover).toHaveAttribute('aria-busy', 'false');
+      if (mode === 'idle') await expectIdle(page);
+      else await expect(popover).toHaveAttribute('aria-busy', 'false');
       await stable(`${stage}:settled`);
     }
     for (let round = 1; round <= 2; round++) {
@@ -236,13 +244,14 @@ for (const mode of ['active', 'task', 'idle', 'recovery'] as const) {
     await hold();
     await control(page, 'processChanged', '/api/processes');
     await checkRefresh('workbench-event');
-    await page.keyboard.press('Escape');
+    if (mode !== 'idle') await page.keyboard.press('Escape');
     await hold();
-    await open(page);
-    await checkRefresh('reopen');
+    if (mode === 'idle') await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    else await open(page);
+    await checkRefresh(mode === 'idle' ? 'focus' : 'reopen');
     if (mode === 'active') await expect(popover).toContainText(process.name);
     if (mode === 'task') await expect(popover).toContainText(taskRun.title);
-    if (mode === 'idle') await expect(popover).toContainText('没有运行中的任务会话或进程。');
+    if (mode === 'idle') await expectIdle(page);
     if (mode === 'recovery') await expect(popover.getByRole('status')).toContainText('停止状态尚未确认');
     await info.attach('refresh-dimensions', { body: JSON.stringify({ baseline, samples }, null, 2), contentType: 'application/json' });
     await screenshot(page, info, `${mode}-stable`);
@@ -254,6 +263,7 @@ for (const source of ['/api/runs', '/api/processes'] as const) {
     await resetE2eState(request); await installStatusControl(page);
     await page.goto('/');
     await control(page, 'set', '/api/processes', active);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     const popover = await open(page);
     await expect(popover).toHaveAttribute('aria-busy', 'false');
     await control(page, 'fail', source);
@@ -273,8 +283,7 @@ for (const source of ['/api/runs', '/api/processes'] as const) {
     await expect(popover.locator('header strong')).toHaveText('运行中');
     await control(page, 'set', '/api/processes', empty);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(popover.locator('header strong')).toHaveText('空闲');
-    await expect(popover).not.toContainText(process.name);
+    await expectIdle(page);
   });
 }
 
@@ -284,12 +293,13 @@ test('最窄桌面视口长标题与错误可达，移动视口沿用隐藏入�
   await page.goto('/');
   const longName = '长进程标题与路径'.repeat(20);
   await control(page, 'set', '/api/processes', { ...active, processes: [{ ...process, name: longName, sessionTitle: longName }] });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const popover = await open(page);
   await expect(popover).toHaveAttribute('aria-busy', 'false');
   await expect(popover.locator('.run-popover-text strong')).toHaveAttribute('title', longName);
   const measurement = await geometry(page);
-  expect(measurement.popover.x).toBeGreaterThanOrEqual(0);
-  expect(measurement.popover.x + measurement.popover.width).toBeLessThanOrEqual(761);
+  expect(measurement.popover!.x).toBeGreaterThanOrEqual(0);
+  expect(measurement.popover!.x + measurement.popover!.width).toBeLessThanOrEqual(761);
   expect(await popover.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await control(page, 'fail', '/api/processes');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
