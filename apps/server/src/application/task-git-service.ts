@@ -1,6 +1,7 @@
-import { lstat, open, readFile, realpath } from 'node:fs/promises';
-import { constants } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { lstat, realpath } from 'node:fs/promises';
+import { readGitMetadata, safeGitFile, workingGitBoundary } from './git-read-service.js';
+import { checkLocalPath } from '../host/paths.js';
+import { join, relative, resolve } from 'node:path';
 import { isPathWithin } from '../modules/sessions/working-directory.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
 import { taskBranchName } from './task-directory-names.js';
@@ -18,9 +19,10 @@ const fail = (message: string): never => { throw new TaskServiceError('INVALID_R
 
 export async function validateGitPaths(boundary: GitBoundary, paths: readonly string[]): Promise<string[]> {
   return Promise.all(paths.map(async path => {
-    if (!path || isAbsolute(path) || /[\u0000-\u001f\\]/u.test(path) || path.split('/').some(part => !part || part === '..' || part === '.' || part === '.git')) fail('Git 文件路径必须是任务目录内的相对文件路径。');
+    if (!safeGitFile(path)) fail('Git 文件路径必须是任务目录内的相对文件路径。');
     const target = resolve(boundary.directory, path);
     if (!isPathWithin(boundary.directory, target)) fail('Git 文件路径超出任务目录。');
+    checkLocalPath(target);
     let current = boundary.directory;
     for (const part of path.split('/')) {
       current = join(current, part);
@@ -48,46 +50,27 @@ export class TaskGitService {
   }
 
   private async boundary(source: TaskGitSource): Promise<GitBoundary> {
+    checkLocalPath(source.directory);
     const directory = await realpath(source.directory);
     const root = await realpath(join(this.options.workRoot, 'tasks'));
     const name = relative(root, directory);
     const branchName = taskBranchName(name);
     if (root !== join(await realpath(this.options.workRoot), 'tasks') || !branchName
       || resolve(source.directory) !== join(resolve(this.options.workRoot), 'tasks', name)) fail('任务执行目录发生变化，未执行 Git 操作。');
-    const sourceRoot = await realpath(source.sourceDirectory);
-    let commonDirectory = join(sourceRoot, '.git');
-    const sourceEntry = await lstat(commonDirectory);
-    if (sourceEntry.isFile()) {
-      const pointer = (await readFile(commonDirectory, 'utf8')).trim();
-      if (!pointer.startsWith('gitdir: ')) fail('项目 Git 元数据无效。');
-      const sourceGit = await realpath(resolve(sourceRoot, pointer.slice(8)));
-      commonDirectory = resolve(sourceGit, (await readFile(join(sourceGit, 'commondir'), 'utf8')).trim());
-    } else if (!sourceEntry.isDirectory() || sourceEntry.isSymbolicLink()) fail('项目 Git 元数据无效。');
-    commonDirectory = await realpath(commonDirectory);
+    const { commonDirectory } = await workingGitBoundary(source.sourceDirectory, this.options.protectedPaths ?? []);
     const gitDirectory = join(commonDirectory, 'worktrees', name);
+    checkLocalPath(gitDirectory);
     if (await realpath(gitDirectory) !== gitDirectory) fail('任务 Git 元数据发生变化。');
-    const pointer = await this.worktreePointer(directory);
-    if (pointer !== `gitdir: ${gitDirectory}` || resolve((await readFile(join(gitDirectory, 'gitdir'), 'utf8')).trim()) !== join(directory, '.git')
-      || await realpath(resolve(gitDirectory, (await readFile(join(gitDirectory, 'commondir'), 'utf8')).trim())) !== commonDirectory) fail('任务 worktree 与项目仓库的关联发生变化。');
+    // Git for Windows 使用正斜杠写入绝对指针。仍只接受服务端为该任务分配的元数据路径。
+    const pointer = await readGitMetadata(join(directory, '.git'));
+    const expected = process.platform === 'win32' ? pointer.replaceAll('/', '\\') : pointer;
+    if (expected !== `gitdir: ${gitDirectory}`) fail('任务 worktree 与项目仓库的关联发生变化。');
+    const current = await workingGitBoundary(directory, this.options.protectedPaths ?? []);
+    if (current.gitDirectory !== gitDirectory || current.commonDirectory !== commonDirectory) fail('任务 worktree 与项目仓库的关联发生变化。');
     const branch = `refs/heads/${branchName}`;
-    if ((await readFile(join(gitDirectory, 'HEAD'), 'utf8')).trim() !== `ref: ${branch}`) fail('任务分支发生变化，未执行 Git 操作。');
+    if (await readGitMetadata(join(gitDirectory, 'HEAD')) !== `ref: ${branch}`) fail('任务分支发生变化，未执行 Git 操作。');
     return { directory, gitDirectory, commonDirectory, branch };
   }
-
-  private async worktreePointer(directory: string): Promise<string> {
-    // 指针由任务目录提供：禁止跟随链接，并限定实际读取量，避免检查后被替换或增长。
-    const file = await open(join(directory, '.git'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-      .catch(() => fail('任务 Git 指针无效。'));
-    try {
-      const stat = await file.stat();
-      if (!stat.isFile() || stat.size > 8192) fail('任务 Git 指针无效。');
-      const buffer = Buffer.alloc(8193);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-      if (bytesRead > 8192) fail('任务 Git 指针无效。');
-      return buffer.subarray(0, bytesRead).toString('utf8').trim();
-    } finally { await file.close(); }
-  }
-
 
   private async operation<T>(sessionId: string, signal: AbortSignal, inputBytes: number,
     action: (git: ControlledGit, boundary: GitBoundary, readGlobalIdentity: ReadGlobalGitIdentity) => Promise<T>): Promise<T> {
