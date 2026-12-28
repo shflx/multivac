@@ -1,3 +1,4 @@
+import { checkLocalPath } from '../host/paths.js';
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { Project, WorkingDirectory } from '@multivac/contracts';
@@ -147,6 +148,7 @@ export class SessionWorkingDirectories {
     if (isPathWithin(resolve(this.dataDir), resolve(directory.path))) throw unavailable('工作目录位于内部数据目录之下');
     let isDirectory: boolean;
     try {
+      checkLocalPath(directory.path);
       isDirectory = statSync(directory.path).isDirectory();
       if (isDirectory && directory.kind === 'worktree') accessSync(directory.path, constants.R_OK | constants.X_OK);
     } catch (error) {

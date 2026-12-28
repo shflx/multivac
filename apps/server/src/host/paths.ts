@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { win32 } from 'node:path';
 import { systemEnvironment, windowsHelper } from './commands.ts';
 
-const device = /^(?:con(?:in\$|out\$)?|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu;
+const device = /^(?:con(?:in\$|out\$)?|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/iu;
 export function reservedDevice(name: string): boolean { return device.test(name); }
 
 /** 在 resolve 和 realpath 之前拒绝网络盘、设备名、备用数据流和盘符相对路径。 */

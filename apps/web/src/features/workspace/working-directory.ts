@@ -29,10 +29,7 @@ export function workingDirectoryRule(kind: WorkingDirectoryKind): string {
 }
 
 /** 目录名：路径的最后一段（忽略结尾的分隔符）；根目录原样返回。 */
-export function workingDirectoryName(path: string): string {
-  const segments = path.split(/[\\/]/).filter(Boolean);
-  return segments.at(-1) ?? path;
-}
+export { directoryName as workingDirectoryName } from '../projects/project-directories.js';
 
 /** 标题栏中目录名的最大字符数：临时目录名形如“日期-会话名-短 id”，超出时保留首尾。 */
 export const DIRECTORY_NAME_MAX_LENGTH = 28;
