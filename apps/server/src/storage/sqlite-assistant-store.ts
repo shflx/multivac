@@ -417,6 +417,11 @@ const MIGRATIONS = [
   PROJECT_LIFECYCLE_MIGRATION,
 ] as const;
 
+/** SQLite 版本从 1 开始。旧库验证以对应迁移为界，避免后续迁移使测试失效。 */
+export const TOOL_REVIEW_VERSION = MIGRATIONS.indexOf(TOOL_REVIEW_MIGRATION) + 1;
+export const WHITEBOARD_VERSION = MIGRATIONS.indexOf(WHITEBOARD_MIGRATION) + 1;
+export const DAILY_ONGOING_VERSION = MIGRATIONS.indexOf(DAILY_ONGOING_MIGRATION) + 1;
+
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
 const TOOL_PAYLOAD_CLEANUP_MIGRATION_INDEX = 6;
 /** 会话注册表补充父会话与来源引用列的迁移。 */
@@ -471,7 +476,7 @@ const COLUMN_MIGRATIONS: Readonly<Record<number, readonly { table: string; colum
     { table: 'assistant_session_binding', columns: ['harness'], definition: "TEXT NOT NULL DEFAULT 'pi'" },
   ],
   // bash 授权请求保存批准的命令与声明路径；文件请求为空。
-  [MIGRATIONS.indexOf(TOOL_REVIEW_MIGRATION)]: [
+  [TOOL_REVIEW_VERSION - 1]: [
     { table: 'tool_authorization_request', columns: ['review_json'] },
     { table: 'assistant_session_registry', columns: ['tool_auto_review_enabled'], definition: 'INTEGER NOT NULL DEFAULT 0 CHECK(tool_auto_review_enabled IN (0,1))' },
     { table: 'assistant_session_registry', columns: ['tool_auto_review_revision'], definition: 'INTEGER NOT NULL DEFAULT 0 CHECK(tool_auto_review_revision >= 0)' },
@@ -702,7 +707,7 @@ export class SqliteAssistantStore {
 
       for (let index = row.version; index < MIGRATIONS.length; index += 1) {
         this.database.exec(MIGRATIONS[index]!);
-        if (index === MIGRATIONS.indexOf(DAILY_ONGOING_MIGRATION)) migrateDailyItems(this.database);
+        if (index + 1 === DAILY_ONGOING_VERSION) migrateDailyItems(this.database);
         if (index === RUNTIME_IDENTITY_MIGRATION_INDEX) this.renameRuntimeIdentityColumns();
         for (const columnMigration of COLUMN_MIGRATIONS[index] ?? []) {
           const columns = new Set((this.database.prepare(

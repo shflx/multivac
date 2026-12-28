@@ -8,7 +8,7 @@ import { dailyDate } from '@multivac/contracts';
 import { DAILY_ONGOING_MIGRATION, migrateDailyItems } from '../src/modules/daily/migration.js';
 import { DAILY_MIGRATION, DAILY_SESSION_MIGRATION } from '../src/modules/daily/repository.js';
 import { jsonSha256Fingerprint } from '../src/modules/fingerprint.js';
-import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
+import { DAILY_ONGOING_VERSION, SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 import { runInTransaction } from '../src/storage/sqlite-transaction.js';
 
 const createdAt = '2026-11-26T23:30:00.000Z';
@@ -32,7 +32,7 @@ function legacyStore(t: TestContext) {
   store.close();
   using db = new DatabaseSync(path);
   db.exec(`DROP TABLE app_daily_session_action; DROP TABLE app_daily_link; DROP TABLE app_daily_ignore;
-    DROP TABLE app_daily_item; DELETE FROM schema_migrations WHERE version=(SELECT max(version) FROM schema_migrations);
+    DROP TABLE app_daily_item; DELETE FROM schema_migrations WHERE version >= ${DAILY_ONGOING_VERSION};
     ${DAILY_MIGRATION} ${DAILY_SESSION_MIGRATION}
     CREATE INDEX app_daily_session ON app_daily_item(json_extract(data,'$.sessionId'));
     INSERT INTO assistant_command_receipt(command_id,assistant_id,kind,payload_fingerprint,dispatch_mode,phase,created_at,updated_at)
