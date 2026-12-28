@@ -117,11 +117,19 @@ export class RemoteAccess {
       return host;
     } catch { return null; }
   }
-  private sameOrigin(request: IncomingMessage): boolean {
-    if (!this.config.enabled) return false;
+  private configuredHost(request: IncomingMessage): string | null {
+    if (!this.config.enabled) return null;
     const host = this.remoteHost(request);
+    if (this.config.origin && host !== new URL(this.config.origin).host.toLowerCase()) return null;
+    return host;
+  }
+  /** 公开的构建资源只绑定启用的入口；此判断不创建登录或本机身份。 */
+  allowsAssetHost(request: IncomingMessage): boolean {
+    return this.localPolicy.allowsAssetHost(request) || this.configuredHost(request) !== null;
+  }
+  private sameOrigin(request: IncomingMessage): boolean {
+    const host = this.configuredHost(request);
     if (!host) return false;
-    if (this.config.origin && host !== new URL(this.config.origin).host.toLowerCase()) return false;
     const origin = request.headers.origin;
     // 导航与图片通常没有 Origin；写请求必须提供有效的同源 Origin。
     if (origin === undefined) return ['GET', 'HEAD'].includes(request.method ?? '');

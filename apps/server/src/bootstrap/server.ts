@@ -55,7 +55,7 @@ import { RemoteAccess, accessError } from '../adapters/http/remote-access.js';
 import { LocalEntryPolicy } from '../adapters/http/local-entry-policy.js';
 import { guardTerminalHttp, isTerminalPath } from '../adapters/http/terminal-entry.js';
 import { markRemoteRequest, remoteRouteAllowed } from '../adapters/http/remote-policy.js';
-import { createWebAssetsHandler } from '../adapters/http/web-assets.js';
+import { createWebAssetsHandler, isDiagramScript } from '../adapters/http/web-assets.js';
 import type { AssistantSessionService } from '../application/assistant-session-service.js';
 import { createAssistantRequestHandler, type AssistantRoutesOptions } from '../adapters/http/assistant-routes.js';
 import type { AssistantTurnCommandService } from '../application/assistant-turn-command-service.js';
@@ -385,6 +385,13 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
     const path = parseRequestPathname(request.url);
     if (path === null) { accessError(response, 400, 'INVALID_REQUEST', '请求地址无效。'); return; }
     if (isTerminalPath(path) && !guardTerminalHttp(request, response, terminalAccess)) return;
+    // 隔离图表只取公开的静态脚本。此分支不授予本机身份、不设置跨域头，也不能落入任何 API。
+    if (webAssets && isDiagramScript(request) && terminalAccess.allowsAssetHost(request)) {
+      void webAssets(request, response).then(served => {
+        if (!served) response.writeHead(404).end();
+      }).catch(() => response.destroy());
+      return;
+    }
     const access = options.remoteAccess?.identify(request);
     if (options.remoteAccess && !access) {
       accessError(response, 403, 'ACCESS_DENIED', '此访问地址、来源或外部访问配置不允许请求。');

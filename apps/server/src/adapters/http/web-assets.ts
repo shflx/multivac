@@ -9,6 +9,13 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 const BOARD_FONT = /^\/assets\/whiteboard\/fonts\/(?:Assistant|Cascadia|ComicShanns|Excalifont|Liberation|Lilita|Nunito|Virgil|Xiaolai)\/[A-Za-z0-9_-]+\.woff2$/u;
 const ASSET_PATH = /^\/assets\/(?!.*\.\.)[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|css|svg|png|woff2)$/u;
 
+// 不透明来源的沙箱 iframe 会发送字面量 Origin: null。只接收 Vite 输出的两个固定脚本类型。
+export function isDiagramScript(request: IncomingMessage): boolean {
+  return request.method === 'GET' && request.headers.origin === 'null'
+    && request.headers['sec-fetch-dest'] === 'script' && request.headers['sec-fetch-mode'] === 'no-cors'
+    && /^\/assets\/mermaid-(?:bundle|frame)-[A-Za-z0-9_-]{8,64}\.js$/u.test(request.url ?? '');
+}
+
 /** 固定构建目录的公开入口；不把任意 URL 当成文件路径或 SPA 路由。 */
 export function createWebAssetsHandler(root: string) {
   const directory = resolve(root);

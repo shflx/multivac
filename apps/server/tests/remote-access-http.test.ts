@@ -42,6 +42,33 @@ async function fixture(remoteOrigin = origin, useDefaultToken = false, mode: 'de
   return { app, root, port, login, remote, async close() { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await app.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
+test('隔离图表只读取已启用入口下的两个公开脚本，不能访问 API 或取得跨域身份', async () => {
+  const f = await fixture();
+  try {
+    const opaque = { origin: 'null', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'script' };
+    const path = '/assets/mermaid-frame-abcdef12.js';
+    const read = (url: string, headers = {}, method = 'GET') =>
+      http(f.port, url, method, undefined, { ...opaque, ...headers });
+    // 虚构的哈希应到达静态处理器并返回 404，不依赖本机已完成前端构建。
+    for (const host of [`127.0.0.1:${f.port}`, 'remote.example']) {
+      for (const kind of ['frame', 'bundle']) {
+        const asset = await read(`/assets/mermaid-${kind}-abcdef12.js`, { host });
+        assert.equal(asset.status, 404);
+        assert.equal(asset.headers['access-control-allow-origin'], undefined);
+      }
+    }
+    for (const url of ['/', '/assets/index-abcdef12.js', '/assets/mermaid-frame.js', path + '?x=1',
+      '/api/assistant/session', '/api/host/capabilities', '/api/terminals']) {
+      assert.equal((await read(url)).status, 403, url);
+    }
+    for (const headers of [{ host: 'unknown.example' }, { host: '127.0.0.1:1' }, { origin: 'https://unrelated.example' },
+      { 'sec-fetch-mode': 'cors' }, { 'sec-fetch-dest': 'empty' }]) {
+      assert.equal((await read(path, headers)).status, 403);
+    }
+    assert.equal((await read(path, {}, 'POST')).status, 403);
+  } finally { await f.close(); }
+});
+
 test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒绝、本机入口保持', async () => {
   const f = await fixture();
   try {
