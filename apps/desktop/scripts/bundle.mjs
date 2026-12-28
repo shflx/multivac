@@ -110,7 +110,9 @@ export async function stageBundle(temporary, platform, arch) {
   const { node, headers } = await stageRuntime(temporary, runtime, release);
   const buildNode = cross ? process.execPath : node;
   // 从空目录构建，避免旧 dist 中已移除的产物进入安装包，也不替换运行中的网站。
-  npm(process.execPath, ['run', 'build', '-w', '@multivac/contracts'], root);
+  // 开发目录保留的增量缓存不能证明 dist 仍然完整，试装和发布都要重新生成声明。
+  npm(process.execPath, ['run', 'build', '-w', '@multivac/contracts', '--',
+    '--tsBuildInfoFile', join(temporary, 'contracts.tsbuildinfo')], root);
   for (const name of ['server', 'web']) {
     npm(process.execPath, ['run', 'build', '-w', `@multivac/${name}`, '--', '--outDir', join(temporary, name)], root);
   }
