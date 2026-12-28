@@ -1,16 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { escapeFromManagement, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+import { selectDefaultFixtureModel, selectFixtureModel } from './model-helpers.js';
 import { chooseOption, selectTrigger, openOptions } from './select-helpers.js';
 
 const root = `${fakeApiRoot}/api/assistant/model-selection`;
-async function select(request: APIRequestContext, profileId: string) {
-  const snapshot = await (await request.get(root)).json();
-  const response = await request.post(`${root}/model`, { data: {
-    commandId: randomUUID(), sessionId: 'global-coordinator', revision: snapshot.selection.revision, profileId,
-  } });
-  expect(response.ok()).toBe(true); return response.json();
-}
 async function menu(page: Page) {
   const trigger = page.getByRole('button', { name: '当前会话模型与上下文', exact: true });
   await expect(trigger).toContainText('GPT Fixture'); await trigger.click();
@@ -18,12 +12,7 @@ async function menu(page: Page) {
 }
 test.beforeEach(async ({ request }) => {
   await resetE2eState(request);
-  // 重置会触发原会话自动换用。等夹具恢复后再读取显式选模用的 revision。
-  await expect.poll(async () => {
-    const { selection } = await (await request.get(root)).json();
-    return selection.profileId !== 'fixture-openai' || selection.availableThinkingLevels.length === 1;
-  }).toBe(true);
-  await select(request, 'fixture-openai');
+  await selectDefaultFixtureModel(request);
 });
 
 test('参考原型的四模型弹层保持完整分隔行、尺寸及选中状态，选择后保持打开', async ({ page }) => {
@@ -125,7 +114,7 @@ test('实际 fake endpoint 选择模型及 Pi 等级、归一化、刷新保持�
 });
 
 test('点击当前模型保持面板打开，不重复提交，仍可调整推理等级或选择其他模型', async ({ page, request }) => {
-  await select(request, 'fixture-anthropic');
+  await selectFixtureModel(request, 'fixture-anthropic');
   let writes = 0;
   page.on('request', (event) => {
     if (event.method() === 'POST' && event.url().includes('/model-selection/')) writes++;
@@ -247,7 +236,7 @@ test('认证变更轮询同步引用与 send 门禁，连接未测试不是缺 a
   const before = await (await request.get(`${fakeApiRoot}/api/model-access`)).json();
   await request.post(`${fakeApiRoot}/api/model-access/api-key`, { data: { commandId: randomUUID(), apiKey: 'selection-first-key',
     profileId: 'fixture-missing-auth', revision: before.revision, accessRevision: before.accessRevision } });
-  await select(request, 'fixture-missing-auth');
+  await selectFixtureModel(request, 'fixture-missing-auth');
   await expect(page.getByRole('button', { name: '当前会话模型' })).toContainText('未认证 Fixture');
   const access = await (await request.get(`${fakeApiRoot}/api/model-access`)).json();
   const revoked = await request.post(`${fakeApiRoot}/api/model-access/revoke-api-key`, { data: { commandId: randomUUID(),

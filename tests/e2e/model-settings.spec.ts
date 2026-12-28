@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { selectDefaultFixtureModel } from './model-helpers.js';
 import { escapeFromManagement, expectTooltip, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
 
 /** 列表栏标题的总数胶囊；悬停提示里给出可用数。 */
@@ -550,8 +551,10 @@ test('原地编辑：在“配置”小节里编辑，下方 API Key 与连接�
 });
 
 test('模型改名和默认推理等级会同步到使用该配置的会话', async ({ page, request }) => {
+  await selectDefaultFixtureModel(request);
   await openModels(page);
   const before = await (await request.get(`${fakeApiRoot}/api/assistant/model-selection`)).json();
+  expect(before.selection.profileId).toBe('fixture-openai');
   expect(before.selection.thinkingLevel).toBe('off');
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByLabel('显示名称', { exact: true }).fill('GPT Fixture 改名');
