@@ -18,6 +18,8 @@
     "build": "npm run build -w @multivac/contracts && npm run build -w @multivac/server && npm run build -w @multivac/web",
     "check": "npm run build -w @multivac/contracts && npm run check -w @multivac/server && npm run check -w @multivac/web",
     "test": "npm run test --workspaces --if-present",
+    "pretest:native": "node scripts/build-windows-host.mjs && npm run build -w @multivac/contracts",
+    "test:native": "node scripts/test-native.mjs",
     "pretest:e2e": "npm run build -w @multivac/contracts",
     "test:e2e": "playwright test",
     "test:coordinator": "npm run test -w @multivac/contracts && npm run test:coordinator -w @multivac/server",
