@@ -68,5 +68,10 @@ for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 
     expect(detail.task.pauseSource).toBe('user'); expect(detail.task.currentRunId).toBe(null);
     hold = false; release();
     await expect(page.getByRole('button', { name: remote ? 'Inbox 1' : 'Inbox，1 项待处理', exact: true })).toBeVisible();
-  } finally { hold = false; release(); }
+  } finally {
+    hold = false;
+    release();
+    // 已显示回执时历史分页仍可能在读取真实服务，等请求结束再释放测试上下文。
+    await page.unrouteAll({ behavior: 'wait' });
+  }
 });
