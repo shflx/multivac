@@ -1435,7 +1435,7 @@ function AssistantSessionView({
                   <span>发送结果尚未确认。</span>
                   <button type="button" disabled={submitting || session.pendingSubmission.checking} onClick={() => void session.checkPendingSubmission()}>核对发送结果</button>
                   {!session.pendingSubmission.confirmed && (
-                    <button type="button" disabled={submitting || session.pendingSubmission.checking || modelState.busy || !session.imageDraft.ready} onClick={() => void session.retryUnknownSubmission()}>按原命令重试</button>
+                    <button type="button" disabled={submitting || session.pendingSubmission.checking || modelState.busy || !session.imageDraft.ready} onClick={() => void session.retryUnknownSubmission(isCoordinator ? readCurrentView?.() : null)}>按原命令重试</button>
                   )}
                 </div>
               )}

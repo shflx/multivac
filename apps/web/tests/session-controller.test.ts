@@ -166,6 +166,30 @@ test('网络失败后结果未知：保留原命令与快照，重试沿用同�
   assert.equal(controller.getState().pendingCommand, null);
 });
 
+test('显式重试保持原始命令与正文，重新采集当前窗口视图', async () => {
+  let first = true;
+  const { controller, sent } = harness({
+    send: async command => {
+      if (first) { first = false; throw new TypeError('network'); }
+      return receipt(command.commandId, 'terminal', 'succeeded');
+    },
+  });
+  await ready(controller);
+  const view = { panel: 'home' as const, narrow: false, timeZone: 'Asia/Shanghai',
+    workspace: { workspaceId: 'default', scene: null }, management: null };
+  controller.updateDraft('重试同一条提问');
+  await controller.submitDraft({ view });
+  await settle();
+  assert.equal(controller.getState().pendingCommand?.unknown, true);
+  const current = { ...view, narrow: true };
+  await controller.retryUnknownSubmission(current);
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0]!.view, view);
+  assert.deepEqual(sent[1], { ...sent[0], view: current });
+  assert.equal(controller.getState().pendingCommand, null);
+});
+
 test('智能体发送结果未知：普通发送只核对，显式重试使用原快照并保留新草稿', async () => {
   let attempts = 0;
   const { controller, sent } = harness({
