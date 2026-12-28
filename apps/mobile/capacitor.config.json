@@ -1,0 +1,7 @@
+{
+  "appId": "app.multivac.mobile",
+  "appName": "Multivac",
+  "webDir": "dist",
+  "loggingBehavior": "none",
+  "includePlugins": []
+}

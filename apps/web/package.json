@@ -12,6 +12,7 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@capacitor/core": "8.0.0",
     "@excalidraw/excalidraw": "0.18.1",
     "@multivac/contracts": "0.1.0",
     "@tiptap/core": "3.32.0",

@@ -61,3 +61,4 @@ docs/third-party/*
 output/
 .multica/
 poc/
+/apps/mobile/android/app/google-services.json
