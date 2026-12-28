@@ -123,6 +123,7 @@ export function ProcessRailList({ stop, onOpen, onOpenTask, onOpenSession }: {
   return <section className="task-rail-section process-rail" aria-labelledby="task-rail-processes" aria-busy={loading} data-rail-section="processes" tabIndex={-1}>
     <header className="task-rail-heading">
       <h2 id="task-rail-processes"><Server aria-hidden="true" />运行中进程{data && <span className="task-rail-count">{data.total || '暂无'}</span>}</h2>
+      <HostCapabilitiesPanel />
     </header>
     {!data && !error && <p className="task-rail-muted loading-reveal" role="status">正在读取进程…</p>}
     {error && <p className="task-rail-alert" role="alert">{error}<button type="button" className="inline-link" onClick={() => void store.refresh()}>重试读取进程</button></p>}
@@ -155,7 +156,6 @@ export function ProcessRailList({ stop, onOpen, onOpenTask, onOpenSession }: {
       <TaskIconButton label="上一页进程" disabled={loading || !offset} onClick={() => void store.refresh(Math.max(0, offset - PAGE_SIZE))}><ChevronLeft /></TaskIconButton>
       <TaskIconButton label="下一页进程" disabled={loading || data.nextOffset === null} onClick={() => void store.refresh(data.nextOffset!)}><ChevronRight /></TaskIconButton>
     </div>}
-    <HostCapabilitiesPanel />
   </section>;
 }
 

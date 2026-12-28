@@ -359,7 +359,9 @@ body > .task-filter-menu { z-index: 1000; }
 .task-rail-detail:focus { outline: none; }
 /* 没有进程时只留一行标题与“暂无”，把空间让给定时安排。 */
 .process-rail:not(:has(.process-rail-list, [role="alert"], aside)) .task-rail-heading { margin-bottom: 0; }
-.host-capabilities { margin-top: 10px; font-size: var(--t-sm); }
+.process-rail .task-rail-heading { flex-wrap: wrap; }
+.host-capabilities { min-width: 0; font-size: var(--t-sm); }
+.host-capabilities[open] { flex: 1 0 100%; }
 .host-capabilities summary, .host-check button { display: inline-flex; gap: 5px; align-items: center; }
 .host-capabilities summary { padding-block: 5px; cursor: pointer; color: var(--muted); list-style: none; }
 .host-capabilities summary::-webkit-details-marker { display: none; }
