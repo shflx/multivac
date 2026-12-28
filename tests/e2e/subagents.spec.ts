@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail, ensureWorkspaceRail, currentWorkspaceGroup, setWorkspaceMode, selectWorkspaceLayout } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail, ensureWorkspaceRail, currentWorkspaceGroup, setWorkspaceMode, selectWorkspaceLayout } from './test-state.js';
 
 const edges = (locator: Locator) => locator.evaluate(el => {
   const { left, right, width } = el.getBoundingClientRect();
@@ -30,13 +30,15 @@ async function startParallelDelegations(page: Page, request: APIRequestContext) 
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
   const cards = panel.locator('.run-trace-tool.linked');
   await expect(cards).toHaveCount(2);
+  // 父会话的最终答复会自动收起轨迹，等它完成再展开子项。
+  await expectTurnSettled(panel);
   const view = page.getByRole('dialog', { name: '子智能体会话' });
   return { panel, draft, delegate, cards, view, sessionId };
 }
 
 test('工作会话并行委派并入轨迹纵线及只读会话视图，运行和用量归属可见', async ({ page, request }, testInfo) => {
   const { panel, draft, delegate, cards, view, sessionId } = await startParallelDelegations(page, request);
-  await expect(cards.and(panel.getByRole('button', { name: /，已完成$/ }))).toHaveCount(2);
+  await expect(cards.and(panel.locator('button.succeeded[aria-label$="，已完成"]'))).toHaveCount(2);
   await expect(panel.locator('.delegation-batch')).toHaveCount(0);
   const reply = panel.locator('.chat-row.assistant .chat-content').first();
   await expect(reply).toBeVisible();
@@ -48,7 +50,7 @@ test('工作会话并行委派并入轨迹纵线及只读会话视图，运行�
     const trace = await edges(panel.locator('.run-trace').first());
     // 轨迹与正文左对齐，不出现横向溢出。
     expect(Math.abs(trace.left - body.left)).toBeLessThan(2);
-    expect(await panel.locator('.message-scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await panel.locator('.message-scroll > .scroll-area-viewport').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
   await cards.first().click();
   await expect(view).toContainText('子智能体会话只读'); await expect(view).toContainText('来自「委派验证」的委派');
@@ -62,7 +64,7 @@ test('工作会话并行委派并入轨迹纵线及只读会话视图，运行�
   expect(runs.items.every((item: any) => !JSON.stringify(sessions).includes(item.sessionId))).toBe(true);
   await draft.fill(delegate('运行局部检查', { mode: 'execute', writeScope: ['report.txt'], context: 'bash执行：' + JSON.stringify({ command: "printf '独立完整工具输出'", timeout: 10 }) }));
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
-  await expect(cards.and(panel.getByRole('button', { name: /，已完成$/ }))).toHaveCount(3);
+  await expect(cards.and(panel.locator('button.succeeded[aria-label$="，已完成"]'))).toHaveCount(3);
   await page.reload();
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   await openPanel(page, 'workspace');
@@ -145,7 +147,7 @@ test('协作条按轮汇总，泳道可查看只读过程，关闭状态保留�
   await expect(view).toContainText("子智能体会话只读");
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
-  await expect(cards.and(panel.getByRole('button', { name: /，已完成$/ }))).toHaveCount(3, { timeout: 10_000 });
+  await expect(cards.and(panel.locator('button.succeeded[aria-label$="，已完成"]'))).toHaveCount(3, { timeout: 10_000 });
   // 全部结束后面板换成本轮交付，协作条出现关闭按钮；关闭后协作条与面板一起移除。
   await expect(collaboration.getByRole('region', { name: '本轮交付' })).toContainText('完成1 项');
   await expect(bar).toContainText(/^本轮已结束1 项委派 · 1 项完成/);

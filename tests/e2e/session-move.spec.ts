@@ -150,12 +150,12 @@ test('标题栏菜单归入项目：卡上写明目录与边界的变化，临�
   expect(moved.workspaceId).toBe(project.projectId);
   expect(moved.workingDirectory).toEqual({ kind: 'project-managed', path: projectDir });
 
-  // 到项目工作区中打开：同一个会话，历史仍在，标题栏显示项目目录。
+  // 到项目工作区中打开：同一个会话，历史仍在，项目目录由工作区统一展示，标题栏不重复显示。
   await open.click();
   await expect(switcherTrigger(page)).toContainText('移入目标');
   const inProject = panel(page, '临时探索');
   await expect(inProject).toBeVisible();
-  await expect(directoryTrigger(inProject)).toHaveAccessibleName(`工作目录：项目托管目录 ${projectDir}`);
+  await expect(directoryTrigger(inProject)).toHaveCount(0);
   await expect(inProject.locator('article.chat-row.user')).toContainText(['归入前的第一条消息']);
 
   // 继续发送：本轮以项目目录为工作目录（越界判定按项目目录进行）。
@@ -172,7 +172,9 @@ test('标题栏菜单归入项目：卡上写明目录与边界的变化，临�
   await openPanel(page, 'workspace');
   await expect(switcherTrigger(page)).toContainText('移入目标');
   const restarted = panel(page, '临时探索');
-  await expect(directoryTrigger(restarted)).toHaveAccessibleName(`工作目录：项目托管目录 ${projectDir}`);
+  await expect(restarted).toBeVisible();
+  await expect(directoryTrigger(restarted)).toHaveCount(0);
+  expect((await sessionById(request, sessionId)).workingDirectory).toEqual({ kind: 'project-managed', path: projectDir });
   const request2 = await sendOutsideWrite(restarted, request, sessionId);
   expect(request2.workingDirectory).toEqual({ kind: 'project-managed', path: projectDir });
   await restarted.locator(`[data-request-id="${request2.requestId}"]`).getByRole('button', { name: '拒绝' }).click();
