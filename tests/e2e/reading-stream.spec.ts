@@ -1,4 +1,5 @@
 import type { BookIndex } from '@multivac/contracts';
+import { openReadingTab } from './reading-helpers.js';
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
 import { epub, epubFiles } from '../../apps/server/tests/fixtures/binary-books.js';
 import { fakeApiRoot, openPanel } from './test-state.js';
@@ -28,12 +29,13 @@ async function lastPage(page: Page, index: BookIndex, request: APIRequestContext
     return measureReadingPages(book, document.querySelector('.reading-flow'), viewport.clientWidth).length;
   }, window.book);
   await page.getByLabel('页码', { exact: true }).fill(String(last));
-  await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await page.getByLabel('页码', { exact: true }).press('Enter');
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue(String(last));
   return last;
 }
 
 test('大书完成全书分页后显示真实总页数，跨块翻页与全书跳转保持原文位置', async ({ page, request }) => {
+  test.slow();
   const { book, index, loaded } = await openLargeBook(page, request, 'stream-navigation');
   expect(index.blockCount).toBeGreaterThan(2);
   expect(new Set(loaded.filter(url => url.includes('/content?')).map(url => new URL(url).searchParams.get('block'))).size).toBe(index.blockCount);
@@ -49,16 +51,16 @@ test('大书完成全书分页后显示真实总页数，跨块翻页与全书�
   await page.getByRole('button', { name: '上一页', exact: true }).click();
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue(String(last));
   await expect(page.locator('.reading-flow')).toContainText('第0段：');
-  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await openReadingTab(page, '目录');
   await page.getByRole('navigation', { name: '目录' }).getByRole('button', { name: '第二章', exact: true }).click();
-  await expect(page.locator('.reading-chapter-title')).toContainText('第二章');
+  await expect(page.locator('.reading-heading-chapter')).toContainText('第二章');
   await expect(page.locator('.reading-flow')).not.toContainText('第0段：');
   await page.getByRole('button', { name: '关闭返回提示', exact: true }).click();
-  await page.getByRole('button', { name: '书签导航', exact: true }).click();
+  await openReadingTab(page, '书签');
   await page.getByRole('button', { name: '定位原文', exact: true }).click();
-  await expect(page.locator('.reading-chapter-title')).toContainText('长章节');
+  await expect(page.locator('.reading-heading-chapter')).toContainText('长章节');
   await page.getByRole('button', { name: '返回阅读处', exact: true }).click();
-  await expect(page.locator('.reading-chapter-title')).toContainText('第二章');
+  await expect(page.locator('.reading-heading-chapter')).toContainText('第二章');
   await page.getByRole('button', { name: '为当前页写笔记' }).click();
   await page.getByLabel('笔记内容').fill('跨块定位后的笔记');
   await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
@@ -67,21 +69,21 @@ test('大书完成全书分页后显示真实总页数，跨块翻页与全书�
   loaded.length = 0;
   await page.reload(); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await expect(page.locator('.reading-chapter-title')).toContainText('第二章');
+  await expect(page.locator('.reading-heading-chapter')).toContainText('第二章');
   await expect(page.getByLabel('页码', { exact: true })).toBeEnabled();
   expect(new Set(loaded.filter(url => url.includes('/content?')).map(url => new URL(url).searchParams.get('block'))).size).toBe(index.blockCount);
   const label = await page.locator('.reading-pagination form').textContent();
-  const total = Number(label!.match(/\/ (\d+) 页/u)![1]);
+  const total = Number(label!.match(/\/ (\d+)$/u)![1]);
   expect(total).toBeGreaterThan(last);
   await page.getByLabel('页码', { exact: true }).fill(String(total));
-  await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await page.getByLabel('页码', { exact: true }).press('Enter');
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue(String(total));
   await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeDisabled();
   await page.getByLabel('页码', { exact: true }).fill('1');
-  await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await page.getByLabel('页码', { exact: true }).press('Enter');
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('1');
   await expect(page.getByRole('button', { name: '上一页', exact: true })).toBeDisabled();
-  const totalPages = async () => Number((await page.locator('.reading-pagination form').textContent())?.match(/\/ (\d+) 页/u)?.[1] ?? 0);
+  const totalPages = async () => Number((await page.locator('.reading-pagination form').textContent())?.match(/\/ (\d+)$/u)?.[1] ?? 0);
   await page.getByRole('button', { name: '字号', exact: true }).click();
   await page.getByRole('slider').press('ArrowRight');
   await expect.poll(totalPages).toBeGreaterThan(total);

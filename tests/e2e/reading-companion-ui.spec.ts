@@ -19,7 +19,13 @@ test('书伴可以选择模型与推理等级，菜单不被阅读面板裁切',
   await popup.getByRole('button', { name: /Claude Fixture/ }).click();
   await expect(trigger).toContainText('Claude Fixture');
   await chooseOption(popup, '推理等级', '高');
-  await expect(selectTrigger(popup, '推理等级')).toHaveAccessibleName('推理等级：高');
+  const level = selectTrigger(popup, '推理等级');
+  await expect(level).toHaveAccessibleName('推理等级：高');
+  await expect(level).toBeEnabled();
+  await expect(page.locator('.task-filter-menu:visible')).toHaveCount(0);
+  // 选择等级之后焦点回到触发器。先让悬停提示退出，再操作外层模型菜单。
+  await popup.locator('.model-selector-heading').hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(popup).toBeHidden();
   const discussion = await (await request.post(`${fakeApiRoot}/api/reading/books/${book.id}/companion`)).json();
@@ -33,6 +39,8 @@ test('书伴可以选择模型与推理等级，菜单不被阅读面板裁切',
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390); expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(480);
   await trigger.focus(); await page.keyboard.press('Tab');
   await expect(popup.getByRole('button').first()).toBeFocused();
+  // 聚焦菜单项会唤起提示；Esc 按浮层顺序先收起提示，再关闭选择器。
+  if (await page.getByRole('tooltip').isVisible()) await page.keyboard.press('Escape');
   await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
   await trigger.click();
   await popup.getByRole('button', { name: /GPT Fixture/ }).click();

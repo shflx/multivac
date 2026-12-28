@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { enterReader, openReadingTab } from './reading-helpers.js';
 import { expectTurnSettled, fakeApiRoot, openPanel } from './test-state.js';
 
 test('真实书籍从文件导入，切换与刷新读取持久书架', async ({ page, request }, testInfo) => {
@@ -16,7 +17,7 @@ test('真实书籍从文件导入，切换与刷新读取持久书架', async ({
   await page.screenshot({ path: testInfo.outputPath('reading-library-desktop.png') });
   await page.reload(); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await page.getByRole('button', { name: '书架', exact: true }).click();
+  await openReadingTab(page, '书架');
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /真实书籍/u }).click();
   await expect(page.locator('.reading-content')).toContainText('第二章的内容。');
   const invalid = await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'invalid', format: 'pdf', title: 'pdf', author: '', text: 'data' } });
@@ -30,7 +31,7 @@ test('书签备注与跨段划线持久化，重新分页后可定位原文', as
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /标注验证/u }).click();
   await page.getByRole('button', { name: '当前页书签' }).click();
   await expect(page.getByRole('button', { name: '当前页书签' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '书签导航', exact: true }).click();
+  await openReadingTab(page, '书签');
   await page.getByRole('button', { name: '编辑备注' }).click();
   await page.getByLabel('书签备注').fill('重读这里'); await page.getByRole('button', { name: '保存备注' }).click();
   await expect(page.getByRole('button', { name: '保存备注' })).toBeDisabled();
@@ -71,7 +72,7 @@ test('原生分页无丢字或重叠，字号和宽度变化保留原文锚点',
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /分页验证/u }).click();
   await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeEnabled();
   const readScene = () => page.evaluate(id => JSON.parse(localStorage.getItem(`multivac.reading.scene.${id}`)!), book.id);
-  await page.getByLabel('页码', { exact: true }).fill('3'); await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await page.getByLabel('页码', { exact: true }).fill('3'); await page.getByLabel('页码', { exact: true }).press('Enter');
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('3');
   const original = (await readScene()).position;
   await page.getByRole('button', { name: '字号', exact: true }).click();
@@ -101,11 +102,11 @@ test('原生分页无丢字或重叠，字号和宽度变化保留原文锚点',
   await page.screenshot({ path: testInfo.outputPath('reading-pagination-desktop.png') });
   await page.reload(); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await expect(page.locator('.reading-toolbar h2')).toHaveText('《分页验证》');
+  await expect(page.locator('.reading-toolbar h2')).toHaveText('分页验证');
   expect((await readScene()).position).toEqual(original);
-  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await openReadingTab(page, '目录');
   await page.getByRole('navigation', { name: '目录' }).getByRole('button', { name: '终点', exact: true }).click();
-  await expect(page.locator('.reading-chapter-title')).toContainText('终点');
+  await expect(page.locator('.reading-heading-chapter')).toContainText('终点');
   await page.getByRole('button', { name: '返回阅读处', exact: true }).click();
   expect((await readScene()).position).toEqual(original);
 });
@@ -204,12 +205,12 @@ test('书伴回复没有操作行，直接输入可继续讨论并使用新的�
   expect(history.messages).toHaveLength(4);
 });
 
-test('阅读仅提供读书入口，原文可交接到 Multivac 引用草稿', async ({ page, request }, testInfo) => {
+test('读书与笔记独立，原文可交接到 Multivac 引用草稿', async ({ page, request }, testInfo) => {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'collection-book', title: '收集交接验证', author: '', format: 'txt', text: '值得收集和交接的原文。' } })).json();
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /收集交接验证/u }).click();
-  await expect(page.locator('.reading-toolbar h2')).toHaveText('《收集交接验证》');
+  await expect(page.locator('.reading-toolbar h2')).toHaveText('收集交接验证');
   await expect(page.locator('.reading-flow p span').first()).toBeVisible();
   const select = () => page.evaluate(() => {
     const span = document.querySelector('.reading-flow p span')!;
@@ -218,7 +219,7 @@ test('阅读仅提供读书入口，原文可交接到 Multivac 引用草稿', a
   });
   const navigation = page.getByRole('complementary', { name: '管理导航' });
   await expect(navigation.getByRole('button', { name: '会话', exact: true })).toHaveCount(0);
-  await expect(navigation.getByRole('button', { name: '笔记', exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole('button', { name: '笔记', exact: true })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+K');
   const palette = page.getByRole('dialog');
   await expect(palette).toBeVisible();
@@ -246,7 +247,7 @@ test('桌面到手机再返回保留左右偏好、输入法草稿与位置，�
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: new RegExp(title) }).click();
-  await page.getByRole('button', { name: '书架', exact: true }).click();
+  await openReadingTab(page, '书架');
   await page.getByRole('button', { name: '书伴', exact: true }).click();
   await expect(page.getByLabel('向书伴提问')).toBeEnabled();
   await expect(page.locator('.reading-left-pane')).toBeVisible(); await expect(page.locator('.reading-right-pane')).toBeVisible();
@@ -259,7 +260,7 @@ test('桌面到手机再返回保留左右偏好、输入法草稿与位置，�
   const scene = await page.evaluate(id => JSON.parse(localStorage.getItem(`multivac.reading.scene.${id}`)!), book.id);
   await page.setViewportSize({ width: 1080, height: 800 });
   await expect(page.locator('.reading-left-pane')).toBeHidden(); await expect(page.locator('.reading-right-pane')).toBeVisible();
-  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await openReadingTab(page, '目录');
   await expect(page.locator('.reading-left-pane')).toBeVisible(); await expect(page.locator('.reading-right-pane')).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.reading-left-pane')).toBeVisible();
@@ -297,10 +298,10 @@ test('桌面到手机再返回保留左右偏好、输入法草稿与位置，�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('手机首页入口可读书并交接到全局 Multivac，返回后草稿仍保留', async ({ page, request }, testInfo) => {
+test('读书页缩至手机宽度可交接到全局 Multivac，返回后草稿仍保留', async ({ page, request }, testInfo) => {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'mobile-entry', title: '手机入口验证', author: '', format: 'txt', text: '手机上的真实原文。' } })).json();
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/');
-  await page.getByRole('button', { name: '读书', exact: true }).click();
+  await enterReader(page);
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /手机入口验证/u }).click();
   await expect(page.getByLabel('书籍正文')).toBeVisible();
   await page.getByRole('button', { name: '为当前页写笔记' }).click(); await page.getByLabel('笔记内容').fill('保留手机草稿');
@@ -310,7 +311,7 @@ test('手机首页入口可读书并交接到全局 Multivac，返回后草稿�
   await page.getByRole('button', { name: '更多选区操作' }).click(); await page.getByRole('menuitem', { name: '交给 Multivac' }).click();
   await expect(page.locator('.assistant-page .composer-quote')).toContainText('手机上的真实原文。');
   await page.screenshot({ path: testInfo.outputPath('reading-mobile-handoff.png') });
-  await page.getByRole('button', { name: '读书', exact: true }).click();
+  await enterReader(page);
   await page.getByRole('button', { name: '阅读笔记', exact: true }).click();
   await page.getByRole('button', { name: '继续草稿', exact: true }).click(); await expect(page.getByLabel('笔记内容')).toHaveValue('保留手机草稿');
   await expect(page.locator('.desktop-only')).toHaveCount(0);
