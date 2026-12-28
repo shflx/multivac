@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openPanel, resetE2eState, ensureWorkspaceRail, startTerminal } from './test-state.js';
+import { nativeDesktop, openPanel, resetE2eState, ensureWorkspaceRail, startTerminal } from './test-state.js';
 
 /** 在导航前开始采样，避免等到 connected 才观察时漏掉回放帧。 */
 async function returnFrames(page: Page, id: string, navigate: () => Promise<void>) {
@@ -22,7 +22,7 @@ async function returnFrames(page: Page, id: string, navigate: () => Promise<void
 const agy = process.env.MULTIVAC_AGY_FIXTURE_E2E === '1';
 
 test('终端返回首帧不显示快照回放，保留底部跟随和主动上翻位置', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   const daily = page.locator('[data-workspace-id="default"]');
@@ -73,7 +73,7 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
 });
 
 test('快照写入中断后显示已收到的画面，重连后恢复显示', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64' || agy);
+  test.skip(!nativeDesktop || agy);
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   const daily = page.locator('[data-workspace-id="default"]');

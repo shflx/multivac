@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { writeFileSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { realpathSync, writeFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { openPanel } from './test-state.js';
 
 const resources = (page: Page) => page.getByRole('region', { name: '项目资料', exact: true });
@@ -55,7 +56,9 @@ test('项目资料：新建、改标题简介、常驻、上传、目录引用�
   await expect((await menu(page, '参考.pdf')).getByRole('menuitem', { name: '设为常驻', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   const directory = project.directories[0]!.path;
-  expect(directory.startsWith(process.env.TMPDIR!)).toBe(true);
+  const relativePath = relative(realpathSync(tmpdir()), realpathSync(directory));
+  expect(isAbsolute(relativePath)).toBe(false);
+  expect(relativePath.split(sep)[0]).toMatch(/^multivac-dev-155-e2e-work-/);
   const path = join(directory, '引用.md'); writeFileSync(path, '# 引用\n\n目录内资料');
   await add(page, '从项目目录选择');
   const selection = page.getByRole('dialog', { name: '从项目目录选择', exact: true });

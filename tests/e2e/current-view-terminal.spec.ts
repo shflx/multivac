@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { CurrentViewSnapshot } from '@multivac/contracts';
-import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspace, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
+import { nativeDesktop, fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspace, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
 
 /** 发送真实快照并经 Fake 调用真实查询工具；不向终端输入。 */
 async function inspectView(page: Page, scope: Locator, turnPath = '/api/assistant/turns'): Promise<CurrentViewSnapshot> {
@@ -24,7 +24,7 @@ const sidebar = (page: Page) => page.locator('.multivac-sidebar');
 const home = (page: Page) => page.locator('.work-surface').first();
 
 test('终端快照：可见且选中才报告，切回会话、管理、首页或窄屏不遗留终端焦点', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   test.setTimeout(45000);
   await resetE2eState(request);
   const created = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '终端快照验收' } });
@@ -99,7 +99,7 @@ test('终端快照：可见且选中才报告，切回会话、管理、首页�
 });
 
 test('最近原地接回项目终端，与会话分栏并按各自目录工作', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   test.setTimeout(60_000);
   await resetE2eState(request);
   const attachment = realpathSync(mkdtempSync(join(tmpdir(), 'multivac-recent-terminal-')));
@@ -160,10 +160,10 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
       await expect(async () => {
         await terminalPane.locator('.xterm-helper-textarea').focus();
         const suffix = `-END-${++check}`;
-        await page.keyboard.insertText(`printf '\\n%s%s%s\\n' 'CWD-' "$(pwd -P)" '${suffix}'`);
+        await page.keyboard.insertText(`printf '\\n%s%s%s\\n' 'CWD-' "$(pwd ${process.platform === 'win32' && path !== '/' ? '-W' : '-P'})" '${suffix}'`);
         await page.keyboard.press('Enter');
         // 窄栏可能换行，标记只匹配本次命令的结果。
-        await expect.poll(async () => (await terminalPane.locator('.xterm-rows > div').allTextContents()).map(line => line.trim()).join(''), { timeout: 4000 }).toContain(`CWD-${path}${suffix}`);
+        await expect.poll(async () => (await terminalPane.locator('.xterm-rows > div').allTextContents()).map(line => line.trim()).join(''), { timeout: 4000 }).toContain(`CWD-${path.replaceAll('\\', '/')}${suffix}`);
       }).toPass({ timeout: 20000 });
     };
     await selectWorkspace(page, '最近');
