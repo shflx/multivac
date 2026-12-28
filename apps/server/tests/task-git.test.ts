@@ -110,7 +110,7 @@ test('真实受控 Git 不执行 hooks、签名、外部过滤器或 diff 命令
 test('真实受控 Git 拒绝越界路径、符号链接、篡改的仓库指针和非任务分支', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
   const f = await fixture();
   try {
-    for (const path of ['../source/code.txt', '/etc/passwd', '.git', '.', 'hooks/../code.txt']) {
+    for (const path of ['../source/code.txt', '/etc/passwd', '.git', '.GiT/config', 'nested/.GIT/HEAD', '.', 'hooks/../code.txt']) {
       await assert.rejects(f.service.commit('session', { paths: [path], message: 'fix: blocked' }, signal()), /相对文件路径/);
     }
     await symlink(f.source, join(f.directory, 'escape'));
