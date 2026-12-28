@@ -66,7 +66,7 @@ export class SubagentTitleSummarizer {
       const model = await this.options.resolveSummaryModel();
       if (!model || controller.signal.aborted || this.closed) return;
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(SUMMARY_DEADLINE_MS)]);
-      const raw = await this.options.summarize!(run.parentSessionId, run.sessionId, model, run.goal, signal);
+      const raw = await this.options.summarize!(run.rootSessionId ?? run.parentSessionId, run.sessionId, model, run.goal, signal);
       if (signal.aborted || this.closed) return;
       title = sanitizeSubagentTitle(raw);
     } catch {

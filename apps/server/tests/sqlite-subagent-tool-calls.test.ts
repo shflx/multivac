@@ -74,6 +74,9 @@ test('旧库升级先备份；普通历史、已有子级及新增账本在重�
 
   store = new SqliteAssistantStore(path);
   const childCall = call(child.run.sessionId);
+  child.run.depth = 1;
+  child.run.rootSessionId = child.run.parentSessionId;
+  child.run.rootCommandId = child.run.parentCommandId;
   try {
     assert.deepEqual(store.internalToolCalls.get(normal.commandId)!.outcome, success);
     assert.deepEqual(store.subagents.get(child.run.id), child);

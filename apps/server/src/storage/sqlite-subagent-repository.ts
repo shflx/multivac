@@ -18,6 +18,9 @@ function decode(row: unknown): SubagentRecord | null {
   if (!row) return null;
   const record = JSON.parse((row as { record_json: string }).record_json) as SubagentRecord;
   if (!Check(SubagentRunSchema, record.run)) throw new Error('子智能体运行记录不符合契约。');
+  record.run.depth ??= 1;
+  record.run.rootSessionId ??= record.run.parentSessionId;
+  record.run.rootCommandId ??= record.run.parentCommandId;
   return record;
 }
 export class SqliteSubagentRepository implements SubagentRepository {
@@ -42,9 +45,10 @@ export class SqliteSubagentRepository implements SubagentRepository {
     if (this.unsettled().length) throw new Error('子智能体停止未确认，不能清理测试记录。');
     this.database.exec('DELETE FROM subagent_run; DELETE FROM subagent_parent_budget;');
   }
-  listPage(query: { parentSessionId?: string; taskId?: string; activeOnly?: boolean; offset: number; limit: number }) {
+  listPage(query: { parentSessionId?: string; rootSessionId?: string; taskId?: string; activeOnly?: boolean; offset: number; limit: number }) {
     const filters: string[] = [], values: (string | number)[] = [];
     if (query.parentSessionId) { filters.push('parent_session_id=?'); values.push(query.parentSessionId); }
+    if (query.rootSessionId) { filters.push("coalesce(json_extract(record_json, '$.run.rootSessionId'), parent_session_id)=?"); values.push(query.rootSessionId); }
     if (query.taskId) { filters.push("json_extract(record_json, '$.run.taskId')=?"); values.push(query.taskId); }
     if (query.activeOnly) filters.push('stop_confirmed=0');
     const where = filters.length ? ` WHERE ${filters.join(' AND ')}` : '';

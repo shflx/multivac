@@ -85,7 +85,7 @@ export class ProjectLifecycle {
       if (terminalIsActive(terminal.status)) blockers.push({ kind: 'terminal', id: terminal.terminalId, title: terminal.title, reason: '终端尚未确认结束。' });
     }
     for (const { run } of facts.subagents.unsettled()) {
-      if (run.targetProject?.projectId === projectId || sessionIds.has(run.parentSessionId) || run.taskId && taskIds.has(run.taskId)) {
+      if (run.targetProject?.projectId === projectId || sessionIds.has(run.rootSessionId ?? run.parentSessionId) || run.taskId && taskIds.has(run.taskId)) {
         sessionIds.add(run.sessionId);
         blockers.push({ kind: 'subagent', id: run.id, title: run.title || run.goal, reason: '委派执行尚未确认结束。' });
       }

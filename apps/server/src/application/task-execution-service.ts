@@ -1,4 +1,5 @@
 import { assertLeaseRequest, ExecutionLeaseError, type ExecutionLeasePhase, type LeaseBalance } from './execution-budget-lease.js';
+import { rootIdentity } from '../modules/agents/subagent-run.js';
 import { isNativeSearchRequest } from '../modules/web/native-search.js';
 import { skillInvocation } from '@multivac/contracts';
 import { satisfiesTaskDependency } from '@multivac/contracts';
@@ -162,13 +163,14 @@ export class TaskExecutionService {
     return budget;
   }
 
-  reconcileSubagentLease(child: Pick<import('@multivac/contracts').SubagentRun, 'id' | 'taskId' | 'taskRunId' | 'parentSessionId' | 'parentCommandId' | 'stopConfirmed'>): void {
+  reconcileSubagentLease(child: Pick<import('@multivac/contracts').SubagentRun, 'id' | 'taskId' | 'taskRunId' | 'parentSessionId' | 'parentCommandId' | 'rootSessionId' | 'rootCommandId' | 'stopConfirmed'>): void {
     const { taskRunId } = child;
     if (!child.stopConfirmed || !taskRunId) return;
     this.options.tasks.facts(facts => {
       const run = facts.runs.get(taskRunId);
       const marker = `subagent:${child.id}`;
-      if (!run || run.taskId !== child.taskId || run.sessionId !== child.parentSessionId || run.commandId !== child.parentCommandId || !run.nativePendingIds?.includes(marker)) return;
+      const { rootSessionId, rootCommandId } = rootIdentity(child);
+      if (!run || run.taskId !== child.taskId || run.sessionId !== rootSessionId || run.commandId !== rootCommandId || !run.nativePendingIds?.includes(marker)) return;
       run.nativePendingIds = run.nativePendingIds.filter(id => id !== marker);
       facts.runs.save(run);
     });

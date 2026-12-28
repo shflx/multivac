@@ -153,7 +153,7 @@ export interface CoordinatorCompactionConfig {
 
 export interface CoordinatorRuntimeConfig {
   /** 仅服务端独立委派会话使用；不属于智能体配置。 */
-  subagent?: { mode: import('./subagent.js').SubagentMode; writeScope: string[]; projectOnly?: boolean };
+  subagent?: { depth?: 1 | 2; mode: import('./subagent.js').SubagentMode; writeScope: string[]; projectOnly?: boolean };
   readingOnly?: boolean;
   /** 分析本使用独立的只读工具清单。 */
   analysisOnly?: boolean;

@@ -5,11 +5,12 @@ import {
   CoordinatorDelegationSchema, GLOBAL_ASSISTANT_SESSION_ID, DelegateToSubagentSchema, SUBAGENT_MAX_CONCURRENT, SUBAGENT_SUMMARY_MAX_LENGTH,
   type Agent, type AssistantPublicEvent, type CoordinatorRuntimeConfig, type CoordinatorDelegation, type SubagentRun, type WorkingDirectory,
 } from '@multivac/contracts';
-import type { SubagentRecord, SubagentRepository } from '../modules/agents/subagent-run.js';
+import { rootIdentity, unsettledTree, type SubagentRecord, type SubagentRepository } from '../modules/agents/subagent-run.js';
 import type { AssistantAgentExecution } from '../modules/sessions/assistant-turn.js';
 import type { AssistantSessionRuntime } from './assistant-session-runtime.js';
+import { isPathWithin } from '../modules/sessions/working-directory.js';
 import { fingerprint } from './task-service.js';
-import { ExecutionLeaseError, leaseExhaustion, type LeaseBalance, meterExecution, type ExecutionLeasePhase } from './execution-budget-lease.js';
+import { assertLeaseRequest, ExecutionLeaseError, leaseExhaustion, type LeaseBalance, meterExecution, type ExecutionLeasePhase } from './execution-budget-lease.js';
 
 export interface SubagentParent {
   commandId: string; taskId: string | null; taskRunId: string | null; workingDirectory: WorkingDirectory;
@@ -27,7 +28,7 @@ export interface SubagentExecutionPorts {
   stopped(sessionId: string): boolean;
   summary(sessionId: string): string;
   /** starting 在事务内预检父子余额；原子保存子级记录并向父级原轮次记账。 */
-  charge(record: SubagentRecord, phase: ExecutionLeasePhase, marker: string, bytes: number): LeaseBalance;
+  charge(record: SubagentRecord, phase: ExecutionLeasePhase, marker: string, bytes: number, ancestor?: SubagentRecord): LeaseBalance;
   changed(run: SubagentRun): void;
   /** 写入范围受理、冲突校验与同步占用在同一事务内执行。 */
   normalize?(record: SubagentRecord): Promise<void>;
@@ -35,7 +36,7 @@ export interface SubagentExecutionPorts {
   release?(sessionId: string): void;
 }
 type StopStatus = 'cancelled' | 'exhausted' | 'failed';
-interface Active { controller: AbortController; promise: Promise<SubagentRun>; send?: Promise<unknown>; stopping: Promise<boolean> | null; preparationSettled: boolean; terminal: StopStatus }
+interface Active { closing?: boolean; controller: AbortController; promise: Promise<SubagentRun>; send?: Promise<unknown>; stopping: Promise<boolean> | null; preparationSettled: boolean; terminal: StopStatus }
 
 export function activeSubagentBalance(run: SubagentRun, millis: number): LeaseBalance {
   if (run.status !== 'preparing' && run.status !== 'running') throw new ExecutionLeaseError('stopping', '子智能体已停止。');
@@ -63,10 +64,14 @@ export class SubagentExecution {
         summary: '服务已重启，本次委派中断，结果未知；未自动重放。', stopConfirmed: false });
     }
   }
-  /** 停止证明可以补齐，恢复核对不启动模型或重发工具。 */
+  private stopped(id: string): boolean {
+    return !this.occupies(id) && this.ports.stopped(id);
+  }
+  /** 自下而上补齐停止证明，不启动模型或重发工具。 */
   reconcileStops(): void {
-    for (const record of this.repository.unsettled()) {
-      if (!this.active.has(record.run.id) && this.ports.stopped(record.run.sessionId)) { this.patch(record.run.id, { stopConfirmed: true }); this.ports.release?.(record.run.sessionId); }
+    const records = this.repository.unsettled().sort((a, b) => (b.run.depth ?? 1) - (a.run.depth ?? 1));
+    for (const record of records) {
+      if (!this.active.has(record.run.id) && this.stopped(record.run.sessionId)) { this.patch(record.run.id, { stopConfirmed: true }); this.ports.release?.(record.run.sessionId); }
     }
   }
   get(id: string): SubagentRun {
@@ -79,14 +84,30 @@ export class SubagentExecution {
   remainingMillis(sessionId: string): number {
     const record = this.requireSession(sessionId);
     const now = this.now();
-    return Math.max(0, Math.min(record.run.maxMillis - (now - Date.parse(record.run.createdAt)), this.ports.parent(record.run.parentSessionId, now).remainingMillis));
+    return Math.max(0, Math.min(record.run.maxMillis - (now - Date.parse(record.run.createdAt)), this.parentContext(record.run.parentSessionId, now).remainingMillis));
+  }
+  private parentContext(id: string, now: number, parent = this.repository.bySession(id)) {
+    if (!parent) return this.ports.parent(id, now);
+    const { run } = parent;
+    if (run.depth === 2) throw new Error('子智能体委派最多两层，第二层不能再次委派。');
+    const active = this.active.get(run.id);
+    if (!active || active.closing || run.status !== 'running' || run.stopConfirmed) throw new Error('上级已停止，不能再次委派。');
+    const root = this.ports.parent(run.parentSessionId, now);
+    if (root.commandId !== run.parentCommandId) throw new Error('根会话轮次已变化。');
+    return { ...root, commandId: `subagent-send:${run.id}`, workingDirectory: parent.workingDirectory,
+      remainingMillis: Math.min(root.remainingMillis, run.maxMillis - (now - Date.parse(run.createdAt))),
+      remainingBytes: Math.min(root.remainingBytes, run.maxOutputBytes - run.outputBytes) };
   }
   async delegate(parentSessionId: string, toolCallId: string, input: CoordinatorDelegation, signal: AbortSignal): Promise<SubagentRun> {
     const global = parentSessionId === GLOBAL_ASSISTANT_SESSION_ID;
     if (!Check(global ? CoordinatorDelegationSchema : DelegateToSubagentSchema, input) || !input.goal.trim() || !input.deliverable.trim() || !input.reason.trim()) throw new Error('委派参数无效。');
-    if (this.repository.bySession(parentSessionId)) throw new Error('子智能体不能再次委派。');
     signal.throwIfAborted();
-    const parent = this.ports.parent(parentSessionId, this.now());
+    const upper = this.repository.bySession(parentSessionId);
+    const ancestor = upper?.run;
+    const parent = this.parentContext(parentSessionId, this.now(), upper);
+    const rank = { read: 0, write: 1, execute: 2 };
+    if (ancestor && rank[input.mode] > rank[ancestor.mode]) throw new Error('委派方式不得超过上级。');
+    const root = ancestor ? rootIdentity(ancestor) : { rootSessionId: parentSessionId, rootCommandId: parent.commandId };
     const key = fingerprint({ commandId: parent.commandId, input });
     const previous = this.repository.byCall(parentSessionId, toolCallId);
     if (previous) {
@@ -95,6 +116,7 @@ export class SubagentExecution {
     }
     const target = global ? this.ports.coordinatorTarget?.(input) : undefined;
     if (global && !target) throw new Error('全局委派缺少目标项目。');
+    const targetProject = target?.targetProject ?? ancestor?.targetProject;
     const agentId = target?.agentId ?? input.agentId;
     if (!agentId) throw new Error('未指定执行智能体。');
     const agent = structuredClone(this.ports.agent(agentId));
@@ -105,7 +127,7 @@ export class SubagentExecution {
     const id = randomUUID(), at = new Date(this.now()).toISOString();
     const record: SubagentRecord = {
       fingerprint: key, context: input.context, workingDirectory: target?.workingDirectory ?? parent.workingDirectory, execution: null, runtimeConfig: null, markers: {},
-      run: { ...(target && { targetProject: target.targetProject }), id, sessionId: randomUUID(), parentSessionId, parentCommandId: parent.commandId, parentToolCallId: toolCallId,
+      run: { ...root, depth: ancestor ? 2 : 1, ...(targetProject && { targetProject }), id, sessionId: randomUUID(), parentSessionId, parentCommandId: parent.commandId, parentToolCallId: toolCallId,
         batchId: this.parentTurns.get(parentSessionId) ?? parent.commandId, taskId: parent.taskId, taskRunId: parent.taskRunId, agent, executor: null, mode: input.mode, goal: input.goal,
         deliverable: input.deliverable, reason: input.reason, writeScope: input.writeScope ?? [], status: 'preparing',
         summary: '', summaryTruncated: false, outputBytes: 0, elapsedMs: 0, toolCalls: 0, totalTokens: null, currentStep: null,
@@ -120,14 +142,17 @@ export class SubagentExecution {
       return this.active.get(concurrentReplay.run.id)?.promise ?? concurrentReplay.run;
     }
     const sampledAt = this.now();
-    const currentParent = this.ports.parent(parentSessionId, sampledAt);
+    const currentParent = this.parentContext(parentSessionId, sampledAt);
+    if (ancestor && record.run.writeScope.some(path => !ancestor.writeScope.some(scope => isPathWithin(scope, path)))) {
+      throw new Error('writeScope 超出上级写入范围。');
+    }
     if (currentParent.commandId !== parent.commandId) throw new Error('父级执行轮次已变化。');
     if (currentParent.remainingMillis <= 0 || currentParent.remainingBytes <= 0) throw new Error('父级剩余额度不足，未启动委派。');
     // maxMillis 从 createdAt 起算，准入等待已从父级余额扣除。
     record.run.maxMillis = sampledAt - Date.parse(at) + Math.floor(currentParent.remainingMillis);
     record.run.maxOutputBytes = Math.min(record.run.maxOutputBytes, Math.floor(currentParent.remainingBytes));
     this.repository.transaction(() => {
-      if (this.repository.unsettled(parentSessionId).length >= SUBAGENT_MAX_CONCURRENT) throw new Error('同一父级最多并发 5 个子智能体。');
+      if (unsettledTree(this.repository, root.rootSessionId).length >= SUBAGENT_MAX_CONCURRENT) throw new Error('同一根会话两层合计最多并发 5 个子智能体。');
       this.ports.admit?.(record);
       this.repository.save(record);
     });
@@ -151,19 +176,34 @@ export class SubagentExecution {
     if (isNativeSearchRequest(marker)) run.toolCalls = meter.toolCalls;
     run.elapsedMs = Math.max(0, this.now() - Date.parse(run.createdAt));
     let parent: LeaseBalance;
-    try { parent = this.ports.charge(record, phase, `subagent:${run.id}:${marker}`, bytes); }
+    // 中间层只累计后代输出，不递归调用 lease，否则根轮次会被重复扣费。
+    const ancestor = run.depth === 2 ? this.requireSession(run.parentSessionId) : undefined;
+    let intermediate: LeaseBalance | undefined;
+    if (ancestor) {
+      const upper = ancestor.run;
+      upper.elapsedMs = Math.max(0, this.now() - Date.parse(upper.createdAt));
+      if (phase === 'starting') assertLeaseRequest(activeSubagentBalance(upper, upper.elapsedMs), '上级', bytes);
+      upper.outputBytes += bytes;
+      if (phase !== 'settled' || upper.status === 'running') intermediate = activeSubagentBalance(upper, upper.elapsedMs);
+    }
+    try { parent = this.ports.charge(record, phase, `subagent:${run.id}:${marker}`, bytes, ancestor); }
     catch (error) {
       if (phase === 'settled') return 0;
       if (error instanceof ExecutionLeaseError) throw error;
       throw new ExecutionLeaseError('accounting', '父级记账失败，请核对运行记录。');
     }
+    const upperError = intermediate && leaseExhaustion(intermediate, '上级');
+    if (ancestor && upperError) void this.stopForLease(ancestor.run.id, upperError);
     const remainingBytes = run.maxOutputBytes - run.outputBytes;
-    if (phase !== 'settled' && phase !== 'starting') {
+    if (phase !== 'settled' || run.status === 'running') {
       const child = activeSubagentBalance(run, run.elapsedMs);
-      const exhausted = leaseExhaustion(parent, '父级') ?? leaseExhaustion(child, '子级');
-      if (exhausted) throw exhausted;
+      const exhausted = leaseExhaustion(parent, '父级') ?? upperError ?? leaseExhaustion(child, '子级');
+      if (exhausted) {
+        void this.stopForLease(run.id, exhausted);
+        if (phase !== 'starting' && phase !== 'settled') throw exhausted;
+      }
     }
-    return Math.max(0, Math.min(remainingBytes, parent.remainingBytes));
+    return Math.max(0, Math.min(remainingBytes, parent.remainingBytes, intermediate?.remainingBytes ?? Infinity));
   }
 
   private stopForLease(id: string, error: unknown): Promise<boolean> {
@@ -198,10 +238,10 @@ export class SubagentExecution {
     if (!record || record.run.stopConfirmed) return true;
     if (active) active.terminal = status;
     this.patch(id, { status: 'stopping', summary: reason });
-    active?.controller.abort();
-    const stopping = (async () => {
-      const runtime = record.execution ? this.ports.runtime(record) : null;
+    const stopping = Promise.resolve().then(async () => {
+      const runtime = active && record.execution ? this.ports.runtime(record) : null;
       await Promise.allSettled([
+        this.stopParent(record.run.sessionId),
         ...(runtime ? [runtime.commands.cancel({ commandId: `subagent-stop:${id}`, assistantSessionId: record.run.sessionId })] : []),
         this.ports.stopTools(record.run.sessionId, `subagent-send:${id}`),
       ]);
@@ -215,17 +255,25 @@ export class SubagentExecution {
         ]);
         clearTimeout(timer);
       }
-      const stopped = (!active || active.preparationSettled) && this.ports.stopped(record.run.sessionId);
+      const stopped = (!active || active.preparationSettled) && this.stopped(record.run.sessionId);
       this.patch(id, { status: stopped ? status : 'reconcile', stopConfirmed: stopped, endedAt: new Date(this.now()).toISOString() });
+      if (!active && stopped) this.ports.release?.(record.run.sessionId);
       return stopped;
-    })();
+    });
     if (active) active.stopping = stopping;
+    active?.controller.abort();
     return stopping;
   }
   async stopParent(parentSessionId: string, commandId?: string): Promise<void> {
     const records = this.repository.unsettled(parentSessionId).filter(r => !commandId || r.run.parentCommandId === commandId);
     const stopped = await Promise.all(records.map(r => this.stop(r.run.id, '父级执行已停止。')));
     if (stopped.some(value => !value)) throw new Error('子智能体及其进程停止尚未确认。');
+  }
+  private async finishTools(id: string): Promise<boolean> {
+    const sessionId = this.get(id).sessionId;
+    this.active.get(id)!.closing = true;
+    await Promise.allSettled([this.stopParent(sessionId), this.ports.stopTools(sessionId, `subagent-send:${id}`)]);
+    return this.stopped(sessionId);
   }
   private async run(id: string, controller: AbortController): Promise<SubagentRun> {
     let runtime: AssistantSessionRuntime | null = null;
@@ -250,8 +298,8 @@ export class SubagentExecution {
       this.active.get(id)!.send = send;
       const receipt = await send;
       if (!controller.signal.aborted) {
-        await this.ports.stopTools(current.run.sessionId, `subagent-send:${id}`);
-        const stopped = this.ports.stopped(current.run.sessionId);
+        const stopped = await this.finishTools(id);
+        controller.signal.throwIfAborted();
         this.patch(id, { status: stopped ? receipt.terminalOutcome === 'succeeded' ? 'succeeded' : 'failed' : 'reconcile', stopConfirmed: stopped,
           ...boundedSubagentSummary(receipt.error?.message ?? this.ports.summary(current.run.sessionId)), endedAt: new Date(this.now()).toISOString() });
       }
@@ -260,9 +308,7 @@ export class SubagentExecution {
       if (active?.stopping) await active.stopping;
       else if (error instanceof ExecutionLeaseError) await this.stopForLease(id, error);
       else {
-        const record = this.repository.get(id)!;
-        await this.ports.stopTools(record.run.sessionId, `subagent-send:${id}`).catch(() => undefined);
-        const stopped = this.ports.stopped(record.run.sessionId);
+        const stopped = await this.finishTools(id);
         this.patch(id, { status: stopped ? 'failed' : 'reconcile', stopConfirmed: stopped,
           ...boundedSubagentSummary(error instanceof Error ? error.message : '委派执行失败。'), endedAt: new Date(this.now()).toISOString() });
       }
@@ -270,7 +316,7 @@ export class SubagentExecution {
       clearInterval(timer);
       const active = this.active.get(id);
       if (active?.stopping) await active.stopping;
-      if (controller.signal.aborted && active?.preparationSettled && this.ports.stopped(this.get(id).sessionId)) this.patch(id, { status: active.terminal, stopConfirmed: true });
+      if (controller.signal.aborted && active?.preparationSettled && this.stopped(this.get(id).sessionId)) this.patch(id, { status: active.terminal, stopConfirmed: true });
       this.active.delete(id);
       if (this.get(id).stopConfirmed) this.ports.release?.(this.get(id).sessionId);
     }

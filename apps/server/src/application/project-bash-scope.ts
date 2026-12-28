@@ -22,7 +22,7 @@ export interface BashCallApproval {
  * 不接收文件独立授权，批准不扩展到子目录或后续调用。
  */
 export function projectBashScope(dependencies: Parameters<typeof projectFileScope>[0] & {
-  subagentScope?: (id: string) => { parentSessionId: string; directories: readonly string[] | null };
+  subagentScope?: (id: string) => { rootSessionId: string; directories: readonly string[] | null };
   taskExecutionMode?: (sessionId: string) => 'workspace' | 'native-isolated' | null;
   /** 服务端授权记录中已批准的这次调用的启动目录（真实路径），按工具调用与命令全文匹配。 */
   approvedDirectory?: (sessionId: string, toolCallId: string, command: string) => string | undefined;
@@ -36,7 +36,7 @@ export function projectBashScope(dependencies: Parameters<typeof projectFileScop
     const requested = resolve(runtimeDirectory.path, requestedCwd ?? '.');
     const check = () => {
       const child = dependencies.subagentScope?.(id);
-      const sessionId = child?.parentSessionId ?? id;
+      const sessionId = child?.rootSessionId ?? id;
       const session = dependencies.sessions.get(sessionId);
       if (session?.archivedAt) throw new Error('会话已归档，未启动命令。');
       if (sessionId !== GLOBAL_ASSISTANT_SESSION_ID && (!session?.workingDirectory ||

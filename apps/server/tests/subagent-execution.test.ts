@@ -35,7 +35,7 @@ function fixture(overrides: Partial<SubagentExecutionPorts> = {}, now = Date.now
     prepare: async record => { records.push(record); return { execution: { executor: { agentId: agent.agentId, revision: record.run.agent.revision, name: record.run.agent.name,
       modelProfileId: null, modelName: '冻结模型', provider: 'fixture', modelId: 'test', thinkingLevel: 'off' }, model: config.model, instructions: record.run.agent.instructions }, config }; },
     runtime: () => runtime, stopTools: async () => {}, stopped: () => true, summary: () => '独立结论',
-    charge: (record, _phase, _marker, delta) => { repository.save(record); bytes += delta; return balance(bytes); }, changed: () => {}, ...overrides,
+    charge: (record, _phase, _marker, delta, ancestor) => { if (ancestor) repository.save(ancestor); repository.save(record); bytes += delta; return balance(bytes); }, changed: () => {}, ...overrides,
   }, now);
   return { db, repository, execution, agent, records, sends: () => sends, bytes: () => bytes };
 }
@@ -144,7 +144,7 @@ test('输出计入父级；耗尽后阻止后续工具，摘要有界且不拆�
   } finally { release(); world.db.close(); }
 });
 
-test('模型准入失败明确失败且不换模型；子级不能再次委派', async () => {
+test('模型准入失败明确失败且不换模型；已结束子级不能再次委派', async () => {
   const world = fixture({ prepare: async () => { throw new Error('冻结模型已失效'); } });
   try {
     const run = await world.execution.delegate('parent', 'bad-model', input, new AbortController().signal);
@@ -246,4 +246,96 @@ for (const [error, status, reason] of [
     assert.match(run.summary, reason);
     assert.match(run.summary, /剩余 10000/);
   } finally { world.db.close(); }
+});
+
+function treeFixture() {
+  const sends = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
+  const unconfirmed = new Set<string>();
+  const world = fixture({
+    runtime: ({ run }) => ({ commands: {
+      send: async () => {
+        const gate = Promise.withResolvers<void>();
+        sends.set(run.sessionId, gate);
+        await gate.promise;
+        return { terminalOutcome: 'succeeded' };
+      },
+      cancel: async () => sends.get(run.sessionId)?.resolve(),
+    } } as unknown as AssistantSessionRuntime),
+    stopped: id => !unconfirmed.has(id),
+  });
+  const signal = new AbortController().signal;
+  const delegate = (parent: string, call: string) => world.execution.delegate(parent, call, input, signal);
+  return { ...world, sends, unconfirmed, delegate, signal };
+}
+
+test('整树五个占用，第六个无论从哪层发起均立即拒绝；根停止自上而下，补证自下而上', async () => {
+  const w = treeFixture();
+  try {
+    const first = w.delegate('root', 'one'); await tick();
+    const id = w.repository.byCall('root', 'one')!.run.sessionId;
+    await assert.rejects(w.execution.delegate(id, 'write', { ...input, mode: 'write', writeScope: ['.'] }, w.signal), /方式不得超过/);
+    const children = Array.from({ length: 4 }, (_, i) => w.delegate(id, String(i))); await tick();
+    const leaf = w.repository.byCall(id, '0')!.run.sessionId;
+    w.unconfirmed.add(leaf);
+    for (const parent of ['root', id]) await assert.rejects(w.delegate(parent, 'six'), /最多并发 5/);
+    await assert.rejects(w.execution.stopParent('root'), /停止尚未确认/);
+    await Promise.all(children);
+    assert.equal((await first).stopConfirmed, false);
+    w.execution.reconcileStops();
+    assert.deepEqual(new Set(w.repository.unsettled().map(r => r.run.sessionId)), new Set([id, leaf]));
+    w.unconfirmed.clear(); w.execution.reconcileStops();
+    assert.equal(w.repository.unsettled().length, 0);
+  } finally { w.db.close(); }
+});
+
+test('上级先结束时停止遗留后代；重启两层均中断且停止证明不能跳过后代', async () => {
+  const w = treeFixture(), restarted = treeFixture();
+  try {
+    const first = w.delegate('root', 'one'); await tick();
+    const id = w.repository.byCall('root', 'one')!.run.sessionId;
+    const second = w.delegate(id, 'two'); await tick();
+    const leaf = w.repository.byCall(id, 'two')!.run.sessionId;
+    for (const record of w.repository.unsettled()) restarted.repository.save(record);
+    w.sends.get(id)!.resolve();
+    assert.equal((await first).status, 'succeeded');
+    assert.equal((await second).status, 'cancelled');
+    assert.equal(w.repository.unsettled().length, 0);
+    restarted.unconfirmed.add(leaf);
+    restarted.execution.recover(); restarted.execution.reconcileStops();
+    assert.deepEqual(restarted.repository.unsettled().map(r => r.run.status), ['interrupted', 'interrupted']);
+    assert.equal(restarted.sends.size, 0);
+    restarted.unconfirmed.clear(); restarted.execution.reconcileStops();
+    assert.equal(restarted.repository.unsettled().length, 0);
+  } finally { w.db.close(); restarted.db.close(); }
+});
+
+test('旧运行没有层级和根字段时按第一层解码，整树查询保留旧记录', async () => {
+  const w = fixture();
+  try {
+    const run = await w.execution.delegate('root', 'one', input, new AbortController().signal);
+    w.db.exec("UPDATE subagent_run SET record_json=json_remove(record_json, '$.run.depth', '$.run.rootSessionId', '$.run.rootCommandId')");
+    const page = w.repository.listPage({ rootSessionId: 'root', offset: 0, limit: 10 });
+    assert.equal(page.total, 1);
+    assert.deepEqual(page.items[0]!.run, run);
+  } finally { w.db.close(); }
+});
+
+test('第二层受上级余额限制；结算耗尽上级时停止同级其他后代，根只计一次', async () => {
+  const w = treeFixture();
+  try {
+    const first = w.delegate('root', 'one'); await tick();
+    const upper = w.repository.byCall('root', 'one')!;
+    upper.run.maxOutputBytes = 200; w.repository.save(upper);
+    const id = upper.run.sessionId;
+    const children = [w.delegate(id, 'a'), w.delegate(id, 'b')]; await tick();
+    const leaf = w.repository.byCall(id, 'a')!.run;
+    assert.equal(leaf.maxOutputBytes, 200);
+    w.execution.lease(id, 'progress', 'own', 50);
+    assert.equal(w.execution.lease(leaf.sessionId, 'settled', 'result', 150), 0);
+    const results = await Promise.all(children);
+    assert.ok(results.every(run => run.stopConfirmed));
+    assert.equal(results[1]!.status, 'cancelled');
+    assert.equal((await first).status, 'exhausted');
+    assert.equal(w.bytes(), 200);
+  } finally { w.db.close(); }
 });

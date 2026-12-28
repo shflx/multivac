@@ -34,6 +34,8 @@ export type SubagentStatus = Type.Static<typeof SubagentStatusSchema>;
 /** 公共运行事实；模型配置和完整上下文保存在私有执行记录，不进入父级工具回执。 */
 export const SubagentRunSchema = Type.Object({
   id: Type.String(), sessionId: Type.String(), parentSessionId: Type.String(), parentCommandId: Type.String(),
+  depth: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2)])),
+  rootSessionId: Type.Optional(Type.String()), rootCommandId: Type.Optional(Type.String()),
   parentToolCallId: Type.String(), batchId: Type.Optional(Type.String()), taskId: Type.Union([Type.String(), Type.Null()]), taskRunId: Type.Union([Type.String(), Type.Null()]),
   targetProject: Type.Optional(Type.Object({ projectId: ProjectIdSchema, name: Type.String({ minLength: 1, maxLength: PROJECT_NAME_MAX_LENGTH }) }, { additionalProperties: false })),
   agent: AgentSchema, executor: Type.Union([AssistantExecutorSchema, Type.Null()]),

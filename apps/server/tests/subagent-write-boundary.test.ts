@@ -101,3 +101,28 @@ test('执行方式受控本地提交要求差异核对与运行检查，仅提�
     await assert.rejects(service.inspect('execute', { paths: ['other.txt'] }, new AbortController().signal), /writeScope/);
   } finally { await channel.dispose(); }
 }));
+
+test('祖先占用豁免不包括在途写和 bash；第二层独占反向阻止两级写入', async () => world(async ({ root, repository, guard, record }) => {
+  const upper = record('upper', 'execute', ['allowed']);
+  await guard.normalize(upper); guard.admit(upper); repository.save(upper);
+  const leaf = record('leaf', 'write', ['allowed/a']);
+  Object.assign(leaf.run, { depth: 2, rootSessionId: 'parent', parentSessionId: 'upper' });
+  await guard.normalize(leaf);
+  const a = join(root, 'allowed/a'), b = join(root, 'allowed/b');
+  for (const release of [() => guard.acquire('upper', 'write', a), () => guard.acquire('upper', 'bash')]) {
+    const done = release(); assert.throws(() => guard.admit(leaf), /尚未结束/); done();
+  }
+  guard.admit(leaf); repository.save(leaf);
+  guard.acquire('leaf', 'write', a)();
+  guard.acquire('upper', 'write', b)();
+  assert.throws(() => guard.acquire('upper', 'write', a), /父级/);
+  const sibling = record('sibling', 'write', [a]);
+  Object.assign(sibling.run, { depth: 2, rootSessionId: 'parent', parentSessionId: 'upper' });
+  assert.throws(() => guard.admit(sibling), /冲突/);
+  leaf.run.mode = 'execute'; repository.save(leaf);
+  guard.acquire('leaf', 'bash')();
+  for (const id of ['upper', 'parent']) {
+    assert.throws(() => guard.acquire(id, 'write', b), /独占/);
+    assert.throws(() => guard.acquire(id, 'bash'), /独占/);
+  }
+}));

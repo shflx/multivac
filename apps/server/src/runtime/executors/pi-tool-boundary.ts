@@ -133,8 +133,10 @@ export async function judgeToolCall(
   subagent?: CoordinatorRuntimeConfig['subagent'],
 ): Promise<ToolBoundaryVerdict> {
   if (subagent) {
-    if (['list_mcp_tools', 'call_mcp_tool', 'skill_load', 'skill_resource', 'delegate_to_subagent'].includes(toolName)) return { type: 'block', reason: '子智能体不能使用 MCP、Skill 或再次委派。' };
+    if (['list_mcp_tools', 'call_mcp_tool', 'skill_load', 'skill_resource'].includes(toolName)) return { type: 'block', reason: '子智能体不能使用 MCP 或 Skill。' };
     if (['write', 'edit'].includes(toolName) && subagent.mode === 'read' || toolName === 'bash' && subagent.mode !== 'execute') return { type: 'block', reason: '该委派方式不能使用写入或 bash。' };
+    if (toolName === 'delegate_to_subagent') return subagent.depth === 1 && internalTools[toolName] === 'manage'
+      ? { type: 'allow' } : { type: 'block', reason: '仅第一层可使用已注入的委派工具。' };
     if (internalTools[toolName] && internalTools[toolName] !== 'query' && !['inspect_subagent_git', 'commit_subagent_code'].includes(toolName)) return { type: 'block', reason: '子智能体不能使用管理、授权、成果或外发工具。' };
   }
   const rule = subagent && ['grep', 'find', 'ls'].includes(toolName) ? 'target-path' : Object.hasOwn(TOOL_BOUNDARY_RULES, toolName)

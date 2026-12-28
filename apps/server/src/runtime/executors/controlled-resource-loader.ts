@@ -202,7 +202,8 @@ class ControlledResourceLoader implements ResourceLoader {
     // 子智能体的静态约束留在公共前缀，动态的 mode 与 writeScope 置于动态系统尾部（仍属系统指令层）。
     this.appendSystemPrompt = [
       ...(input.toolBoundary.subagent ? [
-        '你是深度 1 的独立子智能体，只处理本次自包含委派。不继承父级完整对话，不再次委派。只使用实际注入的工具。禁止 MCP、Skill、人工授权、Inbox、外发、成果登记和推送。遇到缺少资料或权限时将阻碍写入结论，由父级处理。',
+        (input.toolBoundary.subagent.depth === 1 ? '你是第一层子智能体，可按已注入的委派工具说明委派第二层。' : '你是末层子智能体，不得再次委派。') +
+        '只处理本次自包含委派，不继承父级完整对话。只使用实际注入的工具。禁止 MCP、Skill、人工授权、Inbox、外发、成果登记和推送。遇到缺少资料或权限时将阻碍写入结论，由父级处理。',
       ] : []),
       ...(input.toolBoundary.subagent ? [] : input.readingOnly ? ['本会话只处理阅读数据，仅可使用实际列出的相邻页只读工具，没有文件或命令工具，不具备工作目录的读取和写入能力。'] : renderAuthorizedContext(input.authorizedContext, input.taskIsolation ?? false)),
       ...(!input.toolBoundary.subagent && !input.readingOnly && !input.taskIsolation && !input.internalTools?.some(tool => tool.name === 'request_schedule_input') ? [

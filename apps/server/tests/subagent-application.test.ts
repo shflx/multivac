@@ -88,17 +88,36 @@ for (const parent of ['parent', GLOBAL_ASSISTANT_SESSION_ID]) {
   });
 }
 
-test('只读子级没有嵌套、MCP、Skill、人工或成果工具', async () => {
+test('实际委派入口逐层返回摘要，第二层没有委派、MCP、Skill、人工或成果工具', async () => {
   const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false, promptScenarioResolver: () => 'internalTools' });
   const f = await fixture(adapter);
   try {
-    await f.send(script({ ...input, context: '内部工具：request_task_input {"question":"越权"}' }));
-    const record = f.app.subagents.repository.page('parent', 0, 20).items[0]!;
-    assert.match(record.run.summary, /request_task_input/);
-    const creation = adapter.calls.find(c => c.method === 'createSession' && c.input.assistantSessionId === record.run.sessionId);
-    assert.ok(creation && creation.method === 'createSession');
-    const specs = creation.input.internalTools!.specs.map(s => s.name);
-    for (const forbidden of ['delegate_to_subagent', 'request_task_input', 'submit_task_result', 'call_mcp_tool', 'skill_load']) assert.ok(!specs.includes(forbidden));
+    const nested = script({ ...input, context: '内部工具：request_task_input {"question":"越权"}' }, 'nested');
+    await f.send(script({ ...input, context: nested }));
+    const first = f.app.subagents.repository.page('parent', 0, 20).items[0]!.run;
+    const second = f.app.subagents.repository.byCall(first.sessionId, 'nested')?.run;
+    assert.ok(second, first.summary);
+    assert.equal(first.depth, 1);
+    assert.equal(second.depth, 2);
+    assert.equal(second.rootSessionId, 'parent');
+    assert.equal(second.parentCommandId, `subagent-send:${first.id}`);
+    assert.equal(second.status, 'succeeded', second.summary);
+    assert.match(second.summary, /request_task_input/);
+    assert.ok(first.summary.includes(second.summary));
+    assert.ok(JSON.stringify((await f.http('/api/sessions/parent/session')).body).includes(second.id));
+    assert.equal((await f.http('/api/subagents?rootSessionId=parent')).body.total, 2);
+    assert.equal((await f.http('/api/subagents?parentSessionId=parent')).body.total, 1);
+    assert.equal((await f.http(`/api/subagents?parentSessionId=${first.sessionId}`)).body.items[0].id, second.id);
+    for (const run of [first, second]) {
+      const creation = adapter.calls.find(c => c.method === 'createSession' && c.input.assistantSessionId === run.sessionId);
+      assert.ok(creation && creation.method === 'createSession');
+      const tools = creation.input.internalTools!;
+      const specs = tools.specs.map(s => s.name);
+      assert.equal(specs.includes('delegate_to_subagent'), run.depth === 1);
+      assert.equal(tools.validate('delegate_to_subagent', { ...input, projectId: 'forbidden' }).ok, false);
+      for (const forbidden of ['request_task_input', 'submit_task_result', 'call_mcp_tool', 'skill_load']) assert.ok(!specs.includes(forbidden));
+    }
+    await assert.rejects(f.app.subagents.delegate(second.sessionId, 'third', { ...input, mode: 'read' }, new AbortController().signal), /最多两层/);
   } finally { await f.close(); }
 });
 
@@ -404,5 +423,75 @@ test('全局委派按本轮点名或关联选项目，远程、缺省项目、�
     await rm(a.directories[0].path, { recursive: true });
     assert.match(await send('unavailable', { projectId: null, agentId: null }), /主目录不可用/);
     assert.equal(page().total, 3);
+  } finally { await f.close(); }
+});
+
+for (const host of ['工作会话', '任务']) test(`${host}：第二层输出逐级记账，根只扣一次，结束清除两层租约`, async () => {
+  const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false,
+    promptScenarioResolver: text => text.includes('内部工具：') ? 'internalTools' : 'success' });
+  const gate = Promise.withResolvers<void>();
+  const prompt = adapter.prompt.bind(adapter);
+  let waiting = false;
+  adapter.prompt = async (id, text, ...args) => {
+    if (text.startsWith('目标：末层')) { waiting = true; await gate.promise; }
+    return prompt(id, text, ...args);
+  };
+  const f = await fixture(adapter);
+  const { subagents, tasks, taskExecution } = f.app;
+  const db = new DatabaseSync(f.app.paths.databasePath);
+  let pending: Promise<unknown> | undefined;
+  try {
+    const goal = script({ ...input, context: script({ ...input, goal: '末层' }, 'nested') });
+    const task = host === '任务' ? tasks.create({ commandId: 'create', title: '两层检查', goal }).task : null;
+    if (task) {
+      await taskExecution.control(task.taskId, { commandId: 'start', revision: task.revision, action: 'start' });
+      pending = taskExecution.idle();
+    } else pending = f.send(goal);
+    await until(() => waiting);
+    const run = () => task && tasks.detail(task.taskId).runs![0]!;
+    const first = subagents.repository.byCall(run()?.sessionId ?? 'parent', 'delegate')!.run;
+    const second = subagents.repository.byCall(first.sessionId, 'nested')!.run;
+    if (task) assert.deepEqual(run()?.nativePendingIds, [`subagent:${first.id}`, `subagent:${second.id}`]);
+    const rootBytes = () => run()?.outputBytes ?? Number(db.prepare('SELECT output_bytes FROM subagent_parent_budget').get()?.output_bytes);
+    const before = rootBytes();
+    const upper = subagents.repository.get(first.id)!;
+    upper.run.maxOutputBytes = first.outputBytes + 4096;
+    subagents.repository.save(upper);
+    assert.throws(() => subagents.lease(second.sessionId, 'starting', 'request', 4097), /超过剩余额度/);
+    assert.equal(subagents.lease(second.sessionId, 'progress', 'output', 64), 4032);
+    assert.equal(subagents.get(second.id).outputBytes, second.outputBytes + 64);
+    assert.equal(subagents.get(first.id).outputBytes, first.outputBytes + 64);
+    assert.equal(rootBytes(), before + 64);
+    const leaf = subagents.repository.get(second.id)!;
+    leaf.run.maxOutputBytes = leaf.run.outputBytes + 1;
+    subagents.repository.save(leaf);
+    assert.throws(() => subagents.lease(second.sessionId, 'progress', 'output', 1), /子级输出额度已用完/);
+    await until(() => subagents.get(second.id).status === 'stopping');
+    gate.resolve(); await pending;
+    assert.equal(subagents.get(second.id).status, 'exhausted');
+    assert.equal(subagents.get(first.id).status, 'succeeded');
+    assert.equal(subagents.occupies(first.sessionId), false);
+    if (task) assert.deepEqual(run()?.nativePendingIds, []);
+  } finally { gate.resolve(); await pending; db.close(); await f.close(); }
+});
+
+test('全局两层使用同一冻结项目，拒绝提升方式或越过真实写入范围', async () => {
+  const f = await fixture();
+  try {
+    const project = (await f.http('/api/projects', { name: '两层委派' })).body.project;
+    const nested = { ...input, mode: 'write', writeScope: ['allowed/file'] };
+    const context = [script(nested, 'ok'), script({ ...nested, mode: 'execute' }, 'upgrade'),
+      script({ ...nested, writeScope: ['allowed/../other'] }, 'outside')].join('\n');
+    const args = { ...input, projectId: project.projectId, mode: 'write', writeScope: ['allowed'], context };
+    await f.http('/api/assistant/turns', { assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, commandId: 'global', text: script(args), contextRefs: [] });
+    const first = f.app.subagents.repository.byCall(GLOBAL_ASSISTANT_SESSION_ID, 'delegate')!;
+    const children = f.app.subagents.repository.page(first.run.sessionId, 0, 5);
+    assert.equal(children.total, 1, first.run.summary);
+    const second = children.items[0]!;
+    assert.equal(second.run.status, 'succeeded', second.run.summary);
+    assert.deepEqual(second.run.targetProject, first.run.targetProject);
+    assert.deepEqual(second.workingDirectory, first.workingDirectory);
+    assert.match(first.run.summary, /方式不得超过上级/);
+    assert.match(first.run.summary, /writeScope 超出上级/);
   } finally { await f.close(); }
 });

@@ -195,3 +195,37 @@ test('全局项目委派：真实 Pi 核对目录、动态卸载与取消后的�
   assert.deepEqual(run.changedFiles, [await realpath(join(primary, 'result'))]);
   assert.equal(await readFile(join(primary, 'result'), 'utf8'), '保留');
 });
+
+test('全局两层真实 Pi：工具只注入至第一层，第二层仅回传摘要且用量归根和冻结项目', { timeout: 30_000 }, async t => {
+  const { app, model, json, send } = await coordinatorFixture(t);
+  const project = (await json('/api/projects', 'POST', { name: '两层' }, 201)).project;
+  await app.agents.update('general', { commandId: 'enable', revision: 1, patch: { delegable: true, description: '独立检查' } });
+  const name = 'delegate_to_subagent';
+  const args = { agentId: 'general', mode: 'read', writeScope: [], goal: '核对', context: '', reason: '独立检查', deliverable: '结论' };
+  model.script({ toolCalls: [{ name, arguments: { ...args, projectId: project.projectId } }] },
+    { toolCalls: [{ name, arguments: { ...args, context: '末层私有资料' } }] },
+    { text: '末层核对完成' }, { text: '上级已复核' }, { text: '根会话结束' });
+  await send();
+  const first = app.subagents.repository.page(GLOBAL_ASSISTANT_SESSION_ID, 0, 1).items[0]!.run;
+  const second = app.subagents.repository.page(first.sessionId, 0, 1).items[0]?.run;
+  assert.ok(second, first.summary);
+  assert.equal(second.status, 'succeeded', second.summary);
+  const requests = model.takeRequests();
+  assert.ok(requests[1]!.toolDescriptions[name]);
+  for (const tool of [name, 'list_mcp_tools', 'call_mcp_tool', 'skill_load', 'request_task_input', 'submit_task_result']) {
+    assert.equal(requests[2]!.toolDescriptions[tool], undefined);
+  }
+  const replies = model.takeToolResults();
+  assert.match(replies[0]!, /末层核对完成/);
+  assert.doesNotMatch(replies[0]!, /末层私有资料/);
+  assert.match(replies[1]!, /上级已复核/);
+  assert.doesNotMatch(replies[1]!, /末层核对完成/);
+  const db = new DatabaseSync(app.paths.databasePath, { readOnly: true });
+  try {
+    const usage = db.prepare(`SELECT json_extract(record_json, '$.projectId') AS projectId,
+      json_extract(record_json, '$.parentSessionId') AS owner FROM token_usage_request
+      WHERE json_extract(record_json, '$.subagentRunId') = ?`).get(second.id);
+    assert.equal(usage?.projectId, project.projectId);
+    assert.equal(usage?.owner, GLOBAL_ASSISTANT_SESSION_ID);
+  } finally { db.close(); }
+});

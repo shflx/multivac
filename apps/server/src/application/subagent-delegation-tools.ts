@@ -5,10 +5,10 @@ import type { InternalToolOutcome, InternalToolSpec } from '../modules/internal-
 import { boundedSubagentSummary, type SubagentExecution } from './subagent-execution.js';
 
 export const SUBAGENT_QUERY_TOOLS = new Set(['list_tasks', 'get_task', 'list_task_groups', 'read_git', 'read_project_resource', 'web_search', 'web_fetch']);
-const guide = '将自包含的简单工作委派给一个可委派智能体，独立上下文、深度 1，完整过程只保存在独立记录。' +
+const guide = '将自包含的简单工作委派给一个可委派智能体，独立上下文、最多两层，下级方式和写入范围不得超过上级，完整过程只保存在独立记录。' +
   '适合独立检索、范围明确的机械修改和运行检查；不适合缺少上下文、需要人工授权、MCP、Skill、外发或独立并行写的工作。独立并行写使用子任务和 worktree。' +
   'mode=read 只读可并行；mode=write 分工写必须给互不重叠的 writeScope；mode=execute 可运行 bash 与本地提交，独占全部写入，仍可并行只读。' +
-  'write/execute 必须声明非空 writeScope，文件写入受其限制；read 的 writeScope 传 [] 或省略；bash 不受路径强制限制，独占不是沙箱。最多并发 5 个，总次数不限且共享父级剩余额度，取消级联停止。' +
+  'write/execute 必须声明非空 writeScope，文件写入受其限制；read 的 writeScope 传 [] 或省略；bash 不受路径强制限制，独占不是沙箱。同一根会话两层合计最多并发 5 个，总次数不限且共享父级剩余额度，取消级联停止。' +
   'context 仅提供本工作必需背景，goal/deliverable/reason 说明目标、交付与委派原因；仅有界摘要带回父级。' +
   '指定智能体时请原样填写候选的 agentId 字段，不能填 name。';
 

@@ -11,19 +11,18 @@ export class SubagentQueries {
     private readonly bindings: AssistantSessionBindingRepository, private readonly adapter: CoordinatorAdapter,
     private readonly parentTitle: (id: string) => string, private readonly usage: UsageRepository,
     private readonly parentTitles?: (ids: readonly string[]) => Map<string, string>) {}
-  page(query: { parentSessionId?: string; taskId?: string; activeOnly?: boolean; offset: number; limit: number }): SubagentPage {
+  page(query: { parentSessionId?: string; rootSessionId?: string; taskId?: string; activeOnly?: boolean; offset: number; limit: number }): SubagentPage {
     const page = this.repository.listPage(query);
     const nextOffset = query.offset + query.limit < page.total ? query.offset + query.limit : null;
     if (!page.items.length) return { ...page, items: [], nextOffset };
     const totals = this.usage.subagentTotals(page.items.map(record => record.run.id));
-    const titles = this.parentTitles
-      ? this.parentTitles(page.items.map(record => record.run.parentSessionId))
-      : undefined;
-    return { ...page, items: page.items.map(({ run }) => ({
-      ...run,
-      totalTokens: totals.get(run.id) ?? null,
-      parentTitle: titles ? (titles.get(run.parentSessionId) ?? run.parentSessionId) : this.parentTitle(run.parentSessionId),
-    })), nextOffset };
+    const titles = this.parentTitles?.(page.items.map(({ run }) => run.rootSessionId ?? run.parentSessionId));
+    const items = page.items.map(({ run }) => {
+      const root = run.rootSessionId ?? run.parentSessionId;
+      return { ...run, totalTokens: totals.get(run.id) ?? null,
+        parentTitle: titles ? titles.get(root) ?? root : this.parentTitle(root) };
+    });
+    return { ...page, items, nextOffset };
   }
   process(id: string, offset: number, limit: number): SubagentProcessPage {
     const record = this.repository.get(id);

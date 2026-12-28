@@ -183,14 +183,14 @@ test('子智能体不同 writeScope 共享 system[0] 公共前缀，且 writeSco
 
   const sessionA = (await factory.create({
     assistantSessionId: 'sub-a', cwd: root, agentDir: root, sessionDir: join(root, 'sessions-a'),
-    config: { ...baseConfig(claude, '基础提示\n\n## 本任务的执行约定\n\n### 项目默认约束\n不改配置。'), subagent: { mode: 'write', writeScope: ['src/a.ts'] } },
+    config: { ...baseConfig(claude, '基础提示\n\n## 本任务的执行约定\n\n### 项目默认约束\n不改配置。'), subagent: { depth: 1, mode: 'write', writeScope: ['src/a.ts'] } },
   })).session;
   t.after(() => sessionA.dispose());
   await sessionA.prompt('修改 a.ts');
 
   const sessionB = (await factory.create({
     assistantSessionId: 'sub-b', cwd: root, agentDir: root, sessionDir: join(root, 'sessions-b'),
-    config: { ...baseConfig(claude, '基础提示\n\n## 本任务的执行约定\n\n### 项目默认约束\n不改配置。'), subagent: { mode: 'write', writeScope: ['src/b.ts'] } },
+    config: { ...baseConfig(claude, '基础提示\n\n## 本任务的执行约定\n\n### 项目默认约束\n不改配置。'), subagent: { depth: 1, mode: 'write', writeScope: ['src/b.ts'] } },
   })).session;
   t.after(() => sessionB.dispose());
   await sessionB.prompt('修改 b.ts');
@@ -200,7 +200,7 @@ test('子智能体不同 writeScope 共享 system[0] 公共前缀，且 writeSco
   const sysB = capturedBodies[1]!.system!;
   assert.deepEqual(sysA[0], sysB[0]);
   assert.ok(sysA[0]!.cache_control);
-  assert.match(sysA[0]!.text, /你是深度 1 的独立子智能体/);
+  assert.match(sysA[0]!.text, /你是第一层子智能体.*委派第二层/);
   assert.doesNotMatch(sysA[0]!.text, /writeScope|src\/a\.ts/);
   assert.match(sysA[1]!.text, /本次方式：write；文件写入范围：\["src\/a\.ts"\]/);
   assert.match(sysB[1]!.text, /本次方式：write；文件写入范围：\["src\/b\.ts"\]/);
