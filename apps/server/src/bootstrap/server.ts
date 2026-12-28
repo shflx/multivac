@@ -1,3 +1,4 @@
+import { hostCapabilities } from './host-capabilities.js';
 import { createWhiteboardRequestHandler } from '../adapters/http/whiteboard-routes.js';
 import type { WhiteboardService } from '../application/whiteboard-service.js';
 import { createDailyRequestHandler } from '../adapters/http/daily-routes.js';
@@ -422,6 +423,18 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
         if (!access.authenticated) { accessError(response, 401, 'LOGIN_REQUIRED', '请使用访问 token 登录。'); return; }
         if (!remoteRouteAllowed(request.method ?? '', path)) { accessError(response, 403, 'ACCESS_DENIED', '远程入口只开放全局 Multivac 对话、日常与 Inbox。'); return; }
         markRemoteRequest(request);
+      }
+      if (path === '/api/host/capabilities') {
+        const local = terminalAccess.identify(request);
+        if (remote || !local?.authenticated || local.kind !== 'local' || request.headers['sec-fetch-site'] === 'cross-site') {
+          accessError(response, 403, 'ACCESS_DENIED', '仅允许本机查看运行环境。'); return;
+        }
+        if (request.method !== 'GET') {
+          response.writeHead(405, { allow: 'GET' }).end(); return;
+        }
+        const result = await hostCapabilities();
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        response.end(JSON.stringify(result)); return;
       }
       if (options.testRequestHandler && await options.testRequestHandler(request, response, testControls)) return;
       if (segment === 'events' && await eventStreamRoutes.handle(request, response, remote && access && options.remoteAccess ? {
