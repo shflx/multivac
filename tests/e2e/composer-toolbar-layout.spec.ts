@@ -156,6 +156,8 @@ async function attachEvidence(testInfo: TestInfo, name: string, measurements: un
 test.describe('输入工具栏按容器宽度分组', () => {
   test.use({ viewport: { width: 1800, height: 1000 } });
   test.beforeEach(async ({ request }) => { await resetE2eState(request); });
+  // 会话切换会刷新模型列表。等已开始的响应改写完成后再释放请求上下文。
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'wait' }); });
 
   for (const state of ['hidden', 'ready', 'attention'] as const) {
     test(`并排工作会话：六种容器宽度、长模型名、智能体选择与移除，MCP=${state}`, async ({ page }, testInfo) => {
