@@ -53,6 +53,8 @@ const PANEL_KEYS = { home: '1', workspace: '2', management: '3' } as const;
  * 从管理跳走等同离开管理：模型页有未保存的更改时会先出现离开确认卡，由调用方处理。
  */
 export async function requestPanel(page: Page, panel: keyof typeof PANEL_KEYS): Promise<void> {
+  // 页面 load 可能早于应用外壳挂载，等外壳出现后再发送一次跳转快捷键。
+  await expect(page.locator('.app-shell')).toBeVisible();
   await expect(page.locator('.confirm-scrim')).toHaveCount(0);
   const switcher = page.getByRole('dialog', { name: '面板跳转' });
   await page.keyboard.press('ControlOrMeta+G');
