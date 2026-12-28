@@ -70,3 +70,5 @@ export * from './analysis.js';
 
 export * from './speech.js';
 export * from './whiteboard.js';
+export * from './mobile.js';
+export * from './mobile-bridge.js';
