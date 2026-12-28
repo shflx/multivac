@@ -116,7 +116,13 @@ test('raw HTML、危险协议和远程图片均不执行或加载，图片提供
   expect(imageRequests).toEqual([]);
 });
 
+// 复制反馈只保留 1.5 秒，读取状态时让页面计时与测试进程的调度解耦。
+async function pauseCopyFeedbackClock(page: Page) {
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
+}
+
 test('退引用/列表容器、长围栏及混合行结束符复制精确，EOF 不补换行', async ({ page, request }) => {
+  await page.clock.install();
   const examples = [
     { markdown: '> ```js\n> x\noutside', code: 'x\n' },
     { markdown: '- item\n\n  ```js\n  x\noutside', code: 'x\n' },
@@ -139,6 +145,7 @@ test('退引用/列表容器、长围栏及混合行结束符复制精确，EOF 
   await page.goto('/');
   const blocks = markdownRow(page).locator('.markdown-code-block');
   await expect(blocks).toHaveCount(examples.length);
+  await pauseCopyFeedbackClock(page);
   for (let index = 0; index < examples.length; index += 1) {
     await blocks.nth(index).getByRole('button', { name: '复制代码' }).click();
     await expect(blocks.nth(index).getByRole('status')).toHaveText('已复制');
@@ -242,6 +249,7 @@ test('复制保留原文换行，失败可重试，成功提示自动消失且�
   const copy = toolbar.getByRole('button', { name: '复制代码' });
   const feedback = toolbar.getByRole('status');
   await expect(copy).toHaveAccessibleName('复制代码');
+  await pauseCopyFeedbackClock(page);
   await copy.click();
   await expect(feedback).toHaveText('复制失败，请重试');
   await page.evaluate(() => {
@@ -341,6 +349,7 @@ for (const width of [320, 390, 1440]) {
 }
 
 test('未闭合、缩进、嵌套、未知语言和空代码复制不补造换行，Clipboard 缺失可重试', async ({ page, request }) => {
+  await page.clock.install();
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
   });
@@ -358,6 +367,7 @@ test('未闭合、缩进、嵌套、未知语言和空代码复制不补造换�
   const row = markdownRow(page);
   const blocks = row.locator('.markdown-code-block');
   await expect(blocks).toHaveCount(examples.length);
+  await pauseCopyFeedbackClock(page);
   await blocks.first().getByRole('button', { name: '复制代码' }).click();
   await expect(blocks.first().getByRole('status')).toHaveText('复制失败，请重试');
   await page.evaluate(() => {
