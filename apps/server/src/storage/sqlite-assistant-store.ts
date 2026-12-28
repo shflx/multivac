@@ -418,7 +418,9 @@ const MIGRATIONS = [
   PROJECT_LIFECYCLE_MIGRATION,
 ] as const;
 
-/** SQLite 记录的版本从 1 开始。日常事项迁移及其旧库验证都以这次迁移为界。 */
+/** SQLite 版本从 1 开始。旧库验证以对应迁移为界，避免后续迁移使测试失效。 */
+export const TOOL_REVIEW_VERSION = MIGRATIONS.indexOf(TOOL_REVIEW_MIGRATION) + 1;
+export const WHITEBOARD_VERSION = MIGRATIONS.indexOf(WHITEBOARD_MIGRATION) + 1;
 export const DAILY_ONGOING_VERSION = MIGRATIONS.indexOf(DAILY_ONGOING_MIGRATION) + 1;
 
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
@@ -475,7 +477,7 @@ const COLUMN_MIGRATIONS: Readonly<Record<number, readonly { table: string; colum
     { table: 'assistant_session_binding', columns: ['harness'], definition: "TEXT NOT NULL DEFAULT 'pi'" },
   ],
   // bash 授权请求保存批准的命令与声明路径；文件请求为空。
-  [MIGRATIONS.indexOf(TOOL_REVIEW_MIGRATION)]: [
+  [TOOL_REVIEW_VERSION - 1]: [
     { table: 'tool_authorization_request', columns: ['review_json'] },
     { table: 'assistant_session_registry', columns: ['tool_auto_review_enabled'], definition: 'INTEGER NOT NULL DEFAULT 0 CHECK(tool_auto_review_enabled IN (0,1))' },
     { table: 'assistant_session_registry', columns: ['tool_auto_review_revision'], definition: 'INTEGER NOT NULL DEFAULT 0 CHECK(tool_auto_review_revision >= 0)' },

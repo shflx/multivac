@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { WHITEBOARD_LIMITS as limits, type WhiteboardWrite } from '@multivac/contracts';
 import { readWrite } from '../src/modules/whiteboard/whiteboard.js';
-import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
+import { SqliteAssistantStore, WHITEBOARD_VERSION } from '../src/storage/sqlite-assistant-store.js';
 import { SqliteWhiteboardRepository, WHITEBOARD_MIGRATION } from '../src/storage/sqlite-whiteboard-repository.js';
 
 const time = (days: number) => new Date(days * 86400000).toISOString();
@@ -114,7 +114,7 @@ test('旧库升级前备份，重复打开保留 scope 和场景', t => {
   const path = join(dir, 'db');
   new SqliteAssistantStore(path).close();
   const legacy = new DatabaseSync(path);
-  legacy.exec(`DROP TABLE whiteboard_head; DELETE FROM schema_migrations WHERE version=(SELECT max(version) FROM schema_migrations)`);
+  legacy.exec(`DROP TABLE whiteboard_head; DELETE FROM schema_migrations WHERE version >= ${WHITEBOARD_VERSION}`);
   legacy.close();
   const store = new SqliteAssistantStore(path);
   const { scope } = store.whiteboard.snapshot();
