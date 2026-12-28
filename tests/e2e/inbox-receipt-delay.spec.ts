@@ -4,7 +4,7 @@ import { fakeApiRoot, pullInbox, resetE2eState } from './test-state.js';
 
 for (const remote of [false, true]) test(`${remote ? '远程' : '桌面'} Inbox 后续历史分页挂起时立即显示真实回执并可处理下一项`, async ({ page, request }, info) => {
   await resetE2eState(request);
-  const questions = ['第一项采用哪份资料？', '第二项需要补充什么？'];
+  const questions = ['第一项采用哪份资料？', '第二项需要补充什么？'] as const;
   const ids: string[] = [], tasks: string[] = [];
   for (let i = 0; i < 2; i++) {
     const created = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: `delay-create-${i}`, title: `来源核对 ${i}`, goal: '核对回执' } });
