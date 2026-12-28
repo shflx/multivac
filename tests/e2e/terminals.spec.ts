@@ -278,7 +278,8 @@ test('Antigravity：从侧栏启动 agy，在侧栏与快速跳转显示活动�
   const daily = page.locator('[data-workspace-id="default"]');
   await daily.getByRole('button', { name: '在「默认工作区」新建会话或终端' }).click();
   await page.getByRole('menuitem', { name: /^Antigravity/ }).click();
-  await startTerminal(page, 'agy 验收');
+  const name = 'agy 验收';
+  await startTerminal(page, name);
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   await expect.poll(() => output(page)).toContain('AGY-E2E-READY');
   const row = daily.locator('.rail-item[data-terminal-id]');
@@ -301,6 +302,8 @@ test('Antigravity：从侧栏启动 agy，在侧栏与快速跳转显示活动�
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   await expect.poll(() => output(page)).toContain('AGY-E2E-RESUMED');
   await menuAction(page, '关闭终端');
-  await page.getByRole('dialog', { name: '关闭「antigravity」' }).getByRole('button', { name: '结束并关闭' }).click();
+  const confirm = page.getByRole('dialog', { name: `关闭「${name}」` });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: '结束并关闭' }).click();
   await expect(row).toHaveCount(0);
 });
