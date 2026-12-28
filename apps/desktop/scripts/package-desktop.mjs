@@ -3,18 +3,9 @@ import { basename, join } from 'node:path';
 import { Arch, build, Platform } from 'electron-builder';
 import { desktop, electronDir, run, sha256, source, stageBundle, verifiedArchive } from './bundle.mjs';
 import { debian } from './debian.mjs';
+import { desktopPackageTarget } from './package-target.mjs';
 
-const platform = process.argv[2];
-const win = platform === 'win32';
-const local = process.argv.includes('--local');
-const cross = platform !== process.platform;
-if (!['win32', 'linux'].includes(platform) || process.arch !== 'x64'
-  || cross && !(win && local && process.platform === 'linux' && process.argv.includes('--cross'))) {
-  throw new Error('使用对应的 x64 原生系统构建。仅 Linux 上的 Windows 试装 ZIP 可显式使用 --local --cross。');
-}
-if (win && !local && !process.env.CSC_LINK && !process.env.WIN_CSC_LINK) {
-  throw new Error('Windows 发布包需要配置代码签名。仅本机试装请显式传 --local。');
-}
+const { platform, win, local, cross, installer } = desktopPackageTarget(process.argv.slice(2));
 const output = join(source, 'dist');
 await mkdir(output, { recursive: true });
 const stage = await mkdtemp(join(output, `${local ? 'local' : 'release'}-${platform}-x64-`));
@@ -33,12 +24,12 @@ if (cross) {
 }
 
 const suffix = local ? '-local' : '';
-const name = `Multivac-${desktop.version}-${win ? 'windows' : 'linux'}-x64${suffix}.${cross ? 'zip' : win ? 'exe' : 'deb'}`;
-const candidate = join(temporary, name);
+const base = `Multivac-${desktop.version}-${win ? 'windows' : 'linux'}-x64${suffix}`;
 const built = join(temporary, 'built');
+const artifacts = [];
 const target = win ? Platform.WINDOWS : Platform.LINUX;
 let appOut;
-await build({ projectDir: source, targets: target.createTarget([win && !cross ? 'nsis' : 'dir'], Arch.x64),
+await build({ projectDir: source, targets: target.createTarget([installer ? 'nsis' : 'dir'], Arch.x64),
   publish: 'never', config: {
     appId: 'com.multivac.desktop', productName: 'Multivac', electronVersion: version,
     electronDist, publish: null, asar: true, npmRebuild: false, forceCodeSigning: win && !local,
@@ -52,26 +43,38 @@ await build({ projectDir: source, targets: target.createTarget([win && !cross ? 
       }
     },
     ...(win ? {
-      win: { icon, signAndEditExecutable: !cross },
-      nsis: { oneClick: false, perMachine: false, artifactName: name, deleteAppDataOnUninstall: false },
+      // 本地试装仍写入产品名称和图标，不使用构建机的签名凭据。
+      win: { icon, signExecutable: !local },
+      ...(cross && installer ? { toolsets: { nsis: '1.2.1' } } : {}),
+      nsis: { oneClick: false, perMachine: false, artifactName: `${base}.exe`,
+        deleteAppDataOnUninstall: false,
+        // 本地交叉试装不支持自动更新。使安装版与 ZIP 使用相同的应用文件。
+        ...(cross ? { differentialPackage: false, packElevateHelper: false } : {}),
+      },
     } : { linux: { icon, executableName: 'multivac', category: 'Development' } }),
   } });
 
+if (installer) artifacts.push(join(built, `${base}.exe`));
 if (cross) {
   await access(join(appOut, 'Multivac.exe'));
   const portable = join(temporary, 'Multivac');
+  const zip = join(temporary, `${base}.zip`);
   await rename(appOut, portable);
-  run('zip', ['-q', '-r', '-4', candidate, 'Multivac'], { cwd: temporary });
-} else if (win) {
-  await rename(join(built, name), candidate);
-} else {
+  run('zip', ['-q', '-r', '-4', zip, 'Multivac'], { cwd: temporary });
+  artifacts.push(zip);
+} else if (!win) {
   // Chromium 使用内核的 user namespace 沙箱，不分发 setuid 后备程序。
   await rm(join(appOut, 'chrome-sandbox'), { force: true });
+  const candidate = join(temporary, `${base}.deb`);
   await debian({ temporary, appOut, icon, candidate, local });
+  artifacts.push(candidate);
 }
-const result = join(stage, basename(candidate));
-const digest = await sha256(candidate);
-await rename(candidate, result);
-await writeFile(result + '.sha256', `${digest}  ${name}\n`);
+for (const file of artifacts) {
+  const name = basename(file);
+  const result = join(stage, name);
+  const digest = await sha256(file);
+  await rename(file, result);
+  await writeFile(result + '.sha256', `${digest}  ${name}\n`);
+  console.log(`${local ? '本地试装' : '构建完成'} ${result}\nSHA-256 ${digest}`);
+}
 await rm(temporary, { recursive: true });
-console.log(`${local ? '本地试装' : '构建完成'} ${result}\nSHA-256 ${digest}`);
