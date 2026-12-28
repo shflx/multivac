@@ -121,7 +121,7 @@ test('任务依赖的进程须确认影响后停止', async ({ page, request }) 
 
 test('新建定时后按下次时间排序，开关读回启停，详情原地关闭还焦点', async ({ page }) => {
   await openTasks(page);
-  for (const [name, time] of [['晚提醒', '20:00'], ['早提醒', '08:00']]) {
+  for (const [name, time] of [['晚提醒', '20:00'], ['早提醒', '08:00']] as const) {
     await page.getByRole('button', { name: '新建定时安排', exact: true }).click();
     const form = page.getByRole('dialog', { name: '新建安排' });
     await form.getByLabel('名称', { exact: true }).fill(name);
@@ -132,8 +132,10 @@ test('新建定时后按下次时间排序，开关读回启停，详情原地�
     await page.getByRole('button', { name: '关闭安排详情' }).click();
   }
   const rail = page.getByRole('region', { name: '运行与定时' });
-  const times = await rail.locator('.schedule-row time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime')));
-  await expect(rail.locator('.schedule-row').filter({ hasText: /早提醒|晚提醒/ }).locator('time')).toHaveCount(2); expect(times).toEqual([...times].sort());
+  await expect(rail.locator('.schedule-row').filter({ hasText: /早提醒|晚提醒/ }).locator('time')).toHaveCount(2);
+  const times = await rail.locator('.schedule-row time').evaluateAll(nodes => nodes.map(node => Date.parse(node.getAttribute('datetime') ?? '')));
+  expect(times.every(Number.isFinite)).toBe(true);
+  expect(times).toEqual([...times].sort((a, b) => a - b));
   const toggle = rail.getByRole('switch', { name: '早提醒 启用' });
   await toggle.click(); await expect(toggle).not.toBeChecked();
   await toggle.click(); await expect(toggle).toBeChecked();

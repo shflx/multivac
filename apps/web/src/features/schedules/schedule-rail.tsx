@@ -104,15 +104,15 @@ function StatePill({ label, tone, spinning = false }: { label: string; tone: Ton
 /** 一行一个安排：名称与规则、下次时间、最近一轮结果，行尾直接启停。 */
 function ScheduleRow({ item, locked, onSelect, onToggle }: { item: ListItem; locked: boolean; onSelect: (trigger: HTMLElement) => void; onToggle: () => void }) {
   const toggleable = item.state === 'active' || item.state === 'paused';
-  const sub = item.nextAt
-    ? `${describeRule(item.rule)} · 下次 ${formatAt(item.nextAt, item.timeZone)}`
-    : item.state === 'paused'
-      ? `${describeRule(item.rule)} · 暂停中`
-      : describeRule(item.rule);
+  const rule = describeRule(item.rule);
+  const nextTime = item.nextAt ? formatAt(item.nextAt, item.timeZone) : null;
+  const sub = nextTime ? `${rule} · 下次 ${nextTime}` : item.state === 'paused' ? `${rule} · 暂停中` : rule;
   return <div className={`schedule-row ${item.state}`} data-schedule-id={item.scheduleId}>
     <button type="button" className="schedule-row-main" aria-label={`查看安排：${item.name}`} onClick={(event) => onSelect(event.currentTarget)}>
       <span className={`schedule-kind ${item.action.kind}`}><ActionIcon kind={item.action.kind} /></span>
-      <span className="schedule-row-name"><strong title={item.name}>{item.name}</strong><small title={sub}>{sub}</small></span>
+      <span className="schedule-row-name"><strong title={item.name}>{item.name}</strong><small title={sub}>
+        {item.nextAt ? <>{rule} · 下次 <time dateTime={item.nextAt}>{nextTime}</time></> : sub}
+      </small></span>
     </button>
     {toggleable && <span className="schedule-row-switch">
       <Tooltip content={item.state === 'active' ? '暂停安排' : '启用安排'}>
