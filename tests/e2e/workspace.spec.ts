@@ -98,7 +98,7 @@ test('会话列表指定每一栏展示哪个会话：替换该栏、已在另�
   await setWorkspaceMode(page, 'parallel');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   await expect(page.locator('.conversation-panel h2')).toHaveText(['会话三', '会话二']);
-  await expect(page.locator('.conversation-panel .slot-tag')).toHaveText(['第 1 栏', '第 2 栏']);
+  await expect(page.locator('.conversation-panel .slot-tag')).toHaveText(['1', '2']);
 
   let menu = await openSessionMenu(page);
   await expect(workspaceLayout(page).getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
@@ -163,7 +163,7 @@ test('会话列表中改名与归档，归档后从工作区移除', async ({ pa
 });
 
 test('工作区与 Multivac 首页来回切换，两边草稿与阅读位置保留；快捷键切换工作区条', async ({ page }) => {
-  const scroll = page.locator('.work-surface').first().locator('.message-scroll');
+  const scroll = page.locator('.work-surface').first().locator('.message-scroll > .scroll-area-viewport');
   await scroll.evaluate((element) => {
     element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight - 300);
     element.dispatchEvent(new Event('scroll'));

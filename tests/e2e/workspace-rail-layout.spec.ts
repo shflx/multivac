@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, workspaceLayout } from './test-state.js';
+import { expectTooltip, fakeApiRoot, openPanel, resetE2eState, workspaceLayout } from './test-state.js';
 
 /** 逐帧及每次 DOM 更新检查，不能只比较点击前后的最终位置。 */
 async function monitorRailPosition(scroll: Locator, target: Locator): Promise<() => Promise<void>> {
@@ -162,7 +162,7 @@ test('最近与项目互斥：左下纯图标切换，返回最后的项目，�
 
   // 左下纯图标：项目视图中是时钟，去最近（跨项目平铺，标出所属项目，不可折叠）。
   const toRecent = rail.getByRole('button', { name: '切换到最近（跨项目）' });
-  await expect(toRecent).toHaveAttribute('title', '切换到最近（跨项目）');
+  await expectTooltip(toRecent, '切换到最近（跨项目）');
   await expect(toRecent).toHaveText('');
   await toRecent.click();
   const recent = rail.locator('[data-workspace-id="recent"]');
@@ -179,7 +179,7 @@ test('最近与项目互斥：左下纯图标切换，返回最后的项目，�
 
   // 最近中是文件夹，返回最后的项目：现场（聚焦）、草稿与展开状态原样恢复。
   const back = rail.getByRole('button', { name: '返回项目 图标验收' });
-  await expect(back).toHaveAttribute('title', '返回项目 图标验收');
+  await expectTooltip(back, '返回项目 图标验收');
   await back.click();
   await expect(project.locator('.rail-folder')).toHaveClass(/active/);
   await expect(workspaceLayout(page).getByRole('button', { name: '聚焦当前会话' })).toHaveAttribute('aria-pressed', 'true');
@@ -209,10 +209,15 @@ test('最近与项目互斥：左下纯图标切换，返回最后的项目，�
 test('关闭最近后隐藏切换，并回到最后的项目', async ({ page, request }) => {
   await resetE2eState(request);
   const projectId = await createProject(request, '关闭最近');
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, {
+    data: { sessionId: 'recent-before-close', title: '项目中的会话', workspaceId: projectId },
+  })).ok()).toBe(true);
   await page.goto('/');
   await openPanel(page, 'workspace');
   const rail = page.getByRole('complementary', { name: '工作区会话导航' });
   await rail.locator(`[data-workspace-id="${projectId}"]`).getByRole('button', { name: '关闭最近', exact: true }).click();
+  await rail.getByRole('button', { name: '项目中的会话', exact: true }).click();
+  await expect(rail.locator(`[data-workspace-id="${projectId}"] .rail-folder`)).toHaveClass(/active/);
   await rail.getByRole('button', { name: '切换到最近（跨项目）' }).click();
   await expect(rail.getByRole('button', { name: '返回项目 关闭最近' })).toBeVisible();
   expect((await request.patch(`${fakeApiRoot}/api/preferences`, { data: { recentDays: 0 } })).ok()).toBe(true);
@@ -268,6 +273,9 @@ for (const edge of ['顶部', '底部'] as const) {
 test('切换会话、项目与视图保持侧边导航的垂直阅读位置', async ({ page, request }) => {
   await resetE2eState(request);
   const projectId = await createProject(request, '滚动项目');
+  expect((await request.post(`${fakeApiRoot}/api/sessions`, {
+    data: { sessionId: 'rail-default', title: '默认位置' },
+  })).ok()).toBe(true);
   for (let n = 1; n <= 30; n++) {
     expect((await request.post(`${fakeApiRoot}/api/sessions`, {
       data: { sessionId: `rail-scroll-${n}`, title: `滚动位置 ${n}`, workspaceId: projectId },
@@ -305,23 +313,28 @@ test('切换会话、项目与视图保持侧边导航的垂直阅读位置', as
   await expect(rail).toBeVisible();
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(200);
 
-  // 点击项目名称恢复另一个项目：会话区重建，导航不回到顶部。
-  const other = rail.locator('[data-workspace-id="default"]').getByRole('button', { name: '默认工作区', exact: true });
+  // 展开目录后，点击其中的会话才会切换工作区。先让目标完整可见，排除浏览器自动滚动。
+  const fallback = rail.locator('[data-workspace-id="default"]');
+  await fallback.getByRole('button', { name: '默认工作区', exact: true }).click();
+  const other = fallback.getByRole('button', { name: '默认位置', exact: true });
+  await other.scrollIntoViewIfNeeded();
+  const projectTop = await scroll.evaluate((element) => element.scrollTop);
+  expect(projectTop).toBeGreaterThan(0);
   await expect(other).toBeInViewport();
   const checkProjectPosition = await monitorRailPosition(scroll, other);
   await other.click();
   await expect(rail.locator('[data-workspace-id="default"] .rail-folder')).toHaveClass(/active/);
-  await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(200);
+  await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(projectTop);
   await checkProjectPosition();
 
   // 最近与项目各自记住滚动位置。
   await rail.getByRole('button', { name: '切换到最近（跨项目）' }).click();
-  await expect(rail.locator('[data-workspace-id="recent"] .rail-item')).toHaveCount(30);
+  await expect(rail.locator('[data-workspace-id="recent"] .rail-item')).toHaveCount(31);
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(0);
   await scroll.evaluate((element) => { element.scrollTop = 120; });
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(120);
   await rail.getByRole('button', { name: '返回项目 默认工作区' }).click();
-  await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(200);
+  await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(projectTop);
   await rail.getByRole('button', { name: '切换到最近（跨项目）' }).click();
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(120);
 
