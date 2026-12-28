@@ -171,7 +171,7 @@ test('语音设置限本机，远程登录后只开放状态和转写', async ()
   } finally { await f.close(); }
 });
 
-test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改意见', { skip: process.platform !== 'darwin' }, async () => {
+test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改意见', { skip: process.platform === 'win32' }, async () => {
   const f = await fixture();
   try {
     assert.equal((await http(f.port, '/api/inbox', 'GET', undefined, f.remote())).status, 401);
@@ -444,7 +444,7 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
   } finally { for (const stream of streams) stream.close(); await f.close(); }
 });
 
-test('已登录的远程轮次经现有工具创建和启动任务', { skip: process.platform !== 'darwin' }, async () => {
+test('已登录的远程轮次经现有工具创建和启动任务', { skip: process.platform === 'win32' }, async () => {
   const f = await fixture();
   try {
     const login = await f.login();

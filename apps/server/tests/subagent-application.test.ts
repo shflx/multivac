@@ -13,9 +13,9 @@ import { testApplicationEnvironment } from './fixtures/test-environment.js';
 import { createPiInternalToolSet } from '../src/runtime/executors/pi-internal-tools.js';
 import { internalToolCommandId } from '../src/modules/internal-tools/internal-tool.js';
 
-async function until(check: () => boolean) {
+async function until(check: () => boolean | Promise<boolean>) {
   const end = Date.now() + 10000;
-  while (!check()) { if (Date.now() > end) throw new Error('等待子智能体超时'); await new Promise(r => setTimeout(r, 20)); }
+  while (!(await check())) { if (Date.now() > end) throw new Error('等待子智能体超时'); await new Promise(r => setTimeout(r, 20)); }
 }
 async function fixture(adapter?: FakeCoordinatorAdapter) {
   await mkdir('.tmp', { recursive: true }); const root = await mkdtemp(resolve('.tmp/subagent-app-'));
@@ -64,17 +64,31 @@ for (const parent of ['parent', GLOBAL_ASSISTANT_SESSION_ID]) {
   test(`${parent}：实际 execute 子级使用共用 bash 真实写入，取消父级确认子级和进程停止`, async () => {
     const f = await fixture();
     try {
-      const command = "printf 'child' > child.txt && node -e \"setInterval(()=>{},1000)\"";
+      const command = "printf 'child' > child.txt && node -e \"setTimeout(()=>process.exit(1),60000)\"";
       const global = parent === GLOBAL_ASSISTANT_SESSION_ID;
       const turns = global ? '/api/assistant/turns' : '/api/sessions/parent/turns';
       const projectId = global ? (await f.http('/api/projects', { name: '委派取消' })).body.project.projectId : undefined;
       const args = { ...input, projectId, mode: 'execute', writeScope: ['child.txt'], context: `bash执行：${JSON.stringify({ command, mode: 'foreground' })}` };
       const pending = f.http(turns, { assistantSessionId: parent, commandId: 'send', text: script(args), contextRefs: [] });
-      await until(() => f.app.managedProcesses.list(true).some(p => p.state === 'running'));
-      const record = f.app.subagents.repository.page(parent, 0, 20).items[0]!;
-      assert.equal(await readFile(join(record.workingDirectory.path, 'child.txt'), 'utf8'), 'child');
-      const cancel = await f.http(`${turns}/current/cancel`, { assistantSessionId: parent, commandId: 'cancel' });
+      let cancel: Awaited<ReturnType<typeof f.http>>;
+      try {
+        // 进程已启动时，shell 还可能没有执行到重定向写入。
+        await until(async () => {
+          if (!f.app.managedProcesses.list(true).some(p => p.state === 'running')) return false;
+          const record = f.app.subagents.repository.page(parent, 0, 20).items[0]!;
+          try {
+            return await readFile(join(record.workingDirectory.path, 'child.txt'), 'utf8') === 'child';
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+            throw error;
+          }
+        });
+      } finally {
+        // 即使读取断言失败，也要结束前台命令，让挂起的 HTTP 请求能够收尾。
+        cancel = await f.http(`${turns}/current/cancel`, { assistantSessionId: parent, commandId: 'cancel' });
+      }
       const sent = await pending;
+      const record = f.app.subagents.repository.page(parent, 0, 20).items[0]!;
       assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
       assert.equal(cancel.body.status, 'terminal');
       assert.equal(cancel.body.terminalOutcome, 'accepted');
@@ -185,7 +199,7 @@ test('只读过程接口返回完整工具输入输出、分页及真实身份�
   } finally { await f.close(); }
 });
 
-test('实际子级运行时经 Pi 提交通道使用专用 SQLite 账本，真实运行检查后保存提交 SHA', { skip: process.platform !== 'darwin' }, async () => {
+test('实际子级运行时经 Pi 提交通道使用专用 SQLite 账本，真实运行检查后保存提交 SHA', { skip: process.platform === 'win32' }, async () => {
   let release!: () => void;
   const gate = new Promise<void>(r => { release = r; });
   const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false,
@@ -204,6 +218,7 @@ test('实际子级运行时经 Pi 提交通道使用专用 SQLite 账本，真�
     const git = async (...args: string[]) => (await exec('/usr/bin/git', ['-C', directory, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args],
       { env: { PATH: '/usr/bin:/bin', HOME: directory, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })).stdout.trim();
     await git('init', '-b', 'test-runtime');
+    await git('config', '--local', 'user.name', 'Test'); await git('config', '--local', 'user.email', 'test@localhost');
     await writeFile(join(directory, 'code.txt'), 'before'); await git('add', 'code.txt'); await git('commit', '-m', 'baseline');
     await writeFile(join(directory, 'code.txt'), 'after');
     const sessionId = child.run.sessionId;

@@ -18,7 +18,7 @@ import { AnalysisReadTrace } from '../src/modules/analysis/analysis-tools.js';
 import { configureScriptedModel, startScriptedModel } from './fixtures/scripted-model.js';
 import { textPdf } from './fixtures/binary-books.js';
 
-test('真实 Pi 使用分析本工具读取 PDF 与两个项目，依据只来自本轮读取', { skip: process.platform !== 'darwin', timeout: 45_000 }, async () => {
+test('真实 Pi 使用分析本工具读取 PDF 与两个项目，依据只来自本轮读取', { skip: process.platform === 'win32', timeout: 45_000 }, async () => {
   const root = realpathSync(mkdtempSync(join(process.cwd(), '.analysis-pi-test-')));
   const store = new AnalysisStore(join(root, 'analysis'));
   const channel = new ControlledGitChannel([store.root]);
@@ -102,7 +102,7 @@ test('依据渲染拒绝未读行、未知编号和模型伪造的链接', () =>
   assert.match(trace.render('行范围 [[ref:1:2-4]]'), /entry.txt:2/u);
 });
 
-test('同目录并发 read_git 依次排队完成，不触发互斥报错', { skip: process.platform !== 'darwin', timeout: 20_000 }, async () => {
+test('同目录并发 read_git 依次排队完成，不触发互斥报错', { skip: process.platform === 'win32', timeout: 20_000 }, async () => {
   const root = realpathSync(mkdtempSync(join(process.cwd(), '.analysis-git-queue-')));
   const store = new AnalysisStore(join(root, 'analysis'));
   const channel = new ControlledGitChannel([store.root]);

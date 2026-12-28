@@ -193,7 +193,7 @@ test('取消与超时保留输出，应用关闭升级强制停止并核对所�
   } finally { await f.close(); }
 });
 
-test('任务 bash 统一登记但沿用禁止派生和额度租约', { skip: process.platform !== 'darwin' }, async () => {
+test('任务 bash 统一登记但沿用禁止派生和额度租约', { skip: process.platform === 'win32' }, async () => {
   const f = await fixture(); const leases: string[] = [];
   const native = await NativeTaskTools.create(f.work, [], (phase) => { leases.push(phase); return 100000; });
   try {

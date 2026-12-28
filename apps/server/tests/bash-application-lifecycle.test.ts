@@ -51,7 +51,7 @@ test('真实应用关闭先停止跨会话 bash，再关闭数据库，退出结
 });
 
 
-test('应用关闭期间任务 bash 仍核对原生退出、输出额度和待退出租约，再释放调度所有者', { skip: process.platform !== 'darwin' }, async () => {
+test('应用关闭期间任务 bash 仍核对原生退出、输出额度和待退出租约，再释放调度所有者', { skip: process.platform === 'win32' }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-bash-task-close-'));
   const adapter = new FakeCoordinatorAdapter();
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: adapter });
