@@ -12,7 +12,7 @@ import { QueuedMessages } from './queued-messages.js';
 import { CANCELLED_SEND_ERRORS } from './command-feedback.js';
 import type { ComposerCommand } from '../skills/skill-picker.js';
 import type { SessionContext } from './session-context.js';
-import { McpSessionPanel, useMcpSessionTools } from '../mcp/mcp-session-tools.js';
+import { McpSessionAuthorizationsHost, McpSessionPanel, useMcpSessionTools } from '../mcp/mcp-session-tools.js';
 import { DailyReferenceLabels, useDailyReferencePicker } from './daily-reference-picker.js';
 import type { CoordinatorProject } from './coordinator-project.js';
 import { useCoordinatorProjectPicker } from './coordinator-project-picker.js';
@@ -625,6 +625,8 @@ function AssistantSessionView({
   const dailyPicker = useDailyReferencePicker(active && !remote && !isCoordinator && !taskId ? projectId : null, session, composerRef, skillPicker.text, skillPicker.draftForText);
   const projectPicker = useCoordinatorProjectPicker(coordinatorProject, active, runBusy || submitting || modelState.busy || Boolean(session.pendingSubmission?.unknown),
     composerRef, skillPicker.text, skillPicker.update);
+  const [mcpAuthorizations, setMcpAuthorizations] = useState(false);
+  useEffect(() => { setMcpAuthorizations(false); }, [active, session.sessionId]);
   const mcpTools = useMcpSessionTools(session.sessionId, !remote && (isCoordinator || allowAgentSelection));
   const closeCapabilities = useCallback(() => {
     setCapabilitiesOpen(false);
@@ -649,7 +651,8 @@ function AssistantSessionView({
       id: 'mcp' as const,
       label: 'MCP',
       attention: mcpTools.summary.attention,
-      content: <McpSessionPanel sessionId={session.sessionId} state={mcpTools} />,
+      content: <McpSessionPanel sessionId={session.sessionId} state={mcpTools}
+        {...(isCoordinator && !remote ? { onAuthorizations: () => { closeCapabilities(); setMcpAuthorizations(true); } } : {})} />,
     }] : []),
   ];
   // 并排时所有可见面板都 active，只有非当前会话收到折叠请求，即使有草稿仍然展开。
@@ -1616,6 +1619,7 @@ function AssistantSessionView({
           )}
         </section>
       )}
+      {active && isCoordinator && !remote && <McpSessionAuthorizationsHost sessionId={session.sessionId} open={mcpAuthorizations} onClose={() => setMcpAuthorizations(false)} />}
       {active && preview && <ImagePreview {...preview} close={() => setPreview(null)} />}
     </Root>
   );
