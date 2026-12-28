@@ -455,7 +455,8 @@ export class AssistantSessionController {
   /** 记录阅读锚点；只应由首页呈现实例调用。 */
   setReadingAnchor(entryId: string | null, offsetPx: number): void {
     const current = this.saver.page;
-    if (current.anchorEntryId === entryId && Math.abs(current.anchorOffsetPx - offsetPx) < 0.5) return;
+    // 浏览器恢复滚动位置会舍入到整像素。恰好半像素的差值也不应触发一次页面状态保存。
+    if (current.anchorEntryId === entryId && Math.abs(current.anchorOffsetPx - offsetPx) <= 0.5) return;
     this.markLocalChange({ ...current, anchorEntryId: entryId, anchorOffsetPx: offsetPx }, 'view-anchor');
   }
 

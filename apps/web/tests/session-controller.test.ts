@@ -95,6 +95,25 @@ function delta(cursor: string, commandId: string | null, text: string): Assistan
   } as AssistantPublicEvent;
 }
 
+test('恢复同一阅读锚点时忽略半像素舍入，滚动或切换消息仍更新位置', async () => {
+  const { controller, remote } = harness();
+  await ready(controller);
+  controller.setReadingAnchor('entry-1', -43);
+  await settle();
+  const before = remote();
+  assert.equal(before.anchorEntryId, 'entry-1');
+  controller.setReadingAnchor('entry-1', -43.5);
+  controller.setReadingAnchor('entry-1', -42.5);
+  await settle();
+  assert.deepEqual(remote(), before);
+  controller.setReadingAnchor('entry-1', -44);
+  await settle();
+  assert.equal(remote().anchorOffsetPx, -44);
+  controller.setReadingAnchor('entry-2', -44);
+  await settle();
+  assert.equal(remote().anchorEntryId, 'entry-2');
+});
+
 test('成功回执清除已发送的草稿，并把清稿保存到服务端', async () => {
   const { controller, remote } = harness();
   await ready(controller);

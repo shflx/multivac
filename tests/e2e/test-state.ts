@@ -1,5 +1,16 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
+// 禁用的按钮由外层接收悬停事件，提示通过顶层浮窗呈现。
+export async function expectTooltip(button: Locator, expected: string | RegExp): Promise<void> {
+  const trigger = await button.isDisabled() ? button.locator('..') : button;
+  await trigger.hover();
+  const tooltip = button.page().getByRole('tooltip');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveText(expected);
+  await button.page().keyboard.press('Escape');
+  await expect(tooltip).toBeHidden();
+}
+
 export const nativeDesktop = process.platform === 'darwin' ? process.arch === 'arm64'
   : (process.platform === 'linux' || process.platform === 'win32') && process.arch === 'x64';
 
