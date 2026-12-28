@@ -417,6 +417,9 @@ const MIGRATIONS = [
   PROJECT_LIFECYCLE_MIGRATION,
 ] as const;
 
+/** SQLite 记录的版本从 1 开始。日常事项迁移及其旧库验证都以这次迁移为界。 */
+export const DAILY_ONGOING_VERSION = MIGRATIONS.indexOf(DAILY_ONGOING_MIGRATION) + 1;
+
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
 const TOOL_PAYLOAD_CLEANUP_MIGRATION_INDEX = 6;
 /** 会话注册表补充父会话与来源引用列的迁移。 */
@@ -702,7 +705,7 @@ export class SqliteAssistantStore {
 
       for (let index = row.version; index < MIGRATIONS.length; index += 1) {
         this.database.exec(MIGRATIONS[index]!);
-        if (index === MIGRATIONS.indexOf(DAILY_ONGOING_MIGRATION)) migrateDailyItems(this.database);
+        if (index + 1 === DAILY_ONGOING_VERSION) migrateDailyItems(this.database);
         if (index === RUNTIME_IDENTITY_MIGRATION_INDEX) this.renameRuntimeIdentityColumns();
         for (const columnMigration of COLUMN_MIGRATIONS[index] ?? []) {
           const columns = new Set((this.database.prepare(
