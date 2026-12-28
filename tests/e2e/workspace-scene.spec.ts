@@ -101,7 +101,7 @@ test('工作会话的草稿与阅读位置按会话恢复', async ({ page, reque
   await expect(panel.locator('article.chat-row').filter({ hasText: '长会话第 40 条回复。' })).toHaveCount(1);
   await panel.getByLabel('Multivac 草稿').fill('长会话里的草稿');
 
-  const scroll = panel.locator('.message-scroll');
+  const scroll = panel.locator('.message-scroll > .scroll-area-viewport');
   await scroll.evaluate((element) => {
     element.scrollTop = Math.floor(element.scrollHeight / 3);
     element.dispatchEvent(new Event('scroll'));
@@ -117,12 +117,12 @@ test('工作会话的草稿与阅读位置按会话恢复', async ({ page, reque
   };
   const anchorRow = panel.locator(`[data-entry-id="${anchorEntryId}"]`);
   const offset = await anchorRow.evaluate((element) =>
-    element.getBoundingClientRect().top - element.closest('.message-scroll')!.getBoundingClientRect().top);
+    element.getBoundingClientRect().top - element.closest('.message-scroll > .scroll-area-viewport')!.getBoundingClientRect().top);
 
   await page.reload();
   await enterWorkspace(page);
   await expect(panel.getByLabel('Multivac 草稿')).toHaveValue('长会话里的草稿');
-  await expect.poll(() => anchorRow.evaluate((element) =>
-    element.getBoundingClientRect().top - element.closest('.message-scroll')!.getBoundingClientRect().top))
-    .toBeCloseTo(offset, 0);
+  await expect.poll(() => anchorRow.evaluate((element, before) =>
+    Math.abs(element.getBoundingClientRect().top - element.closest('.message-scroll > .scroll-area-viewport')!.getBoundingClientRect().top - before),
+    offset)).toBeLessThanOrEqual(0.5);
 });

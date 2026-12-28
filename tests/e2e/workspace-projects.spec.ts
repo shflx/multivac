@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, selectWorkspaceLayout, selectWorkspace, expectTurnRunning, expectTurnSettled, workspaceLayout, startTerminal } from './test-state.js';
+import { nativeDesktop, fakeApiRoot, openCreationDialog, openPanel, openArchivePage, resetE2eState, workspaceRail, currentWorkspaceGroup, ensureWorkspaceRail, setWorkspaceMode, selectWorkspaceLayout, selectWorkspace, expectTurnRunning, expectTurnSettled, workspaceLayout, startTerminal } from './test-state.js';
 
 interface CreatedProject {
   project: { projectId: string; name: string; directories: Array<{ kind: string; path: string }> };
@@ -19,7 +19,6 @@ interface ListedSession {
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 const switcherTrigger = (page: Page) => workspaceRail(page).locator('.rail-folder.active .rail-folder-open');
-const switcherMenu = (page: Page) => workspaceRail(page);
 const sessionMenu = (page: Page) => currentWorkspaceGroup(page);
 const sidebar = (page: Page) => page.locator('.multivac-sidebar');
 const sessionsPage = (page: Page) => page.getByRole('main', { name: '归档' });
@@ -53,19 +52,17 @@ async function listSessions(request: APIRequestContext): Promise<ListedSession[]
   return (await response.json() as { sessions: ListedSession[] }).sessions;
 }
 
-async function createSession(page: Page, title: string, note: string | RegExp): Promise<void> {
-  await openCreationDialog(page);
+async function createSession(page: Page, title: string, note: string | RegExp, project?: string): Promise<void> {
+  if (project) {
+    await ensureWorkspaceRail(page);
+    await workspaceRail(page).getByRole('button', { name: `在「${project}」新建会话或终端`, exact: true }).click();
+    await page.getByRole('menuitem', { name: /^会话/ }).click();
+  } else await openCreationDialog(page);
   const dialog = page.getByRole('dialog', { name: '新建会话' });
   await expect(dialog).toContainText(note);
   await dialog.getByLabel('会话名称').fill(title);
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toHaveCount(0);
-}
-
-async function switchWorkspace(page: Page, name: string): Promise<void> {
-  await ensureWorkspaceRail(page);
-  await switcherMenu(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
-  await expect(switcherTrigger(page)).toContainText(name);
 }
 
 async function sessionMenuTitles(page: Page) {
@@ -126,13 +123,15 @@ test('切换工作区：菜单列出项目工作区与默认工作区及目录�
   await ensureWorkspaceRail(page);
   const options = workspaceRail(page).locator('.rail-group:not([data-workspace-id="recent"]) .rail-folder-open .nav-label');
   await expect(options).toHaveText(['技术研究', 'Multivac 开发', '默认工作区']);
-  await expect(workspaceRail(page).getByRole('button', { name: '新建项目…' })).toBeVisible();
+  await expect(workspaceRail(page).getByRole('button', { name: '新建项目', exact: true })).toBeVisible();
 
   // 项目工作区：只有它自己的会话；新建的会话以项目目录为工作目录，同一项目的会话共用它。
-  await switchWorkspace(page, '技术研究');
-  await expect(page.getByRole('heading', { name: '技术研究还没有会话' })).toBeVisible();
+  const emptyProject = workspaceRail(page).locator(`[data-workspace-id="${research.workspace.workspaceId}"]`);
+  await emptyProject.locator('.rail-folder-open').click();
+  await expect(emptyProject.locator('.rail-empty')).toHaveText('还没有会话或终端');
+  await createSession(page, '资料整理', researchDir, '技术研究');
+  await expect(switcherTrigger(page)).toContainText('技术研究');
   await expect(workspaceLayout(page).getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
-  await createSession(page, '资料整理', researchDir);
   await createSession(page, '论文精读', '属于项目「技术研究」');
   expect(await sessionMenuTitles(page)).toEqual(['论文精读', '资料整理']);
   await setWorkspaceMode(page, 'parallel');
@@ -154,20 +153,28 @@ test('切换工作区：菜单列出项目工作区与默认工作区及目录�
   await sidebar(page).getByRole('button', { name: '收起 Multivac' }).click();
 
   // 挂载项目：新会话在挂载目录中工作。
-  await switchWorkspace(page, 'Multivac 开发');
-  await createSession(page, '修复恢复', mountedRoot);
+  await createSession(page, '修复恢复', mountedRoot, 'Multivac 开发');
+  await expect(switcherTrigger(page)).toContainText('Multivac 开发');
   const mounted = (await listSessions(request)).find((session) => session.title === '修复恢复');
   expect(mounted?.workspaceId).toBe(code.workspace.workspaceId);
   expect(mounted?.workingDirectory).toEqual({ kind: 'project-mounted', path: mountedRoot });
 
   // 切回默认工作区：它的会话与现场（并排 3 栏）原样恢复，看不到项目里的会话。
-  await switchWorkspace(page, '默认工作区');
+  await selectWorkspace(page, '默认工作区');
   await expect(workspaceLayout(page).getByRole('radio', { name: '并排 3 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   expect(await sessionMenuTitles(page)).toEqual(['临时探索', '随手提问']);
 
-  // 再切回项目：并排两栏与当前会话原样恢复。
-  await switchWorkspace(page, '技术研究');
+  // 其它工作区的操作不改变项目保存的焦点。点击原会话后并排两栏应原样恢复。
+  const researchId = research.workspace.workspaceId;
+  const expectedId = inResearch.find(item => item.title === '资料整理')!.sessionId;
+  await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/workspaces/${researchId}/scene`)).json()).scene.focusedSessionId).toBe(expectedId);
+  await ensureWorkspaceRail(page);
+  const researchGroup = workspaceRail(page).locator(`[data-workspace-id="${researchId}"]`);
+  const folder = researchGroup.locator('.rail-folder-open');
+  if (await folder.getAttribute('aria-expanded') === 'false') await folder.click();
+  await researchGroup.getByRole('button', { name: '资料整理', exact: true }).click();
+  await expect(switcherTrigger(page)).toContainText('技术研究');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   await expect(panel(page, '资料整理')).toHaveClass(/active/);
 
@@ -177,7 +184,7 @@ test('切换工作区：菜单列出项目工作区与默认工作区及目录�
   await expect(switcherTrigger(page)).toContainText('技术研究');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
   await expect(panel(page, '资料整理')).toHaveClass(/active/);
-  await switchWorkspace(page, '默认工作区');
+  await selectWorkspace(page, '默认工作区');
   await expect(workspaceLayout(page).getByRole('radio', { name: '并排 3 栏' })).toHaveAttribute('aria-checked', 'true');
 });
 
@@ -192,9 +199,10 @@ test('挂载目录在归档期间被移走：工作区与会话页恢复失败�
   try {
     await page.reload();
     await openPanel(page, 'workspace');
-    await switchWorkspace(page, '挂载项目');
-
     await ensureWorkspaceRail(page);
+    const archivedGroup = workspaceRail(page).locator(`[data-workspace-id="${code.workspace.workspaceId}"]`);
+    await archivedGroup.locator('.rail-folder-open').click();
+    await expect(archivedGroup.locator('.rail-empty')).toHaveText('还没有会话或终端');
     await openArchivePage(page);
     await row(page, '修复恢复').click();
     await detail(page).getByRole('button', { name: '恢复', exact: true }).click();
@@ -407,7 +415,7 @@ test('在“最近”中重置：留在最近不跳转，新会话原位接替�
 });
 
 test('重置会话不影响另一栏终端的位置、连接和输出', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   test.setTimeout(60_000);
   await createSessionByApi(request, 'reset-with-terminal', '终端旁的会话');
   await page.reload();
@@ -426,7 +434,7 @@ test('重置会话不影响另一栏终端的位置、连接和输出', async ({
   await row.hover();
   await row.locator('.rail-more').click();
   await page.getByRole('menu', { name: '终端操作：终端' }).getByRole('menuitem', { name: '放进第 2 栏' }).click();
-  await expect(terminal.locator('.slot-tag')).toHaveText('第 2 栏');
+  await expect(terminal.locator('.slot-tag')).toHaveAttribute('aria-label', '第 2 栏');
 
   // 用 shell 变量区分原进程与仅回放旧输出的新进程。
   const run = async (command: string) => {
@@ -447,7 +455,7 @@ test('重置会话不影响另一栏终端的位置、连接和输出', async ({
   await expect(target.getByLabel('Multivac 草稿')).toBeFocused();
   await expect(terminal).toBeVisible();
   await expect(terminal).toHaveAttribute('data-terminal-id', terminalId!);
-  await expect(terminal.locator('.slot-tag')).toHaveText('第 2 栏');
+  await expect(terminal.locator('.slot-tag')).toHaveAttribute('aria-label', '第 2 栏');
   await expect(terminal).toHaveAttribute('data-connection', 'connected');
   await expect.poll(output).toContain('before-alive');
   await run('echo after-$marker');

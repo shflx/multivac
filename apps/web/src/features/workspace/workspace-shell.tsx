@@ -178,8 +178,9 @@ export function WorkspaceShell({
       closePeek();
     };
     window.addEventListener('keydown', keydown, true);
-    document.addEventListener('pointerdown', dismiss);
-    return () => { window.removeEventListener('keydown', keydown, true); document.removeEventListener('pointerdown', dismiss); };
+    // 并排栏的标题拖拽会在工作区内部停止事件传播，浮层应先识别外部按下。
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => { window.removeEventListener('keydown', keydown, true); document.removeEventListener('pointerdown', dismiss, true); };
   }, [active, railPeeking, taskSessionId, toggleRail, closePeek]);
   const [workspaceId, setWorkspaceId] = useState(() => {
     return openRequest && !missingSession && !target?.taskId ? openRequest.workspaceId : rememberedWorkspaceId();
