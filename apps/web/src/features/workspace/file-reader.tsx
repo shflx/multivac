@@ -10,11 +10,12 @@ import type { ReadingPosition } from './reading-scene.js';
 import { captureFileSelection, type FileSelection } from './file-selection.js';
 import { highlightFileLines } from './file-syntax.js';
 
-export function FileReader({ sessionId, root, path, position, onPosition, visible, onSelection, onReadingFocus, onNotice, copyRef, onReadyChange }: {
+export function FileReader({ sessionId, root, path, position, onPosition, visible, onSelection, onReadingFocus, onNotice, copyRef, onReadyChange, onCloseFind }: {
   sessionId: string; root: string; path: string; position: ReadingPosition; onPosition: (change: Partial<ReadingPosition>) => void; visible: boolean;
   onNotice: (message: string, error: boolean) => void;
   onSelection: (selection: FileSelection | null) => void; onReadingFocus: () => void;
   copyRef?: MutableRefObject<(() => Promise<boolean>) | null>;
+  onCloseFind: () => void;
   onReadyChange?: (ready: boolean) => void;
 }) {
   const [content, setContent] = useState<SessionFileContent | null>(null);
@@ -130,7 +131,7 @@ export function FileReader({ sessionId, root, path, position, onPosition, visibl
     findChanged.current = false;
     return () => { view.CSS.highlights.delete('file-matches'); view.CSS.highlights.delete('file-current'); };
   }, [query, match, findOpen, content, frameVersion, visible, htmlPreview]);
-  const closeFind = () => setFindOpen(false);
+  const closeFind = () => { setFindOpen(false); onCloseFind(); };
   const stepMatch = (delta: number) => {
     if (!count) return;
     findChanged.current = true;

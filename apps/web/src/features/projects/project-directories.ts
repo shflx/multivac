@@ -55,6 +55,13 @@ export function directoryName(path: string): string {
   return parts.at(-1) ?? path;
 }
 
+/** 文件列表的相对路径统一用 /，提示中跟随服务端根目录的本机写法。 */
+export function filePathLabel(root: string, relative: string): string {
+  if (!relative) return root;
+  if (driveRoot.test(root)) return `${root.replaceAll('/', '\\').replace(/\\+$/u, '')}\\${relative.replaceAll('/', '\\')}`;
+  return `${root.replace(/\/+$/u, '')}/${relative}`;
+}
+
 /** 仅用于界面提示与去重。真实目录身份和授权始终由服务端核对。 */
 export function sameDirectory(left: string, right: string): boolean {
   const key = (path: string) => {

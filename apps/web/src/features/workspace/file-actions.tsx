@@ -1,9 +1,10 @@
-import { ChevronDown, Copy, ExternalLink, FolderOpen, MoreHorizontal, Quote, TextCursorInput } from 'lucide-react';
+import { ChevronDown, Copy, ExternalLink, FolderOpen, MoreHorizontal, Quote, TextCursorInput, type LucideIcon } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { AssistantFileQuote, SessionFileEntry } from '@multivac/contracts';
 import { getSessionFileTarget, openSessionFile, revealSessionFile } from '../../data/session-files-api.js';
 import { Tooltip } from '../../components/tooltip.js';
+import { filePathLabel } from '../projects/project-directories.js';
 import './file-actions.css';
 
 export const FileActionsActive = createContext(true);
@@ -16,10 +17,12 @@ export interface FileActionProps {
   triggerMode?: 'button' | 'inline';
   /** inline 模式下给触发按钮附带的悬停提示文案。 */
   tooltip?: string;
+  /** 只有当前阅读位置提供跳转，树节点的菜单只作用于它自身。 */
+  readingActions?: { label: string; icon: LucideIcon; disabled?: boolean; run: () => void }[];
 }
 
 /** 每个入口持有自己的目标，不读取当前选中项或工作区焦点。 */
-export function FileActions({ sessionId, root, path, kind, onNotice, triggerMode = 'button', tooltip, children }: FileActionProps & { children: ReactNode }) {
+export function FileActions({ sessionId, root, path, kind, onNotice, triggerMode = 'button', tooltip, readingActions, children }: FileActionProps & { children: ReactNode }) {
   const active = useContext(FileActionsActive);
   const onQuote = useContext(FileSourceQuote);
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
@@ -90,7 +93,7 @@ export function FileActions({ sessionId, root, path, kind, onNotice, triggerMode
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); event.stopPropagation(); const rect = trigger.current!.getBoundingClientRect(); setAnchor({ left: rect.left, top: rect.bottom }); }
   }}>
     {triggerMode === 'inline' ? (
-      <Tooltip content={tooltip ?? (path ? `${root}/${path}` : root)} align="start">
+      <Tooltip content={tooltip ?? filePathLabel(root, path)} align="start">
         <button
           ref={trigger}
           type="button"
@@ -130,6 +133,12 @@ export function FileActions({ sessionId, root, path, kind, onNotice, triggerMode
       <div className="file-action-separator" role="separator" />
       {kind === 'file' && <button type="button" role="menuitem" onClick={event => void openWithDefaultApp(event)}><ExternalLink aria-hidden="true" />用默认程序打开</button>}
       <button type="button" role="menuitem" onClick={event => void reveal(event)}><FolderOpen aria-hidden="true" />在文件管理器中显示</button>
+      {readingActions && <>
+        <div className="file-action-separator" role="separator" />
+        {readingActions.map(({ label, icon: Icon, disabled, run }) =>
+          <button key={label} type="button" role="menuitem" disabled={disabled} onClick={() => { close(); run(); }}><Icon aria-hidden="true" />{label}</button>
+        )}
+      </>}
     </div>, document.body)}
   </div>;
 }

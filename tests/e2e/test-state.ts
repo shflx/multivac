@@ -185,3 +185,8 @@ export async function openTaskRequestInInbox(page: Page): Promise<Locator> {
   await expect(drawer).toBeVisible();
   return drawer;
 }
+
+export async function chooseFileAction(browser: Locator, action: '返回上一处阅读' | '前进下一处阅读' | '选择工作目录文件') {
+  await browser.locator('.file-reader-breadcrumb').click();
+  await browser.page().getByRole('menuitem', { name: action, exact: true }).click();
+}
