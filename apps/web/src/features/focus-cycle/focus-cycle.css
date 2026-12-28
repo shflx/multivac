@@ -76,6 +76,11 @@
 @keyframes focus-cycle-invite { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone-bright) 60%, transparent); } 50%, to { box-shadow: 0 0 0 11px transparent; } }
 @keyframes focus-cycle-invite-icon { 12% { transform: scale(1.2); } 32%, to { transform: none; } }
 
+/* 今日时间：通栏页脚，左标签右数值 */
+.focus-cycle-today { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 34px; padding: 0 14px; border: 0; border-top: 1px solid var(--line-subtle); border-radius: 0 0 13px 13px; background: none; color: var(--muted); font-size: var(--t-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.focus-cycle-today:hover { background: var(--surface-subtle); color: var(--ink); }
+.focus-cycle-today:focus-visible { outline-offset: -2px; }
+
 @media (prefers-reduced-motion: reduce) {
   .focus-cycle-button[data-phase][data-ending] { transition: none; }
   .focus-cycle-button[data-ending] .focus-cycle-ring,

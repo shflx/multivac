@@ -28,7 +28,7 @@ test('结束时间一过即为已到点，停在原阶段并按分钟写明多�
 });
 
 test('提示写明阶段和剩余分钟；只有专注的最后一分钟提醒将结束', () => {
-  assert.equal(focusView(sample('harvest', 1_000), 5_000).label, '处理 · 剩 10 分钟');
+  assert.equal(focusView(sample('harvest', 1_000), 5_000).label, '调度 · 剩 10 分钟');
   assert.equal(counting(sample('focus', 539_000), 5_000).ending, false);
   assert.equal(counting(sample('focus', 540_000), 5_000).ending, true);
   assert.equal(counting(sample('rest', 540_000), 5_000).ending, false);

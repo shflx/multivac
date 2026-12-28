@@ -54,7 +54,7 @@ import { ModelSettingsPage } from '../features/models/model-settings-page.js';
 import { AgentsPage } from '../features/agents/agents-page.js';
 import { PreferencesPage } from '../features/preferences/preferences-page.js';
 import { NotificationChannelsPage } from '../features/notifications/notification-channels-page.js';
-import { UsagePage } from '../features/usage/usage-page.js';
+import { UsagePage, type StatisticsTab } from '../features/usage/usage-page.js';
 import { bookLocation, terminalWorkspaceId, type BookReference, type ManagementPageIdValue, type ReadingMessageSource } from '@multivac/contracts';
 import { ProjectsPage, type ProjectSettingsRequest } from '../features/projects/projects-page.js';
 import { ArchivePage, type ArchivePageRequest } from '../features/archive/archive-page.js';
@@ -116,6 +116,7 @@ export function App() {
   const [openedPages, setOpenedPages] = useState<ReadonlySet<ManagementPageId>>(() => new Set());
   const [readingRequest, setReadingRequest] = useState<{ id: number; bookId: string; sessionId?: string; position?: import('@multivac/contracts').BookPosition; version?: string } | null>(null);
   const [readingFocus, setReadingFocus] = useState<{ title: string; reference: BookReference; discussionId: string | null } | null>(null);
+  const [statistics, setStatistics] = useState<{ tab: StatisticsTab; todayRequest: number }>({ tab: 'time', todayRequest: 0 });
   const managementPageRef = useRef<HTMLElement>(null);
   const managementShellRef = useRef<HTMLDivElement>(null);
   const [skillsDirty, setSkillsDirty] = useState(false);
@@ -475,6 +476,14 @@ export function App() {
     });
   }
 
+  /** 从专注循环直达今日统计；离开当前页仍经确认，取消时不改页签。 */
+  function openTodayTime(): void {
+    const select = () => setStatistics(({ todayRequest }) => ({ tab: 'time', todayRequest: todayRequest + 1 }));
+    // 已在统计页时导航会按同一目标忽略，直接切换。
+    if (showManagement && currentPage === 'usage') { select(); managementPageRef.current?.focus({ preventScroll: true }); }
+    else void navigate({ kind: 'management', id: 'usage' }, { select });
+  }
+
   /** 离开管理，回到进入前的工作面；模型页有未保存的更改时先经确认卡确认，放弃后丢弃草稿。返回是否已离开。 */
   async function allowManagementChange(): Promise<boolean> {
     if (modelSettingsBusy || skillsBusy) return false;
@@ -751,7 +760,8 @@ export function App() {
     ),
     preferences: <PreferencesPage active={showManagement && currentPage === 'preferences'} />,
     notifications: <NotificationChannelsPage active={showManagement && currentPage === 'notifications'} />,
-    usage: <UsagePage active={showManagement && currentPage === 'usage'} />,
+    usage: <UsagePage active={showManagement && currentPage === 'usage'} tab={statistics.tab} todayRequest={statistics.todayRequest}
+      onTabChange={(tab) => setStatistics((current) => ({ ...current, tab }))} timeAllowed={inbox.store?.readsClock ?? false} />,
   };
 
   return (
@@ -797,7 +807,7 @@ export function App() {
               <div className="shell-actions">
                 <div ref={setWorkspaceLayoutSlot} className="shell-layout-slot" />
                 <RunIndicator onViewRuns={() => void openManagementPage('runs')} onOpenTask={(id) => void openTask(id)} onOpenSession={(id) => { if (id === 'global-coordinator') void goHome(); else void openTaskSession(id); }} />
-                <FocusCycleButton />
+                <FocusCycleButton onOpenTime={openTodayTime} />
                 <InboxButton open={inboxOpen} inboxVisible={inboxOpen || (showManagement && currentPage === 'inbox')} visibleSessionIds={visibleSessionIds} onClick={openInboxDrawer} />
                 {navigationError && <span role="alert" className="shell-navigation-error">{navigationError}</span>}
                 {showAuthorizationAttention && (

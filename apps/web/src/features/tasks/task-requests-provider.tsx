@@ -4,6 +4,7 @@ import { compareInboxItems, DesktopClockSchema, FocusWriteResultSchema, InboxIte
 import { AssistantApiError, fetchJson } from '../../data/assistant-api.js';
 import { newCommandId } from '../../data/command-id.js';
 import type { ClockSample } from '../focus-cycle/focus-clock.js';
+import { FocusTimeStore } from '../focus-cycle/focus-time-store.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 
 const ResponseSchema = Type.Object({ request: HumanRequestSchema }, { additionalProperties: false });
@@ -40,6 +41,8 @@ const messageOf = (error: unknown, fallback: string) => error instanceof Error ?
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 export class TaskRequestsStore {
+  /** 流动时间独立发布，每秒推进时不惊动请求与 Inbox 的订阅者。 */
+  readonly focusTime = new FocusTimeStore();
   private state: RequestState = EMPTY;
   private readonly listeners = new Set<() => void>();
   private read = 0;
@@ -164,7 +167,10 @@ export class TaskRequestsStore {
   };
 
   /** 记录已提交的循环版本，使此前发出的读取结果不再生效。 */
-  noteRevision = (revision: number) => { this.revision = Math.max(this.revision, revision); };
+  noteRevision = (revision: number) => {
+    this.revision = Math.max(this.revision, revision);
+    this.focusTime.noteRevision(revision);
+  };
   refreshCycle = async (): Promise<void> => {
     if (!this.readsClock) return;
     const read = ++this.cycleRead;
@@ -371,6 +377,8 @@ export function TaskRequestsProvider({ children }: { children: ReactNode }) {
   useWorkbenchEvents((event) => {
     if (event.type === 'request.changed') store.apply(event.request);
     if (event.type === 'focus-cycle.changed') store.noteRevision(event.revision);
+    // 断线期间的变化没有事件，重连后一律核对。
+    if (event.type === 'workbench.connected') store.focusTime.invalidate();
     if (event.type === 'focus-cycle.changed' || event.type === 'workbench.connected') void store.refreshCycle();
     if (['focus-cycle.changed', 'inbox.changed', 'request.changed', 'workbench.connected', 'task.changed'].includes(event.type)) void store.refreshInbox().catch(() => undefined);
     if (event.type === 'workbench.connected' || event.type === 'task.changed') void store.refresh().catch(() => undefined);

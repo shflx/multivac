@@ -55,17 +55,17 @@ async function expectRemaining(page: Page, minutes: number): Promise<void> {
 
 test.beforeEach(async ({ request }) => { await resetE2eState(request); });
 
-test('首次启动从处理开始倒计时，面板切换阶段，键盘可打开和关闭', async ({ page }, info) => {
+test('首次启动从调度开始倒计时，面板切换阶段，键盘可打开和关闭', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
-  await expect(trigger(page)).toHaveAccessibleName(/^处理 · 剩 (9|10) 分钟$/);
+  await expect(trigger(page)).toHaveAccessibleName(/^调度 · 剩 (9|10) 分钟$/);
   await trigger(page).press('Enter');
   await expect(panel(page)).toBeFocused();
   await expectRemaining(page, 10);
   const first = await timer(page).textContent();
   await expect(timer(page)).not.toHaveText(first!);
-  await expect(panel(page).getByRole('button', { name: '处理', exact: true })).toHaveAttribute('aria-current', 'step');
+  await expect(panel(page).getByRole('button', { name: '调度', exact: true })).toHaveAttribute('aria-current', 'step');
   await page.screenshot({ path: info.outputPath('harvest.png'), animations: 'disabled' });
 
   // 外圈随已过时间填充：刚开始时几乎为空。
@@ -144,7 +144,7 @@ test('最后一分钟变为琥珀色；到点后停在专注并持续提示，�
 
 test('到点后关掉面板不再闪，标记保留；延长继续当前阶段，三种到点各指向下一阶段', async ({ page, request }, info) => {
   await page.goto('/');
-  for (const [phase, name, next] of [['focus', '专注', '休息'], ['rest', '休息', '处理'], ['harvest', '处理', '专注']] as const) {
+  for (const [phase, name, next] of [['focus', '专注', '休息'], ['rest', '休息', '调度'], ['harvest', '调度', '专注']] as const) {
     const restore = await readPastDue(page);
     await control(request, { action: 'enter', phase });
     await expect(trigger(page)).toHaveAccessibleName(`${name}时间到 · 已到点 3 分钟`);
@@ -197,7 +197,7 @@ test('连续延长累加且只影响本轮，时长修改从下一轮生效，�
   await expectRemaining(page, 50);
 
   await panel(page).getByRole('button', { name: '调整时长', exact: true }).click();
-  await expect(panel(page).getByLabel('处理时长，分钟')).toBeFocused();
+  await expect(panel(page).getByLabel('调度时长，分钟')).toBeFocused();
   await page.screenshot({ path: info.outputPath('settings.png'), animations: 'disabled' });
   const focus = panel(page).getByLabel('专注时长，分钟');
   for (const invalid of ['0', '181', '文字']) {
@@ -244,7 +244,7 @@ test('两个窗口同步阶段，旧状态上的操作不生效，刷新后保�
   await other.close();
 });
 
-test('处理中新事项只点亮拉取图标，拉取后进入列表，别处处理后立即减少', async ({ page, request }, info) => {
+test('调度中新事项只点亮拉取图标，拉取后进入列表，别处处理后立即减少', async ({ page, request }, info) => {
   await page.goto('/');
   await inbox(page, 0).click();
   await expect(pull(page)).toBeDisabled();
@@ -310,7 +310,7 @@ test('管理页与手机列表提供同一拉取入口，数字一致，手机�
   await phone.close();
 });
 
-test('专注中授权立即计数，会话未读与普通事项等到处理才出现', async ({ page, request }) => {
+test('专注中授权立即计数，会话未读与普通事项等到调度才出现', async ({ page, request }) => {
   const sessionId = 'focus-quiet-source';
   for (const [id, title] of [[sessionId, '后台来源会话'], ['focus-quiet-reader', '正在阅读的会话']]) {
     expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: id, title } })).ok()).toBeTruthy();
@@ -360,10 +360,10 @@ test('有任务运行时切换阶段，顶栏相邻按钮位置不变', async ({
     const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title: '持续运行的任务', goal: '核对资料' } })).json();
     expect((await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: task.revision, action: 'start' } })).ok()).toBeTruthy();
     await expect(indicator).toHaveClass(/\bok\b/);
-    await expect(trigger(page)).toHaveAccessibleName(/^处理/);
+    await expect(trigger(page)).toHaveAccessibleName(/^调度/);
     const before = await positions();
 
-    for (const [phase, name] of [['focus', '专注'], ['rest', '休息'], ['harvest', '处理']] as const) {
+    for (const [phase, name] of [['focus', '专注'], ['rest', '休息'], ['harvest', '调度']] as const) {
       await control(request, { action: 'enter', phase });
       await expect(trigger(page)).toHaveAccessibleName(new RegExp(`^${name}`));
       await expect(indicator).toBeVisible({ visible: phase === 'harvest' });
@@ -374,7 +374,7 @@ test('有任务运行时切换阶段，顶栏相邻按钮位置不变', async ({
   }
 });
 
-test('专注中隐藏终端铃铛，进入处理后显示', async ({ page, request }) => {
+test('专注中隐藏终端铃铛，进入调度后显示', async ({ page, request }) => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'bell-reader', title: '正在阅读的会话' } })).ok()).toBeTruthy();
   await page.goto('/');
@@ -427,7 +427,7 @@ test('关闭循环后积压立即出现、新事项实时到达，重启与刷�
   await expect(trigger(page)).toHaveAccessibleName('专注循环已关闭');
   await openCycle(page);
   await panel(page).getByRole('button', { name: '开启', exact: true }).click();
-  await expect(trigger(page)).toHaveAccessibleName(/^处理 · 剩/);
+  await expect(trigger(page)).toHaveAccessibleName(/^调度 · 剩/);
 });
 
 test('拉取失败保留原列表并显示原因，可重试', async ({ page, request }) => {
@@ -443,4 +443,62 @@ test('拉取失败保留原列表并显示原因，可重试', async ({ page, re
   await pull(page).click();
   await expect(drawer(page).locator('.inbox-item')).toHaveCount(1);
   await expect(drawer(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('页脚显示今日流动时间，整行直达统计；未提交的时长先保存', async ({ page, request }, info) => {
+  await control(request, { action: 'enter', phase: 'focus' });
+  await page.goto('/');
+  const reads: string[] = [];
+  page.on('request', sent => { if (sent.url().includes('/api/focus-cycle/statistics')) reads.push(sent.url()); });
+  const today = panel(page).getByRole('button', { name: /^今日流动时间/ });
+  await openCycle(page);
+  await expect(today).toHaveAccessibleName('今日流动时间 0 分，查看统计');
+  await expect(today).toHaveText('今日0 分');
+  await page.waitForTimeout(3_000);
+  expect(reads.length, '倒计时期间不按秒读取').toBeLessThanOrEqual(2);
+
+  // 调整时长时页脚仍在面板最底部。
+  await panel(page).getByRole('button', { name: '调整时长', exact: true }).click();
+  const [outer, footer] = [(await panel(page).boundingBox())!, (await today.boundingBox())!];
+  expect(outer.y + outer.height - footer.y - footer.height).toBeLessThanOrEqual(2);
+  await panel(page).getByLabel('专注时长，分钟').fill('35');
+  await today.click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '时间', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('main', { name: '统计', exact: true })).toBeFocused();
+  await expect.poll(async () => (await readCycle(request)).cycle.minutes.focus).toBe(35);
+
+  // 已在用量页签时同样直达时间。
+  await page.getByRole('tab', { name: '用量', exact: true }).click();
+  await openCycle(page);
+  await today.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: '时间', exact: true })).toHaveAttribute('aria-selected', 'true');
+
+  await expect(panel(page)).toHaveCount(0);
+  await openCycle(page);
+  await panel(page).getByRole('button', { name: '关闭循环', exact: true }).click();
+  await expect(trigger(page)).toHaveAccessibleName('专注循环已关闭');
+  await expect(today).toHaveText('今日0 分');
+  await page.screenshot({ path: info.outputPath('off-today.png'), animations: 'disabled' });
+});
+
+test('今日时间首读中显示占位，失败显示未读取，仍可进入统计重试', async ({ page }) => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const url = '**/api/focus-cycle/statistics?**';
+  await page.route(url, async route => { await gate; await route.fulfill({ status: 500, json: { error: { code: 'INTERNAL_ERROR', message: '读取失败' } } }); });
+  await page.goto('/');
+  await openCycle(page);
+  const today = panel(page).locator('.focus-cycle-today');
+  await expect(today).toHaveText('今日—');
+  release();
+  await expect(today).toHaveText('今日未读取');
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  await today.click();
+  await expect(page.locator('.usage-error')).toContainText('流动时间读取失败，请重试');
+  await page.unroute(url);
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(page.locator('.usage-error')).toHaveCount(0);
+  await expect(page.locator('.time-summary')).toBeVisible();
 });

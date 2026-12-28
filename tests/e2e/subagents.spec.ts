@@ -102,6 +102,7 @@ test('工作会话并行委派并入轨迹纵线及只读会话视图，运行�
   // 任务页不再单列子智能体运行。
   await expect(page.getByRole('region', { name: '子智能体运行' })).toHaveCount(0);
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '统计', exact: true }).click();
+  await page.getByRole('tab', { name: '用量', exact: true }).click();
   // 子智能体用量归入父会话，统计页不再单列。
   await expect(page.locator('.usage-page')).not.toContainText('子智能体用量');
 });

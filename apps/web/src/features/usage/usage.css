@@ -87,3 +87,69 @@
   .usage-chart, .usage-card-toolbar { padding-inline: 12px; }
   .usage-page .settings-card > header, .usage-breakdown li, .usage-sessions li { padding-inline: 14px; }
 }
+
+/* 时间页签 */
+/* 阶段色沿用顶栏图标：调度=强调色，专注=信息色，休息=成功色。 */
+.time-chart { --time-focus: var(--info-bright); --time-harvest: var(--a-500); --time-rest: var(--success-bright); }
+
+/* 页头：左侧页签，右侧范围；放不下时范围换到下一行左对齐。 */
+.management-page[data-page="usage"] .management-page-actions { margin-left: 0; }
+
+/* 大号时长：数字用摘要字号，单位弱化。 */
+.time-summary strong small { display: inline; margin: 0 4px 0 2px; color: var(--muted); font-size: var(--t-sm); font-weight: 500; }
+.time-summary strong small:last-child { margin-right: 0; }
+
+/* 时长带单位，比 token 数宽；四列放不下时提前改为两列，避免单位折行。 */
+@container (max-width: 760px) {
+  .time-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .time-summary .usage-metric:nth-child(3) { border-left: 0; }
+  .time-summary .usage-metric:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}
+/* 最窄时三位数小时仍要放得下一行。 */
+@container (max-width: 400px) {
+  .time-summary .usage-metric { padding-inline: 14px; }
+  .time-summary strong { font-size: var(--t-xl); }
+}
+/* 换行只发生在分项之间。 */
+.time-part { white-space: nowrap; }
+
+/* 每日柱：两段之间留 1px 缝，不只靠颜色区分。 */
+.time-chart .usage-plot { grid-template-columns: 48px minmax(0, 1fr); }
+.time-chart .usage-bar[aria-pressed="true"] { background: var(--surface-strong); }
+.time-chart .usage-bar-stack { gap: 1px; }
+.time-chart i.focus { background: var(--time-focus); }
+.time-chart i.harvest { background: var(--time-harvest); }
+.time-chart i.rest { background: var(--time-rest); }
+.time-chart-axis { position: relative; height: 18px; margin: 10px 0 0 60px; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.time-chart-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.time-chart-axis span.selected { color: var(--ink); font-weight: 600; }
+
+/* 所选日期：明细兼作图例。 */
+.time-chart .usage-legend { margin: 0; font-size: var(--t-sm); }
+.time-chart .usage-legend b { color: var(--ink); font-weight: 500; }
+.time-chart .usage-legend .rest i { height: 4px; border-radius: 2px; }
+
+/* 0–24 点时段条。休息为底部细条，与计入合计的两段区分。 */
+.time-strip { margin-top: 28px; }
+.time-strip-track { position: relative; height: 32px; border-radius: var(--r-sm); background: var(--surface-subtle); box-shadow: inset 0 0 0 1px var(--line); }
+.time-strip-track button { position: absolute; z-index: 1; top: 0; bottom: 0; display: flex; align-items: flex-end; min-width: 2px; padding: 0; border: 0; background: none; cursor: default; }
+.time-strip-track button i { display: block; width: 100%; height: 100%; }
+.time-strip-track button.rest i { height: 8px; }
+.time-strip-track button:hover i { filter: brightness(1.15); }
+.time-strip-track button:focus-visible { z-index: 3; outline: 2px solid var(--accent-focus); outline-offset: 2px; border-radius: 1px; }
+.time-strip-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.time-strip-now { position: absolute; z-index: 2; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); pointer-events: none; }
+.time-strip-now span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); color: var(--muted); font-size: var(--t-xs); line-height: 16px; white-space: nowrap; }
+.time-strip-axis { position: relative; height: 18px; margin-top: 8px; color: var(--faint); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.time-strip-axis span { position: absolute; transform: translateX(-50%); }
+.time-strip-axis span:first-child { transform: none; }
+.time-strip-axis span:last-child { transform: translateX(-100%); }
+
+.usage-page .management-page-state p { max-width: 400px; font-size: var(--t-sm); }
+
+@container (max-width: 580px) {
+  .time-chart-axis { margin-left: 56px; }
+  .time-chart .usage-legend { gap: 6px 16px; }
+  .time-chart-axis.week span:nth-child(even):not(.selected) { display: none; }
+  .time-strip-axis .minor { display: none; }
+}

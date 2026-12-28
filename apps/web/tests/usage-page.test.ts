@@ -39,7 +39,7 @@ function data(records: UsageRecord[], reliable = true): UsageStatistics {
 }
 function render(result: UsageStatistics): string {
   state.data = result;
-  return renderToStaticMarkup(createElement(UsagePage, { active: true }));
+  return renderToStaticMarkup(createElement(UsagePage, { active: true, tab: 'usage', onTabChange: () => {}, timeAllowed: true }));
 }
 function metrics(html: string): string[] {
   return [...html.matchAll(/<div class="usage-metric"><span>[^<]*<\/span><strong>([^<]*)<\/strong>/g)].map(match => match[1]!);
@@ -123,4 +123,12 @@ test('真实采集异常提示独立于缺失数，日均和环比继续隐藏',
   assert.match(html, /class="usage-warning"/);
   assert.match(html, /用量记录发生错误，当前仅显示已记录的用量/);
   assert.doesNotMatch(html, /用量缺失|缺失用量|未返回可确认|日均|较上一周期/);
+});
+
+test('没有本机时钟资格时只显示用量，不出现时间页签', () => {
+  state.data = data(exempt());
+  const html = renderToStaticMarkup(createElement(UsagePage, { active: true, tab: 'time', onTabChange: () => {}, timeAllowed: false }));
+  assert.doesNotMatch(html, /role="tab"|流动时间/);
+  assert.match(html, /aria-label="用量统计范围"/);
+  assert.deepEqual(metrics(html), ['0', '0', '0', '4']);
 });

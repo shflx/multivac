@@ -2,7 +2,9 @@ import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type 
 import type { FocusCycle } from '@multivac/contracts';
 import { Tooltip } from '../../components/tooltip.js';
 import { useTaskRequests, type TaskRequestsStore } from '../tasks/task-requests-provider.js';
-import { FOCUS_PHASES, focusView, formatCountdown, NEXT_PHASE, parseMinutes, PHASE_LABELS, type ClockSample, type FocusPhase, type FocusView } from './focus-clock.js';
+import { FOCUS_PHASES, focusView, formatCountdown, formatMinutes, NEXT_PHASE, parseMinutes, PHASE_LABELS, type ClockSample, type FocusPhase, type FocusView } from './focus-clock.js';
+import { dayMinutes } from './focus-time-store.js';
+import { useFocusTime } from './use-focus-time.js';
 import './focus-cycle.css';
 
 const CLOCK_DRIFT_MS = 2_000;
@@ -46,12 +48,12 @@ function useFocusView(clock: ClockSample | null, store: TaskRequestsStore): Focu
 /** 顶栏专注循环：图标颜色表示阶段、外圈表示进度，点击展开面板切换阶段或调整时长。
  * 到点后停在当前阶段，图标持续荡开波纹直到用户点开，由用户决定何时进入下一阶段。
  * 只在读取循环时钟的本机桌面显示。 */
-export function FocusCycleButton() {
+export function FocusCycleButton({ onOpenTime }: { onOpenTime: () => void }) {
   const { clock, cycleError, store } = useTaskRequests();
-  return store?.readsClock ? <CycleControl clock={clock} cycleError={cycleError} store={store} /> : null;
+  return store?.readsClock ? <CycleControl clock={clock} cycleError={cycleError} store={store} onOpenTime={onOpenTime} /> : null;
 }
 
-function CycleControl({ clock, cycleError, store }: { clock: ClockSample | null; cycleError: string; store: TaskRequestsStore }) {
+function CycleControl({ clock, cycleError, store, onOpenTime }: { clock: ClockSample | null; cycleError: string; store: TaskRequestsStore; onOpenTime: () => void }) {
   const view = useFocusView(clock, store);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -71,6 +73,8 @@ function CycleControl({ clock, cycleError, store }: { clock: ClockSample | null;
 
   const close = (restore: boolean) => { setOpen(false); setEditing(false); if (restore) trigger.current?.focus(); };
   const startEditing = () => { discard.current = false; setEditing(true); };
+  /** 面板关闭前先让输入框失焦，未提交的时长照常保存。 */
+  const saveInput = () => { if (panel.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); };
   const stopEditing = () => { setEditing(false); panel.current?.focus(); };
 
   useEffect(() => {
@@ -78,8 +82,7 @@ function CycleControl({ clock, cycleError, store }: { clock: ClockSample | null;
     panel.current?.focus();
     const outside = (event: PointerEvent) => {
       if (root.current?.contains(event.target as Node)) return;
-      // 面板关闭前先让输入框失焦，未提交的时长照常保存。
-      if (panel.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      saveInput();
       close(false);
     };
     const escape = (event: KeyboardEvent) => {
@@ -127,6 +130,7 @@ function CycleControl({ clock, cycleError, store }: { clock: ClockSample | null;
     {open && view && clock && <section ref={panel} id={id} className="focus-cycle-panel" role="dialog" aria-label="专注循环" tabIndex={-1}>
       <FocusCyclePanel view={view} minutes={clock.cycle.minutes} error={cycleError} store={store} editing={editing}
         discard={discard} onEdit={startEditing} onDone={stopEditing} />
+      <TodayTotal onOpen={() => { saveInput(); close(true); onOpenTime(); }} />
     </section>}
   </div>;
 }
@@ -169,6 +173,15 @@ function FocusCyclePanel({ view, minutes, error, store, editing, discard, onEdit
       </Fragment>)}
     </div>}
   </>;
+}
+
+/** 今日流动时间，整行点击打开统计；读取失败也可进入统计页重试。 */
+function TodayTotal({ onOpen }: { onOpen: () => void }) {
+  const { view } = useFocusTime(true);
+  const total = 'data' in view ? formatMinutes(dayMinutes(view.data.daily.at(-1)!).flow) : null;
+  const text = total ?? (view.status === 'loading' ? '—' : '未读取');
+  return <button type="button" className="focus-cycle-today" onClick={onOpen}
+    aria-label={`今日流动时间${total ? ` ${total}` : view.status === 'loading' ? '正在读取' : '未读取'}，查看统计`}><span>今日</span><span>{text}</span></button>;
 }
 
 function MiniButton({ label, tip, pressed, onClick, children }: { label: string; tip: string; pressed?: boolean; onClick: () => void; children: ReactNode }) {

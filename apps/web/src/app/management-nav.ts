@@ -149,7 +149,7 @@ export const MANAGEMENT_PAGE_KEYWORDS: Record<ManagementPageId, readonly string[
   models: ['API Key', '模型', '协议', '推理', 'models'],
   preferences: ['最近', '偏好', '临时目录', '笔记密码', 'preferences'],
   notifications: ['通知渠道', '微信', '提醒', '投递', 'notifications'],
-  usage: ['统计', '用量', 'token', '缓存', 'usage'],
+  usage: ['统计', '时间', '流动时间', '用量', 'token', '缓存', 'usage'],
 };
 
 export interface ManagementNavGroup<P extends ManagementPageDefinition> {

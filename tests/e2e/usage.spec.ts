@@ -18,12 +18,16 @@ function fixture(days: UsageDays, empty = false): UsageStatistics {
     topSessions: empty ? [] : [{ ...group('s', '真实用量会话'), description: '日常（无项目） · 任务执行' }],
     warnings: [] };
 }
-async function openUsage(page: Page) {
+async function openStatistics(page: Page) {
   await page.goto('/');
   // 等待外壳挂载后再按快捷键，避免初次加载时按键早于事件监听。
   await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '统计', exact: true }).click();
+}
+async function openUsage(page: Page) {
+  await openStatistics(page);
+  await page.getByRole('tab', { name: '用量', exact: true }).click();
 }
 
 test('真实接口接入、默认范围、维度切换、当天明细与侧栏窄容器布局', async ({ page, request }, testInfo) => {

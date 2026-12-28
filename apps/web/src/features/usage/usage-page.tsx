@@ -1,12 +1,17 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { AlertCircle, LoaderCircle, RefreshCw } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import { DEFAULT_USAGE_DAYS, USAGE_DAYS, type UsageDaily, type UsageDays, type UsageTotals } from '@multivac/contracts';
-import { ManagementPageTitleExtra } from '../../app/management-layout.js';
+import { ManagementPageActions, ManagementPageTitleExtra } from '../../app/management-layout.js';
 import { SettingsCard } from '../../components/settings-card.js';
 import { Tooltip } from '../../components/tooltip.js';
+import { FOCUS_TIME_DAYS, FocusTimePage, type FocusTimeDays } from './focus-time-page.js';
+import { Metric, moveFocus, RangeChoice, StatisticsError } from './usage-parts.js';
 import { useUsageStatistics } from './use-usage-statistics.js';
 import './usage.css';
 
+export type StatisticsTab = 'time' | 'usage';
+const TABS = [{ id: 'time', label: '时间' }, { id: 'usage', label: '用量' }] as const satisfies readonly { id: StatisticsTab; label: string }[];
+const ranges = <T extends number>(days: readonly T[]) => days.map(id => ({ id, label: `近 ${id} 天` }));
 const dimensions = [{ id: 'model', label: '按模型' }, { id: 'project', label: '按项目' }, { id: 'source', label: '按来源' }] as const;
 const share = (value: number | null) => value === null ? '—' : `${Number((value * 100).toFixed(1))}%`;
 function tokens(value: number): string {
@@ -19,19 +24,6 @@ function tokens(value: number): string {
 const value = (amount: number, totals: UsageTotals) => totals.missingRequests === 0 || totals.measuredRequests > 0 ? tokens(amount) : '—';
 const breakdown = (totals: UsageTotals) => `输入 ${value(totals.input, totals)} · 缓存命中 ${value(totals.cacheRead, totals)} · 输出 ${value(totals.output, totals)}`;
 const dayLabel = (date: string) => date.slice(5).split('-').map(Number).join('/');
-
-function Metric({ label, amount, note }: { label: string; amount: string; note?: ReactNode }) {
-  return <div className="usage-metric"><span>{label}</span><strong>{amount}</strong>{note && <small>{note}</small>}</div>;
-}
-/** radio 使用方向键切换并移动焦点，保持与点击一致的状态。 */
-function moveRadio(event: KeyboardEvent<HTMLDivElement>) {
-  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-  const index = buttons.indexOf(event.target as HTMLButtonElement);
-  if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-  event.preventDefault();
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length;
-  buttons[next]?.click(); buttons[next]?.focus();
-}
 
 function DailyChart({ daily }: { daily: UsageDaily[] }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -69,17 +61,41 @@ function DailyChart({ daily }: { daily: UsageDaily[] }) {
   </div>;
 }
 
-export function UsagePage({ active }: { active: boolean }) {
-  const [days, setDays] = useState<UsageDays>(DEFAULT_USAGE_DAYS);
+/** 统计页外壳：时间与用量两个页签，范围各自独立。时间仅本机桌面可见，没有资格时只显示用量。 */
+export function UsagePage({ active, tab, onTabChange, timeAllowed, todayRequest = 0 }: {
+  active: boolean; tab: StatisticsTab; onTabChange: (tab: StatisticsTab) => void; timeAllowed: boolean;
+  /** 从专注循环直达时递增，让时间页回到今天。 */
+  todayRequest?: number;
+}) {
+  const id = useId();
+  const [timeDays, setTimeDays] = useState<FocusTimeDays>(7);
+  const [usageDays, setUsageDays] = useState<UsageDays>(DEFAULT_USAGE_DAYS);
+  const [date, setDate] = useState<string | null>(null);
+  useEffect(() => setDate(null), [todayRequest]);
+  const shown = timeAllowed ? tab : 'usage';
+  const panel = timeAllowed ? { id: `${id}-panel`, role: 'tabpanel', 'aria-labelledby': `${id}-${shown}` } : {};
+
+  return <div className="usage-page" data-management-page="usage" {...panel}>
+    {timeAllowed && <ManagementPageTitleExtra><div className="segmented" role="tablist" aria-label="统计内容" onKeyDown={event => moveFocus(event, true)?.click()}>
+      {TABS.map(item => <button type="button" key={item.id} role="tab" id={`${id}-${item.id}`} aria-controls={`${id}-panel`} aria-selected={shown === item.id}
+        tabIndex={shown === item.id ? 0 : -1} className={shown === item.id ? 'active' : ''} onClick={() => onTabChange(item.id)}>{item.label}</button>)}
+    </div></ManagementPageTitleExtra>}
+    <ManagementPageActions>{shown === 'time'
+      ? <RangeChoice label="时间统计范围" items={ranges(FOCUS_TIME_DAYS)} value={timeDays} onChange={setTimeDays} />
+      : <RangeChoice label="用量统计范围" items={ranges(USAGE_DAYS)} value={usageDays} onChange={setUsageDays} />}</ManagementPageActions>
+    {shown === 'time' && <FocusTimePage active={active} days={timeDays} selected={date} onSelect={setDate} />}
+    <UsagePanel active={active && shown === 'usage'} hidden={shown !== 'usage'} days={usageDays} />
+  </div>;
+}
+
+/** 切到时间页签时保持挂载，已读数据和所选维度不丢失。 */
+function UsagePanel({ active, hidden, days }: { active: boolean; hidden: boolean; days: UsageDays }) {
   const [dimension, setDimension] = useState<(typeof dimensions)[number]['id']>('model');
   const { data, error, loading, refresh } = useUsageStatistics(active, days);
   const summary = data?.summary;
   const deltaNote = data?.delta === null || !data ? null : `较上一周期 ${data.delta >= 0 ? '+' : '−'}${share(Math.abs(data.delta))}`;
-  return <div className="usage-page" data-management-page="usage" aria-busy={loading}>
-    <ManagementPageTitleExtra><div className="segmented" role="radiogroup" aria-label="统计时间范围" onKeyDown={moveRadio}>
-      {USAGE_DAYS.map(range => <button type="button" key={range} role="radio" aria-checked={days === range} tabIndex={days === range ? 0 : -1} className={days === range ? 'active' : ''} onClick={() => setDays(range)}>近 {range} 天</button>)}
-    </div></ManagementPageTitleExtra>
-    {error && <div className="usage-error" role="alert"><AlertCircle aria-hidden="true" /><span>{data ? `更新失败，显示上次读取的数据。${error}` : error}</span><button type="button" className="secondary-button" disabled={loading} onClick={() => void refresh()}><RefreshCw aria-hidden="true" />重试</button></div>}
+  return <div hidden={hidden} aria-busy={loading}>
+    {error && <StatisticsError busy={loading} onRetry={() => void refresh()}>{data ? `更新失败，显示上次读取的数据。${error}` : error}</StatisticsError>}
     {!data || !summary ? !error && <div className="management-page-state loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" /><p>正在读取真实用量</p></div> : <>
       <section className="usage-summary" aria-label="用量总览">
         <Metric label="总用量" amount={value(summary.total, summary)} note={deltaNote} />
@@ -96,9 +112,7 @@ export function UsagePage({ active }: { active: boolean }) {
       </SettingsCard>
       <div className="usage-details">
         <SettingsCard title="用量分布" description="按模型、项目或来源查看用量占比。">
-          <div className="usage-card-toolbar"><div className="segmented" role="radiogroup" aria-label="用量分布维度" onKeyDown={moveRadio}>
-            {dimensions.map(item => <button type="button" key={item.id} role="radio" aria-checked={dimension === item.id} tabIndex={dimension === item.id ? 0 : -1} className={dimension === item.id ? 'active' : ''} onClick={() => setDimension(item.id)}>{item.label}</button>)}
-          </div></div>
+          <div className="usage-card-toolbar"><RangeChoice label="用量分布维度" items={dimensions} value={dimension} onChange={setDimension} /></div>
           <ul className="usage-breakdown" aria-label="用量分布">{data.distributions[dimension].map(group => <li key={group.key}>
             <div className="usage-breakdown-head"><strong>{group.label}</strong><span>{value(group.total, group)} · {share(group.share)}</span></div>
             <div className="usage-meter" aria-hidden="true"><span style={{ width: `${(group.share ?? 0) * 100}%` }} /></div>

@@ -5,7 +5,7 @@ export interface ClockSample extends DesktopClock { sampledAt: number }
 export type FocusPhase = Exclude<FocusCycle['phase'], 'off'>;
 
 export const FOCUS_PHASES = ['harvest', 'focus', 'rest'] as const satisfies readonly FocusPhase[];
-export const PHASE_LABELS: Record<FocusPhase, string> = { harvest: '处理', focus: '专注', rest: '休息' };
+export const PHASE_LABELS: Record<FocusPhase, string> = { harvest: '调度', focus: '专注', rest: '休息' };
 export const NEXT_PHASE: Record<FocusPhase, FocusPhase> = { harvest: 'focus', focus: 'rest', rest: 'harvest' };
 
 /** 专注最后一分钟图标转为琥珀色。 */
@@ -40,6 +40,12 @@ export function focusView({ cycle, serverNow, sampledAt }: ClockSample, monotoni
 
 export function formatCountdown(seconds: number): string {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** 分钟数写成“5 小时 20 分”，整点省略分钟。 */
+export function formatMinutes(total: number): string {
+  const hours = Math.floor(total / 60), minutes = total % 60;
+  return hours ? `${hours} 小时${minutes ? ` ${minutes} 分` : ''}` : `${minutes} 分`;
 }
 
 /** 只接受 1–180 的十进制整数；其他输入由调用方恢复原值。 */
