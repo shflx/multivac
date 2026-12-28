@@ -349,3 +349,29 @@ test('延迟命令回执不能回退其他窗口的新笔记草稿，本机输�
   await card.getByRole('button', { name: '核对后保留当前草稿' }).click();
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/notes`)).json()).draft?.body).toBe('本机正在编辑的内容');
 });
+
+test('两章排在同一页时，章名跟随目录定位和返回阅读处', async ({ page, request }) => {
+  const title = '同页章节';
+  const text = '# 前章\n\n前章正文。\n\n# 后章\n\n后章正文。';
+  const response = await request.post(`${fakeApiRoot}/api/reading/books`, {
+    data: { commandId: 'same-page-chapters', title, author: '', format: 'md', text },
+  });
+  expect(response.ok()).toBe(true);
+  await page.goto('/');
+  // 模拟多栏布局忽略强制换栏的浏览器，避免是否跨章同页取决于本机排版。
+  await page.addStyleTag({ content: '.reading-flow-chapter { break-before: auto !important; }' });
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
+  await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /同页章节/u }).click();
+  const number = page.getByLabel('页码', { exact: true });
+  await expect(number).toHaveValue('1');
+  await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeDisabled();
+  await openReadingTab(page, '目录');
+  const heading = page.locator('.reading-heading-chapter');
+  await expect(heading).toHaveText('前章');
+  await page.getByRole('navigation', { name: '目录' }).getByRole('button', { name: '后章', exact: true }).click();
+  await expect(heading).toHaveText('后章');
+  await expect(number).toHaveValue('1');
+  await page.getByRole('button', { name: '返回阅读处', exact: true }).click();
+  await expect(heading).toHaveText('前章');
+});
