@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { AssistantSessionPageResponse } from '@multivac/contracts';
-import { fakeApiRoot, resetE2eState } from './test-state.js';
+import { expectTooltip, fakeApiRoot, resetE2eState } from './test-state.js';
 
 // 此组隔离验证精简React树，身份/登录响应由浏览器路由替身提供；
 // 鉴权、真实cookie及服务端过滤另由remote-access-http.test.ts验证，不能混为真实远程网络验收。
@@ -53,8 +53,8 @@ test('390px手机精简入口：错误token、历史、发送流式、停止、�
   await expect(page.getByRole('complementary', { name: '管理导航' })).toHaveCount(0);
   await expect(page.locator('.workspace-page')).toHaveCount(0);
   const mobileNav = page.getByRole('navigation', { name: '手机导航' });
-  await expect(mobileNav.getByRole('button')).toHaveCount(3);
-  await expect(mobileNav.getByRole('button', { name: '日常', exact: true })).toHaveCount(0);
+  await expect(mobileNav.getByRole('button')).toHaveCount(4);
+  await expect(mobileNav.getByRole('button', { name: '日常', exact: true })).toBeVisible();
   await expect(mobileNav.getByRole('button', { name: /^Inbox/ })).toBeVisible();
   await expect(page.locator('.remote-header')).toHaveCount(0);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm-streaming`, { data: { terminalHistory: 'persist' } })).ok()).toBe(true);
@@ -86,7 +86,7 @@ test.describe('手机设置页退出远程访问', () => {
       await expect.poll(() => page.evaluate(() => sessionStorage.getItem('multivac.remote.unsent-draft'))).toBe('退出后保留的草稿');
       await page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '设置', exact: true }).tap();
       const logout = page.getByRole('button', { name: '退出登录', exact: true });
-      await expect(logout).toHaveAttribute('title', '退出登录');
+      await expectTooltip(logout, '退出登录');
       const buttonBox = await logout.boundingBox();
       expect(buttonBox).not.toBeNull();
       expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
