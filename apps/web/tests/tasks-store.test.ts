@@ -87,7 +87,7 @@ test('筛选向服务端传递完整查询，旧响应不覆盖新筛选，其�
   assert.deepEqual(store.snapshot().pages.unfinished.ids, ['b']);
   assert.equal(store.snapshot().pages.unfinished.total, 1);
   assert.equal(store.snapshot().pages.unfinished.nextOffset, null);
-  assert.equal(store.snapshot().selected, null);
+  assert.equal(store.snapshot().selected, 'a', '筛选只决定列表成员，不收起已打开的详情');
   assert.deepEqual(new Set(store.snapshot().tasks.map((task) => task.taskId)), new Set(['a', 'b']));
   const query = urls.find((url) => url.searchParams.get('query') === 'b')!.searchParams;
   assert.equal(query.get('projectId'), 'daily');

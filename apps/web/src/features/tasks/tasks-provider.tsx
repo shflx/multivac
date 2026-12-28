@@ -237,11 +237,10 @@ export class TasksStore {
       }));
       if (read !== this.read) return;
       const listed = new Set(received.map(task => task.taskId));
-      let selectedCleared: string | null = null;
       let selected = this.state.selected;
       while (!more && selected && !listed.has(selected)) {
         const lookup = selected;
-        // 核对期间仍可切换任务；只保留最后选中的对象，迟到详情不能夺回选中。
+        // 核对期间仍可切换任务；筛选只决定列表成员，不收起已打开的详情，只有任务已删除才取消选中。
         try {
           const detail = await this.detail(lookup);
           if (read !== this.read) return;
@@ -253,13 +252,12 @@ export class TasksStore {
           if (this.matches(task, detail.requests)) {
             const range = rangeOf(task.status);
             pages[range] = { ...pages[range], ids: [...pages[range].ids, lookup] };
-          } else selectedCleared = lookup;
+          }
         } catch (failure) {
           if (!(failure instanceof AssistantApiError) || failure.code !== 'NOT_FOUND') throw failure;
           if (read !== this.read) return;
           this.deleted.add(lookup);
           if (this.state.selected !== lookup) { selected = this.state.selected; continue; }
-          selectedCleared = lookup;
         }
         break;
       }
@@ -303,7 +301,7 @@ export class TasksStore {
         else this.refreshAgain = true;
       }
       this.replace({ ...this.state, relations: this.mergeRelations(relations, relationVersion, relationRead), tasks: [...cache.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.taskId.localeCompare(b.taskId)), pages, loading: false,
-        selected: this.state.selected === selectedCleared || (this.state.selected && this.deleted.has(this.state.selected)) ? null : this.state.selected });
+        selected: this.state.selected && this.deleted.has(this.state.selected) ? null : this.state.selected });
     } catch (failure) {
       if (read === this.read) this.replace({ ...this.state, pages: this.loaded ? this.state.pages : EMPTY.pages, loading: false, error: failure instanceof Error ? failure.message : '任务未读取。' });
     } finally {

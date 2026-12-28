@@ -40,10 +40,18 @@ export interface TooltipProps {
 const SKIP_DELAY_WINDOW_MS = 300;
 const LEAVE_GRACE_MS = 120;
 
-const tooltipGroup: { current: { close: () => void } | null; warmUntil: number } = {
+const tooltipGroup: { current: { close: () => void } | null; warmUntil: number; muted: boolean } = {
   current: null,
+  muted: false,
   warmUntil: 0,
 };
+
+/** 归还焦点但不弹出提示：提示会占用一次 Esc，打断逐层返回。 */
+export function focusWithoutTooltip(element: HTMLElement) {
+  tooltipGroup.muted = true;
+  try { element.focus({ preventScroll: true }); }
+  finally { tooltipGroup.muted = false; }
+}
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
@@ -89,7 +97,7 @@ export function Tooltip({
   const show = (immediate: boolean) => {
     window.clearTimeout(timerRef.current);
     const el = triggerRef.current;
-    if (disabled || empty || blockedRef.current || !el || el.getAttribute('aria-expanded') === 'true') return;
+    if (tooltipGroup.muted || disabled || empty || blockedRef.current || !el || el.getAttribute('aria-expanded') === 'true') return;
 
     const warm = (tooltipGroup.current && tooltipGroup.current !== controllerRef.current)
       || Date.now() < tooltipGroup.warmUntil;

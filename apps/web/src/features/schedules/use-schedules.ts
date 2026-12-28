@@ -37,26 +37,21 @@ export function byNextTrigger(a: ScheduleListItem, b: ScheduleListItem): number 
  * 定时安排的读取、详情与写入：任务页侧栏的列表和详情共用同一份状态。
  * 写入前把完整命令存入 sessionStorage，响应丢失后只核对原回执或重试原命令，不另造身份重放副作用。
  */
-export function useSchedules({ active, query }: { active: boolean; query: string }) {
+export function useSchedules({ active }: { active: boolean }) {
   const [groups, setGroups] = useState<Record<ScheduleListState, ScheduleList> | null>(null);
   const [selected, setSelected] = useState<string | null>(null), [detail, setDetail] = useState<ScheduleDetail | null>(null), [historyOffset, setHistoryOffset] = useState(0);
   const [context, setContext] = useState<ScheduleContext | null>(null), [editor, setEditor] = useState<{ schedule: Schedule | null; key: string } | null>(null);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [pending, setPending] = useState(readPending), [unsavedCommand, setUnsavedCommand] = useState(false);
   const listSeq = useRef(0), detailSeq = useRef(0), contextSeq = useRef(0), lock = useRef(false), confirm = useConfirm();
-  const search = query.trim();
 
   const refreshList = useCallback(async () => {
     const seq = ++listSeq.current;
-    const params = (state: ScheduleListState) => {
-      const params = new URLSearchParams({ state, offset: '0', limit: String(SCHEDULE_GROUP_LIMIT) });
-      if (search) params.set('query', search);
-      return params;
-    };
+    const params = (state: ScheduleListState) => new URLSearchParams({ state, offset: '0', limit: String(SCHEDULE_GROUP_LIMIT) });
     try {
       const lists = await Promise.all(SCHEDULE_LIST_STATES.map((state) => api.listSchedules(params(state))));
       if (seq === listSeq.current) setGroups(Object.fromEntries(SCHEDULE_LIST_STATES.map((state, index) => [state, lists[index]])) as Record<ScheduleListState, ScheduleList>);
     } catch (cause) { if (seq === listSeq.current) setError(message(cause)); }
-  }, [search]);
+  }, []);
   const refreshDetail = useCallback(async () => {
     const seq = ++detailSeq.current;
     if (!selected) { setDetail(null); return; }

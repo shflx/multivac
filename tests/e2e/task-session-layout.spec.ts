@@ -8,7 +8,7 @@ async function jump(page: Page, title: string) {
   await expect(palette.getByRole('option').first().locator('strong')).toHaveText(title);
   await page.keyboard.press('Enter');
 }
-/** 任务会话不在快速跳转中单独列出：跳到任务详情，再从详情打开任务会话。 */
+/** 任务会话不在快速跳转中单独列出：跳到任务详情，再从详情进入现场。 */
 async function openTaskSession(page: Page, title: string) {
   await page.keyboard.press('ControlOrMeta+K');
   const palette = page.getByRole('dialog', { name: '快速跳转' });
@@ -16,7 +16,7 @@ async function openTaskSession(page: Page, title: string) {
   await expect(palette.locator('.palette-title')).toHaveCount(1);
   await expect(palette.locator('.palette-context')).toHaveText('任务');
   await page.keyboard.press('Enter');
-  await page.getByRole('complementary', { name: '任务详情' }).getByRole('button', { name: `打开任务会话：${title}`, exact: true }).click();
+  await page.getByRole('complementary', { name: '任务详情' }).getByRole('button', { name: `进入现场：${title}`, exact: true }).click();
 }
 async function startTask(request: APIRequestContext, title: string, projectId?: string) {
   const created = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title, goal: '核对两份资料的依据', ...(projectId ? { projectId } : {}) } });
@@ -59,7 +59,7 @@ test('查看和切换任务不改工作区现场，刷新后返回与快速跳�
   expect((await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs[0].executionMode).toBe('workspace');
   await expect(inspector.locator('.task-exec-path')).toBeVisible();
   await expect(inspector).not.toContainText('旧原生隔离方式');
-  await page.getByRole('button', { name: '打开任务会话：独占任务甲', exact: true }).click();
+  await page.getByRole('button', { name: '进入现场：独占任务甲', exact: true }).click();
   await expect(taskView(page).getByRole('heading', { name: task.title, exact: true })).toBeVisible();
   await expect(workTitles(page)).toHaveCount(0);
   await expect(taskView(page).getByText('任务会话', { exact: true })).toBeVisible();

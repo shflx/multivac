@@ -23,7 +23,7 @@ test('任务与已有会话互跳保留请求草稿，成果取消后仍可读�
   const response = drawer.getByRole('textbox', { name: '回应', exact: true });
   await response.fill('保留原文及发布日期，先比较差异');
   await page.keyboard.press('Escape');
-  await inspector.getByRole('button', { name: `打开任务会话：${title}` }).click();
+  await inspector.getByRole('button', { name: `进入现场：${title}` }).click();
   await expect(page.getByRole('region', { name: '任务会话视图' }).getByRole('heading', { name: title })).toBeVisible();
   await openPanel(page, 'management');
   await openTaskRequestInInbox(page);
@@ -68,9 +68,10 @@ test('任务与已有会话互跳保留请求草稿，成果取消后仍可读�
   const layout = await page.locator('.task-panel-layout').evaluate((element) => {
     const main = element.querySelector('.task-panel-main')!.getBoundingClientRect();
     const pane = element.querySelector('.task-inspector')!;
-    return { bottom: main.bottom, top: pane.getBoundingClientRect().top, overflow: pane.scrollWidth > pane.clientWidth };
+    return { right: main.right, left: pane.getBoundingClientRect().left, overflow: pane.scrollWidth > pane.clientWidth };
   });
-  expect(layout.bottom).toBeLessThanOrEqual(layout.top + 1);
+  // 1120 宽仍为两栏：详情在列表右侧，不与列表重叠。
+  expect(layout.right).toBeLessThanOrEqual(layout.left + 1);
   expect(layout.overflow).toBe(false);
   await inspector.getByRole('button', { name: '更多任务操作', exact: true }).click();
   await inspector.getByRole('button', { name: `删除任务：${title}`, exact: true }).click();

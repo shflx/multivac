@@ -9,7 +9,7 @@ import { TaskChildProgress } from './task-child-progress.js';
 
 export function TaskTreeList({ agents, visible, selected, projectName, summary, status, actions, onOpen }: {
   agents: AgentList | null; visible: readonly Task[]; selected: string | null; projectName: (task: Task) => string;
-  summary: (task: Task) => string; status: (task: Task) => ReactNode; actions: (task: Task) => ReactNode; onOpen: (id: string) => void;
+  summary: (task: Task) => string; status: (task: Task) => ReactNode; actions: (task: Task) => ReactNode; onOpen: (id: string, trigger: HTMLElement) => void;
 }) {
   const { store, tasks, relations, relationVersion } = useTasks();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -45,12 +45,12 @@ export function TaskTreeList({ agents, visible, selected, projectName, summary, 
       return <div key={row.id} className="task-tree-entry" data-depth={row.depth} style={{ '--task-depth': Math.min(row.depth, 12) } as CSSProperties}>
         <div data-task-id={row.id} className={`task-list-row ${selected === row.id ? 'selected' : ''} ${row.context ? 'relation-context' : ''}`}>
           <button type="button" className="task-tree-toggle" aria-label={`${expanded.has(row.id) ? '收起' : '展开'}子任务：${task.title}`} aria-expanded={expanded.has(row.id)} disabled={facts?.children.total === 0 && !expanded.has(row.id)} onClick={() => toggle(row.id)}>{expanded.has(row.id) ? <ChevronDown /> : <ChevronRight />}</button>
-          <button type="button" className="task-tree-open" aria-label={`查看任务：${task.title}`} aria-pressed={selected === row.id} onClick={() => onOpen(row.id)}><strong>{task.title}<TaskAssignee task={task} agents={agents} />{row.context && <small>关系上下文</small>}</strong>{summary(task) && <span title={summary(task)}>{summary(task)}</span>}
+          <button type="button" className="task-tree-open" data-opens={`task:${row.id}`} aria-label={`查看任务：${task.title}`} aria-pressed={selected === row.id} onClick={(event) => onOpen(row.id, event.currentTarget)}><strong>{task.title}<TaskAssignee task={task} agents={agents} />{row.context && <small>关系上下文</small>}</strong>{summary(task) && <span title={summary(task)}>{summary(task)}</span>}
             <TaskChildProgress progress={facts?.children} />
           </button>
           {status(task)}{actions(task)}
         </div>
-        {!row.depth && task.parentTaskId && !presentedIds.has(task.parentTaskId) && <div className="task-tree-parent"><button type="button" className="inline-link" onClick={() => onOpen(task.parentTaskId!)}>父任务：{cache.get(task.parentTaskId)?.title ?? (facts?.parent?.taskId === task.parentTaskId ? facts.parent.title : task.parentTaskId)}</button></div>}
+        {!row.depth && task.parentTaskId && !presentedIds.has(task.parentTaskId) && <div className="task-tree-parent"><button type="button" className="inline-link" data-opens={`task:${task.parentTaskId}`} onClick={(event) => onOpen(task.parentTaskId!, event.currentTarget)}>父任务：{cache.get(task.parentTaskId)?.title ?? (facts?.parent?.taskId === task.parentTaskId ? facts.parent.title : task.parentTaskId)}</button></div>}
         {page && <div className="task-tree-page">{page.loading && <span role="status" className="loading-reveal">正在读取子任务…</span>}{page.error && <span role="alert">{page.error}<button type="button" className="inline-link" onClick={() => void query?.refresh()}>重试子任务</button></span>}
           {page.nextOffset !== null && <button type="button" className="inline-link" disabled={page.loading} aria-label={`加载更多子任务：${task.title}`} onClick={() => void query?.refresh(true)}>加载更多子任务（{page.ids.length} / {page.total}）</button>}
           {!page.loading && !page.error && !page.total && <span className="task-muted">暂无直属子任务</span>}

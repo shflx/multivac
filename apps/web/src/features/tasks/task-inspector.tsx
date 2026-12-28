@@ -2,10 +2,10 @@ import { SubagentGroupCard, useSubagents } from '../subagents/subagent-activity.
 import { SubagentSessionView } from '../subagents/subagent-session-view.js';
 import { TaskAttachments } from './task-attachments.js';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Bot, ChevronDown, ChevronLeft, CircleAlert, FileText, Folder, Maximize2, MessageSquare, MoreHorizontal, UserRound } from 'lucide-react';
-import type { Task, TaskDetail, HumanRequest, SubagentListItem } from '@multivac/contracts';
+import { ArrowRight, Bot, ChevronDown, ChevronLeft, CircleAlert, FileText, Folder, Maximize2, MoreHorizontal, UserRound } from 'lucide-react';
+import type { Task, TaskDetail, HumanRequest, SubagentListItem, TaskRelationSummary } from '@multivac/contracts';
 import { ArtifactPreview } from './artifact-preview.js';
-import { STATUS_ICONS, taskColumn, taskLabel } from './task-panel-state.js';
+import { STATUS_ICONS, taskColumn, taskStatusView } from './task-panel-state.js';
 import { TaskFilter } from './task-filter.js';
 import { TaskIconButton } from './task-icon-button.js';
 import { TaskProperty } from './task-property.js';
@@ -29,22 +29,23 @@ function subagentTone(items: readonly SubagentListItem[]): string {
  * 任务详情分两层：peek 为列表旁的侧栏速览，只回答“现在怎样、要我做什么”；
  * page 为原地展开的完整详情，左栏为目标、成果与进展，右栏为属性、关系、附件与执行环境。
  */
-export function TaskInspectorContent({ task, detail, requests, project, agent, layout, parent, back, navigation, actions, hint, management, relations, relationOverview, error, retry, earlier, loadingEarlier, onExpand, onClose, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onToolAutoReview, onAttachmentsBlocked }: {
-  task: Task; detail: TaskDetail | null; requests: readonly HumanRequest[]; project: string;
+export function TaskInspectorContent({ task, relation, detail, requests, project, agent, layout, parent, back, navigation, actions, hint, management, relations, relationOverview, error, retry, earlier, loadingEarlier, onExpand, onCollapse, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onToolAutoReview, onAttachmentsBlocked }: {
+  task: Task; relation: TaskRelationSummary | undefined; detail: TaskDetail | null; requests: readonly HumanRequest[]; project: string;
   /** 执行智能体的显示名。 */
   agent: string;
   layout: 'peek' | 'page';
   /** 完整详情顶栏中的父任务入口。 */
   parent: ReactNode;
-  /** 返回来源任务入口，关系跳转后显示在标题上方。 */
+  /** 返回上一层入口，从详情内的链接打开时显示在标题上方。 */
   back: ReactNode; navigation: ReactNode;
-  /** 顶栏上的主要动作，以及跟随当前情况展示的补充说明。 */
+  /** 主要动作与进入现场，以及跟随当前情况展示的补充说明。 */
   actions: ReactNode; hint: ReactNode;
   management: ReactNode;
   /** 完整详情中的关系区块与侧栏中的关系汇总。 */
   relations: ReactNode; relationOverview: ReactNode;
   error: string; retry: () => void; earlier: () => void; loadingEarlier: boolean;
-  onExpand: () => void; onClose: () => void;
+  /** 展开完整详情（记录触发按钮以便归还焦点）；从完整详情退回侧栏详情。 */
+  onExpand: (trigger: HTMLElement) => void; onCollapse: () => void;
   humanOnlyBusy: boolean;
   onAttachmentsBlocked: (taskId: string, blocked: boolean) => void;
   onHumanOnly: (value: boolean) => void;
@@ -74,15 +75,15 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   const treePending = page && !!detail?.totalChildren && !detail.runs?.[0]?.treeTasks;
   const rawEvents = detail?.events ?? [];
   const events = presentTaskEvents(rawEvents, page ? 'individual' : 'collapse');
-  // 侧栏只看最近三条；完整详情展示全部已读取记录，列表过长时在区域内滚动。
-  const peekLimit = 3;
+  // 侧栏看最近十条，随侧栏整体滚动；完整详情展示全部已读取记录，列表过长时在区域内滚动。
+  const peekLimit = 10;
   const timeline: TaskActivityTimeline = page
     ? placeSubagentsInActivity(events, subagentItems, detail?.nextEventBefore ? rawEvents.at(-1)?.occurredAt ?? '' : null)
     : { entries: events.slice(0, peekLimit).map(event => ({ kind: 'event', event })), untimed: [] };
   const opened = page && openedSubagent?.taskId === task.taskId ? openedSubagent.item : null;
   const openSubagent = (item: SubagentListItem) => setOpenedSubagent({ taskId: task.taskId, item });
   const StatusIcon = ['failed', 'recovery'].includes(task.status) ? CircleAlert : STATUS_ICONS[taskColumn(task, requests)];
-  const tone = `${taskColumn(task, requests)} ${['failed', 'recovery'].includes(task.status) ? 'danger' : ''}`;
+  const { label: statusLabel, tone } = taskStatusView(task, requests, relation);
   // 待验收版本已由 Inbox 请求呈现，这里只列其他成果。
   const reviewIds = new Set(pending.filter((request) => request.kind === 'review').map((request) => request.artifactVersionId));
   const artifacts = [...(detail?.artifacts ?? [])].filter((version) => !reviewIds.has(version.versionId)).sort((a, b) => b.version - a.version);
@@ -108,11 +109,10 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
     return () => document.removeEventListener('pointerdown', close);
   }, [menuOpen]);
 
-  const state = <div className={`task-state-control ${tone}`}><span className={`task-status ${tone}`}><StatusIcon aria-hidden="true" />{taskLabel(task, requests)}</span></div>;
+  const state = <div className={`task-state-control ${tone}`}><span className={`task-status ${tone}`}><StatusIcon aria-hidden="true" />{statusLabel}</span></div>;
   const projectLabel = <span className="task-inspector-project" title={project}><Folder aria-hidden="true" /><span>{project}</span></span>;
   const iconControls = <>
-    {task.sessionId && <TaskIconButton label="打开任务会话" aria-label={`打开任务会话：${task.title}`} onClick={() => onOpenSession(task.sessionId!)}><MessageSquare /></TaskIconButton>}
-    {!page && <TaskIconButton label="展开完整详情" onClick={onExpand}><Maximize2 /></TaskIconButton>}
+    {!page && <TaskIconButton label="展开完整详情" data-opens="page:toolbar" onClick={(event) => onExpand(event.currentTarget)}><Maximize2 /></TaskIconButton>}
     <button ref={trigger} type="button" className="icon-button" aria-label="更多任务操作" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><MoreHorizontal /></button>
     {!page && navigation}
     {menuOpen && <div
@@ -189,7 +189,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   const activity = detail && <section className="task-activity">
     <div className="task-section-header">
       <h3>最近进展</h3>
-      {!page && hasMoreEvents && <button type="button" className="inline-link task-section-action" onClick={onExpand}>全部<ArrowRight aria-hidden="true" /></button>}
+      {!page && hasMoreEvents && <button type="button" className="inline-link task-section-action" data-opens="page:events" onClick={(event) => onExpand(event.currentTarget)}>全部<ArrowRight aria-hidden="true" /></button>}
     </div>
     {!timeline.entries.length && !timeline.untimed.length && !detail.nextEventBefore && subagentsSettled && <p className="task-muted">暂无进展</p>}
     {/* 时间线：正文在左、时间在右；长说明默认两行，可逐条展开。子智能体委派按创建时间插在对应位置。 */}
@@ -230,7 +230,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
     {/* 完整详情顶栏：左侧返回任务并标明项目与父任务位置，右侧只保留任务操作。 */}
     <header className="task-page-bar">
       <div className="task-page-crumbs">
-        <button type="button" className="task-page-back" onClick={onClose}><ChevronLeft aria-hidden="true" />返回任务</button>
+        <button type="button" className="task-page-back" onClick={onCollapse}><ChevronLeft aria-hidden="true" />返回任务</button>
         {projectLabel}
         {parent}
       </div>
@@ -270,7 +270,7 @@ export function TaskInspectorContent({ task, detail, requests, project, agent, l
   </>;
 
   return <>
-    {/* 头部吸顶：顶栏只保留项目名与图标操作避免窄栏挤压，状态胶囊与主动作放在标题下方。 */}
+    {/* 头部吸顶：顶栏只保留项目名与图标操作避免窄栏挤压，状态胶囊、主要动作与进入现场放在标题下方。 */}
     <header className="task-inspector-heading">
       {back}
       <div className="task-inspector-toolbar">

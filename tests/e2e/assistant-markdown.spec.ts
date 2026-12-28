@@ -725,7 +725,7 @@ test('工作区切换会话后隔离迟到图表，任务会话独立渲染并�
   await expandTaskDetail(page);
   const inspector = page.getByRole('complementary', { name: '任务详情' });
   await expect(inspector.getByLabel('mermaid代码')).toContainText('任务目标中的源码');
-  await inspector.getByRole('button', { name: `打开任务会话：${title}`, exact: true }).click();
+  await inspector.getByRole('button', { name: `进入现场：${title}`, exact: true }).click();
   const taskPanel = page.getByRole('region', { name: '任务会话视图' });
   await expectDiagram(taskPanel, '任务的图表');
   await page.reload();

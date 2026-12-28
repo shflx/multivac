@@ -13,8 +13,7 @@ test('执行中分组只显示活跃任务会话，排队归入待开始，暂�
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const section = page.getByRole('region', { name: '执行中', exact: true });
-  await expect(section.locator('.task-run-row')).toHaveCount(0);
-  await expect(section.getByText('没有执行中的任务', { exact: true })).toBeVisible();
+  await expect(section).toHaveCount(0);
   await expect(page.getByRole('region', { name: '待开始', exact: true }).getByRole('button', { name: '查看任务：等待前置的任务', exact: true })).toBeVisible();
   // 空闲时顶栏只展示状态，不提供浮层。
   const idle = page.getByRole('status', { name: /^空闲：/ });
@@ -27,7 +26,7 @@ test('执行中分组只显示活跃任务会话，排队归入待开始，暂�
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).task.status).toBe('running');
   await expect(section.locator('.task-run-row')).toHaveCount(1);
   await expect(section.getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
-  await expect(section.getByText('已用时', { exact: true })).toBeVisible();
+  await expect(section.getByText('已用时', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('runs-1440.png') });
   await page.setViewportSize({ width: 1120, height: 740 });
   await expect(section.getByRole('button', { name: `暂停：${task.title}`, exact: true })).toBeInViewport();
@@ -35,8 +34,7 @@ test('执行中分组只显示活跃任务会话，排队归入待开始，暂�
   await section.getByRole('button', { name: `暂停：${task.title}`, exact: true }).click();
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs[0].stopIntent).toBe('pause');
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
-  await expect(section.locator('.task-run-row')).toHaveCount(0);
-  await expect(section.getByText('没有执行中的任务', { exact: true })).toBeVisible();
+  await expect(section).toHaveCount(0);
   await expect(page.getByRole('region', { name: '待开始', exact: true }).getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
   expect((await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).task.status).toBe('paused');
   await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
@@ -133,7 +131,7 @@ test('真实后台进程日志、影响确认取消与停止，跨窗口同步',
   await other.close();
 });
 
-test('执行中分组展示运行快照的状态、已用时与最近工具，侧栏进程详情使用深色日志', async ({ page, request }, testInfo) => {
+test('执行中分组只标出异常运行及原因，侧栏进程详情使用深色日志', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const now = new Date().toISOString();
   const items = [
@@ -164,15 +162,16 @@ test('执行中分组展示运行快照的状态、已用时与最近工具，�
   const runs = page.getByRole('region', { name: '执行中', exact: true });
   await expect(runs.locator('.task-run-row')).toHaveCount(4);
   await expect(runs.locator('.task-run-row.stalled')).toHaveCount(1);
-  await expect(runs.locator('.task-run-row.stalled .run-state-badge')).toHaveText('疑似无进展');
+  await expect(runs.locator('.task-run-row.stalled')).toContainText('疑似无进展 · 索引进程 25 分钟没有新进展');
   await expect(runs.getByText('检查构建环境', { exact: true })).toHaveCount(0);
   await expect(runs.getByText('执行中断的代码修改', { exact: true })).toHaveCount(0);
   const first = runs.locator('.task-run-row').filter({ hasText: '重建知识库索引' });
-  await expect(first.getByText('52 分钟')).toBeVisible();
-  await expect(first.getByText('运行 build-index.sh', { exact: true })).toBeVisible();
-  // 异常运行不可暂停时不显示暂停按钮，进入现场仍可用。
+  // 已用时、最近工具与进入现场都不在列表展示。
+  await expect(first).not.toContainText('52 分钟');
+  await expect(first).not.toContainText('运行 build-index.sh');
+  // 异常运行不可暂停时不显示暂停按钮。
   await expect(first.getByRole('button', { name: /^暂停：/ })).toHaveCount(0);
-  await expect(first.getByRole('button', { name: '进入现场：重建知识库索引', exact: true })).toBeVisible();
+  await expect(first.getByRole('button', { name: /^进入现场：/ })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('runs-aligned-1440.png'), animations: 'disabled' });
 
   const indicator = page.locator('.run-indicator');
@@ -210,7 +209,7 @@ test('执行中分组展示运行快照的状态、已用时与最近工具，�
   await expect(page.locator('.multivac-sidebar')).toBeVisible();
   await expect.poll(() => runs.evaluate(element => {
     const bounds = element.getBoundingClientRect();
-    return [...element.querySelectorAll('.task-run-actions')].every(row => row.getBoundingClientRect().right <= bounds.right + 1);
+    return [...element.querySelectorAll('.task-actions')].every(row => row.getBoundingClientRect().right <= bounds.right + 1);
   })).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('runs-aligned-sidebar.png'), animations: 'disabled' });
 });

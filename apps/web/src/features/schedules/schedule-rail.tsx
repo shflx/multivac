@@ -22,8 +22,8 @@ const HISTORY_GROUPS = [
  * 任务页侧栏下半部分：启用中与已暂停合并按下次触发升序排列，没有下次触发的放最后；
  * 点击行在侧栏原位打开详情，开关直接启停。
  */
-export function ScheduleRailList({ model, searching, onOpen, onCreate }: {
-  model: SchedulesModel; searching: boolean;
+export function ScheduleRailList({ model, onOpen, onCreate }: {
+  model: SchedulesModel;
   onOpen: (id: string, trigger: HTMLElement) => void; onCreate: () => void;
 }) {
   const { groups, error, pending, busy, unsavedCommand, locked } = model;
@@ -50,11 +50,11 @@ export function ScheduleRailList({ model, searching, onOpen, onCreate }: {
 
     <div className="schedule-list" role="region" aria-label="安排列表">
       {!groups && (error ? <p className="schedule-empty">安排尚未读取，请点击“刷新安排”重试。</p> : <p className="schedule-empty loading-reveal" role="status">正在读取安排…</p>)}
-      {empty && <div className="schedule-empty"><strong>{searching ? '没有符合搜索的安排' : '还没有定时安排'}</strong><p>可以点“新建定时”，也可以直接对 Multivac 说“每个工作日早上 9 点检查依赖安全公告”。</p></div>}
+      {empty && <div className="schedule-empty"><strong>还没有定时安排</strong><p>可以点“新建定时”，也可以直接对 Multivac 说“每个工作日早上 9 点检查依赖安全公告”。</p></div>}
       {groups && !empty && <>
         {live.map(row)}
         {!live.length && <p className="task-rail-muted">没有启用或暂停中的安排。</p>}
-        {(groups.active.total > groups.active.items.length || groups.paused.total > groups.paused.items.length) && <p className="schedule-group-more">仅显示前 {live.length} 项，可用搜索缩小范围。</p>}
+        {(groups.active.total > groups.active.items.length || groups.paused.total > groups.paused.items.length) && <p className="schedule-group-more">仅显示前 {live.length} 项。</p>}
         {HISTORY_GROUPS.filter((group) => groups[group.id].total > 0).map((group) => {
           const list = groups[group.id];
           return <section key={group.id} className={`schedule-group ${group.id}`} aria-label={group.label}>
@@ -64,7 +64,7 @@ export function ScheduleRailList({ model, searching, onOpen, onCreate }: {
             </button>
             {open[group.id] && <div className="schedule-group-items">
               {list.items.map(row)}
-              {list.total > list.items.length && <p className="schedule-group-more">仅显示前 {list.items.length} 项，可用搜索缩小范围。</p>}
+              {list.total > list.items.length && <p className="schedule-group-more">仅显示前 {list.items.length} 项。</p>}
             </div>}
           </section>;
         })}
@@ -78,9 +78,7 @@ export function ScheduleRailDetail({ model, onClose, onSession, onInbox }: {
   model: SchedulesModel; onClose: () => void; onSession: (id: string) => void; onInbox: (id: string | null) => void;
 }) {
   const current = model.current;
-  if (!current) return <section className="schedule-detail schedule-detail-empty" aria-label="安排详情" onKeyDown={(event) => {
-    if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); onClose(); }
-  }}>
+  if (!current) return <section className="schedule-detail schedule-detail-empty" aria-label="安排详情">
     <header className="schedule-detail-header"><div><h2>安排详情</h2></div><TaskIconButton label="关闭安排详情" onClick={onClose}><X /></TaskIconButton></header>
     {model.error ? <p role="alert" className="schedule-muted">{model.error} <button type="button" className="inline-link" onClick={model.retry}>刷新安排</button></p> : <p role="status" className="loading-reveal">正在读取安排详情…</p>}
   </section>;
@@ -110,7 +108,7 @@ function ScheduleRow({ item, locked, onSelect, onToggle }: { item: ListItem; loc
       ? `${describeRule(item.rule)} · 暂停中`
       : describeRule(item.rule);
   return <div className={`schedule-row ${item.state}`} data-schedule-id={item.scheduleId}>
-    <button type="button" className="schedule-row-main" aria-label={`查看安排：${item.name}`} onClick={(event) => onSelect(event.currentTarget)}>
+    <button type="button" className="schedule-row-main" data-opens={`schedule:${item.scheduleId}`} aria-label={`查看安排：${item.name}`} onClick={(event) => onSelect(event.currentTarget)}>
       <span className={`schedule-kind ${item.action.kind}`}><ActionIcon kind={item.action.kind} /></span>
       <span className="schedule-row-name"><strong title={item.name}>{item.name}</strong><small title={sub}>{sub}</small></span>
     </button>
@@ -137,10 +135,7 @@ export function ScheduleDetailView({ detail, locked, historyOffset, onHistory, o
   const live = schedule.state !== 'deleted';
   const busyLabel = busy && occurrenceLabel(busy.status, action.kind);
 
-  return <section className="schedule-detail" aria-label="安排详情" data-schedule-state={schedule.state} onKeyDown={(event) => {
-    // 侧栏详情内的 Esc 只收起详情、回到侧栏总览，不离开管理页。
-    if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); onClose(); }
-  }}>
+  return <section className="schedule-detail" aria-label="安排详情" data-schedule-state={schedule.state}>
     <header className="schedule-detail-header">
       <span className={`schedule-kind ${action.kind}`}><ActionIcon kind={action.kind} /></span>
       <div>

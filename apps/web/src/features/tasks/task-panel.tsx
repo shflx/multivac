@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState, useRef, type ReactNode } from 'react';
-import { UserRound, Search, Plus, Pause, Play, CircleX, Trash2, ChevronDown, ChevronRight, Folder, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight, ArrowLeft, CalendarPlus, CircleDashed, MessageSquare, Terminal, X } from 'lucide-react';
-import { type Task, type TaskDetail, type TaskControl, type HumanRequest, type RunSnapshot } from '@multivac/contracts';
+import { UserRound, Search, Plus, Pause, Play, CircleX, Trash2, ChevronDown, ChevronRight, Folder, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight, ArrowLeft, CalendarClock, CalendarPlus, ChevronLeft, CircleDashed, MessageSquare, Server, X } from 'lucide-react';
+import { type Task, type TaskDetail, type TaskControl, type HumanRequest, type RunSnapshot, type WorkspaceSession } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useConfirm } from '../../components/confirm-card.js';
 import { PageSkeleton } from '../../components/page-skeleton.js';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { ManagementPageActions } from '../../app/management-layout.js';
-import { useDeletedProjects, useNamedWorkspaces, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
+import { useDeletedProjects, useNamedWorkspaces, useWorkspaceSessions, useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 import { agentName, useAgents } from '../agents/use-agents.js';
 import { useProcesses, useRuns } from '../runs/runs-provider.js';
-import { RunStateBadge, activeRunStates, recentToolAge, runElapsed } from '../runs/run-presentation.js';
+import { activeRunStates, runStateLabel } from '../runs/run-presentation.js';
 import { ProcessRailDetail, ProcessRailList, useProcessStop } from '../runs/process-rail.js';
-import { useSchedules } from '../schedules/use-schedules.js';
+import { byNextTrigger, useSchedules, type SchedulesModel } from '../schedules/use-schedules.js';
+import { formatAt } from '../schedules/schedule-format.js';
 import { ScheduleEditorHost, ScheduleRailDetail, ScheduleRailList } from '../schedules/schedule-rail.js';
 import { useTasks, type PanelRange } from './tasks-provider.js';
 import { useTaskRequests } from './task-requests-provider.js';
@@ -21,29 +22,63 @@ import { TaskFilter } from './task-filter.js';
 import { TaskIconButton } from './task-icon-button.js';
 import { TaskRelationOverview, TaskRelations } from './task-relations.js';
 import { useObjectOpener } from '../assistant/object-links.js';
+import { TaskAssignee } from './task-assignee.js';
 import { TaskTreeList } from './task-tree-list.js';
 import { NewTaskDialog } from './new-task-dialog.js';
-import { RADAR_GROUPS, radarGroup, taskColumn, taskLabel, matchesTask, type RadarGroup } from './task-panel-state.js';
+import { useDetailTrail } from './use-detail-trail.js';
+import { RADAR_GROUPS, radarGroup, plainSummary, taskStatusView, matchesTask, type RadarGroup } from './task-panel-state.js';
 
 /** 卡片上待你处理的请求直接说明要做什么，不再另用状态标签和摘要重复表达。 */
 const PENDING_ACTIONS: Record<HumanRequest['kind'], string> = { review: '验收成果', clarification: '回答问题', recovery: '确认恢复', authorization: '处理授权' };
 const GROUP_ICONS = { attention: CircleAlert, running: LoaderCircle, upcoming: CircleDashed, done: CheckCircle2 } satisfies Record<RadarGroup, unknown>;
-const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-const abnormalTask = (task: Task) => ['failed', 'recovery'].includes(task.status);
 /** 人工回应待继续时仍可保持暂停，不把慢准入当成已开始执行。 */
 const pendingHumanResume = (task: Task) => Boolean(task.humanResumeIntent && task.pauseSource === 'human' && ['paused', 'waiting'].includes(task.status));
 
 /** 旧的“运行 / 定时安排”入口落到任务页后，滚动并聚焦到对应区域。 */
 export interface TaskPanelFocus { id: number; target: 'running' | 'schedules' }
-/** 侧栏默认展示进程与定时安排；点开安排或进程时在原位替换为详情。任务详情由任务仓库的选中项驱动。 */
-type LocalRail = { kind: 'schedule'; id: string } | { kind: 'process'; id: string };
-type RailView = { kind: 'overview' } | { kind: 'task'; id: string } | LocalRail;
 /** 执行中的一行：活跃运行与任务对象可能只有其一（运行先于任务列表读到，或运行快照尚未返回）。 */
 interface RunningEntry { id: string; task: Task | undefined; run: RunSnapshot | undefined }
 
 /**
+ * 依次取任务的执行会话、提交完成说明的会话、以前执行过的会话。
+ * 任务排队时就已分配会话标识，真正开始执行才创建会话，因此执行会话以会话列表中存在为准；
+ * 列表尚未读到时不预先判定，由打开会话时核对。
+ */
+function sceneSession(task: Task, runs: TaskDetail['runs'], sessions: readonly WorkspaceSession[] | null): string | undefined {
+  const exists = (id: string) => !sessions || sessions.some((session) => session.sessionId === id);
+  if (task.sessionId && exists(task.sessionId)) return task.sessionId;
+  return task.completionReport?.sessionId ?? runs?.find((run) => exists(run.sessionId))?.sessionId;
+}
+/** 暂时没有会话时，说明何时可以进入现场。 */
+function sceneHint(task: Task): string {
+  if (['idle', 'failed'].includes(task.status)) return '任务还没启动，启动后可以进入现场';
+  if (['done', 'cancelled'].includes(task.status)) return '这个任务没有执行会话';
+  return '任务还在等待，开始执行后可以进入现场';
+}
+
+/** 摘要中的数量：读到过就显示最近一次的数量，从未读到时说明是读取中还是读取失败，不当作 0。 */
+function summaryCount(total: number | undefined, error: string) {
+  return { text: total !== undefined ? String(total) : error ? '读取失败' : '读取中', failed: total === undefined && !!error };
+}
+
+/** 详情占用右栏时，进程与定时压成顶部一行，点击回到总览。 */
+function RailSummary({ schedules, onClose }: { schedules: SchedulesModel; onClose: () => void }) {
+  const { data, error } = useProcesses();
+  const { groups } = schedules;
+  const processCount = summaryCount(data?.total, error);
+  const scheduleCount = summaryCount(groups ? groups.active.total + groups.paused.total : undefined, schedules.error);
+  const next = groups?.active.items.filter((item) => item.nextAt).sort(byNextTrigger)[0];
+  return <Tooltip content="返回进程与定时"><button type="button" className="rail-summary" aria-label={`返回进程与定时：进程 ${processCount.text}，定时 ${scheduleCount.text}`} onClick={onClose}>
+    <ChevronLeft aria-hidden="true" />
+    <span className={processCount.failed ? 'failed' : undefined}><Server aria-hidden="true" />进程 {processCount.text}</span>
+    <span className={scheduleCount.failed ? 'failed' : undefined}><CalendarClock aria-hidden="true" />定时 {scheduleCount.text}</span>
+    {groups && <span className="next">{next ? `下次 ${formatAt(next.nextAt!, next.timeZone)}` : '没有启用的定时'}</span>}
+  </button></Tooltip>;
+}
+
+/**
  * 任务页：左侧按“需要你处理 / 执行中 / 待开始 / 已完成”行动优先排列，
- * 右侧常驻运行中进程与定时安排，点开对象时在侧栏原位展示详情。
+ * 右栏默认展示运行中进程与定时安排，点开对象时在原位展示详情。
  */
 export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionChange }: {
   active: boolean; focus?: TaskPanelFocus | null;
@@ -52,16 +87,15 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   const { store, tasks: cachedTasks, pages, selected, loading, error, openVersion, relations } = useTasks();
   const { requests, error: requestError, store: requestStore } = useTaskRequests();
   const runs = useRuns();
-  const { store: processes } = useProcesses();
+  const { store: processes, data: processData } = useProcesses();
   const taskById = new Map(cachedTasks.map((task) => [task.taskId, task]));
   const panelIds = [...new Set([...pages.unfinished.ids, ...pages.finished.ids])];
   const tasks = panelIds.flatMap((id) => { const task = taskById.get(id); return task ? [task] : []; });
   const confirm = useConfirm();
   const panelRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLElement>(null);
-  const inspectorRef = useRef<HTMLElement>(null);
-  const railDetailRef = useRef<HTMLDivElement>(null);
   const { workspaces, ensureLoaded } = useWorkspaces();
+  const { sessions, ensureLoaded: ensureSessions } = useWorkspaceSessions();
   const namedWorkspaces = useNamedWorkspaces();
   const deletedProjects = useDeletedProjects();
   const agents = useAgents();
@@ -73,12 +107,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   const opening = seenOpen !== openVersion;
   const [creating, setCreating] = useState(false);
   const [creatingParent, setCreatingParent] = useState<Task | null>(null);
-  const [sources, setSources] = useState<string[]>([]);
-  // 完整详情覆盖整个任务区域，左侧分组与侧栏保持挂载以保留筛选、滚动与分页。
-  const [expanded, setExpanded] = useState(false);
-  const [local, setLocal] = useState<LocalRail | null>(null);
   const openObject = useObjectOpener();
-  const navigation = useRef(0);
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [notice, setNotice] = useState('');
   const [detailError, setDetailError] = useState('');
@@ -86,7 +115,6 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   const [progressLoading, setProgressLoading] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [runPending, setRunPending] = useState<string | null>(null);
-  const [now, setNow] = useState(Date.now);
   const [attachmentBlocks, setAttachmentBlocks] = useState<ReadonlySet<string>>(() => new Set());
   const attachmentStatus = useCallback((taskId: string, blocked: boolean) => setAttachmentBlocks(current => {
     if (current.has(taskId) === blocked) return current;
@@ -94,20 +122,15 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     if (blocked) next.add(taskId); else next.delete(taskId);
     return next;
   }), []);
-  // 打开详情时记下触发它的行，关闭后把焦点还给它；行已重渲染时按选择器找回同一对象。
-  const railTrigger = useRef<{ element: HTMLElement | null; selector: string } | null>(null);
-  const focusDetail = useRef(false);
-  const schedules = useSchedules({ active, query: opening ? '' : query });
+  const schedules = useSchedules({ active });
   const processStop = useProcessStop(railRef);
 
-  const chosen = selected ? taskById.get(selected) : undefined;
-  // 安排详情跟随安排模型的选中项：新建、核对回执后自动选中的安排同样在侧栏原位展开。
-  const rail: RailView = chosen ? { kind: 'task', id: chosen.taskId }
-    : schedules.selected ? { kind: 'schedule', id: schedules.selected }
-    : local?.kind === 'process' ? local : { kind: 'overview' };
-  const railKey = rail.kind === 'overview' ? 'overview' : `${rail.kind}:${rail.id}`;
+  // 完整详情覆盖整个任务区域，左侧分组与侧栏保持挂载以保留筛选、滚动与分页。
+  const detailTrail = useDetailTrail({ active, store, selected, openVersion, schedules, cached: (id) => taskById.has(id), panelRef, railRef });
+  const { top, full } = detailTrail;
+  const chosen = top?.kind === 'task' ? taskById.get(top.id) : undefined;
 
-  useEffect(() => { if (active) { store?.ensure(); void ensureLoaded().catch(() => undefined); } }, [active, store, ensureLoaded]);
+  useEffect(() => { if (active) { store?.ensure(); void ensureLoaded().catch(() => undefined); void ensureSessions().catch(() => undefined); } }, [active, store, ensureLoaded, ensureSessions]);
   useEffect(() => {
     if (!active || !store) return;
     store.setFilter(opening ? {} : {
@@ -116,13 +139,11 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
       ...(project !== 'all' ? { projectId: project } : {}),
     });
   }, [active, store, query, project, handling, opening]);
-  // 进入任务页立即补读运行与进程，不等下一个轮询周期；执行中时长按秒推进。
+  // 进入任务页立即补读运行与进程，不等下一个轮询周期。
   useEffect(() => {
     if (!active) return;
     void runs.store.refresh();
     void processes.refresh();
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
   }, [active, runs.store, processes]);
   useEffect(() => {
     if (!openVersion) return;
@@ -131,16 +152,8 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     if (task && ['done', 'cancelled'].includes(task.status)) setDoneOpen(true);
   }, [openVersion]);
   useEffect(() => { onSelectionChange?.(selected); }, [selected, onSelectionChange]);
-  // 任务详情与安排、进程详情共用侧栏，选中任务时收起本地详情。
-  useEffect(() => { if (selected) { setLocal(null); schedules.select(null); } else setExpanded(false); }, [selected]);
-  useEffect(() => { if (schedules.selected && store?.snapshot().selected) { ++navigation.current; setSources([]); store.select(null); } }, [schedules.selected]);
-  // 完整详情与侧栏详情共用滚动容器；展开时回到顶部。
-  useEffect(() => { if (expanded) inspectorRef.current?.scrollTo({ top: 0 }); }, [expanded]);
-  useEffect(() => {
-    if (!focusDetail.current) return;
-    focusDetail.current = false;
-    requestAnimationFrame(() => (rail.kind === 'task' ? inspectorRef.current : railDetailRef.current)?.focus({ preventScroll: true }));
-  }, [railKey]);
+  // 侧栏详情与完整详情共用滚动容器；展开时回到顶部。
+  useEffect(() => { if (full) railRef.current?.querySelector('.task-inspector-scroll > .scroll-area-viewport')?.scrollTo({ top: 0 }); }, [full]);
   useEffect(() => {
     let current = true;
     setDetail(null); setDetailError('');
@@ -162,7 +175,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   // 旧入口（运行、定时安排）映射到任务页后，把视线带到对应区域。
   useEffect(() => {
     if (!active || !focus) return;
-    if (focus.target === 'schedules' && rail.kind !== 'overview') { store?.select(null); setLocal(null); schedules.select(null); }
+    if (focus.target === 'schedules' && top) detailTrail.close({ restoreFocus: false });
     const frame = requestAnimationFrame(() => {
       const target = panelRef.current?.querySelector<HTMLElement>(focus.target === 'schedules' ? '[data-rail-section="schedules"]' : '[data-group="running"]');
       target?.scrollIntoView({ block: 'nearest' });
@@ -187,16 +200,13 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     }),
     ...groups.running.filter((task) => !runByTask.has(task.taskId)).map((task) => ({ id: task.taskId, task, run: undefined })),
   ];
-  // 筛选后不再可见的任务收起详情；执行中的行来自运行快照，同样算可见。
-  const visibleSelected = !selected || opening || matching.some((task) => task.taskId === selected) || running.some((entry) => entry.id === selected);
-  useEffect(() => { if (!loading && !visibleSelected) store?.select(null); }, [loading, visibleSelected, store]);
   const projectName = (task: Task) => namedWorkspaces?.find((workspace) => workspace.project?.projectId === task.projectId)?.name ?? (task.projectId ? '项目已失效' : '日常');
   const hasPending = (task: Task) => requests.some((request) => request.taskId === task.taskId && request.status === 'pending');
-  // 摘要只补充行上尚未表达的信息：待验收与待授权已由动作说明，执行中只看下一步，常规过程说明留在详情。
-  const summary = (task: Task) => {
+  // 摘要说明原因或下一步，只取一行纯文本；已完成的过程说明留在详情。
+  const summaryText = (task: Task) => {
     const pending = requests.find((request) => request.taskId === task.taskId && request.status === 'pending');
-    if (pending) return ['review', 'authorization'].includes(pending.kind) ? '' : pending.question;
-    if (['failed', 'recovery', 'paused', 'cancelled', 'waiting'].includes(task.status)) return task.reason;
+    if (pending) return pending.question || task.reason;
+    if (['failed', 'recovery', 'paused', 'cancelled', 'waiting', 'review'].includes(task.status)) return task.reason;
     const dependencies = relations[task.taskId]?.dependencies;
     if (task.status === 'queued' && dependencies && dependencies.done < dependencies.total) {
       const count = dependencies.total - dependencies.done;
@@ -206,6 +216,7 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     if (task.status === 'running') return task.nextStep;
     return task.status === 'idle' && task.goal.trim() !== task.title.trim() ? task.goal : '';
   };
+  const summary = (task: Task) => plainSummary(summaryText(task));
 
   async function act(task: Task, action: TaskControl['action']) {
     if (busy) return;
@@ -281,54 +292,26 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     if (store!.snapshot().pages[more].nextOffset === null) panelRef.current?.focus({ preventScroll: true });
   }
 
-  function remember(trigger: HTMLElement | null, selector: string) {
-    railTrigger.current = { element: trigger, selector };
-    focusDetail.current = true;
-  }
-  function selectTask(task: Task) {
-    ++navigation.current;
-    setSources([]);
+  /** 打开任务：列表与总览中的入口替换当前详情，详情内的链接叠加一层。 */
+  async function openTask(id: string, trigger: HTMLElement | null, stacked = false) {
     setNotice('');
-    store!.select(task.taskId);
+    try { await detailTrail.openTask(id, trigger, stacked); }
+    catch (failure) { setNotice(failure instanceof Error ? failure.message : '任务未打开。'); }
   }
-  function openTaskRow(id: string, trigger?: HTMLElement) {
-    const title = taskById.get(id)?.title;
-    remember(trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null), title ? `button[aria-label="查看任务：${CSS.escape(title)}"]` : `[data-task-id="${CSS.escape(id)}"] button`);
-    // 当前查询内的行直接选中；筛选外或尚未读到的任务走显式导航，保证它进入可见集合。
-    const task = matching.find((item) => item.taskId === id);
-    if (task) selectTask(task);
-    else void navigateTask(id);
-  }
-  function openLocal(view: LocalRail, trigger: HTMLElement) {
-    const label = trigger.getAttribute('aria-label')!;
-    remember(trigger, `[data-${view.kind}-id="${CSS.escape(view.id)}"] button[aria-label="${CSS.escape(label)}"]`);
-    if (selected) { ++navigation.current; setSources([]); setExpanded(false); store!.select(null); }
-    setLocal(view);
-    schedules.select(view.kind === 'schedule' ? view.id : null);
-  }
-  /** 关闭任意详情都还原侧栏总览，并把焦点交回打开它的那一行。 */
-  function closeRail() {
-    const trigger = railTrigger.current;
-    railTrigger.current = null;
-    if (selected) { ++navigation.current; setSources([]); setExpanded(false); store!.select(null); }
-    setLocal(null);
-    schedules.select(null);
-    requestAnimationFrame(() => {
-      const target = trigger?.element?.isConnected ? trigger.element : trigger ? panelRef.current?.querySelector<HTMLElement>(trigger.selector) : null;
-      (target ?? panelRef.current)?.focus({ preventScroll: true });
-    });
-  }
-  async function navigateTask(id: string, returning = false) {
-    const read = ++navigation.current;
-    const source = chosen?.taskId;
-    setNotice('');
+  const openLinked = (id: string, trigger: HTMLElement) => void openTask(id, trigger, true);
+  /** 新建的子任务叠加在父任务之上；独立任务清除筛选，保证它出现在列表中。 */
+  async function openCreated(task: Task, parent: Task | null) {
+    if (parent && chosen?.taskId === parent.taskId) { await openTask(task.taskId, null, true); return; }
     try {
-      await store!.open(id);
-      if (read !== navigation.current || store!.snapshot().selected !== id) return;
-      requestAnimationFrame(() => { if (read === navigation.current && store!.snapshot().selected === id) inspectorRef.current?.focus({ preventScroll: true }); });
-      setSources((current) => returning ? current.slice(0, -1) : source && source !== id ? [...current, source] : current);
-    } catch (failure) { if (read === navigation.current) setNotice(failure instanceof Error ? failure.message : '关联任务未打开。'); }
+      await store!.open(task.taskId);
+      if (store!.snapshot().selected === task.taskId) await openTask(task.taskId, null);
+    } catch (failure) { setNotice(failure instanceof Error ? failure.message : '任务未打开。'); }
   }
+  const previousName = () => {
+    const previous = detailTrail.previous;
+    if (previous?.kind === 'process') return processData?.processes.find((item) => item.processId === previous.id)?.name ?? '进程详情';
+    return (previous && taskById.get(previous.id)?.title) ?? '上一层';
+  };
   async function updateHumanOnly(task: Task, humanOnly: boolean) {
     if (busy) return;
     setBusy(task.taskId); setNotice('');
@@ -351,28 +334,35 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     finally { setBusy(null); }
   }
   const resumable = (task: Task) => !pendingHumanResume(task) && (task.status === 'paused' || (['waiting', 'recovery'].includes(task.status) && detail?.task.taskId === task.taskId && !!detail.runs?.[0]?.stopConfirmed));
+  /** 进入执行会话；还没有会话时保留可聚焦的按钮并说明原因，由你处理的任务没有会话则不显示。 */
+  const enterScene = (task: Task) => {
+    const sessionId = sceneSession(task, detail?.task.taskId === task.taskId ? detail.runs : undefined, sessions);
+    if (!sessionId && task.humanOnly) return null;
+    return <Tooltip content={sessionId ? undefined : sceneHint(task)}><button type="button" className="secondary-button compact" aria-label={`进入现场：${task.title}`} aria-disabled={!sessionId || undefined}
+      onClick={() => { if (sessionId) onOpenSession(sessionId); }}><MessageSquare />进入现场</button></Tooltip>;
+  };
   /** 列表与详情共用动作决策：列表统一为“图标 + 简短文案”保持列齐，待处理请求直接说明要做什么。 */
   const actions = (task: Task, variant: 'list' | 'detail' = 'detail') => {
     const compact = variant === 'list';
     const pending = requests.find((request) => request.taskId === task.taskId && request.status === 'pending');
     const canResume = resumable(task);
-    const button = (label: string, Icon: typeof Play, onClick: () => void, { attention = false, requiresInputs = false } = {}) => {
+    const button = (label: string, Icon: typeof Play, onClick: (trigger: HTMLElement) => void, { attention = false, requiresInputs = false, opens }: { attention?: boolean; requiresInputs?: boolean; opens?: string } = {}) => {
       const disabled = busy === task.taskId || requiresInputs && attachmentBlocks.has(task.taskId);
       if (compact && !attention) {
-        return <button type="button" className="inline-link task-card-primary task-list-action" aria-label={`${label}：${task.title}`} disabled={disabled} onClick={onClick}><Icon />{label.replace(/任务$/, '')}</button>;
+        return <button type="button" className="inline-link task-card-primary task-list-action" aria-label={`${label}：${task.title}`} disabled={disabled} onClick={(event) => onClick(event.currentTarget)}><Icon />{label.replace(/任务$/, '')}</button>;
       }
-      return <button type="button" className={compact ? 'inline-link task-card-primary attention' : 'secondary-button compact'} aria-label={`${label}：${task.title}`} disabled={disabled} onClick={onClick}><Icon />{compact ? label : label.replace(/任务$/, '')}</button>;
+      return <button type="button" className={compact ? 'inline-link task-card-primary attention' : 'secondary-button compact'} data-opens={opens} aria-label={`${label}：${task.title}`} disabled={disabled} onClick={(event) => onClick(event.currentTarget)}><Icon />{compact ? label : label.replace(/任务$/, '')}</button>;
     };
-    const primary = task.executionTaskId && !['done', 'review', 'cancelled'].includes(task.status) ? button('查看父任务执行', ArrowRight, () => { void navigateTask(task.executionTaskId!); })
+    const primary = task.executionTaskId && !['done', 'review', 'cancelled'].includes(task.status) ? button('查看父任务执行', ArrowRight, (trigger) => void openTask(task.executionTaskId!, trigger, !compact), { opens: `execution:${task.executionTaskId}` })
         // 人工请求集中在 Inbox 处理；授权经原任务会话处理，会话未就绪时先打开任务。
-        : compact && pending ? button(PENDING_ACTIONS[pending.kind], pending.kind === 'review' ? CheckCircle2 : CircleAlert, () => pending.kind === 'authorization' ? task.sessionId ? onOpenSession(task.sessionId) : openTaskRow(task.taskId) : openObject ? void openObject({ kind: 'inbox', id: pending.requestId }) : openTaskRow(task.taskId), { attention: true })
+        : compact && pending ? button(PENDING_ACTIONS[pending.kind], pending.kind === 'review' ? CheckCircle2 : CircleAlert, (trigger) => pending.kind === 'authorization' ? task.sessionId ? onOpenSession(task.sessionId) : void openTask(task.taskId, trigger) : openObject ? void openObject({ kind: 'inbox', id: pending.requestId }) : void openTask(task.taskId, trigger), { attention: true })
         : !compact && pending ? (pending.kind === 'authorization' && task.sessionId ? button('处理授权', CircleAlert, () => onOpenSession(task.sessionId!)) : null)
         : task.humanOnly && !['done', 'cancelled'].includes(task.status) ? button('标记完成', CheckCircle2, () => void confirmHumanCompletion(task))
         : ['idle', 'failed'].includes(task.status) ? button('启动任务', Play, () => void act(task, 'start'), { requiresInputs: true })
         : canResume ? button('继续任务', Play, () => void act(task, 'resume'), { requiresInputs: true })
         : pendingHumanResume(task) || ['queued', 'running', 'waiting'].includes(task.status) ? button('暂停任务', Pause, () => void act(task, 'pause'))
         : null;
-    return compact ? <div className="task-actions compact">{primary}</div> : primary;
+    return compact ? <div className="task-actions compact">{primary}</div> : <>{primary}{enterScene(task)}</>;
   };
   const resumeHint = (task: Task) => resumable(task) && !task.humanOnly && !hasPending(task)
     ? <small className="task-resume-hint">继续任务会按当前偏好补充执行额度，已有工作和历史记录保留。{task.parentTaskId && '父子任务共享补充后的额度。'}</small>
@@ -383,31 +373,30 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
     {detail?.task.taskId === task.taskId && detail.task.revision === task.revision && detail.forceCancelScope && <button type="button" className="task-cancel-action" aria-label={`强制取消：${task.title}`} disabled={busy === task.taskId} onClick={() => void forceCancel(task)}><CircleAlert />强制取消</button>}
     <Tooltip content={['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status) ? '删除任务' : '请先取消任务并等待执行停止'}><button type="button" className="task-cancel-action" aria-label={`删除任务：${task.title}`} disabled={busy === task.taskId || !['idle', 'paused', 'failed', 'done', 'cancelled'].includes(task.status)} onClick={() => void removeTask(task)}><Trash2 />删除任务</button></Tooltip>
   </>;
+  // 分组标题已说明常规状态，行内只标出例外。
   const status = (task: Task) => {
-    const label = taskLabel(task, requests);
-    return <span className={`task-status ${taskColumn(task, requests)} ${abnormalTask(task) ? 'danger' : ''}`}>{label}</span>;
+    const { label, tone, exceptional } = taskStatusView(task, requests, relations[task.taskId]);
+    return exceptional && <span className={`task-status ${tone}`}>{label}</span>;
   };
-  const tree = (items: readonly Task[]) => <TaskTreeList agents={agents} visible={items} selected={selected} projectName={projectName} summary={summary} actions={(task) => actions(task, 'list')} onOpen={(id) => openTaskRow(id)} status={status} />;
+  const tree = (items: readonly Task[]) => <TaskTreeList agents={agents} visible={items} selected={selected} projectName={projectName} summary={summary} actions={(task) => actions(task, 'list')} onOpen={(id, trigger) => void openTask(id, trigger)} status={status} />;
 
-  /** 执行中一行：已用时与最近工具只在运行快照提供时展示，暂停沿用运行控制，进入现场打开执行会话。 */
+  /** 执行中一行：与其他行同一套对齐与操作样式；运行异常用左侧色条标记，第二行说明原因。 */
   const runningRow = ({ id, task, run }: RunningEntry) => {
     const title = task?.title ?? run?.title ?? id;
-    const detailText = run?.reason || (task ? summary(task) : '');
+    const reason = run?.reason ? plainSummary(run.reason) : task ? summary(task) : '';
+    const detailText = run?.anomaly ? [runStateLabel(run), reason].filter(Boolean).join(' · ') : reason;
     const openable = run ? run.taskAvailable : true;
-    return <article key={id} className={`task-run-row ${run?.anomaly ? 'stalled' : ''} ${selected === id ? 'selected' : ''}`} data-task-id={id}>
-      <Tooltip content={openable ? undefined : '任务已不可用'}><button type="button" className="task-run-open" aria-label={`查看任务：${title}`} aria-pressed={selected === id} disabled={!openable} onClick={(event) => openTaskRow(id, event.currentTarget)}>
-        <strong title={title}>{title}{task?.humanOnly && <small>我来处理</small>}</strong>
+    const pausing = runPending === id;
+    const pause = run ? run.canPause && (() => void pauseRun(run))
+      : task && ['running', 'queued', 'waiting'].includes(task.status) && (() => void act(task, 'pause'));
+    return <article key={id} className={`task-list-row task-run-row ${run?.anomaly ? 'stalled' : ''} ${selected === id ? 'selected' : ''}`} data-task-id={id}>
+      <Tooltip content={openable ? undefined : '任务已不可用'}><button type="button" className="task-run-open" data-opens={`task:${id}`} aria-label={`查看任务：${title}`} aria-pressed={selected === id} disabled={!openable} onClick={(event) => void openTask(id, event.currentTarget)}>
+        <strong title={title}>{title}{task && <TaskAssignee task={task} agents={agents} />}</strong>
         {detailText && <span title={detailText}>{detailText}</span>}
       </button></Tooltip>
-      {run && !task?.forceCancellation ? <RunStateBadge item={run} /> : task && status(task)}
-      <dl className="task-run-facts">
-        {run && runs.data && (run.elapsedMs !== null || run.startedAt) && <div><dt>已用时</dt><dd>{runElapsed(run, runs.data.observedAt, now)}</dd></div>}
-        {run?.lastTool && <div><dt>最近工具</dt><dd><Terminal aria-hidden="true" /><span title={run.lastTool}>{run.lastTool}</span>{run.lastToolAt && <small title={new Date(run.lastToolAt).toLocaleString()}>{recentToolAge(run.lastToolAt, now)}</small>}</dd></div>}
-      </dl>
-      <div className="task-run-actions">
-        {run ? run.canPause && <button type="button" className="secondary-button compact" aria-label={`暂停：${title}`} disabled={runPending === id} onClick={() => void pauseRun(run)}><Pause aria-hidden="true" />{runPending === id ? '提交中…' : '暂停'}</button>
-          : task && ['running', 'queued', 'waiting'].includes(task.status) && <button type="button" className="secondary-button compact" aria-label={`暂停：${title}`} disabled={busy === id} onClick={() => void act(task, 'pause')}><Pause aria-hidden="true" />暂停</button>}
-        {run?.sessionAvailable && run.sessionId && <button type="button" className="secondary-button compact" aria-label={`进入现场：${title}`} onClick={() => onOpenSession(run.sessionId!)}><MessageSquare aria-hidden="true" />进入现场</button>}
+      {run?.state === 'stopping' && !task?.forceCancellation ? <span className="task-status">{runStateLabel(run)}</span> : task && status(task)}
+      <div className="task-actions compact">
+        {pause && <button type="button" className="inline-link task-card-primary task-list-action" aria-label={`暂停：${title}`} disabled={pausing || busy === id} onClick={pause}><Pause aria-hidden="true" />{pausing ? '提交中…' : '暂停'}</button>}
       </div>
     </article>;
   };
@@ -456,16 +445,10 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
   };
 
   if (!store) return null;
-  return <div ref={panelRef} tabIndex={-1} className="task-panel" onKeyDown={(event) => {
-    // 详情内的 Esc 一步还原侧栏；输入框、弹层和已处理的 Esc 不拦截。
-    if (event.key !== 'Escape' || event.defaultPrevented || rail.kind === 'overview') return;
-    const target = event.target as Element;
-    if (target.closest(EDITABLE) || target.closest('[role="dialog"], [aria-modal="true"], [role="menu"]')) return;
-    event.preventDefault(); event.stopPropagation(); closeRail();
-  }}>
+  return <div ref={panelRef} tabIndex={-1} className="task-panel">
     <ManagementPageActions>
       <div className="task-panel-toolbar">
-        <label className="task-panel-search"><Search /><input aria-label="搜索任务" placeholder="搜索任务与安排" maxLength={200} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className="task-panel-search"><Search /><input aria-label="搜索任务" placeholder="搜索任务" maxLength={200} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <div className="task-panel-filters" role="group" aria-label="任务筛选">
           <TaskFilter label="项目" name="任务项目筛选" icon={Folder} value={project} onChange={setProject} options={[{ id: 'all', label: '全部项目' }, ...(workspaces?.filter((workspace) => workspace.project).map((workspace, index) => ({ id: workspace.project!.projectId, label: workspace.name, divider: index === 0 })) ?? []), { id: 'daily', label: '日常' },
             ...(deletedProjects ?? []).filter(({ projectId }) => tasks.some((task) => task.projectId === projectId)).map((deleted, index) => ({ id: deleted.projectId, label: `${deleted.name}（已删除）`, divider: index === 0 }))]} />
@@ -482,10 +465,10 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
       {error && <button type="button" className="inline-link" disabled={loading} onClick={() => void store.refresh({ resetCache: true })}>重试读取任务</button>}
       {requestError && <button type="button" className="inline-link" onClick={() => void requestStore?.refresh().catch(() => undefined)}>重试读取请求</button>}
     </div>}
-    <div className={`task-panel-layout ${rail.kind !== 'overview' ? 'inspecting' : ''}`}>
+    <div className={`task-panel-layout ${top ? 'inspecting' : ''}`}>
       <ScrollArea className="task-panel-main" fade aria-busy={loading}>
         {!tasksReady ? <PageSkeleton variant="list" label="正在读取任务…" /> : <>
-          {filtered && !loading && !matching.length && !running.length && <p className="task-empty"><Search />没有符合筛选条件的任务</p>}
+          {filtered && !loading && !matching.length && !running.length && <p className="task-empty"><Search />没有符合筛选条件的任务<button type="button" className="inline-link" onClick={() => { setQuery(''); setProject('all'); setHandling('all'); }}>清除搜索与筛选</button></p>}
           {!filtered && !loading && !matching.length && !running.length && !runs.error && (
             <div className="task-empty-state">
               <span className="task-empty-state-icon" aria-hidden="true"><CheckCircle2 size={20} strokeWidth={1.75} /></span>
@@ -500,40 +483,41 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
           <p className="sr-only"><span aria-label="任务数量">当前显示 {matching.length} / {total} 个任务</span>{total > matching.length && <span>，还有 {total - matching.length} 个未加载</span>}</p>
         </>}
       </ScrollArea>
-      <section ref={railRef} className={`task-rail ${rail.kind}`} aria-label="运行与定时">
-        {rail.kind === 'overview' && <ScrollArea className="task-rail-overview" fade>
-          <ProcessRailList stop={processStop} onOpen={(id, trigger) => openLocal({ kind: 'process', id }, trigger)} onOpenTask={(id, trigger) => openTaskRow(id, trigger)} onOpenSession={onOpenSession} />
-          <ScheduleRailList model={schedules} searching={!!query.trim()} onOpen={(id, trigger) => openLocal({ kind: 'schedule', id }, trigger)} onCreate={() => schedules.openEditor(null)} />
+      <section ref={railRef} className={`task-rail ${top ? 'detail' : 'overview'}`} aria-label="运行与定时">
+        {top && !full && <RailSummary schedules={schedules} onClose={() => detailTrail.close()} />}
+        {!top && <ScrollArea className="task-rail-overview" fade>
+          <ProcessRailList stop={processStop} onOpen={(id, trigger) => detailTrail.open({ kind: 'process', id }, trigger)} onOpenTask={(id, trigger) => void openTask(id, trigger)} onOpenSession={onOpenSession} />
+          <ScheduleRailList model={schedules} onOpen={(id, trigger) => detailTrail.open({ kind: 'schedule', id }, trigger)} onCreate={() => schedules.openEditor(null)} />
         </ScrollArea>}
-        {rail.kind === 'process' && <div ref={railDetailRef} tabIndex={-1} className="task-rail-detail">
+        {top?.kind === 'process' && <div tabIndex={-1} className="task-rail-detail">
           <ScrollArea className="task-rail-detail-scroll" fade>
-            <ProcessRailDetail processId={rail.id} stop={processStop} onClose={closeRail} onOpenTask={(id, trigger) => openTaskRow(id, trigger)} onOpenSession={onOpenSession} />
+            <ProcessRailDetail processId={top.id} stop={processStop} onClose={() => detailTrail.close()} onOpenTask={openLinked} onOpenSession={onOpenSession} />
           </ScrollArea>
         </div>}
-        {rail.kind === 'schedule' && <div ref={railDetailRef} tabIndex={-1} className="task-rail-detail">
+        {top?.kind === 'schedule' && <div tabIndex={-1} className="task-rail-detail">
           <ScrollArea className="task-rail-detail-scroll" fade>
-            <ScheduleRailDetail model={schedules} onClose={closeRail} onSession={onOpenSession} onInbox={onInbox} />
+            <ScheduleRailDetail model={schedules} onClose={() => detailTrail.close()} onSession={onOpenSession} onInbox={onInbox} />
           </ScrollArea>
         </div>}
-        {/* 完整详情覆盖整个任务区域，Esc 或“返回任务”一步关闭；左侧分组在下方保持挂载。 */}
-        {chosen && <ScrollArea className={expanded ? 'task-inspector-scroll task-detail-page-scroll' : 'task-inspector-scroll'} fade>
-          <aside ref={inspectorRef} tabIndex={-1} className={`task-inspector ${expanded ? 'task-detail-page' : ''}`} aria-label="任务详情">
-            <TaskInspectorContent key={chosen.taskId} layout={expanded ? 'page' : 'peek'} task={chosen} detail={detail?.task.taskId === chosen.taskId ? detail : null} requests={requests} project={projectName(chosen)} agent={agentName(agents, chosen.agentId)}
-              back={sources.length > 0 && <button type="button" className="task-relation-back" onClick={() => void navigateTask(sources[sources.length - 1]!, true)}><ArrowLeft aria-hidden="true" />返回「{taskById.get(sources[sources.length - 1]!)?.title ?? '来源任务'}」</button>}
-              navigation={<TaskIconButton label="关闭任务详情" onClick={closeRail}><X /></TaskIconButton>}
+        {/* 完整详情覆盖整个任务区域并收起页头，左侧分组在下方保持挂载。 */}
+        {chosen && <ScrollArea key={chosen.taskId} className="task-inspector-scroll" fade>
+          <aside tabIndex={-1} className={`task-inspector ${full ? 'task-detail-page' : ''}`} aria-label="任务详情">
+            <TaskInspectorContent layout={full ? 'page' : 'peek'} task={chosen} relation={relations[chosen.taskId]} detail={detail?.task.taskId === chosen.taskId ? detail : null} requests={requests} project={projectName(chosen)} agent={agentName(agents, chosen.agentId)}
+              back={detailTrail.previous && <button type="button" className="task-relation-back" onClick={detailTrail.pop}><ArrowLeft aria-hidden="true" />返回「{previousName()}」</button>}
+              navigation={<TaskIconButton label="关闭任务详情" onClick={() => detailTrail.close()}><X /></TaskIconButton>}
               actions={actions(chosen)} hint={resumeHint(chosen)} management={management(chosen)}
-              parent={chosen.parentTaskId && <button type="button" className="task-page-parent" onClick={() => void navigateTask(chosen.parentTaskId!)}>{taskById.get(chosen.parentTaskId)?.title ?? relations[chosen.taskId]?.parent?.title ?? '查看父任务'}</button>}
-              onExpand={() => setExpanded(true)}
-              onClose={closeRail}
-              relationOverview={<TaskRelationOverview task={chosen} onOpen={(id) => void navigateTask(id)} onExpand={() => setExpanded(true)} />}
-              relations={<TaskRelations key={chosen.taskId} task={chosen} onOpen={(id) => void navigateTask(id)} onCreateChild={() => { setCreatingParent(chosen); setCreating(true); }} />}
+              parent={chosen.parentTaskId && <button type="button" className="task-page-parent" data-opens={`page-parent:${chosen.parentTaskId}`} onClick={(event) => openLinked(chosen.parentTaskId!, event.currentTarget)}>{taskById.get(chosen.parentTaskId)?.title ?? relations[chosen.taskId]?.parent?.title ?? '查看父任务'}</button>}
+              onExpand={detailTrail.expand}
+              onCollapse={detailTrail.collapse}
+              relationOverview={<TaskRelationOverview task={chosen} onOpen={openLinked} onExpand={detailTrail.expand} />}
+              relations={<TaskRelations key={chosen.taskId} task={chosen} onOpen={openLinked} onCreateChild={() => { setCreatingParent(chosen); setCreating(true); }} />}
               error={detailError} retry={() => setDetailAttempt((attempt) => attempt + 1)} earlier={() => void earlierProgress()} loadingEarlier={progressLoading === chosen.taskId}
               onAttachmentsBlocked={attachmentStatus} humanOnlyBusy={busy === chosen.taskId} onHumanOnly={(humanOnly) => void updateHumanOnly(chosen, humanOnly)} onToolAutoReview={(enabled) => void updateToolAutoReview(chosen, enabled)} onOpenSession={onOpenSession} onPriority={(priority) => void store.update(chosen, { priority }).catch((failure) => setNotice(failure.message))} />
           </aside>
         </ScrollArea>}
       </section>
     </div>
-    {creating && <NewTaskDialog {...(creatingParent ? { parentTask: creatingParent } : {})} initialProjectId={project} projects={workspaces?.filter((workspace) => workspace.project).map((workspace) => ({ id: workspace.project!.projectId, name: workspace.name })) ?? []} onClose={() => { setCreating(false); setCreatingParent(null); }} onCreated={(task) => { setCreating(false); setCreatingParent(null); void navigateTask(task.taskId); }} />}
+    {creating && <NewTaskDialog {...(creatingParent ? { parentTask: creatingParent } : {})} initialProjectId={project} projects={workspaces?.filter((workspace) => workspace.project).map((workspace) => ({ id: workspace.project!.projectId, name: workspace.name })) ?? []} onClose={() => { setCreating(false); setCreatingParent(null); }} onCreated={(task) => { setCreating(false); void openCreated(task, creatingParent); setCreatingParent(null); }} />}
     <ScheduleEditorHost model={schedules} />
   </div>;
 }
