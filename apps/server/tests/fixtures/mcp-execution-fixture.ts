@@ -8,13 +8,13 @@ import { mcpFixture } from './mcp-fixture.js';
 
 export async function mcpExecutionFixture(options: { resources?: boolean } = {}) {
   const f = mcpFixture(), sent: McpMessage[] = [], state = { hang: false, changed: false, opened: 0, directory: '/workspace', hangResource: false, resourceText: '资源正文 fixture-secret', resourceMimeType: 'text/plain', resourceRevision: 1 };
-  const wireControl: { tools?: unknown[]; notify?: () => void; disconnect?: () => void; beforeCall?: () => void; afterCall?: (accountId: string) => void; onList?: () => Promise<void>; failClose?: boolean } = {};
+  const wireControl: { tools?: unknown[]; notify?: () => void; disconnect?: () => void; beforeCall?: () => void; afterCall?: (accountId: string) => void; onList?: () => Promise<void>; checkCatalog?: () => Promise<void>; failClose?: boolean } = {};
   const context: ReturnType<McpExecutionHost['context']> = { sessionId: 'session', projectId: null, agentId: null, taskId: null, runId: null,
     host: 'work', transportAllowed: true, accountId: null, workingDirectory: '/workspace' };
   const leases: string[] = [];
   const host: McpExecutionHost = { context: id => ({ ...context, sessionId: id, workingDirectory: state.directory }), transport: () => true,
     lease(_id, phase) { leases.push(phase); return 2_000_000; }, async redactor() { return text => text.replaceAll('fixture-secret', '[已隐藏]'); } };
-  const connections = new McpConnections(f.repository, { async open(_service, account) {
+  const connections = new McpConnections(f.repository, { async assertCatalog() { await wireControl.checkCatalog?.(); }, async open(_service, account) {
     state.opened++; let receive: (message: McpMessage) => void, disconnected: () => void;
     const wire: McpWire = {
       async start(data, exit) { receive = data; disconnected = exit;

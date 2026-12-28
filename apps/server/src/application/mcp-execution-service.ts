@@ -13,12 +13,13 @@ export interface McpExecutionHost {
   lease(sessionId: string, phase: 'starting' | 'settled' | 'progress', marker: string, bytes: number): number;
   redactor(accountId: string, revision: number): Promise<(text: string) => string>;
 }
+interface Opening { controller: AbortController; waiters: number; promise: Promise<string> }
 interface Capability { capabilityId: string; identity: McpOperationIdentity; tool: McpTool; connectionId: string | null; preferred: boolean }
 
 /** 公共工具端口；两个 harness 均只依赖同一个发现/调用入口，不取得授权决定方法。 */
 export class McpExecutionService implements McpOperationPolicy {
   private readonly turns = new Map<string, Capability[]>();
-  private readonly opening = new Map<string, Promise<string>>();
+  private readonly opening = new Map<string, Opening>();
   private readonly pending = new Map<string, { sessionId: string; fingerprint: string; controller: AbortController; signal: AbortSignal; reconnect: 'available' | 'used' | 'sent'; promise: Promise<McpCall> }>();
   readonly authorizations: McpAuthorizationService;
   constructor(private readonly repository: McpRepository, readonly connections: McpConnections, private readonly host: McpExecutionHost,
@@ -227,7 +228,8 @@ export class McpExecutionService implements McpOperationPolicy {
     this.authorizations.cancelSession(sessionId);
     const pending = [...this.pending.values()].filter(value => value.sessionId === sessionId);
     for (const call of pending) call.controller.abort();
-    await Promise.allSettled(pending.map(call => call.promise));
+    const openings = [...this.opening].filter(([key]) => key.startsWith(this.key(sessionId, '')));
+    await Promise.allSettled([...pending.map(call => call.promise), ...openings.map(([, opening]) => opening.promise)]);
     const active = this.connections.active(sessionId);
     await this.connections.closeSession(sessionId);
     for (const connection of active) this.connectionChanged(connection.serviceId);
@@ -266,16 +268,36 @@ export class McpExecutionService implements McpOperationPolicy {
   private async ensureConnection(capability: Capability, signal: AbortSignal, stale: string | null = null): Promise<string> {
     const identity = capability.identity, key = this.key(identity.sessionId, identity.serviceId);
     if (!capability.connectionId || capability.connectionId === stale) {
+      if (signal.aborted) throw new McpError('cancelled', '本轮已停止。');
       let opening = this.opening.get(key);
-      if (!opening) {
-        opening = this.openConnection(identity, signal).finally(() => this.opening.delete(key));
+      if (!opening || opening.controller.signal.aborted) {
+        const controller = new AbortController();
+        // 旧尝试清理完才释放会话连接槽；新调用不继承旧尝试的结果。
+        const previous = opening?.promise;
+        const promise = this.openConnection(identity, controller.signal, previous).finally(() => {
+          if (this.opening.get(key)?.controller === controller) this.opening.delete(key);
+        });
+        opening = { controller, waiters: 0, promise };
         this.opening.set(key, opening);
       }
-      capability.connectionId = await opening;
+      capability.connectionId = await this.waitOpening(opening, signal);
     }
     return capability.connectionId;
   }
-  private async openConnection(identity: McpOperationIdentity, signal: AbortSignal): Promise<string> {
+  private waitOpening(opening: Opening, signal: AbortSignal): Promise<string> {
+    opening.waiters++;
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        if (--opening.waiters === 0) opening.controller.abort();
+        reject(new McpError('cancelled', '本轮已停止。'));
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      opening.promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    });
+  }
+  private async openConnection(identity: McpOperationIdentity, signal: AbortSignal, previous?: Promise<string>): Promise<string> {
+    if (previous) await Promise.allSettled([previous]);
+    if (signal.aborted) throw new McpError('cancelled', '本轮已停止。');
     const active = this.connections.active(identity.sessionId).find(value => value.serviceId === identity.serviceId);
     if (active?.accountId === identity.accountId) return active.connectionId;
     if (active) await this.connections.close(active.connectionId);

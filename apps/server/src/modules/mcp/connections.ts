@@ -108,6 +108,7 @@ export class McpConnections {
       const generation = live.generation;
       const catalog = await live.client.discover({ serviceId: service.serviceId, accountId: account.accountId, accountRevision: account.revision, configVersion: service.configVersion }, this.now(), signal);
       await this.factory.assertCatalog?.(service, account, catalog);
+      if (signal?.aborted) throw new McpError('cancelled', 'MCP 目录发现已取消。');
       this.assertCurrent(service, account);
       if (live.record.state !== 'connected' && live.record.state !== 'connecting') throw new McpError('connection-failed', 'MCP 连接不可用。');
       if (sequence < live.published) {

@@ -223,3 +223,71 @@ test('无项目选择时本轮固定账号 A，改连 B 后拒绝调用并保留
   assert.deepEqual(f.connections.active('session'), [next.connection]);
   assert.deepEqual(f.sentBy, []);
 });
+
+async function pausedDiscovery(t: TestContext, mode: '首次建连' | '重连' | '刷新' = '重连') {
+  const f = await mcpExecutionFixture(), entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  t.after(() => { resume.resolve(); return f.dispose(); });
+  f.policy('allow');
+  if (mode === '首次建连') await f.connections.close(f.live.connection.connectionId);
+  f.mcp.prepare('session', 'command');
+  const id = f.mcp.list('session', 'command')[0]!.capabilityId;
+  if (mode === '重连') f.wireControl.disconnect!();
+  f.wireControl.checkCatalog = () => { entered.resolve(); return resume.promise; };
+  const call = (key: string, controller = new AbortController()) => f.mcp.invoke('session', 'command', key, id, {}, controller.signal);
+  const count = () => f.sent.filter(m => m.method === 'tools/call').length;
+  return { ...f, call, count, entered: entered.promise, resume: resume.resolve, catalogs: f.repository.list('catalog').length };
+}
+
+async function beforeResume(result: Promise<unknown>, f: Awaited<ReturnType<typeof pausedDiscovery>>) {
+  try {
+    const immediate = await Promise.race([result.then(() => true), new Promise<boolean>(resolve => setImmediate(resolve, false))]);
+    assert.ok(immediate, '取消不应等待目录核对返回');
+    assert.equal(f.count(), 0);
+  } finally { f.resume(); }
+}
+
+const cancelled = { errorCode: 'cancelled', requestState: 'not-sent' };
+for (const index of [0, 1]) test(`共享重连：第 ${index + 1} 个调用取消立即返回，其余调用各发送一次`, async t => {
+  const f = await pausedDiscovery(t), controller = new AbortController();
+  const calls = ['first', 'second', 'third'].map((key, i) => f.call(key, i === index ? controller : undefined));
+  const results = Promise.allSettled(calls);
+  await f.entered;
+  controller.abort();
+  await beforeResume(assert.rejects(calls[index]!, cancelled), f);
+  for (const [i, result] of (await results).entries()) {
+    if (i !== index) assert.ok(result.status === 'fulfilled' && result.value.state === 'succeeded');
+  }
+  assert.equal(f.state.opened, 2);
+  assert.equal(f.count(), 2);
+});
+
+for (const retry of [false, true]) test(`共享重连：全部取消后${retry ? '立即新调用等待清理再建连' : '无活跃连接且未发送'}`, async t => {
+  const f = await pausedDiscovery(t), a = new AbortController(), b = new AbortController();
+  const calls = [assert.rejects(f.call('a', a), cancelled), assert.rejects(f.call('b', b), cancelled)];
+  await f.entered;
+  a.abort(); b.abort();
+  const next = retry ? f.call('next') : null;
+  await beforeResume(Promise.all(calls), f);
+  if (next) {
+    assert.equal((await next).state, 'succeeded');
+    assert.equal(f.state.opened, 3);
+    assert.equal(f.count(), 1);
+  } else {
+    await until(() => f.mcp.stopped('session'));
+    assert.equal(f.count(), 0);
+  }
+});
+
+for (const mode of ['首次建连', '重连', '刷新'] as const) test(`${mode}目录核对期间取消不发布目录或新连接`, async t => {
+  const f = await pausedDiscovery(t, mode), controller = new AbortController();
+  const rejected = mode === '刷新'
+    ? assert.rejects(f.connections.refresh(f.live.connection.connectionId, 'session', controller.signal), { code: 'cancelled' })
+    : assert.rejects(f.call('check', controller), cancelled);
+  await f.entered;
+  controller.abort(); f.resume();
+  await rejected;
+  if (mode !== '刷新') await until(() => f.mcp.stopped('session'));
+  assert.equal(f.connections.active('session').length, mode === '刷新' ? 1 : 0);
+  assert.equal(f.repository.list('catalog').length, f.catalogs);
+  assert.equal(f.count(), 0);
+});
