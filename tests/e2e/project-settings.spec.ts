@@ -335,7 +335,8 @@ test('设置 · 项目排版：列表栏顶是标题、数量与新建按钮，�
   await expect(pane.getByRole('heading', { level: 2 })).toHaveText('项目2');
   const newButton = pane.getByRole('button', { name: '新建项目…', exact: true });
   await expect(newButton).toBeVisible();
-  await expect(newButton).toHaveAttribute('title', '新建项目');
+  await newButton.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('新建项目');
   await expect(projectsPage(page).getByRole('button', { name: '新建项目…' })).toHaveCount(1);
 
   // 列表栏宽度在 248–288px 之间；当前项标记为 aria-current，名称与一行目录摘要不溢出。
@@ -358,19 +359,19 @@ test('设置 · 项目排版：列表栏顶是标题、数量与新建按钮，�
   await rows.nth(1).click();
   const rename = detail(page).getByRole('button', { name: '改名' });
   await expect(rename).toHaveClass(/inline-link/u);
-  await expect(rename).toHaveCSS('font-size', '11px');
+  await expect(rename).toHaveCSS('font-size', '12px');
   const [heading, link] = await Promise.all([detail(page).getByRole('heading', { name: 'Multivac 开发' }).boundingBox(), rename.boundingBox()]);
   expect(link!.x).toBeGreaterThan(heading!.x + heading!.width);
   expect(Math.abs(link!.y + link!.height / 2 - (heading!.y + heading!.height / 2))).toBeLessThan(4);
   await expect(detail(page).locator('.project-title-note')).toHaveText('同名工作区随项目改名，普通项目工作会话可访问当前已确认的全部项目目录。');
   await expect(detail(page).locator('.project-working-directory')).toHaveText(`新会话默认工作目录：挂载目录 ${basename(docs)}`);
 
-  // 目录、默认约束与权限：小节标题 11px；挂载输入框的占位文字按原型。权限只放已记住的授权（没有时一句说明）。
+  // 目录、默认约束与权限：小节标题 12px；挂载输入框的占位文字按原型。权限只放已记住的授权（没有时一句说明）。
   await expect(detail(page).locator('.section-title h3')).toHaveText(['目录', '默认约束', 'Skill', 'MCP 服务与工具', '权限']);
   await expect(detail(page).getByRole('region', { name: '权限' }).getByRole('heading', { level: 4 })).toHaveText(['已记住的授权']);
   await expect(detail(page).getByRole('region', { name: '权限' }))
     .toContainText('本项目还没有记住的授权。在授权卡上选“本项目内始终允许”后会出现在这里，可以随时撤销。');
-  await expect(detail(page).locator('.section-title h3').first()).toHaveCSS('font-size', '11px');
+  await expect(detail(page).locator('.section-title h3').first()).toHaveCSS('font-size', '12px');
   await expect(detail(page).getByLabel('要挂载的目录')).toHaveAttribute('placeholder', '输入已有目录的路径，如 ~/code/docs');
 
   // 默认约束的说明在输入框下方，如实写明只在任务执行时带入；按钮是“还原 / 保存”。

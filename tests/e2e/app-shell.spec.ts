@@ -12,76 +12,78 @@ test.beforeEach(async ({ request }) => {
 
 async function messageOffset(page: import('@playwright/test').Page, entryId: string) {
   return page.locator(`[data-entry-id="${entryId}"]`).evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
 }
 
-test('Logo 区为白底，悬停结束及进出管理后恢复背景', async ({ page }) => {
+test('Logo 透出顶栏背景，悬停结束及进出管理后恢复背景', async ({ page }) => {
   await page.goto('/');
   const logo = page.locator('.logo-area');
   const header = page.locator('.shell-header');
   await page.mouse.move(400, 100);
-  await expect(logo).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(logo).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await logo.hover();
   await expect(logo).toHaveCSS('background-color', 'rgb(246, 248, 249)');
   await page.mouse.move(400, 100);
-  await expect(logo).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(logo).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
   await logo.focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
   await expect(logo).toBeFocused();
   await expect(logo).toHaveCSS('outline-style', 'solid');
-  await expect(logo).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(logo).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
-  // 管理中的 Logo 区同样是白底。
+  await expect(header).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.96)');
   await openPanel(page, 'management');
   await expect(page.locator('.app-shell')).toHaveClass(/management-mode/);
   await page.mouse.move(400, 100);
-  await expect(logo).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(logo).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(header).toBeVisible();
   await logo.press('Enter');
   await expect(page.locator('.app-shell')).toHaveClass(/work-mode/);
   await page.mouse.move(400, 100);
-  await expect(logo).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(logo).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
-test('顶栏：高 58px，Logo 单独一列且没有竖线；工作中不显示副标题，也没有模拟的连接状态', async ({ page }) => {
+test('顶栏：高 44px，Logo 按内容宽度显示且没有竖线；工作中不显示副标题，也没有模拟的连接状态', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const header = page.locator('.shell-header');
   const logo = page.getByRole('button', { name: '回到 Multivac', exact: true });
 
   const headerBox = (await header.boundingBox())!;
-  expect(headerBox.height).toBe(58);
+  expect(headerBox.height).toBe(44);
   const logoBox = (await logo.boundingBox())!;
-  expect(logoBox.width).toBe(196);
+  expect(logoBox.width).toBeGreaterThan(90);
+  expect(logoBox.width).toBeLessThan(196);
   await expect(logo).toHaveCSS('border-right-width', '0px');
-  await expect(logo).toHaveAttribute('title', '回到 Multivac');
+  await expect(logo).toHaveAccessibleName('回到 Multivac');
   await expect(logo.locator('svg')).toHaveCount(1);
   await expect(logo.locator('.logo-copy')).toHaveText('Multivac');
   await expect(header).not.toContainText('已连接');
-  // 右侧有运行指示、Inbox 与“?”（34px 图标按钮，距右缘 20px）；切换工作面与进入管理靠 ⌘G 与“?”。
+  // 右侧有运行指示、Inbox 与“?”（30px 图标按钮，距右缘 14px）；切换工作面与进入管理靠 ⌘G 与“?”。
   const help = header.getByRole('button', { name: '快捷键' });
   await expect(header.getByRole('button')).toHaveCount(4);
   await expect(help).toBeVisible();
   const helpBox = (await help.boundingBox())!;
-  expect(helpBox.width).toBe(34);
-  expect(helpBox.height).toBe(34);
-  expect(1440 - (helpBox.x + helpBox.width)).toBe(20);
+  expect(helpBox.width).toBe(30);
+  expect(helpBox.height).toBe(30);
+  expect(1440 - (helpBox.x + helpBox.width)).toBe(14);
 
   await openPanel(page, 'workspace');
   await expect(logo.locator('.logo-copy')).toHaveText('Multivac');
-  await expect(header.getByRole('button')).toHaveCount(4);
+  await expect(header.getByRole('group', { name: '工作区布局' })).toBeVisible();
+  await expect(header.getByRole('button')).toHaveCount(5);
   await expect(help).toBeVisible();
 
-  // 管理中 Logo 下方小字“管理”，顶栏不重复显示页面名，标题由内容区页头承担。
+  // 各面板的品牌区保持一致，标题由内容区页头承担。
   await openPanel(page, 'management');
-  await expect(logo.locator('.logo-copy small')).toHaveText('管理');
+  await expect(logo.locator('.logo-copy small')).toHaveCount(0);
   await expect(page.locator('.shell-page-name')).toHaveCount(0);
   await expect(page.getByRole('main', { name: '任务' }).locator('.management-page-header h1')).toHaveText('任务');
-  expect((await header.boundingBox())!.height).toBe(58);
+  expect((await header.boundingBox())!.height).toBe(44);
   // 管理中右侧与其他层相同：没有“Multivac”侧栏开关，也没有页头的“返回”。
   await expect(header.getByRole('button')).toHaveCount(4);
   await expect(help).toBeVisible();
@@ -172,13 +174,13 @@ test('管理导航按分组只列已实现的页面，界面统一称“管理�
   const settings = nav.getByRole('group', { name: '设置' });
   await expect(nav.getByRole('group', { name: '工作' }).getByRole('button')).toHaveText(['日常', '任务', 'Inbox']);
   await expect(settings.getByText('设置', { exact: true })).toBeVisible();
-  await expect(nav.getByRole('group', { name: '应用' }).getByRole('button')).toHaveText(['读书', '笔记', '分析本']);
+  await expect(nav.getByRole('group', { name: '应用' }).getByRole('button')).toHaveText(['读书', '笔记', '白板', '分析本']);
   await expect(settings.getByRole('button')).toHaveText(['能力', '归档', '项目', '智能体', '模型', '偏好', '通知渠道', '统计']);
   await expect(nav.getByText('授权记录')).toHaveCount(0);
   await expect(nav.getByRole('button', { name: '任务' })).toHaveAttribute('aria-current', 'page');
-  // 顶栏称“管理”，不重复放页面名；页头只有标题，不放眉题与说明。
+  // 顶栏不重复放页面名，页头只有标题。
   await expect(page.locator('.logo-area')).toHaveAccessibleName('回到 Multivac');
-  await expect(page.locator('.logo-copy small')).toHaveText('管理');
+  await expect(page.locator('.logo-copy small')).toHaveCount(0);
   await expect(page.getByRole('main', { name: '任务' }).locator('.management-page-header h1')).toHaveText('任务');
   await settings.getByRole('button', { name: '模型' }).click();
   await expect(settings.getByRole('button', { name: '模型' })).toHaveAttribute('aria-current', 'page');
@@ -218,17 +220,18 @@ test('管理外壳按原型：导航分组有分隔线、条目 38px、选中项
   const nav = page.getByRole('complementary', { name: '管理导航' });
   const settings = nav.getByRole('group', { name: '设置' });
 
-  // 导航：浅底；组与组之间 1px 分隔线；条目 38px 高、4px 圆角；选中项浅强调底色加左侧 2px 深色竖条。
-  await expect(nav).toHaveCSS('background-color', 'rgb(251, 252, 253)');
-  await expect(settings).toHaveCSS('border-top-width', '1px');
+  // 侧栏以浅色外层衬托选中项，组间靠留白区分。
+  await expect(page.locator('.management-sidebar-wrap')).toHaveCSS('background-color', 'rgb(246, 248, 249)');
+  await expect(nav.locator('nav')).toHaveCSS('gap', '16px');
+  await expect(settings).toHaveCSS('border-top-width', '0px');
   const active = settings.getByRole('button', { name: '归档' });
   await active.click();
   const idle = settings.getByRole('button', { name: '项目' });
-  expect((await active.boundingBox())!.height).toBe(38);
-  await expect(idle).toHaveCSS('border-radius', '4px');
+  expect((await active.boundingBox())!.height).toBe(32);
+  await expect(idle).toHaveCSS('border-radius', '8px');
   await expect(idle).toHaveCSS('box-shadow', 'none');
-  await expect(active).toHaveCSS('background-color', 'rgb(233, 237, 242)');
-  await expect(active).toHaveCSS('box-shadow', 'rgb(51, 66, 79) 2px 0px 0px 0px inset');
+  await expect(active).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(active).toHaveCSS('box-shadow', /1px 2px.*1px inset/);
 
   // 页头：左侧导航已高亮当前页，标题只留给读屏的 h1；没有工具栏或操作位时零占位、不画分隔线。
   const sessions = page.getByRole('main', { name: '归档' });
@@ -275,7 +278,7 @@ test('首页默认不显示管理侧栏，并可双向切换到模型管理页',
   await expect(page.locator('[data-management-page="models"] input[type="password"]')).toHaveCount(1);
   await expect(page.getByLabel('API Key', { exact: true })).toHaveValue('');
   await expect(page.locator('[data-management-page="models"] select')).toHaveCount(0);
-  await expect(page.locator('.management-sidebar button')).toHaveCount(14);
+  await expect(page.locator('.management-sidebar button')).toHaveCount(15);
   await expect(page.getByRole('button', { name: /收件箱|成果|资料库|记忆/ })).toHaveCount(0);
 
   await page.keyboard.press('Escape');
@@ -300,7 +303,7 @@ test('会话内进入模型页保留草稿、阅读位置、焦点且不重新�
 
   await page.goto('/');
   const draft = page.getByLabel('Multivac 草稿');
-  const scroll = page.locator('.message-scroll');
+  const scroll = page.locator('.message-scroll > .scroll-area-viewport');
   await expect(draft).toBeEditable();
   await expect(page.locator('[data-entry-id="entry-072"]')).toBeVisible();
 
@@ -448,7 +451,7 @@ test('历史请求挂起时先离开管理，响应后仍按对应批次补偿�
 
 test('管理页接管焦点，返回时恢复助手内最后一个非输入焦点', async ({ page }) => {
   await page.goto('/');
-  const messageScroll = page.locator('.message-scroll');
+  const messageScroll = page.locator('.message-scroll > .scroll-area-viewport');
   await expect(messageScroll).toBeVisible();
   await messageScroll.click({ position: { x: 5, y: 100 } });
   await expect(messageScroll).toBeFocused();
@@ -465,7 +468,7 @@ test('管理页接管焦点，返回时恢复助手内最后一个非输入焦�
 test('窄屏从选模菜单进入模型管理时提示在桌面使用，回到宽屏后模型详情栏独立纵向滚动', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 });
   await page.goto('/');
-  const scroll = page.locator('.message-scroll');
+  const scroll = page.locator('.message-scroll > .scroll-area-viewport');
   await scroll.evaluate((element) => { element.scrollTop = 180; });
   const assistantScrollTop = await scroll.evaluate((element) => element.scrollTop);
   await expect(page.locator('.manage-models-button')).toHaveCount(0);

@@ -6,14 +6,14 @@ const reportRoot = '.report/in-progress/2026-09-14-dev-156-assistant-turns';
 
 async function scrollToReadingAnchor(page: Page, entryId: string) {
   await page.locator(`[data-entry-id="${entryId}"]`).evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     container.scrollTop += element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
   await page.evaluate(() => new Promise<void>((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   }));
 
-  return page.locator('.message-scroll').evaluate((container) => {
+  return page.locator('.message-scroll > .scroll-area-viewport').evaluate((container) => {
     const containerTop = container.getBoundingClientRect().top;
     const anchor = [...container.querySelectorAll<HTMLElement>('[data-entry-id]')]
       .find((element) => element.getBoundingClientRect().bottom > containerTop + 1);
@@ -58,14 +58,14 @@ test('加载更早消息保持视口并恢复草稿和阅读锚点', async ({ pa
   const preserved = page.locator('[data-entry-id="entry-043"]');
   await expect(preserved).toBeVisible();
   const beforeOffset = await preserved.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
 
   await loadEarlierButton.click();
   await expect(page.locator('[data-entry-id="entry-013"]')).toHaveCount(1);
   const afterOffset = await preserved.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
   expect(Math.abs(afterOffset - beforeOffset)).toBeLessThan(3);
@@ -85,7 +85,7 @@ test('加载更早消息保持视口并恢复草稿和阅读锚点', async ({ pa
   expect(savedState.anchorEntryId).toBeTruthy();
   const savedAnchor = page.locator(`[data-entry-id="${savedState.anchorEntryId}"]`);
   const savedOffset = await savedAnchor.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
 
@@ -96,7 +96,7 @@ test('加载更早消息保持视口并恢复草稿和阅读锚点', async ({ pa
   const restoredAnchor = page.locator(`[data-entry-id="${savedState.anchorEntryId}"]`);
   await expect(restoredAnchor).toHaveCount(1);
   const restoredOffset = await restoredAnchor.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
   expect(Math.abs(restoredOffset - savedOffset)).toBeLessThan(4);
@@ -126,7 +126,7 @@ test('加载更早消息失败后可原位重试且保留页面现场', async ({
   const preserved = page.locator('[data-entry-id="entry-043"]');
   await expect(preserved).toBeVisible();
   const beforeOffset = await preserved.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
 
@@ -137,7 +137,7 @@ test('加载更早消息失败后可原位重试且保留页面现场', async ({
   await expect(page.locator('[data-entry-id="entry-072"]')).toHaveCount(1);
   await expect(page.getByLabel('Multivac 草稿')).toHaveValue('分页失败后仍保留的草稿');
   const failureOffset = await preserved.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
   expect(Math.abs(failureOffset - beforeOffset)).toBeLessThan(3);
@@ -148,7 +148,7 @@ test('加载更早消息失败后可原位重试且保留页面现场', async ({
   await expect(page.getByText('更早消息加载失败')).toHaveCount(0);
   await expect(page.getByLabel('Multivac 草稿')).toHaveValue('分页失败后仍保留的草稿');
   const afterOffset = await preserved.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
   expect(Math.abs(afterOffset - beforeOffset)).toBeLessThan(3);
@@ -211,7 +211,7 @@ test('StrictMode 初始化乱序完成不会覆盖新草稿、已加载消息和
   await expect(page.locator('[data-entry-id="entry-013"]')).toHaveCount(1);
   await page.getByLabel('Multivac 草稿').fill('用户在新页面现场输入的草稿');
   const beforeOffset = await preserved.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
 
@@ -222,7 +222,7 @@ test('StrictMode 初始化乱序完成不会覆盖新草稿、已加载消息和
   await expect(page.locator('[data-entry-id="entry-013"]')).toHaveCount(1);
   await expect(page.locator('[data-entry-id="entry-stale"]')).toHaveCount(0);
   const afterOffset = await preserved.evaluate((element) => {
-    const container = element.closest('.message-scroll')!;
+    const container = element.closest('.message-scroll > .scroll-area-viewport')!;
     return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
   });
   expect(Math.abs(afterOffset - beforeOffset)).toBeLessThan(3);

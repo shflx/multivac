@@ -241,7 +241,7 @@ test('复制保留原文换行，失败可重试，成功提示自动消失且�
   const toolbar = markdownRow(page).locator('.markdown-code-toolbar');
   const copy = toolbar.getByRole('button', { name: '复制代码' });
   const feedback = toolbar.getByRole('status');
-  await expect(copy).toHaveAttribute('title', '复制代码');
+  await expect(copy).toHaveAccessibleName('复制代码');
   await copy.click();
   await expect(feedback).toHaveText('复制失败，请重试');
   await page.evaluate(() => {
@@ -320,7 +320,7 @@ for (const width of [320, 390, 1440]) {
       });
       expect(layout.lines).toBe(1);
       expect(layout.feedbackWidth).toBeGreaterThanOrEqual(layout.textWidth);
-      expect(layout.feedbackHeight).toBeLessThanOrEqual(22);
+      expect(layout.feedbackHeight).toBeLessThanOrEqual(23);
       expect(layout.height).toBeLessThanOrEqual(64);
       expect(layout.overlap).toBe(0);
       if (width <= 390) expect(layout.feedbackBelowLabel).toBeGreaterThanOrEqual(0);
@@ -500,7 +500,7 @@ for (const width of [1440, 390, 320]) {
 
 test('Markdown 高度变化保持底部跟随、上翻暂停和工作面隐藏后恢复', async ({ page, request }) => {
   await page.goto('/');
-  const scroll = page.locator('.message-scroll');
+  const scroll = page.locator('.message-scroll > .scroll-area-viewport');
   await expect(page.locator('[data-entry-id="entry-072"]')).toBeVisible();
   await scroll.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
@@ -611,7 +611,10 @@ test('Mermaid 在回复完成后渲染，宽图局部横滚，源码复制和刷
 });
 
 test('Mermaid 语法无效、超限或加载失败时保留源码和其他正文', async ({ page, request }) => {
-  await page.route(mermaidAsset, (route) => route.abort());
+  // 独立来源的沙箱请求不一定由主页面拦截，直接模拟延迟加载的渲染模块不可用。
+  const renderer = /\/mermaid-renderer(?:-[\w-]+)?\.(?:js|ts)(?:\?.*)?$/;
+  let blocked = false;
+  await page.route(renderer, route => { blocked = true; return route.abort(); });
   const tooLong = `flowchart LR\nA[${'a'.repeat(12_001)}]\n`;
   const failedSource = namedFlow('加载失败');
   await page.addInitScript(() => {
@@ -631,7 +634,8 @@ test('Mermaid 语法无效、超限或加载失败时保留源码和其他正文
   expect(await page.evaluate(() => (window as Window & { __mermaidCopied: string }).__mermaidCopied)).toBe(failedSource);
   await expect(row.getByText('其余正文')).toBeVisible();
 
-  await page.unroute(mermaidAsset);
+  expect(blocked).toBe(true);
+  await page.unroute(renderer);
   await publish(request, `${mermaidFence('flowchart LR\nA -->\n')}\n\n${mermaidFence(namedFlow('可用的图表'))}`, true, 'assistant:mermaid:mixed');
   await page.reload();
   const mixed = page.locator('.chat-row.assistant').filter({ has: page.getByRole('img', { name: '可用的图表' }) });
