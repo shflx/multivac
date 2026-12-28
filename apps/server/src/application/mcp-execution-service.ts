@@ -225,11 +225,21 @@ export class McpExecutionService implements McpOperationPolicy {
       this.save({ ...call, revision: call.revision + 1, state: notSent ? 'cancelled' : 'unknown',
         errorCode: notSent ? 'cancelled' : 'result-unknown', finishedAt: this.now() }, call.revision);
     }
-    // 服务重启后上个进程的 MCP 子进程与句柄已随进程结束，统一收尾旧连接记录，不跨重启永久占位。
+    // 重启只能收尾旧的连接记录，不能据此证明子进程已退出或远端调用已停止。
     for (const connection of this.all('connection')) {
-      if (connection.state === 'closed' && connection.localStopConfirmedAt) continue;
-      const closed = { ...connection, revision: connection.revision + 1, state: 'closed' as const, errorCode: null, localStopConfirmedAt: this.now(), updatedAt: this.now() };
-      this.repository.commit(`connection-recovery:${connection.connectionId}:${closed.revision}`, mcpFingerprint(closed), this.now(), tx => tx.put('connection', closed, connection.revision));
+      if (connection.state === 'closed') continue;
+      const at = this.now();
+      this.repository.commit(`connection-recovery:${connection.connectionId}:${connection.revision}`, mcpFingerprint(connection), at, tx => {
+        let current = connection;
+        if (connection.state === 'connecting' || connection.state === 'connected') {
+          current = { ...connection, revision: connection.revision + 1, state: 'closing', updatedAt: at };
+          tx.put('connection', current, connection.revision);
+        }
+        tx.put('connection', {
+          ...current, revision: current.revision + 1, state: 'closed', updatedAt: at,
+          errorCode: current.localStopConfirmedAt ? current.errorCode : 'result-unknown',
+        }, current.revision);
+      });
     }
   }
   stopped(sessionId: string): boolean { return this.connections.stopped(sessionId) && ![...this.pending.values()].some(value => value.sessionId === sessionId); }
