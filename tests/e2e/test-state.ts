@@ -16,6 +16,21 @@ export const nativeDesktop = process.platform === 'darwin' ? process.arch === 'a
 
 export const fakeApiRoot = `http://127.0.0.1:${process.env.MULTIVAC_E2E_API_PORT ?? '4317'}`;
 
+// 202 返回时旧服务仍可能接收请求。只认新实例，不依赖断连窗口的长短。
+export async function restartE2eServer(request: APIRequestContext): Promise<void> {
+  const accepted = await request.post(`${fakeApiRoot}/api/__e2e/restart`);
+  expect(accepted.status()).toBe(202);
+  const previous = (await accepted.json()).generation;
+  expect(previous).toEqual(expect.any(String));
+  await expect.poll(async () => {
+    const response = await request.get(`${fakeApiRoot}/api/__e2e/instance`, { timeout: 1_000 }).catch(() => null);
+    if (!response?.ok()) return false;
+    const { generation } = await response.json();
+    return typeof generation === 'string' && generation !== previous;
+  }, { timeout: 45_000, intervals: [100, 250, 500, 1_000] }).toBe(true);
+  expect((await request.get(`${fakeApiRoot}/api/assistant/page-state`)).status()).toBe(200);
+}
+
 export async function resetE2eState(request: APIRequestContext): Promise<void> {
   const response = await request.post(`${fakeApiRoot}/api/__e2e/reset`);
   if (!response.ok()) {
@@ -37,13 +52,20 @@ const PANEL_KEYS = { home: '1', workspace: '2', management: '3' } as const;
  * 经 ⌘G / Ctrl+G 面板跳转切到指定面板（数字键直接跳），与用户的真实操作一致。
  * 从管理跳走等同离开管理：模型页有未保存的更改时会先出现离开确认卡，由调用方处理。
  */
-export async function openPanel(page: Page, panel: keyof typeof PANEL_KEYS): Promise<void> {
+export async function requestPanel(page: Page, panel: keyof typeof PANEL_KEYS): Promise<void> {
+  // 页面 load 可能早于应用外壳挂载，等外壳出现后再发送一次跳转快捷键。
+  await expect(page.locator('.app-shell')).toBeVisible();
   await expect(page.locator('.confirm-scrim')).toHaveCount(0);
   const switcher = page.getByRole('dialog', { name: '面板跳转' });
   await page.keyboard.press('ControlOrMeta+G');
   await expect(switcher).toBeVisible();
   await page.keyboard.press(PANEL_KEYS[panel]);
   await expect(switcher).toHaveCount(0);
+}
+
+/** 常规操作等待目标工作区可见；要在预读中插入新导航时使用 requestPanel。 */
+export async function openPanel(page: Page, panel: keyof typeof PANEL_KEYS): Promise<void> {
+  await requestPanel(page, panel);
   // 面板跳转先关闭浮层，再异步切换工作区。后续快捷键必须由目标面板接收。
   if (panel === 'workspace' && !await page.locator('.confirm-scrim').count()) {
     await expect(page.locator('.workspace-page')).toBeVisible();

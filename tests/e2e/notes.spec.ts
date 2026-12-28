@@ -1,6 +1,6 @@
 import { expectNoteBody, replaceNoteBody } from './notes-helpers.js';
 import { expect, test, type Locator, type Page, type APIRequestContext } from '@playwright/test';
-import { fakeApiRoot, openPanel } from './test-state.js';
+import { fakeApiRoot, openPanel, restartE2eServer } from './test-state.js';
 import { chooseOption } from './select-helpers.js';
 import type { Editor } from '@tiptap/core';
 import { MODEL_SELECTION_FALLBACK_MS } from '../../apps/web/src/features/assistant/model-selection-refresh.js';
@@ -388,15 +388,13 @@ test('选区引用提问后刷新恢复主对话，不恢复旧子层选择', as
 });
 
 test('服务重启后正文、版本和分层主题从数据库恢复', async ({ page, request }) => {
+  test.slow();
   await openNotes(page); const id = await create(page, `重启-${crypto.randomUUID()}`, '重启后保留正文。');
   const saved = await note(request, id);
   const root = await (await request.post(`${fakeApiRoot}/api/notes/${id}/companion`)).json() as { sessionId: string };
   const frozen = await (await request.post(`${fakeApiRoot}/api/notes/${id}/contexts`, { data: { commandId: crypto.randomUUID(), id: crypto.randomUUID(), sessionId: root.sessionId, revision: saved.revision, selection: { start: 0, end: 3, text: '重启后' } } })).json() as { id: string };
   const child = await (await request.post(`${fakeApiRoot}/api/notes/${id}/discussions`, { data: { commandId: crypto.randomUUID(), sessionId: crypto.randomUUID(), parentSessionId: root.sessionId, source: { kind: 'selection', snapshotId: frozen.id } } })).json() as { sessionId: string };
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  // 沿用现有重启用例的等待：避免202返回后、旧进程退出前读到旧服务的200。
-  await new Promise(resolve => setTimeout(resolve, 300));
-  await expect.poll(async () => { try { return (await request.get(`${fakeApiRoot}/api/notes/${id}`, { timeout: 1000 })).status(); } catch { return 0; } }, { timeout: 30000 }).toBe(200);
+  await restartE2eServer(request);
   expect(await note(request, id)).toEqual(saved);
   const restored = await (await request.get(`${fakeApiRoot}/api/notes/${id}/discussions`)).json() as { discussions: { sessionId: string; topic: { text: string } | null }[] };
   expect(restored.discussions.find(d => d.sessionId === child.sessionId)?.topic?.text).toBe('重启后');

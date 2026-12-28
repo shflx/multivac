@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openModelSettings, openPanel, requestPanel, resetE2eState } from './test-state.js';
 
 const home = (page: Page) => page.locator('.work-surface').first().getByLabel('Multivac 草稿');
 const tasks = (page: Page) => page.getByRole('main', { name: '任务', exact: true });
@@ -156,7 +156,7 @@ test('慢工作区预读被新的前台导航取代，迟到结果不改变当�
   const scene = '**/api/workspaces/default/scene';
   await page.route(scene, async route => { await gate; await route.continue(); }, { times: 1 });
   const started = page.waitForRequest(scene);
-  await openPanel(page, 'workspace');
+  await requestPanel(page, 'workspace');
   await started;
   await openPanel(page, 'management');
   await expect(tasks(page)).toBeVisible();

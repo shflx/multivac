@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { expectTurnSettled, fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail, ensureWorkspaceRail, currentWorkspaceGroup, setWorkspaceMode, selectWorkspaceLayout } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, resetE2eState, openPanel, openCreationDialog, expandTaskDetail, ensureWorkspaceRail, currentWorkspaceGroup, setWorkspaceMode, selectWorkspaceLayout, restartE2eServer } from './test-state.js';
 
 const edges = (locator: Locator) => locator.evaluate(el => {
   const { left, right, width } = el.getBoundingClientRect();
@@ -311,6 +311,7 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
 });
 
 test('真实重启中断执行子级并回收进程，原委派不重放，过程仍可读', async ({ page, request }) => {
+  test.slow();
   await resetE2eState(request);
   const { agent } = await (await request.post(`${fakeApiRoot}/api/agents`, { data: { commandId: crypto.randomUUID(), name: '重启独立检查', description: '适合运行检查，不适合外发', delegable: true, instructions: '' } })).json();
   const sessionId = crypto.randomUUID();
@@ -326,12 +327,7 @@ test('真实重启中断执行子级并回收进程，原委派不重放，过�
   await page.goto('/'); await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
   await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await expect(page.getByRole('region', { name: '子智能体运行' })).toHaveCount(0);
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  let wentDown = false;
-  await expect.poll(async () => {
-    try { const response = await request.get(`${fakeApiRoot}/api/assistant/page-state`, { timeout: 500 }); if (!response.ok()) wentDown = true; return response.ok() && wentDown; }
-    catch { wentDown = true; return false; }
-  }, { timeout: 30000, intervals: [50, 100, 250] }).toBe(true);
+  await restartE2eServer(request);
   await pending;
   const after = await (await request.get(`${fakeApiRoot}/api/subagents?parentSessionId=${sessionId}`)).json();
   expect(after.items).toHaveLength(1); expect(after.items[0].id).toBe(child.id); expect(after.items[0].status).toBe('interrupted'); expect(after.items[0].summary).toContain('未自动重放');
