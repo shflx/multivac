@@ -123,6 +123,7 @@ test('只有本机桌面能读写循环；手机和已登录同源远程只可�
     const path = '/api/inbox/pull';
     const command = { action: 'disable', revision: 1 };
     for (const headers of [remote, mobile, { origin: local, 'user-agent': 'iPhone' }]) {
+      assert.equal((await http(f.port, '/api/focus-cycle/statistics?timeZone=UTC', 'GET', undefined, headers)).status, 403);
       assert.equal((await http(f.port, '/api/focus-cycle', 'GET', undefined, headers)).status, 403);
       assert.equal((await http(f.port, '/api/focus-cycle', 'POST', command, headers)).status, 403);
     }

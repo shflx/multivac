@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { Check } from 'typebox/value';
-import { DesktopClockSchema, GLOBAL_ASSISTANT_SESSION_ID, InboxViewPageSchema, WORKBENCH_SSE_EVENT_NAME, WINDOW_ID_HEADER } from '@multivac/contracts';
+import { FocusTimeStatisticsSchema, DesktopClockSchema, GLOBAL_ASSISTANT_SESSION_ID, InboxViewPageSchema, WORKBENCH_SSE_EVENT_NAME, WINDOW_ID_HEADER } from '@multivac/contracts';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { openEventStream } from './fixtures/sse-client.js';
-import { testApplicationEnvironment } from './fixtures/test-environment.js';
+import { testApplicationEnvironment, testDataDir } from './fixtures/test-environment.js';
 
 const clock = '/api/focus-cycle';
 const view = '/api/inbox?view=cycle&status=all&limit=100&offset=0';
@@ -126,4 +127,43 @@ test('开启和关闭循环均按原 Run、预算与验收门禁处理未拉取�
       assert.deepEqual(taskExecution.budget(task.taskId), budget);
     }
   } finally { await f.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test('统计仅本机同源 GET 且必填唯一时区，包含当前倒计时，损坏不泄漏内容', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'focus-http-'));
+  const f = await start(root);
+  const db = new DatabaseSync(join(testDataDir(root), 'multivac.sqlite'));
+  const path = `${clock}/statistics`;
+  const url = `${path}?timeZone=Asia%2FShanghai`;
+  try {
+    for (const query of ['', 'timeZone=', 'timeZone=NotAZone', 'timeZone=UTC&timeZone=UTC', 'days=7',
+      'timeZone=UTC&days=30', 'timeZone=UTC&projectId=p', `timeZone=${'a'.repeat(101)}`]) {
+      assert.equal((await f.get(`${path}?${query}`)).status, 400);
+    }
+    assert.equal((await f.post(url, {})).status, 405);
+    assert.equal((await fetch(f.origin + url, { headers: { origin: 'https://other.example' } })).status, 403);
+    assert.equal((await f.get(`${clock}?timeZone=UTC`)).status, 400);
+    const response = await f.get(url);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const data = await response.json();
+    assert.ok(Check(FocusTimeStatisticsSchema, data));
+    assert.equal(data.timeZone, 'Asia/Shanghai');
+    assert.equal(data.revision, 1);
+    assert.equal(data.running?.phase, 'harvest');
+    const segments = data.daily.flatMap(day => day.segments);
+    assert.equal(segments[0]?.startedAt, data.trackingStartedAt);
+    assert.equal(segments.at(-1)?.endedAt, data.serverNow);
+    assert.ok(segments.every(s => s.phase === 'harvest'));
+    assert.ok((await f.post(clock, { action: 'disable', revision: 1 })).ok);
+    const stopped = await (await f.get(url)).json();
+    assert.equal(stopped.revision, 2);
+    assert.equal(stopped.running, null);
+    assert.ok(Check(FocusTimeStatisticsSchema, stopped));
+    assert.equal(stopped.daily.flatMap(day => day.segments)[0]?.startedAt, data.trackingStartedAt);
+    db.exec(`UPDATE focus_cycle SET record_json='secret'`);
+    const broken = await f.get(url);
+    assert.equal(broken.status, 500);
+    assert.deepEqual((await broken.json()).error, { code: 'INTERNAL_ERROR', message: '专注循环请求处理失败。' });
+  } finally { db.close(); await f.close(); await rm(root, { recursive: true, force: true }); }
 });

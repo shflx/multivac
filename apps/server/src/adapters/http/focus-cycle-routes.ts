@@ -9,12 +9,24 @@ import { isRemoteRequest } from './remote-policy.js';
 import { isMobileRequest } from './terminal-entry.js';
 import { requestOrigin } from './window-origin.js';
 
+function statisticsZone(params: URLSearchParams): string {
+  const timeZone = params.get('timeZone');
+  if (params.size === 1 && timeZone && timeZone.length <= 100) {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone });
+      return timeZone;
+    } catch (error) { if (!(error instanceof RangeError)) throw error; }
+  }
+  throw new TaskServiceError('INVALID_REQUEST', '统计查询仅接受一个有效时区。');
+}
+
 export function createFocusCycleHandler(service: FocusCycleService, access: RemoteAccess) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const write = request.method === 'POST';
     const pull = write && url.pathname === '/api/inbox/pull';
-    if (!pull && (url.pathname !== '/api/focus-cycle' || (!write && request.method !== 'GET'))) return false;
+    const statistics = url.pathname === '/api/focus-cycle/statistics';
+    if (!pull && !statistics && (url.pathname !== '/api/focus-cycle' || (!write && request.method !== 'GET'))) return false;
     if (!pull && (isRemoteRequest(request) || isMobileRequest(request) || !access.allowsLocalEntry(request, write))) {
       accessError(response, 403, 'ACCESS_DENIED', '专注循环仅允许本机桌面访问。');
       return true;
@@ -24,6 +36,11 @@ export function createFocusCycleHandler(service: FocusCycleService, access: Remo
       response.end(JSON.stringify(value));
     };
     try {
+      if (statistics) {
+        if (request.method !== 'GET') accessError(response, 405, 'INVALID_REQUEST', '统计只提供读取接口。');
+        else send(service.statistics(statisticsZone(url.searchParams)));
+        return true;
+      }
       if (url.searchParams.size) throw new TaskServiceError('INVALID_REQUEST', '不接受查询参数。');
       if (!write) {
         send({ cycle: service.current().cycle, serverNow: Date.now() });
@@ -44,7 +61,7 @@ export function createFocusCycleHandler(service: FocusCycleService, access: Remo
     } catch (error) {
       if (error instanceof TaskServiceError) accessError(response, error.code === 'FOCUS_CONFLICT' ? 409 : 400, error.code, error.message);
       else if (error instanceof RequestBodyTooLargeError) accessError(response, 413, 'BODY_TOO_LARGE', '请求过大。');
-      else if (error instanceof SyntaxError) accessError(response, 400, 'INVALID_REQUEST', '请求格式无效。');
+      else if (!statistics && error instanceof SyntaxError) accessError(response, 400, 'INVALID_REQUEST', '请求格式无效。');
       else accessError(response, 500, 'INTERNAL_ERROR', '专注循环请求处理失败。');
     }
     return true;

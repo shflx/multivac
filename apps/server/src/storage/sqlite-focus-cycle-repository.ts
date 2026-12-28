@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Type } from 'typebox';
-import { FocusTimeSchema, InboxItemSchema } from '@multivac/contracts';
+import { FocusSegmentSchema, FocusTimeSchema, InboxItemSchema, type FocusSegment } from '@multivac/contracts';
 import { conflict, elapsed, parseCycle, type FocusUpdate, type FocusPlan, type FocusRepository, type FocusSnapshot } from '../modules/focus-cycle.js';
 import { checkSchema } from '../modules/validation.js';
 import { runInTransaction } from './sqlite-transaction.js';
@@ -28,6 +28,12 @@ function trackingStart(value: unknown): number {
   return value;
 }
 
+function readCycle(row: Record<string, unknown>) {
+  const record: unknown = JSON.parse(String(row.record_json));
+  if (!record || typeof record !== 'object' || 'revision' in record) throw new Error('专注循环记录损坏。');
+  return parseCycle({ ...record, revision: row.revision });
+}
+
 const Captured = Type.Array(InboxItemSchema.properties.id);
 
 export class SqliteFocusCycleRepository implements FocusRepository {
@@ -36,12 +42,9 @@ export class SqliteFocusCycleRepository implements FocusRepository {
   private read(): FocusSnapshot | null {
     const row = this.database.prepare('SELECT * FROM focus_cycle WHERE singleton=1').get();
     if (!row) return null;
-    const record: unknown = JSON.parse(String(row.record_json));
     const ids: unknown = JSON.parse(String(row.captured_json));
-    if (!record || typeof record !== 'object' || 'revision' in record || !checkSchema(Captured, ids)) {
-      throw new Error('专注循环记录损坏。');
-    }
-    return { cycle: parseCycle({ ...record, revision: row.revision }), captured: new Set(ids) };
+    if (!checkSchema(Captured, ids)) throw new Error('专注循环记录损坏。');
+    return { cycle: readCycle(row), captured: new Set(ids) };
   }
 
   private trackingStartedAt(): number {
@@ -53,6 +56,27 @@ export class SqliteFocusCycleRepository implements FocusRepository {
     const snapshot = this.read();
     if (!snapshot) throw new Error('专注循环尚未初始化。');
     return snapshot;
+  }
+
+  timeSource(from: number, now: number) {
+    const rows = this.database.prepare(`
+      SELECT c.revision, c.record_json, m.started_at AS tracking_start, s.phase, s.started_at, s.ended_at
+      FROM focus_cycle c JOIN focus_time_meta m USING (singleton)
+      LEFT JOIN focus_time_segment s ON s.ended_at > ? AND s.started_at < ?
+      WHERE c.singleton=1 ORDER BY s.started_at, s.closed_revision
+    `).all(from, now);
+    const first = rows[0];
+    if (!first) throw new Error('专注循环尚未初始化。');
+    const closed: FocusSegment[] = [];
+    for (const row of rows) {
+      if (row.phase === null) continue;
+      const segment = { phase: row.phase, startedAt: row.started_at, endedAt: row.ended_at };
+      if (!checkSchema(FocusSegmentSchema, segment) || segment.startedAt >= segment.endedAt) {
+        throw new Error('专注循环时段损坏。');
+      }
+      closed.push(segment);
+    }
+    return { cycle: readCycle(first), trackingStartedAt: trackingStart(first.tracking_start), closed };
   }
 
   update(plan: (current: FocusSnapshot | null) => FocusUpdate, capture: (previous: ReadonlySet<string>) => ReadonlySet<string>): FocusPlan | null {

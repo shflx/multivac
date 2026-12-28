@@ -34,3 +34,14 @@ export const FocusSegmentSchema = Type.Object({
   phase: Phase, startedAt: FocusTimeSchema, endedAt: FocusTimeSchema,
 }, strict);
 export type FocusSegment = Type.Static<typeof FocusSegmentSchema>;
+
+export const FocusTimeStatisticsSchema = Type.Object({
+  revision: FocusRevisionSchema, serverNow: FocusTimeSchema, trackingStartedAt: FocusTimeSchema,
+  timeZone: Type.String({ minLength: 1, maxLength: 100 }),
+  daily: Type.Array(Type.Object({
+    date: Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }),
+    from: FocusTimeSchema, until: FocusTimeSchema, segments: Type.Array(FocusSegmentSchema),
+  }, strict), { minItems: 30, maxItems: 30 }),
+  running: Type.Union([Type.Null(), Type.Object({ phase: Phase, endsAt: FocusTimeSchema }, strict)]),
+}, strict);
+export type FocusTimeStatistics = Type.Static<typeof FocusTimeStatisticsSchema>;

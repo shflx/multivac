@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Check } from 'typebox/value';
-import { FocusSegmentSchema, FocusCycleSchema, FocusControlSchema, InboxPullSchema, InboxViewQuerySchema, WorkbenchEventSchema } from '../src/index.js';
+import { FocusTimeStatisticsSchema, FocusSegmentSchema, FocusCycleSchema, FocusControlSchema, InboxPullSchema, InboxViewQuerySchema, WorkbenchEventSchema } from '../src/index.js';
 
 test('循环计时与关闭互斥，分钟和拉取命令严格校验', () => {
   const off = { revision: 1, phase: 'off', minutes: { harvest: 10, focus: 40, rest: 5 }, lastPulledAt: 0 };
@@ -29,4 +29,17 @@ test('时段仅包含计时阶段和安全整数毫秒', () => {
   for (const patch of [{ phase: 'off' }, { startedAt: -1 }, { endedAt: 2 ** 53 }, { revision: 1 }]) {
     assert.ok(!Check(FocusSegmentSchema, { ...segment, ...patch }));
   }
+});
+
+test('统计快照固定 30 天，拒绝额外状态与无效阶段', () => {
+  const day = { date: '2026-12-01', from: 0, until: 100, segments: [] };
+  const daily = Array(30).fill(day);
+  const snapshot = { revision: 1, serverNow: 10, trackingStartedAt: 0, timeZone: 'UTC', daily, running: null };
+  assert.ok(Check(FocusTimeStatisticsSchema, snapshot));
+  assert.ok(Check(FocusTimeStatisticsSchema, { ...snapshot, running: { phase: 'harvest', endsAt: 20 } }));
+  for (const patch of [
+    { captured: [] }, { timeZone: '' }, { revision: 0 }, { running: { phase: 'off', endsAt: 20 } },
+    { running: { phase: 'focus', endsAt: 20, startedAt: 1 } }, { daily: daily.slice(1) }, { daily: [...daily, day] },
+    { daily: [{ ...day, date: '2026-1-01' }, ...daily.slice(1)] }, { daily: [{ ...day, id: 1 }, ...daily.slice(1)] },
+  ]) assert.ok(!Check(FocusTimeStatisticsSchema, { ...snapshot, ...patch }));
 });

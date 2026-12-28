@@ -13,6 +13,7 @@ export type FocusUpdate = { kind: 'initialize'; at: number; initial: FocusPlan |
 export interface FocusSnapshot { cycle: FocusCycle; captured: ReadonlySet<string> }
 export interface FocusRepository {
   current(): FocusSnapshot;
+  timeSource(from: number, now: number): { cycle: FocusCycle; trackingStartedAt: number; closed: FocusSegment[] };
   update(plan: (current: FocusSnapshot | null) => FocusUpdate, capture: (previous: ReadonlySet<string>) => ReadonlySet<string>): FocusPlan | null;
 }
 

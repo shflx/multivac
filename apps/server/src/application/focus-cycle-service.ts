@@ -1,5 +1,6 @@
 import { UNKNOWN_CHANGE_ORIGIN, type FocusControl, type FocusWriteResult, type InboxPull, type WorkbenchChangeOrigin } from '@multivac/contracts';
 import { conflict, initial, transition, type FocusPlan, type FocusRepository } from '../modules/focus-cycle.js';
+import { aggregateFocusTime, focusDays } from '../modules/focus-time.js';
 import type { WorkbenchEventPublisher } from './workbench-events.js';
 
 type Command = FocusControl | (InboxPull & { action: 'pull' });
@@ -23,6 +24,12 @@ export class FocusCycleService {
   }
 
   current() { return this.repository.current(); }
+
+  statistics(timeZone: string) {
+    const serverNow = this.now();
+    const days = focusDays(serverNow, timeZone);
+    return aggregateFocusTime(this.repository.timeSource(days[0]!.from, serverNow), days, serverNow, timeZone);
+  }
 
   execute(input: Command, origin = UNKNOWN_CHANGE_ORIGIN): FocusWriteResult {
     const plan = this.repository.update(current => {
