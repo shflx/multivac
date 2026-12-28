@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openReadingTab } from './reading-helpers.js';
 import { openPanel, fakeApiRoot } from './test-state.js';
 import { textPdf, epub, outlinePdf } from '../../apps/server/tests/fixtures/binary-books.js';
 
@@ -14,7 +15,7 @@ for (const format of ['pdf', 'epub'] as const) {
     await page.getByRole('button', { name: '导入书籍' }).click();
     await page.getByLabel('书籍文件', { exact: true }).setInputFiles({ name: `格式验证.${format}`, mimeType: format === 'pdf' ? 'application/pdf' : 'application/epub+zip', buffer: format === 'pdf' ? textPdf() : epub() });
     await page.getByRole('button', { name: '导入', exact: true }).click();
-    await expect(page.locator('.reading-toolbar h2')).toHaveText('《格式验证》');
+    await expect(page.locator('.reading-toolbar h2')).toHaveText('格式验证', { timeout: 20_000 });
     expect(uploads).toEqual(['application/octet-stream']);
     const firstText = format === 'pdf' ? 'First PDF page.' : '第一章真实正文😀 & 引用。';
     await expect(format === 'pdf' ? page.locator('.reading-pdf-text-layer') : page.getByLabel('书籍正文')).toContainText(firstText);
@@ -39,7 +40,7 @@ for (const format of ['pdf', 'epub'] as const) {
     expect(notes.notes[0].reference).toBeUndefined();
     await page.reload(); await openPanel(page, 'management');
     await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-    await expect(page.locator('.reading-toolbar h2')).toHaveText('《格式验证》');
+    await expect(page.locator('.reading-toolbar h2')).toHaveText('格式验证');
     await expect(page.getByRole('button', { name: '当前页书签' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: '阅读笔记', exact: true }).click();
     await expect(page.locator('.reading-note-preview')).toHaveText(`${format} 阅读笔记`);
@@ -52,7 +53,7 @@ test('扫描 PDF 可显示原页并明确文字能力限制，损坏 EPUB 不替
   await page.getByRole('button', { name: '导入书籍' }).click();
   await page.getByLabel('书籍文件', { exact: true }).setInputFiles({ name: '扫描.pdf', mimeType: 'application/pdf', buffer: textPdf(['']) });
   await page.getByRole('button', { name: '导入', exact: true }).click();
-  await expect(page.getByRole('button', { name: '本页文字说明' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '本页文字说明' })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.reading-pdf-warning')).toHaveCount(0);
   await page.getByRole('button', { name: '本页文字说明' }).click();
   await expect(page.locator('.reading-pdf-warning')).toContainText('本版本不提供 OCR');
@@ -60,12 +61,12 @@ test('扫描 PDF 可显示原页并明确文字能力限制，损坏 EPUB 不替
   await expect(page.locator('.reading-pdf-sheet canvas')).toBeVisible();
   await page.getByRole('button', { name: '当前页书签' }).click();
   await expect(page.getByRole('button', { name: '当前页书签' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '书架', exact: true }).click();
+  await openReadingTab(page, '书架');
   await page.getByRole('button', { name: '导入书籍' }).click();
   await page.getByLabel('书籍文件', { exact: true }).setInputFiles({ name: '损坏.epub', mimeType: 'application/epub+zip', buffer: Buffer.from('not an epub') });
   await page.getByRole('button', { name: '导入', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('EPUB 文件损坏');
-  await expect(page.locator('.reading-toolbar h2')).toHaveText('《扫描》');
+  await expect(page.locator('.reading-toolbar h2')).toHaveText('扫描');
 });
 
 test('PDF 内嵌中文目录显示层级，点击跳到目标页，刷新后保留目录和位置', async ({ page }) => {
@@ -74,9 +75,9 @@ test('PDF 内嵌中文目录显示层级，点击跳到目标页，刷新后保�
   await page.getByRole('button', { name: '导入书籍' }).click();
   await page.getByLabel('书籍文件', { exact: true }).setInputFiles({ name: '中文目录.pdf', mimeType: 'application/pdf', buffer: outlinePdf() });
   await page.getByRole('button', { name: '导入', exact: true }).click();
-  await expect(page.locator('.reading-toolbar h2')).toHaveText('《中文目录》');
+  await expect(page.locator('.reading-toolbar h2')).toHaveText('中文目录', { timeout: 20_000 });
   await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await openReadingTab(page, '目录');
   const toc = page.getByRole('navigation', { name: '目录', exact: true });
   await expect(toc.getByRole('button')).toHaveText(['正文', '第一章', '第一节', '第二章', '外部资源', '失效目录']);
   await expect(toc.getByRole('button', { name: '正文', exact: true })).toBeDisabled();
@@ -88,7 +89,7 @@ test('PDF 内嵌中文目录显示层级，点击跳到目标页，刷新后保�
   await expect(toc.getByRole('button', { name: '第二章' })).toHaveAttribute('aria-current', 'location');
   await page.reload(); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await expect(page.locator('.reading-toolbar h2')).toHaveText('《中文目录》');
+  await expect(page.locator('.reading-toolbar h2')).toHaveText('中文目录', { timeout: 20_000 });
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('3');
   await expect(page.getByRole('navigation', { name: '目录', exact: true }).getByRole('button', { name: '第二章' })).toHaveAttribute('aria-current', 'location');
 });

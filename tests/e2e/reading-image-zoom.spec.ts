@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { enterReader, openReadingTab } from './reading-helpers.js';
 import sharp from 'sharp';
 import type { Book, BookIndex } from '@multivac/contracts';
 import { epub, epubFiles } from '../../apps/server/tests/fixtures/binary-books.js';
@@ -71,11 +72,7 @@ async function clearWindows(page: Page, book: Book) {
 async function openBook(page: Page, book: Book) {
   await page.goto('/');
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
-  if (page.viewportSize()!.width <= 760) await page.getByRole('button', { name: '读书', exact: true }).click();
-  else {
-    await openPanel(page, 'management');
-    await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  }
+  await enterReader(page);
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: new RegExp(book.title) }).click();
   await expect(page.getByLabel('页码', { exact: true })).toBeEnabled();
 }
@@ -96,7 +93,7 @@ async function measuredPages(page: Page, book: Book) {
 const sceneOf = (page: Page, book: Book) => page.evaluate(id => JSON.parse(localStorage.getItem(`multivac.reading.scene.${id}`)!), book.id);
 async function jump(page: Page, n: number) {
   await page.getByLabel('页码', { exact: true }).fill(String(n));
-  await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await page.getByLabel('页码', { exact: true }).press('Enter');
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue(String(n));
 }
 
@@ -242,7 +239,7 @@ test('全书分页缓存与跨块跳转后的纯图片页缩放，翻页后恢�
   const index = await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/index`)).json() as BookIndex;
   expect(index.blockCount).toBeGreaterThan(1);
   await openBook(page, book);
-  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await openReadingTab(page, '目录');
   await page.getByRole('navigation', { name: '目录' }).getByRole('button', { name: 'cover', exact: true }).click();
   await expect(page.getByRole('button', { name: '放大图片页' })).toBeEnabled();
   const number = Number(await page.getByLabel('页码', { exact: true }).inputValue());
