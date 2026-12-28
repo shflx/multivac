@@ -10,6 +10,8 @@ function reply(message: object): void {
 }
 
 async function main(): Promise<void> {
+  // 模块加载期间父窗口可能已经退出。此时不创建数据目录，也不能留下无人持有的服务。
+  if (process.argv.includes('--parent-ipc') && !process.connected) return;
   const modeArgument = process.argv.find(argument => argument.startsWith('--mode='));
   const config = resolveRuntimeConfig(process.env, modeArgument ? resolveMode(modeArgument.slice('--mode='.length)) : undefined);
   const unlock = lockDataDirectory(config.dataDir);
