@@ -1,3 +1,4 @@
+import { reservedDevice } from '../../host/paths.js';
 import { createHash } from 'node:crypto';
 import { isAbsolute, relative, sep } from 'node:path';
 
@@ -29,7 +30,8 @@ export function sessionDirectoryTitle(title: string): string {
 
 /** 项目托管目录名：`projects/<项目名>/`，重名由调用方追加序号。 */
 export function projectDirectoryName(name: string): string {
-  return safeDirectoryName(name, PROJECT_DIRECTORY_FALLBACK_NAME);
+  const value = safeDirectoryName(name, PROJECT_DIRECTORY_FALLBACK_NAME);
+  return reservedDevice(value) ? `_${value}` : value;
 }
 
 /** 会话 id 的短形式：取前 8 位字母数字并转小写；id 中没有字母数字时取其摘要。 */

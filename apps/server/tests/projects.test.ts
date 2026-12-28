@@ -187,6 +187,9 @@ test('新建项目：托管目录按名称做文件名安全处理并在重名�
     assert.equal(service.createProject({ name: 'notes' }).project.directories[0]!.path, join(projectsDir, 'notes-2'));
     assert.equal(projectDirectoryName('🚀 $(rm -rf ~)'), 'rm-rf');
     assert.equal(projectDirectoryName('///'), '项目');
+    assert.equal(projectDirectoryName('COM1.notes'), '_COM1.notes');
+    assert.equal(projectDirectoryName('Aux'), '_Aux');
+    assert.equal(projectDirectoryName('Auxiliary'), 'Auxiliary');
 
     // 挂载目录：绝对路径、已存在、是目录、不在内部数据目录之下（含经符号链接）。
     const invalid = (directory: string, pattern: RegExp) => assert.throws(

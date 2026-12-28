@@ -36,7 +36,7 @@ test('同目录发布独占记录只允许一个写入者，替换模式保留�
 
 test('Windows 拒绝盘符相对路径、设备、网络位置、数据流和尾部别名', () => {
   for (const path of ['C:relative', '\\absolute', '\\\\host\\share', '\\\\?\\C:\\raw', 'C:\\file:secret',
-    'C:\\con.txt', 'C:\\AUX', 'D:\\dir\\COM².dat', 'C:/dir/Lpt1', 'C:/dir/trailing.', 'C:/space ']) {
+    'C:\\con.txt', 'C:\\AUX', 'D:\\dir\\COM².dat', 'C:/dir/Lpt1', 'C:/NUL .txt', 'C:/dir/trailing.', 'C:/space ']) {
     assert.throws(() => assertWindowsPath(path));
     assert.throws(() => assertWindowsPath(path, false));
   }

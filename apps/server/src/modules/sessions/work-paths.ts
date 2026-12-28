@@ -1,3 +1,4 @@
+import { checkLocalPath } from '../../host/paths.js';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { canonicalRuntimePath, resolveRuntimeConfig, WorkRootConfigurationError } from '../../runtime-config.js';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -31,6 +32,7 @@ export function resolveMultivacWorkPaths(workRoot: string | undefined, dataDir: 
   if (workRoot !== undefined && !isAbsolute(workRoot)) {
     throw new WorkRootConfigurationError(`MULTIVAC_WORK_ROOT 必须是绝对路径：${workRoot}`);
   }
+  if (workRoot) checkLocalPath(workRoot);
   const resolvedRoot = resolve(workRoot ?? resolveRuntimeConfig().workRoot);
   const paths: MultivacWorkPaths = {
     workRoot: resolvedRoot,
@@ -61,6 +63,7 @@ export function resolveMultivacWorkPaths(workRoot: string | undefined, dataDir: 
 
 /** 外部挂载目录不调用此校验；这里只保护本实例自动创建、恢复和清理的托管目录。 */
 export function assertManagedWorkPath(paths: MultivacWorkPaths, path: string): void {
+  checkLocalPath(path);
   if (!paths.strictInstanceBoundary) return;
   const root = canonicalRuntimePath(paths.workRoot);
   const target = canonicalRuntimePath(path);
