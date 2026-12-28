@@ -58,7 +58,7 @@ import { useAssistantSession, type AssistantSession, type RunFeedback } from './
 import { SessionModelContext } from './session-model.js';
 import { MarkdownBody } from './markdown-body';
 import { ImageDraftPreview } from './image-input.js';
-import { ImageGallery, type ImageSource } from './image-gallery.js';
+import { ImageGallery, ImagePreview, type ImageSelection, type ImageSource } from './image-gallery.js';
 import { isToolImageMessage, toolImageGroup } from './tool-image-timeline.js';
 import { imageContentUrl } from '@multivac/contracts';
 import {
@@ -389,6 +389,9 @@ function AssistantSessionView({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [agentPickerRequest, setAgentPickerRequest] = useState<AgentPickerRequest | null>(null);
   const [agentMentionTarget, setAgentMentionTarget] = useState<HTMLDivElement | null>(null);
+  // 本地回显变为持久化消息时行组件会重建，预览的图片与页码由当前会话持有。
+  const [preview, setPreview] = useState<ImageSelection | null>(null);
+  useLayoutEffect(() => { setPreview(null); }, [active, session.sessionId]);
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const [capabilitiesFilter, setCapabilitiesFilter] = useState('');
   const [speechError, setSpeechError] = useState('');
@@ -915,7 +918,7 @@ function AssistantSessionView({
         <ChevronRight className="disclosure-chevron" aria-hidden="true" />
       </summary>
       <div className="run-trace-content">
-        <ImageGallery sources={sources} />
+        <ImageGallery onPreview={setPreview} sources={sources} />
       </div>
     </details>;
   }
@@ -1210,7 +1213,7 @@ function AssistantSessionView({
                         <span className="message-author">{item.message.toolName ? `工具 · ${item.message.toolName}` : item.message.role === 'assistant' ? messageExecutor(item.message, session.runTraces, session.commandAnchors, session.executors)?.name ?? 'Multivac' : '你'}</span>
                         {item.message.dailyItems && <DailyReferenceLabels items={item.message.dailyItems} />}
                         {item.message.attachments && <MessageFiles files={item.message.attachments} sessionId={session.sessionId} />}
-                        {item.message.imageIds?.length ? <ImageGallery sources={item.message.imageIds.map((id, index) => ({ url: imageContentUrl(session.sessionId, id), alt: `图片 ${index + 1}` }))} /> : null}
+                        {item.message.imageIds?.length ? <ImageGallery onPreview={setPreview} sources={item.message.imageIds.map((id, index) => ({ url: imageContentUrl(session.sessionId, id), alt: `图片 ${index + 1}` }))} /> : null}
                         {item.message.skill && (
                           <span className="message-skill" title={`本条消息使用 Skill「${item.message.skill.label}」`}>
                             <Layers aria-hidden="true" />
@@ -1613,6 +1616,7 @@ function AssistantSessionView({
           )}
         </section>
       )}
+      {active && preview && <ImagePreview {...preview} close={() => setPreview(null)} />}
     </Root>
   );
 }
