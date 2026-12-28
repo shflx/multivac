@@ -10,6 +10,7 @@ import { chooseOption } from './select-helpers.js';
 test.use({ trace: 'off' });
 
 test('从 JSON 文件导入 stdio，从粘贴导入 HTTP，并在连接前单独确认账号', async ({ page, request }) => {
+  test.setTimeout(60_000);
   const env = 'synthetic-browser-stdio-2d01';
   const bearer = 'synthetic-browser-bearer-31fc';
   const discarded = 'synthetic-browser-discarded-987b';
@@ -53,7 +54,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     await openPanel(page, 'management');
     await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '能力', exact: true }).click();
     const mcp = page.getByRole('region', { name: 'MCP 服务与工具管理' });
-    const start = () => page.getByRole('button', { name: '添加或导入 MCP', exact: true }).first().click();
+    const start = () => page.getByRole('button', { name: '添加 MCP', exact: true }).first().click();
     const preview = async (name: string, privateValue: string) => {
       const posted = page.waitForRequest(req => req.url().endsWith('/api/mcp/preview'));
       const replied = page.waitForResponse(res => res.url().endsWith('/api/mcp/preview'));

@@ -37,5 +37,10 @@ test('帮助四项操作与键盘一致，面板共用样式且 Esc 只处理顶
   await openPanel(page, 'management');
   await trigger.click();
   await expect(help.getByRole('button', { name: /快速跳转/ })).toBeEnabled();
-  await expect(help.getByRole('button', { name: /工作区侧栏/ })).toBeDisabled();
+  const managementRail = help.getByRole('button', { name: /管理侧栏/ });
+  await expect(managementRail).toBeEnabled();
+  await managementRail.click();
+  await expect(page.getByRole('complementary', { name: '管理导航' })).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+B');
+  await expect(page.getByRole('complementary', { name: '管理导航' })).toBeVisible();
 });

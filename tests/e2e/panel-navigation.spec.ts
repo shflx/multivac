@@ -135,7 +135,7 @@ test('三个面板经 ⌘G 互相切换，去管理保留原来的现场，离�
   await expectPanel(page, 'workspace');
 });
 
-test('“?”菜单列出两组快捷键与 Esc 的用法，条目可以直接点', async ({ page }) => {
+test('“?”菜单列出四组快捷键，条目可以直接点', async ({ page }) => {
   await helpButton(page).click();
   await expect(helpButton(page)).toHaveAttribute('aria-expanded', 'true');
   const menu = helpMenu(page);
@@ -149,7 +149,11 @@ test('“?”菜单列出两组快捷键与 Esc 的用法，条目可以直接�
   await expect(sidebarItem).toContainText('首页本身就是 Multivac 对话');
   await expect(sidebarItem.locator('kbd')).toHaveText([/^(⌘|Ctrl)$/, 'J']);
   await expect(sidebarItem).toBeDisabled();
-  await expect(menu).toContainText('在管理中按 Esc 回到原来的面板');
+  const quickItem = menu.getByRole('button', { name: /快速跳转/ });
+  await expect(quickItem.locator('kbd')).toHaveText([/^(⌘|Ctrl)$/, 'K']);
+  const railItem = menu.getByRole('button', { name: /工作区侧栏/ });
+  await expect(railItem.locator('kbd')).toHaveText([/^(⌘|Ctrl)$/, 'B']);
+  await expect(railItem).toBeDisabled();
 
   // 点别处收起。
   await page.mouse.click(700, 400);
