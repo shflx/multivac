@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 const startupErrors = {
   DATA_DIR_IN_USE: '数据目录已被另一个 Multivac 服务占用。请先停止旧服务，再重新打开 App。',
@@ -17,31 +17,52 @@ export function localServiceOrigin(message, pid) {
   return null;
 }
 
-export function serviceEnvironment(environment, home, node, remoteRequested) {
-  const env = { ...environment, MULTIVAC_MODE: 'production' };
+export function serviceEnvironment(environment, home, node, remoteRequested, platform = process.platform) {
+  const windows = platform === 'win32';
+  const path = windows ? win32 : posix;
+  const env = {};
+  const paths = [path.dirname(node)];
+  for (const [name, value] of Object.entries(environment)) {
+    // Windows 环境键不区分大小写。必须在传给 spawn 之前消除重复键与预加载选项。
+    const key = windows ? name.toUpperCase() : name;
+    if (key === 'PATH') paths.push(...(value ?? '').split(path.delimiter));
+    else if (!['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'NODE_PATH', 'MULTIVAC_MODE'].includes(key)
+      && !(remoteRequested && key === 'MULTIVAC_REMOTE_ENABLED')) env[name] = value;
+  }
+  if (windows) {
+    const system = environment.SystemRoot ?? environment.SYSTEMROOT ?? 'C:\\Windows';
+    paths.push(path.join(system, 'System32'), system);
+  } else {
+    paths.push(path.join(home, '.local/bin'));
+    if (platform === 'darwin') paths.push('/opt/homebrew/bin', '/opt/homebrew/sbin');
+    paths.push('/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin');
+  }
+  const local = value => windows ? /^[a-z]:[\\/]/iu.test(value) : path.isAbsolute(value);
+  env.PATH = [...new Set(paths.filter(local))].join(path.delimiter);
+  env.MULTIVAC_MODE = 'production';
   if (remoteRequested) env.MULTIVAC_REMOTE_ENABLED = '1';
-  // 无需运行用户 shell 的启动脚本。绝对 PATH 可额外提供其他已安装 CLI。
-  const paths = [dirname(node), ...(env.PATH ?? '').split(delimiter), join(home, '.local/bin'),
-    '/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
-  env.PATH = [...new Set(paths.filter(isAbsolute))].join(delimiter);
-  // 使用标准 Node 的默认加载行为，而不是把 Electron 标志或用户预加载脚本带入服务。
-  delete env.ELECTRON_RUN_AS_NODE;
-  delete env.NODE_OPTIONS;
-  delete env.NODE_PATH;
   return env;
 }
 
 export function launchService({ node, entry, home, environment, startupTimeout = 60_000 }) {
-  const child = spawn(node, [entry, '--mode=production'], {
-    cwd: home, env: environment,
+  const child = spawn(node, [entry, '--mode=production', '--parent-ipc'], {
+    cwd: home, env: environment, windowsHide: true,
     // CLI 会在启动终端显示远程 token，桌面端不采集或转发其输出。
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
   let outcome = null;
-  const exited = new Promise(resolve => child.once('close', (code, signal) => {
-    outcome = { code, signal };
-    resolve(outcome);
-  }));
+  const exited = new Promise(resolve => {
+    const complete = (code, signal) => {
+      if (outcome) return;
+      outcome = { code, signal };
+      resolve(outcome);
+    };
+    // 只有 IPC、没有输出管道。主动 disconnect 后不能依靠 stdio 的 close 判断进程是否已退出。
+    child.once('exit', complete);
+    child.once('error', () => {
+      if (!child.pid) complete(-1, null); // spawn 失败时没有 exit。
+    });
+  });
   const ready = new Promise((resolve, reject) => {
     const timer = setTimeout(() => finish(new Error('未在时限内收到服务就绪回执。')), startupTimeout);
     const finish = (error, value) => {
@@ -61,14 +82,15 @@ export function launchService({ node, entry, home, environment, startupTimeout =
     };
     child.on('message', onMessage);
     child.on('error', () => finish(new Error('无法启动或控制 Multivac 服务。请检查安装是否完整。')));
-    child.once('close', () => finish(new Error('Multivac 服务在就绪前退出。')));
+    void exited.then(() => finish(new Error('Multivac 服务在就绪前退出。')));
   });
   return {
     ready, exited,
     get running() { return outcome === null; },
     async stop(timeout = 20_000) {
       if (outcome) return outcome;
-      child.kill('SIGTERM');
+      // Windows 会把 SIGTERM 变成强制结束。断开 IPC 触发服务端统一的收尾流程。
+      if (child.connected) child.disconnect();
       let timer;
       try {
         return await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => resolve(null), timeout); })]);

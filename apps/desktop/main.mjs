@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog, shell } from 'electron';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchService, serviceEnvironment } from './service.mjs';
 
 app.setName('Multivac');
+const mac = process.platform === 'darwin';
+if (process.platform === 'win32') app.setAppUserModelId('com.multivac.desktop');
 let window;
 let service;
 let origin;
@@ -16,8 +18,14 @@ function openWindow() {
   if (window) { window.show(); window.focus(); return; }
   const trustedOrigin = origin;
   const view = new BrowserWindow({ width: 1360, height: 900, minWidth: 480, minHeight: 420,
-    show: false, title: 'Multivac', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
+    show: false, autoHideMenuBar: !mac, title: 'Multivac', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
   window = view;
+  // Windows 和 Linux 没有驻留托盘。关窗前询问，取消时保留窗口、终端和连接。
+  if (!mac) view.on('close', event => {
+    if (allowQuit || !service.running) return;
+    event.preventDefault();
+    if (!quitInProgress) void confirmQuit();
+  });
   view.once('closed', () => { if (window === view) window = undefined; });
   view.once('ready-to-show', () => { if (service.running && !stopRequested) view.show(); });
   view.webContents.on('will-prevent-unload', event => {
@@ -42,7 +50,9 @@ function openWindow() {
   void view.loadURL(trustedOrigin).catch(() => {
     if (view.isDestroyed() || stopRequested || !service.running) return;
     view.destroy();
-    dialog.showErrorBox('无法打开 Multivac 窗口', '无法加载本次启动的本机服务。可从 Dock 再次打开窗口。');
+    dialog.showErrorBox('无法打开 Multivac 窗口', mac
+      ? '无法加载本次启动的本机服务。可从 Dock 再次打开窗口。' : '无法加载本机服务。请重新打开 Multivac。');
+    if (!mac && !quitInProgress) { quitInProgress = true; void stopAndQuit(); }
   });
 }
 
@@ -57,7 +67,7 @@ async function stopAndQuit() {
     const result = await service?.stop();
     if (result === null) {
       await dialog.showMessageBox({ type: 'warning', title: '尚未确认服务停止',
-        message: '服务未在时限内退出。Multivac 保持运行，不会强制停止服务。', detail: '请稍后再次按 ⌘Q。' });
+        message: '服务未在时限内退出。Multivac 保持运行，不会强制停止服务。', detail: mac ? '请稍后再次按 ⌘Q。' : '请稍后再次尝试关闭窗口。' });
       return;
     }
     if (result && result.code !== 0) {
@@ -72,15 +82,16 @@ async function confirmQuit() {
   quitInProgress = true;
   const { response } = await dialog.showMessageBox({ type: 'warning', title: '退出 Multivac',
     message: '退出将停止 Multivac 服务，并断开工作区终端和手机连接。',
-    detail: '退出前请保存页面上的修改。如需保留服务，请关闭窗口，不要退出 App。', buttons: ['取消', '退出并停止服务'], defaultId: 0, cancelId: 0 });
+    detail: mac ? '退出前请保存页面上的修改。如需保留服务，请关闭窗口，不要退出 App。'
+      : '退出前请保存页面上的修改。如需保留服务，请取消并最小化窗口。', buttons: ['取消', '退出并停止服务'], defaultId: 0, cancelId: 0 });
   if (response === 0) { quitInProgress = false; openWindow(); return; }
   await stopAndQuit();
 }
 
 async function start() {
   const home = app.getPath('home');
-  const node = app.isPackaged ? join(process.resourcesPath, 'runtime', 'bin', 'node') : process.env.MULTIVAC_DESKTOP_NODE;
-  if (!node) {
+  const node = app.isPackaged ? join(process.resourcesPath, 'runtime', 'bin', process.platform === 'win32' ? 'node.exe' : 'node') : process.env.MULTIVAC_DESKTOP_NODE;
+  if (!node || !isAbsolute(node)) {
     dialog.showErrorBox('无法启动 Multivac', '从源码启动需要用 MULTIVAC_DESKTOP_NODE 指定标准 Node.js 的绝对路径。');
     quitNow();
     return;
@@ -111,7 +122,7 @@ async function start() {
 
 if (!app.requestSingleInstanceLock()) quitNow();
 else {
-  app.on('window-all-closed', () => {}); // 保留 App、服务和现有连接。
+  app.on('window-all-closed', () => {}); // macOS 从 Dock 恢复，其他系统在关闭窗口前等待服务收尾。
   app.on('activate', openWindow);
   app.on('second-instance', openWindow);
   app.on('before-quit', event => {
