@@ -150,8 +150,10 @@ test('360px 下运行中上翻阅读不被拉回，发送后恢复跟随', async
   await expect(page.getByRole('button', { name: '取消当前处理' })).toBeVisible();
 
   // 贴近底部时新内容继续跟随。
-  await publishDelta(request, 'assistant:e2e:follow', '运行中的回复');
-  await publishDelta(request, 'assistant:e2e:follow', '\n跟随中的正文'.repeat(60));
+  const running = '运行中的回复' + '\n跟随中的正文'.repeat(60);
+  const more = '\n上翻期间追加'.repeat(20);
+  await publishDelta(request, 'assistant:e2e:follow', running);
+  await expect(scroll.locator('article.chat-row.assistant').filter({ hasText: '跟随中的正文' })).toHaveCount(1);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
 
   // 上翻阅读后，运行中的新内容不再把视图拉回底部。
@@ -159,12 +161,18 @@ test('360px 下运行中上翻阅读不被拉回，发送后恢复跟随', async
   await page.mouse.wheel(0, -600);
   await expect.poll(() => distanceToBottom(scroll)).toBeGreaterThan(100);
   const readingTop = await scroll.evaluate((element) => element.scrollTop);
-  await publishDelta(request, 'assistant:e2e:follow', '\n上翻期间追加'.repeat(20));
+  await publishDelta(request, 'assistant:e2e:follow', more);
   await expect(page.locator('article.chat-row.assistant').filter({ hasText: '上翻期间追加' })).toHaveCount(1);
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeCloseTo(readingTop, 0);
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
+
+  // 结束上一轮合成流，避免它作为未落盘消息拼到下一轮之后。
+  expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, {
+    data: { messageId: 'assistant:e2e:follow', delta: running + more, completed: true },
+  })).ok()).toBe(true);
+  await expect(scroll.locator('article.chat-row.assistant').filter({ hasText: '上翻期间追加' })).toHaveAttribute('data-entry-id', /.+/);
 
   // 自己发送后回到底部，并继续跟随后续内容。
   await draft.fill('发送后恢复跟随');
@@ -172,8 +180,15 @@ test('360px 下运行中上翻阅读不被拉回，发送后恢复跟随', async
   await expect(page.locator('article.chat-row.user').filter({ hasText: '发送后恢复跟随' })).toHaveCount(1);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
   await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
-  await publishDelta(request, 'assistant:e2e:after-send', '\n发送后的新内容'.repeat(40));
-  await expect(page.locator('article.chat-row.assistant').filter({ hasText: '发送后的新内容' })).toHaveCount(1);
+  await publishDelta(request, 'assistant:e2e:after-send', '发送后的新内容');
+  await expect(scroll.locator('article.chat-row.assistant').filter({ hasText: '发送后的新内容' })).toHaveCount(1);
+  await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
+  // 长回复按本轮提问停住，手动跳到末尾后恢复持续跟随。
+  await publishDelta(request, 'assistant:e2e:after-send', '\n\n发送后的新内容'.repeat(40));
+  await expect.poll(() => distanceToBottom(scroll)).toBeGreaterThan(100);
+  await page.getByRole('button', { name: '跳到末尾' }).click();
+  await publishDelta(request, 'assistant:e2e:after-send', '\n继续贴底'.repeat(20));
+  await expect(scroll.locator('article.chat-row.assistant').filter({ hasText: '继续贴底' })).toHaveCount(1);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
 });
 

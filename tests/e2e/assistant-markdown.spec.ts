@@ -386,7 +386,7 @@ test('用户保留纯文本换行，累计流式未闭合代码与格式安全�
   const user = page.locator('.chat-row.user').filter({ hasText: '用户不是标题' });
   await expect(user.locator('p')).toHaveText(userText);
   await expect(user.locator('h1, strong')).toHaveCount(0);
-  expect(await user.locator('p').evaluate((node) => getComputedStyle(node).whiteSpace)).toBe('pre-wrap');
+  await expect(user.locator('p')).toHaveCSS('white-space', 'pre-wrap');
   await expectTurnSettled(page);
   const partial = '# Markdown 验证\n\n**尚未闭合\n\n```javascript\nconst value = "';
   await publish(request, partial);
