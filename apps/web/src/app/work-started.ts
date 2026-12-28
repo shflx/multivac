@@ -10,6 +10,8 @@ const USER_FOCUS_WINDOW_MS = 1000;
  */
 function pointerRegion(target: EventTarget | null): Element | null {
   if (!(target instanceof Element)) return null;
+  // 展开后输入框前会插入引用与状态区，折叠按钮所在的节点会被替换。外层停靠区跨两种状态复用。
+  if (target.closest('.composer-collapsed-trigger')) return target.closest('.assistant-composer-dock');
   return target.closest('.assistant-composer') ?? target;
 }
 
