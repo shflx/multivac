@@ -113,6 +113,10 @@ test('Logo 在任何一层都回到 Multivac 首页；Esc 回到进入管理前�
   await openPanel(page, 'workspace');
   await openPanel(page, 'management');
   await expect(page.locator('.app-shell')).toHaveClass(/management-mode/);
+  // 跳转层移除时鼠标可能重新悬停在 Logo。离开并等提示层退场，下一次 Esc 才作用于管理页。
+  await page.getByRole('complementary', { name: '管理导航' }).locator('[aria-current="page"]').hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect(page.locator('.management-page')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(workspace).toBeVisible();
   await openPanel(page, 'management');

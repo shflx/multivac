@@ -25,7 +25,8 @@ const home = (page: Page) => page.locator('.work-surface').first();
 
 test('终端快照：可见且选中才报告，切回会话、管理、首页或窄屏不遗留终端焦点', async ({ page, request }) => {
   test.skip(!nativeDesktop);
-  test.setTimeout(45000);
+  // 同一终端要跨面板、会话和第二窗口逐步核对，并在退出时释放真实 PTY。
+  test.slow();
   await resetE2eState(request);
   const created = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '终端快照验收' } });
   expect(created.status()).toBe(201);
