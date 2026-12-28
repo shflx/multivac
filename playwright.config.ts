@@ -22,6 +22,8 @@ export default defineConfig({
   webServer: [
     {
       command: 'node scripts/e2e-server.mjs',
+      // 开发服务保留浏览器的 Host，需要在测试 API 上登记同一个 Vite 端口。
+      env: { MULTIVAC_MODE: sameOrigin ? 'production' : 'development', MULTIVAC_WEB_PORT: webPort },
       url: `http://127.0.0.1:${apiPort}/api/assistant/page-state`,
       reuseExistingServer: false,
       timeout: 30_000,
@@ -30,7 +32,7 @@ export default defineConfig({
     },
     ...(sameOrigin ? [] : [{
       command: `npm run dev -w @multivac/web -- --host 127.0.0.1 --port ${webPort}`,
-      env: { MULTIVAC_E2E_API_PORT: apiPort, MULTIVAC_MODE: 'development' },
+      env: { MULTIVAC_E2E_API_PORT: apiPort, MULTIVAC_WEB_PORT: webPort, MULTIVAC_MODE: 'development' },
       url: webUrl,
       reuseExistingServer: false,
       timeout: 30_000,
