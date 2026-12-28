@@ -1,5 +1,8 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
+export const nativeDesktop = process.platform === 'darwin' ? process.arch === 'arm64'
+  : (process.platform === 'linux' || process.platform === 'win32') && process.arch === 'x64';
+
 export const fakeApiRoot = `http://127.0.0.1:${process.env.MULTIVAC_E2E_API_PORT ?? '4317'}`;
 
 export async function resetE2eState(request: APIRequestContext): Promise<void> {
@@ -30,6 +33,10 @@ export async function openPanel(page: Page, panel: keyof typeof PANEL_KEYS): Pro
   await expect(switcher).toBeVisible();
   await page.keyboard.press(PANEL_KEYS[panel]);
   await expect(switcher).toHaveCount(0);
+  // 面板跳转先关闭浮层，再异步切换工作区。后续快捷键必须由目标面板接收。
+  if (panel === 'workspace' && !await page.locator('.confirm-scrim').count()) {
+    await expect(page.locator('.workspace-page')).toBeVisible();
+  }
 }
 
 /**
@@ -120,7 +127,7 @@ export async function selectWorkspaceLayout(page: Page, count: number): Promise<
   await workspaceLayout(page).getByRole('radio', { name: `并排 ${count} 栏` }).click();
 }
 
-/** 侧栏左下切换最近与项目；项目视图中点项目名称直接恢复它的现场。 */
+/** 左下切换最近与项目。分组名只控制折叠，点击具体会话或终端才进入另一个项目。 */
 export async function selectWorkspace(page: Page, name: string): Promise<void> {
   await ensureWorkspaceRail(page);
   const rail = workspaceRail(page);
@@ -130,7 +137,13 @@ export async function selectWorkspace(page: Page, name: string): Promise<void> {
   } else {
     const back = rail.getByRole('button', { name: /^返回项目 / });
     if (await back.count()) await back.click();
-    await rail.locator('.rail-folder-open').filter({ hasText: name }).first().click();
+    const folder = rail.getByRole('button', { name, exact: true }).and(rail.locator('.rail-folder-open'));
+    await expect(folder).toBeVisible();
+    if (await folder.getAttribute('aria-expanded') !== 'true') await folder.click();
+    if (await folder.getAttribute('aria-current') !== 'true') {
+      const group = rail.locator('.rail-group').filter({ has: page.locator('.rail-folder-open').getByText(name, { exact: true }) });
+      await group.locator('.rail-session-open').first().click();
+    }
   }
   await expect(rail.locator('.rail-folder.active')).toContainText(name);
   await ensureWorkspaceRail(page);

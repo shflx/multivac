@@ -1,6 +1,6 @@
 import type { ProjectTerminal } from '@multivac/contracts';
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspaceLayout, startTerminal } from './test-state.js';
+import { nativeDesktop, fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspaceLayout, startTerminal } from './test-state.js';
 const view = (page: Page) => page.locator('.terminal-view');
 async function command(page: Page, text: string) {
   await view(page).locator('.xterm-helper-textarea').focus(); await page.keyboard.insertText(text); await page.keyboard.press('Enter');
@@ -12,7 +12,7 @@ async function menuAction(page: Page, name: string) {
   await view(page).getByRole('button', { name: /」的更多操作$/ }).click(); await view(page).getByRole('menuitem', { name, exact: true }).click();
 }
 test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作区跳转及关闭', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   test.setTimeout(60_000);
   await resetE2eState(request);
   const projects = await request.get(`${fakeApiRoot}/api/projects`);
@@ -36,7 +36,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   const [record] = await list();
   expect(record!.projectId).toBeNull();
-  expect(record!.directory).toMatch(/multivac-dev-155-e2e-work-[^/]+\/terminals$/);
+  expect(record!.directory.replaceAll('\\', '/')).toMatch(/multivac-dev-155-e2e-work-[^/]+\/terminals$/);
   const row = daily.locator(`[data-terminal-id="${record!.terminalId}"]`);
   await expect(daily.locator('.rail-group-items .rail-item').first()).toHaveAttribute('data-terminal-id', record!.terminalId);
 
@@ -50,8 +50,8 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   await expect(view(page).getByRole('button', { name: '返回并排' })).toBeVisible();
   await expect(page.locator('.workspace-page .conversation-panel:visible')).toHaveCount(0);
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
-  await command(page, 'pwd');
-  await expect.poll(async () => (await output(page)).split('\n').map(line => line.trim())).toContain(record!.directory);
+  await command(page, process.platform === 'win32' ? 'pwd -W' : 'pwd');
+  await expect.poll(async () => (await output(page)).split('\n').map(line => line.trim())).toContain(record!.directory.replaceAll('\\', '/'));
 
   await command(page, "printf 'DAILY-%s\\n' BEFORE-REFRESH");
   await expect.poll(() => output(page)).toContain('DAILY-BEFORE-REFRESH');
@@ -117,7 +117,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
 });
 
 test('真实shell：新建、echo、改名、刷新、第二窗口、断网输出、接管、全屏、exit 1与重开', async ({ page, request, context }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   test.setTimeout(60000);
   await resetE2eState(request);
   const response = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '终端验收' } }); expect(response.status()).toBe(201);
@@ -178,7 +178,7 @@ test('真实shell：新建、echo、改名、刷新、第二窗口、断网输�
 });
 
 test('终端创建卡：长目录不撑出卡片，命令解析错误保留输入且可保存为常用命令', async ({ page, request }, info) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   await resetE2eState(request);
   const name = '用于检查终端创建卡长目录和自定义命令输入的项目';
   const created = await request.post(`${fakeApiRoot}/api/projects`, { data: { name } }); expect(created.status()).toBe(201);
@@ -203,7 +203,7 @@ test('终端创建卡：长目录不撑出卡片，命令解析错误保留输�
 });
 
 test('侧栏和快速跳转同步显示 CLI 活动，并可用方向键进入等待操作的终端', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   await resetE2eState(request);
   const practice = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '活动验证' } });
   const { project } = await practice.json();
@@ -265,7 +265,7 @@ test('侧栏和快速跳转同步显示 CLI 活动，并可用方向键进入等
 });
 
 test('Antigravity：从侧栏启动 agy，在侧栏与快速跳转显示活动并接回原会话', async ({ page, request }) => {
-  test.skip(process.env.MULTIVAC_AGY_FIXTURE_E2E !== '1' || process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(process.env.MULTIVAC_AGY_FIXTURE_E2E !== '1' || !nativeDesktop);
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   const daily = page.locator('[data-workspace-id="default"]');
