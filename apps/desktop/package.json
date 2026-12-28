@@ -7,7 +7,10 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test *.test.mjs",
-    "package:mac": "node scripts/package-mac.mjs"
+    "package:mac": "node scripts/package-mac.mjs",
+    "package:linux": "node scripts/package-desktop.mjs linux",
+    "package:windows": "node scripts/package-desktop.mjs win32",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "electron": "45.6.1",
