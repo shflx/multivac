@@ -1,3 +1,4 @@
+import type { ProjectLifecycleFacts } from '../modules/projects/lifecycle.js';
 import { FOCUS_CYCLE_MIGRATION, SqliteFocusCycleRepository } from './sqlite-focus-cycle-repository.js';
 import { SqliteWhiteboardRepository, WHITEBOARD_MIGRATION } from './sqlite-whiteboard-repository.js';
 import { DAILY_ONGOING_MIGRATION, migrateDailyItems } from '../modules/daily/migration.js';
@@ -755,7 +756,3 @@ export class SqliteAssistantStore {
     }
   }
 }
-
-export type ProjectLifecycleFacts = Pick<SqliteAssistantStore,
-  'projects' | 'sessions' | 'commands' | 'tasks' | 'taskRuns' | 'humanRequests' | 'workspaceScenes' |
-  'toolAuthorizations' | 'schedules' | 'terminals' | 'subagents' | 'managedProcesses'>;
