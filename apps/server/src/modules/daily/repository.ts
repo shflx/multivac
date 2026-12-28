@@ -405,7 +405,14 @@ export class DailyRepository {
     const current = this.require(input.id, input.revision);
     const item = { ...current, revision: current.revision + 1 };
     switch (input.kind) {
-      case 'edit': return [this.save({ ...item, ...this.validate(input.item) })];
+      case 'edit': {
+        const next: DailyItem = { ...item, ...this.validate(input.item) };
+        if (input.memo !== undefined) {
+          if (input.memo?.trim()) next.memo = input.memo;
+          else delete next.memo;
+        }
+        return [this.save(next)];
+      }
       case 'memo':
         if (input.memo?.trim()) item.memo = input.memo;
         else delete item.memo;

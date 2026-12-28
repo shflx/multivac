@@ -102,6 +102,11 @@ test('便签独立保存原文，详情编辑、幂等重放和过期写入不�
   });
   repo.command({ ...command, revision: 4, commandId: 'clear', memo: null });
   assert.deepEqual(repo.get(id), { ...item, title: '例会', revision: 5 });
+  // edit 显式携带 memo 时与基础字段一同原子更新，只递增一次 revision；传 null 清空。
+  const [atomic] = repo.command({ kind: 'edit', commandId: 'atomic', id, revision: 5, item: { ...draft, title: '例会改名', time: '14:00' }, memo: '合并保存的便签' }).items;
+  assert.deepEqual(atomic, { ...item, title: '例会改名', time: '14:00', memo: '合并保存的便签', revision: 6 });
+  const [atomicClear] = repo.command({ kind: 'edit', commandId: 'atomic-clear', id, revision: 6, item: { ...draft, title: '例会', time: null }, memo: null }).items;
+  assert.deepEqual(atomicClear, { ...item, title: '例会', revision: 7 });
   assert.ok(!Check(DailyCommandSchema, { kind: 'create', commandId: 'old', items: [{ ...draft, kind: 'item' }] }));
   assert.ok(Check(DailyCommandSchema, { ...command, memo: '字'.repeat(10000) }));
   assert.ok(!Check(DailyCommandSchema, { ...command, memo: '字'.repeat(10001) }));

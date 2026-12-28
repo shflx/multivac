@@ -91,7 +91,13 @@ export type DailyView = Static<typeof DailyViewSchema>;
 const version = { id, commandId: id, revision: Type.Integer({ minimum: 1 }) };
 export const DailyCommandSchema = Type.Union([
   Type.Object({ kind: Type.Literal('create'), commandId: id, items: Type.Array(DailyDraftSchema, { minItems: 1, maxItems: 100 }) }, { additionalProperties: false }),
-  Type.Object({ ...version, kind: Type.Literal('edit'), item: DailyDraftSchema }, { additionalProperties: false }),
+  Type.Object({
+    ...version,
+    kind: Type.Literal('edit'),
+    item: DailyDraftSchema,
+    /** 省略时保留原便签；显式传入字符串或 null 时与基础字段一同原子更新。 */
+    memo: Type.Optional(nullable(Type.String({ maxLength: 10000 }))),
+  }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('memo'), memo: nullable(Type.String({ maxLength: 10000 })) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('park'), reason: Type.Optional(Type.String({ maxLength: 500 })) }, { additionalProperties: false }),
   Type.Object({ ...version, kind: Type.Literal('resume') }, { additionalProperties: false }),
