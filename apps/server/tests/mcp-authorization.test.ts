@@ -18,7 +18,7 @@ function fixture() {
   f.db.exec(INBOX_MIGRATION);
   const inbox = new InboxService({ list: () => [] } as unknown as HumanRequestService, { all: () => [] } as unknown as ToolAuthorizationService,
     new SqliteInboxRepository(f.db), new WorkbenchEvents(), undefined, permits);
-  return { ...f, permits, inbox, deny: () => { allowed = false; }, advance: () => { clock += 11 * 60_000; }, changeCatalog: () => { catalog = { ...catalog, version: mcpFingerprint('changed') }; } };
+  return { ...f, permits, inbox, deny: () => { allowed = false; }, advance: () => { clock += 11 * 60_000; }, changeCatalog: () => { catalog = { ...catalog, tools: [], version: mcpFingerprint('changed') }; } };
 }
 
 test('MCP readOnlyHint 不绕过询问策略；真实 Inbox 决定固定本次身份参数', async () => {

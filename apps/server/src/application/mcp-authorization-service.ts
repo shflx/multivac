@@ -46,10 +46,10 @@ export class McpAuthorizationService {
   }
   async request(identity: McpOperationIdentity, args: Record<string, McpJson>, signal?: AbortSignal): Promise<{ request: McpAuthorization | null; call: McpCall }> {
     identity = structuredClone(identity); args = structuredClone(args);
-    const { tool } = this.identity(identity);
-    validateMcpArguments(tool.inputSchema, args);
+    this.assertBinding(identity);
     await this.policy.verify(identity, args);
-    this.identity(identity);
+    const tool = this.currentTool(identity);
+    validateMcpArguments(tool.inputSchema, args);
     const policy = callPolicy(this.repository, identity.serviceId, identity.toolId);
     if (policy === 'deny') throw new McpError('rule-denied', '工具调用策略已禁止。');
     const fingerprint = mcpFingerprint({ identity, args });
@@ -91,6 +91,7 @@ export class McpAuthorizationService {
         this.assertRequestCurrent(request);
         await this.policy.verify(request.identity, request.arguments);
         this.assertRequestCurrent(request);
+        this.checkTool(request.identity);
       } catch {
         const current = this.get(id);
         return current.revision === revision ? this.terminal(current, 'invalidated') : current;
@@ -108,9 +109,9 @@ export class McpAuthorizationService {
     });
     this.notify(id); return next;
   }
-  assertAuthorized(id: string | null, identity: McpOperationIdentity, args: Record<string, McpJson>): void {
+  private assertPermit(id: string | null, identity: McpOperationIdentity, args: Record<string, McpJson>): void {
     if (!id) {
-      this.identity(identity);
+      this.assertBinding(identity);
       if (callPolicy(this.repository, identity.serviceId, identity.toolId) !== 'allow') throw new McpError('authorization-invalid', '工具调用策略已变化。');
       return;
     }
@@ -120,8 +121,12 @@ export class McpAuthorizationService {
       throw new McpError('authorization-invalid', 'MCP 授权不适用于本次参数、身份或时间。');
     this.assertRequestCurrent(request);
   }
+  assertAuthorized(id: string | null, identity: McpOperationIdentity, args: Record<string, McpJson>): void {
+    this.assertPermit(id, identity, args);
+    this.checkTool(identity);
+  }
   async authorize(id: string | null, identity: McpOperationIdentity, args: Record<string, McpJson>): Promise<void> {
-    this.assertAuthorized(id, identity, args);
+    this.assertPermit(id, identity, args);
     await this.policy.verify(identity, args);
     this.assertAuthorized(id, identity, args);
   }
@@ -140,21 +145,27 @@ export class McpAuthorizationService {
   private assertRequestCurrent(request: McpAuthorization): void {
     const current = this.get(request.requestId);
     if (current.revision !== request.revision || current.revokedAt !== null) throw new McpError('authorization-invalid', 'MCP 请求已变化或已撤销。');
-    this.identity(request.identity);
+    this.assertBinding(request.identity);
     if (this.isExpired(request) || callPolicy(this.repository, request.identity.serviceId, request.identity.toolId) === 'deny')
       throw new McpError('authorization-invalid', 'MCP 请求的调用策略或时间已失效。');
   }
-  private identity(identity: McpOperationIdentity) {
+  private assertBinding(identity: McpOperationIdentity) {
     const service = this.repository.get('service', identity.serviceId), account = this.repository.get('account', identity.accountId);
     if (!service || !service.enabled || service.removed || service.revision !== identity.serviceRevision || service.configVersion !== identity.configVersion
       || !account || account.serviceId !== identity.serviceId || account.revision !== identity.accountRevision || account.state !== 'ready')
       throw new McpError('identity-changed', 'MCP 服务或账号的适用身份已变化。');
+  }
+  currentTool(identity: McpOperationIdentity) {
+    this.assertBinding(identity);
+    return this.checkTool(identity);
+  }
+  private checkTool(identity: McpOperationIdentity) {
     const catalog = this.policy.catalog(identity);
     const tool = catalog.tools.find(item => item.toolId === identity.toolId);
     if (catalog.serviceId !== identity.serviceId || catalog.accountId !== identity.accountId || catalog.accountRevision !== identity.accountRevision
-      || catalog.configVersion !== identity.configVersion || catalog.version !== identity.catalogVersion || !tool || tool.definitionVersion !== identity.definitionVersion)
+      || catalog.configVersion !== identity.configVersion || !tool || tool.definitionVersion !== identity.definitionVersion)
       throw new McpError('catalog-changed', 'MCP 工具目录或 Schema 已变化。');
-    return { catalog, tool };
+    return tool;
   }
   private terminal(request: McpAuthorization, status: 'expired' | 'cancelled' | 'invalidated'): McpAuthorization {
     const next = { ...request, revision: request.revision + 1, status, decidedAt: this.at() };

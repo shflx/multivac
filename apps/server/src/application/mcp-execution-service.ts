@@ -19,7 +19,7 @@ interface Capability { capabilityId: string; identity: McpOperationIdentity; too
 export class McpExecutionService implements McpOperationPolicy {
   private readonly turns = new Map<string, Capability[]>();
   private readonly opening = new Map<string, Promise<string>>();
-  private readonly pending = new Map<string, { sessionId: string; fingerprint: string; controller: AbortController; promise: Promise<McpCall> }>();
+  private readonly pending = new Map<string, { sessionId: string; fingerprint: string; controller: AbortController; signal: AbortSignal; reconnect: 'available' | 'used' | 'sent'; promise: Promise<McpCall> }>();
   readonly authorizations: McpAuthorizationService;
   constructor(private readonly repository: McpRepository, readonly connections: McpConnections, private readonly host: McpExecutionHost,
     changed: (id: string) => void = () => {}, private readonly now = () => new Date().toISOString(),
@@ -59,7 +59,6 @@ export class McpExecutionService implements McpOperationPolicy {
       try {
         this.assertSnapshot(value.identity);
         const effects = toolEffects(this.repository, value.identity.serviceId, value.tool);
-        if (value.connectionId) this.connection(value);
         return [{ capabilityId: value.capabilityId, serviceId: value.identity.serviceId, toolId: value.tool.toolId, preferred: value.preferred,
           name: value.tool.name, description: value.tool.description, inputSchema: value.tool.inputSchema, definitionVersion: value.identity.definitionVersion,
           catalogVersion: value.identity.catalogVersion, effects, policy: callPolicy(this.repository, value.identity.serviceId, value.tool.toolId), ruleVersions: value.identity.ruleVersions }];
@@ -74,8 +73,9 @@ export class McpExecutionService implements McpOperationPolicy {
       return old.promise;
     }
     const controller = new AbortController();
-    const promise = this.perform(sessionId, commandId, toolCallId, capabilityId, args, AbortSignal.any([signal, controller.signal])).finally(() => this.pending.delete(id));
-    this.pending.set(id, { sessionId, fingerprint, controller, promise });
+    const lifetime = AbortSignal.any([signal, controller.signal]);
+    const promise = this.perform(sessionId, commandId, toolCallId, capabilityId, args, lifetime).finally(() => this.pending.delete(id));
+    this.pending.set(id, { sessionId, fingerprint, controller, signal: lifetime, reconnect: 'available', promise });
     return promise;
   }
   private async perform(sessionId: string, commandId: string | null, toolCallId: string, capabilityId: string, args: Record<string, McpJson>, signal: AbortSignal): Promise<McpCall> {
@@ -112,14 +112,17 @@ export class McpExecutionService implements McpOperationPolicy {
       if (request) {
         const decision = await this.authorizations.wait(request.requestId, controller.signal);
         if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
+        if (decision.status === 'invalidated') this.authorizations.currentTool(identity);
         if (decision.status !== 'allowed') throw new McpError('authorization-invalid', '本次许可未生效。');
       }
       stage = 'pre-send';
+      const redact = await this.host.redactor(identity.accountId, identity.accountRevision);
       await this.authorizations.authorize(prepared.authorizationId, identity, args);
       if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
-      const redact = await this.host.redactor(identity.accountId, identity.accountRevision);
-      const result = await this.connection(capability).client.rpc('tools/call', { name: capability.tool.name, arguments: args }, controller.signal, () => {
+      const { client } = this.connection(capability);
+      const result = await client.rpc('tools/call', { name: capability.tool.name, arguments: args }, controller.signal, () => {
         // 凭据和传输准备可能等待，真正发送前同步复核并记录发送意图。
+        if (this.connection(capability).client !== client) throw new McpError('connection-failed', 'MCP 连接已更换。');
         this.authorizations.assertAuthorized(prepared.authorizationId, identity, args);
         this.assertSnapshot(identity);
         if (controller.signal.aborted) throw new McpError('cancelled', '本轮已停止。');
@@ -129,6 +132,7 @@ export class McpExecutionService implements McpOperationPolicy {
         const running: McpCall = { ...prepared, revision: prepared.revision + 1, state: 'running', startedAt: this.now() };
         this.save(running, prepared.revision);
         call = running;
+        this.pending.get(callId)!.reconnect = 'sent';
         stage = 'response';
       });
       stage = 'result-recording';
@@ -196,8 +200,19 @@ export class McpExecutionService implements McpOperationPolicy {
     const capability = this.turns.get(this.key(identity.sessionId, identity.commandId))?.find(value => value.identity.toolId === identity.toolId && value.identity.accountId === identity.accountId);
     if (!capability) throw new McpError('identity-changed', 'MCP 本轮能力快照已失效。');
     this.assertSnapshot(identity);
-    await this.connections.refresh(this.connection(capability).connection.connectionId, identity.sessionId);
-    this.catalog(identity); this.assertSnapshot(identity);
+    const pending = this.pending.get(mcpFingerprint([identity.sessionId, identity.toolCallId]));
+    if (!pending || !capability.connectionId) throw new McpError('connection-failed', 'MCP 调用已结束或未连接。');
+    const { signal } = pending, previous = capability.connectionId;
+    try { await this.connections.refresh(previous, identity.sessionId, signal); }
+    catch (error) {
+      if (!(error instanceof McpError) || error.code !== 'connection-failed' || pending.reconnect !== 'available'
+        || this.connections.active(identity.sessionId).some(item => item.connectionId === previous)) throw error;
+      pending.reconnect = 'used';
+      this.assertSnapshot(identity);
+      const replacement = await this.ensureConnection(capability, signal, previous);
+      await this.connections.refresh(replacement, identity.sessionId, signal);
+    }
+    this.assertSnapshot(identity);
   }
   catalog(identity: McpOperationIdentity): McpCatalog {
     const capability = this.turns.get(this.key(identity.sessionId, identity.commandId))?.find(value => value.identity.toolId === identity.toolId && value.identity.accountId === identity.accountId);
@@ -248,9 +263,9 @@ export class McpExecutionService implements McpOperationPolicy {
     if (!capability.connectionId) throw new McpError('connection-failed', 'MCP 尚未建立本会话连接。');
     return this.connections.get(capability.connectionId, capability.identity.sessionId);
   }
-  private async ensureConnection(capability: Capability, signal: AbortSignal): Promise<void> {
+  private async ensureConnection(capability: Capability, signal: AbortSignal, stale: string | null = null): Promise<string> {
     const identity = capability.identity, key = this.key(identity.sessionId, identity.serviceId);
-    if (!capability.connectionId) {
+    if (!capability.connectionId || capability.connectionId === stale) {
       let opening = this.opening.get(key);
       if (!opening) {
         opening = this.openConnection(identity, signal).finally(() => this.opening.delete(key));
@@ -258,14 +273,13 @@ export class McpExecutionService implements McpOperationPolicy {
       }
       capability.connectionId = await opening;
     }
-    const live = this.connection(capability);
-    if (live.connection.accountId !== identity.accountId || live.catalog.version !== identity.catalogVersion)
-      throw new McpError('catalog-changed', '连接后的账号或目录已变化，请重新发送。');
+    return capability.connectionId;
   }
   private async openConnection(identity: McpOperationIdentity, signal: AbortSignal): Promise<string> {
     const active = this.connections.active(identity.sessionId).find(value => value.serviceId === identity.serviceId);
     if (active?.accountId === identity.accountId) return active.connectionId;
     if (active) await this.connections.close(active.connectionId);
+    else await this.connections.stopDisconnected(identity.serviceId, identity.sessionId);
     this.assertSnapshot(identity);
     try {
       const { connection } = await this.connections.connect(identity.serviceId, identity.accountId, { sessionId: identity.sessionId, host: identity.host }, signal);

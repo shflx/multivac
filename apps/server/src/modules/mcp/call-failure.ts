@@ -1,7 +1,7 @@
 import type { McpErrorCode } from '@multivac/contracts';
 import { McpError } from './mcp.js';
 
-export type McpCallStage = 'validation' | 'connection' | 'authorization' | 'registration' | 'pre-send' | 'response' | 'result-recording' | 'delivery' | 'replay';
+export type McpCallStage = 'validation' | 'connection' | 'catalog' | 'authorization' | 'registration' | 'pre-send' | 'response' | 'result-recording' | 'delivery' | 'replay';
 type RequestState = 'not-sent' | 'result-unknown' | 'result-recorded';
 
 // 只使用本地固定说明，第三方错误、参数和原始异常都不进入回执。
@@ -38,6 +38,7 @@ export class McpCallFailure extends Error {
     readonly requestState: RequestState,
     readonly callId?: string,
   ) {
+    if (errorCode === 'catalog-changed') stage = 'catalog';
     super(JSON.stringify({ errorCode, stage, requestState, callId, message: descriptions[errorCode], nextStep: guidance[requestState] }));
     this.name = 'McpCallFailure';
   }

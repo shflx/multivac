@@ -12,7 +12,7 @@ export interface McpWireFactory {
   /** 私有凭据边界核对目录，拒绝服务将认证秘密回传到公开资料中。 */
   assertCatalog?(service: McpService, account: McpAccount, catalog: McpCatalog): Promise<void>;
 }
-interface LiveConnection { client: McpClient; record: McpConnection; catalog: McpCatalog | null; generation: number; serviceRevision: number }
+interface LiveConnection { client: McpClient; record: McpConnection; catalog: McpCatalog | null; generation: number; issued: number; published: number; serviceRevision: number }
 
 /** 会话间不共享连接，配置变化不偷偷换账号，重连须确认原连接已停止。 */
 export class McpConnections {
@@ -61,19 +61,17 @@ export class McpConnections {
           this.save(live.record, live.record.revision - 1);
         }
       });
-      this.live.set(record.connectionId, { client, record, catalog: null, generation: 0, serviceRevision: service.revision });
+      const live: LiveConnection = { client, record, catalog: null, generation: 0, issued: 0, published: 0, serviceRevision: service.revision };
+      this.live.set(record.connectionId, live);
       await client.connect(signal);
-      const generation = this.live.get(record.connectionId)!.generation;
-      const catalog = await client.discover({ serviceId, accountId, accountRevision: account.revision, configVersion: service.configVersion }, this.now(), signal);
-      await this.factory.assertCatalog?.(service, account, catalog);
-      this.assertCurrent(service, account);
-      if (this.live.get(record.connectionId)!.generation !== generation) throw new McpError('catalog-changed', 'MCP 目录发现期间发生变化。');
       const connected: McpConnection = { ...record, revision: 2, state: 'connected', protocolVersion: client.protocolVersion,
         capabilities: client.negotiatedCapabilities, updatedAt: this.now() };
-      this.repository.commit(`mcp-discover:${record.connectionId}`, mcpFingerprint(catalog), this.now(), tx => {
-        tx.put('catalog', catalog, 0); tx.put('connection', connected, 1);
+      const catalog = await this.discover(live, service, account, signal, directory => {
+        this.repository.commit(`mcp-discover:${record.connectionId}`, mcpFingerprint(directory), this.now(), tx => {
+          tx.put('catalog', directory, 0); tx.put('connection', connected, 1);
+        });
+        live.record = connected;
       });
-      this.live.set(record.connectionId, { client, record: connected, catalog, generation, serviceRevision: service.revision });
       return { connection: connected, catalog };
     } catch (error) {
       let stopped = client === null;
@@ -81,7 +79,7 @@ export class McpConnections {
       const failed: McpConnection = { ...record, revision: 2, state: 'failed', errorCode: stopped ? error instanceof McpError ? error.code : 'connection-failed' : 'result-unknown', localStopConfirmedAt: stopped ? this.now() : null, updatedAt: this.now() };
       this.save(failed, 1);
       if (stopped) this.live.delete(record.connectionId);
-      else if (client) this.live.set(record.connectionId, { client, record: failed, catalog: null, generation: 0, serviceRevision: service.revision });
+      else if (client) this.live.set(record.connectionId, { client, record: failed, catalog: null, generation: 0, issued: 0, published: 0, serviceRevision: service.revision });
       throw error instanceof McpError ? error : new McpError('connection-failed', 'MCP 连接或目录发现失败。');
     }
   }
@@ -99,13 +97,36 @@ export class McpConnections {
     if (!live || live.record.sessionId !== sessionId || live.record.state !== 'connected') throw new McpError('connection-failed', 'MCP 连接不可用。');
     const { service, account } = this.current(live.record.serviceId, live.record.accountId);
     if (service.revision !== live.serviceRevision || service.configVersion !== live.record.configVersion || account.revision !== live.record.accountRevision) throw new McpError('identity-changed', 'MCP 连接身份变化。');
-    const generation = live.generation;
-    const catalog = await live.client.discover({ serviceId: service.serviceId, accountId: account.accountId, accountRevision: account.revision, configVersion: service.configVersion }, this.now(), signal);
-    await this.factory.assertCatalog?.(service, account, catalog);
-    this.assertCurrent(service, account);
-    if (live.generation !== generation || live.record.state !== 'connected') throw new McpError('catalog-changed', 'MCP 目录发现期间发生变化。');
-    this.repository.commit(`mcp-catalog:${catalog.catalogId}`, mcpFingerprint(catalog), this.now(), tx => tx.put('catalog', catalog, 0));
-    live.catalog = catalog; return catalog;
+    return this.discover(live, service, account, signal, catalog => {
+      this.repository.commit(`mcp-catalog:${catalog.catalogId}`, mcpFingerprint(catalog), this.now(), tx => tx.put('catalog', catalog, 0));
+    });
+  }
+  private async discover(live: LiveConnection, service: McpService, account: McpAccount, signal: AbortSignal | undefined,
+    persist: (catalog: McpCatalog) => void): Promise<McpCatalog> {
+    const sequence = ++live.issued;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const generation = live.generation;
+      const catalog = await live.client.discover({ serviceId: service.serviceId, accountId: account.accountId, accountRevision: account.revision, configVersion: service.configVersion }, this.now(), signal);
+      await this.factory.assertCatalog?.(service, account, catalog);
+      this.assertCurrent(service, account);
+      if (live.record.state !== 'connected' && live.record.state !== 'connecting') throw new McpError('connection-failed', 'MCP 连接不可用。');
+      if (sequence < live.published) {
+        if (live.catalog) return live.catalog;
+        break;
+      }
+      if (generation !== live.generation) continue;
+      persist(catalog);
+      live.published = sequence;
+      live.catalog = catalog;
+      return catalog;
+    }
+    throw new McpError('catalog-changed', 'MCP 目录发现期间发生变化。');
+  }
+  async stopDisconnected(serviceId: string, sessionId: string): Promise<void> {
+    const old = [...this.live.values()].find(({ record }) => record.sessionId === sessionId && record.serviceId === serviceId && record.state === 'disconnected');
+    if (!old) return;
+    try { await this.close(old.record.connectionId); }
+    catch { throw new McpError('result-unknown', '旧 MCP 连接尚未证明停止。'); }
   }
   /** 无会话测试连接：做一次握手与目录发现后立即断开，不落库连接记录，也不占用会话连接槽。 */
   async probe(serviceId: string, accountId: string, signal?: AbortSignal) {
