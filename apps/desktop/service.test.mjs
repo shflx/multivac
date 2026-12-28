@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { launchService, localServiceOrigin, serviceEnvironment } from './service.mjs';
 
@@ -16,7 +17,7 @@ test('只使用本次服务的就绪回执，通配地址映射到回环地址',
 });
 
 test('生产模式、随包 Node 路径和显式远程选项', () => {
-  const env = serviceEnvironment({ MULTIVAC_MODE: 'development', PATH: '.:/existing', NODE_OPTIONS: '--help' }, '/home', '/bundle/bin/node', false);
+  const env = serviceEnvironment({ MULTIVAC_MODE: 'development', PATH: '.:/existing', NODE_OPTIONS: '--help' }, '/home', '/bundle/bin/node', false, 'linux');
   assert.equal(env.MULTIVAC_MODE, 'production');
   assert.equal(env.MULTIVAC_REMOTE_ENABLED, undefined);
   assert.equal(env.NODE_OPTIONS, undefined);
@@ -26,17 +27,38 @@ test('生产模式、随包 Node 路径和显式远程选项', () => {
 });
 
 test('等待真实子进程退出；时限内未退出时不强杀、不报告已停', async () => {
-  const base = resolve('../../.tmp'); mkdirSync(base, { recursive: true });
-  const home = mkdtempSync(join(base, 'desktop-service-'));
+  const home = mkdtempSync(join(tmpdir(), '桌面 服务-'));
   const entry = join(home, 'fixture.mjs');
-  writeFileSync(entry, `process.on('SIGTERM', () => setTimeout(() => process.exit(0), 500));
+  writeFileSync(entry, `process.on('disconnect', () => setTimeout(() => process.exit(0), 500));
 process.send({...${JSON.stringify(ready)}, pid: process.pid}); setInterval(() => {}, 1000);`);
   const service = launchService({ node: process.execPath, entry, home, environment: {} });
   try {
     assert.equal((await service.ready).origin, 'http://127.0.0.1:4317');
     assert.equal(await service.stop(10), null);
     assert.equal(service.running, true);
+    assert.deepEqual(await service.stop(), { code: 0, signal: null });
     assert.deepEqual(await service.exited, { code: 0, signal: null });
+    assert.deepEqual(await service.stop(), { code: 0, signal: null });
     assert.equal(service.running, false);
   } finally { await service.stop(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test('Windows 桌面使用随包 node.exe，合并 Path 并剔除相对路径、网络路径与预加载参数', () => {
+  const env = serviceEnvironment({ Path: '.;D:\\Git\\cmd;C:tmp;\\\\server\\share', PATH: 'D:\\Code',
+    SystemRoot: 'C:\\Windows', Node_Options: '--help', node_path: 'D:\\unknown', Electron_Run_As_Node: '1',
+    multivac_mode: 'development', multivac_remote_enabled: '0' }, 'C:\\Users\\示例', 'D:\\程序 包\\node.exe', true, 'win32');
+  assert.deepEqual(env, {
+    PATH: 'D:\\程序 包;D:\\Git\\cmd;D:\\Code;C:\\Windows\\System32;C:\\Windows',
+    SystemRoot: 'C:\\Windows', MULTIVAC_MODE: 'production', MULTIVAC_REMOTE_ENABLED: '1',
+  });
+});
+
+test('启动文件不存在时及时返回错误，停止请求不会挂起', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'desktop-unavailable-'));
+  try {
+    const service = launchService({ node: join(home, 'missing'), entry: 'fixture.mjs', home, environment: {} });
+    await assert.rejects(service.ready, /无法启动或控制/);
+    assert.notEqual(await service.stop(), null);
+    assert.equal(service.running, false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

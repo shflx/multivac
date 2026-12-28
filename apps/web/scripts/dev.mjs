@@ -16,7 +16,7 @@ function stop() {
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 if (process.connected) process.once('disconnect', stop);
-else if (process.send) stop();
+else if (process.argv.includes('--parent-ipc') || process.send) stop();
 
 try {
   server = await createServer();

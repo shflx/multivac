@@ -24,7 +24,7 @@ if (process.connected) process.once('disconnect', () => stop());
 
 function launch(directory, entry, execArgv = []) {
   const cwd = new URL(`../apps/${directory}/`, import.meta.url);
-  const child = fork(fileURLToPath(new URL(entry, cwd)), [], {
+  const child = fork(fileURLToPath(new URL(entry, cwd)), ['--parent-ipc'], {
     cwd: fileURLToPath(cwd), execArgv, env: environment, stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
   });
   children.add(child);
