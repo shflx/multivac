@@ -1,3 +1,4 @@
+import { posixTerminalShell } from '../src/host/pty.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -7,6 +8,16 @@ import { RemoteAccess } from '../src/adapters/http/remote-access.js';
 import { markRemoteRequest } from '../src/adapters/http/remote-policy.js';
 import { guardTerminalHttp, guardTerminalUpgrade, terminalEntryDenial } from '../src/adapters/http/terminal-entry.js';
 import { createMultivacHttpServer, type MultivacHttpServerOptions } from '../src/bootstrap/server.js';
+
+const supported = { platform: 'linux', arch: 'x64', bindingAvailable: () => true, shellAvailable: () => true } as const;
+test('终端不能从项目目录搜索相对解释器，无法观察进程表时拒绝启动', () => {
+  const installed = (path: string) => ['/bin/sh', '/bin/ps', '/opt/shell'].includes(path);
+  assert.equal(posixTerminalShell('', installed), '/bin/sh');
+  assert.equal(posixTerminalShell('/opt/shell', installed), '/opt/shell');
+  assert.throws(() => posixTerminalShell('bash', () => true), /SHELL/u);
+  assert.throws(() => posixTerminalShell('/missing', installed), /SHELL/u);
+  assert.throws(() => posixTerminalShell('/opt/shell', path => path !== '/bin/ps'), /ps/u);
+});
 
 const config = { enabled: true, token: 'fixture-token-with-at-least-32-bytes', origin: '', host: '0.0.0.0' };
 function local(): IncomingMessage {
@@ -42,16 +53,21 @@ test('终端守卫：HTTP与upgrade在下游读取/创建/附着前拒绝非法�
   try {
     for (const req of rejectedRequests()) {
       const { res, state } = response();
-      if (guardTerminalHttp(req, res, access)) reads++;
+      if (guardTerminalHttp(req, res, access, supported)) reads++;
       assert.equal(state.status, 403); assert.equal(state.body.includes('secret'), false);
       let written = '';
       const socket = { end(value: string) { written += value; } } as unknown as Duplex;
-      if (guardTerminalUpgrade(req, socket, access)) attachments++;
+      if (guardTerminalUpgrade(req, socket, access, supported)) attachments++;
       assert.match(written, /^HTTP\/1\.1 403 Forbidden\r\n/u);
     }
     assert.equal(reads, 0); assert.equal(attachments, 0);
-    assert.equal(terminalEntryDenial(local(), access, { platform: 'darwin', arch: 'arm64' }), null);
-    for (const platform of [{ platform: 'linux', arch: 'arm64' }, { platform: 'darwin', arch: 'x64' }] as const) assert.match(terminalEntryDenial(local(), access, platform)!, /macOS arm64/u);
+    assert.equal(terminalEntryDenial(local(), access, { ...supported, platform: 'darwin', arch: 'arm64' }), null);
+    assert.equal(terminalEntryDenial(local(), access, { ...supported, platform: 'win32' }), null);
+    assert.match(terminalEntryDenial(local(), access, { ...supported, shellAvailable: () => false })!, /SHELL/u);
+    assert.match(terminalEntryDenial(local(), access, { ...supported, platform: 'win32', shellAvailable: () => false })!, /Git for Windows/u);
+    assert.equal(terminalEntryDenial(local(), access, supported), null);
+    assert.match(terminalEntryDenial(local(), access, { ...supported, bindingAvailable: () => false })!, /node-pty/u);
+    for (const platform of [{ platform: 'linux', arch: 'arm64' }, { platform: 'darwin', arch: 'x64' }] as const) assert.match(terminalEntryDenial(local(), access, platform)!, /不支持项目终端/u);
   } finally { access.close(); }
 });
 

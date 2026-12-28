@@ -1,3 +1,4 @@
+import { terminalUnavailable } from '../src/host/pty.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CurrentViewSnapshot } from '@multivac/contracts';
@@ -84,7 +85,7 @@ test('读取等待期间结束或重开，不能发布旧实例快照；服务�
   } finally { await f.close(); }
 });
 
-test('真实 PTY 输出经权威画面与 query 分页读至开头，无 ANSI 且不向终端输入', { skip: process.platform !== 'darwin' || process.arch !== 'arm64', timeout: 15000 }, async () => {
+test('真实 PTY 输出经权威画面与 query 分页读至开头，无 ANSI 且不向终端输入', { skip: terminalUnavailable() !== null, timeout: 15000 }, async () => {
   const store = new SqliteAssistantStore(':memory:');
   const project = store.projects.create({ projectId: 'p', name: 'PTY读取验证', directories: [{ kind: 'mounted', path: process.cwd() }],
     defaultConstraints: '', createdAt: new Date().toISOString() }).project;

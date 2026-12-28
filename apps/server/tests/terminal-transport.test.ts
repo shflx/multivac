@@ -1,3 +1,4 @@
+import { terminalUnavailable } from '../src/host/pty.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -34,7 +35,7 @@ async function windowFor(url: string, origin: string, autoAck = true) {
   await once(socket, 'open'); await until(() => messages.some(message => message.type === 'snapshot-end'));
   return { socket, messages, send, get data() { return data; }, get snapshot() { return snapshot; }, get connectionId() { return connectionId; } };
 }
-test('真实HTTP/WS：来源拒绝、刷新快照、多窗口接管、慢窗口隔离、结束及重开', { skip: process.platform !== 'darwin' || process.arch !== 'arm64', timeout: 30000 }, async () => {
+test('真实HTTP/WS：来源拒绝、刷新快照、多窗口接管、慢窗口隔离、结束及重开', { skip: terminalUnavailable() !== null, timeout: 30000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'multivac-terminal-integration-'));
   const store = new SqliteAssistantStore(join(root, 'metadata.sqlite'));
   const created = store.projects.create({ projectId: 'terminal-test', name: '终端集成', directories: [{ kind: 'mounted', path: root }], defaultConstraints: '', createdAt: new Date().toISOString() });
