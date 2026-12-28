@@ -60,18 +60,86 @@ test('网页配置：其他窗口修改后保留草稿，禁止旧版本覆盖',
   await expect(key).toHaveValue('');
 });
 
-test('网页配置：保存回执丢失时只读核对，不重复发送密钥', async ({ page }) => {
+test('网页配置：保存回执丢失且自动读取返回旧快照时，手动只读核对，不重复发送密钥', async ({ page, request }) => {
   await openWeb(page);
-  let writes = 0;
+  const previous = await (await request.get(`${fakeApiRoot}/api/web-settings`)).json();
+  let writes = 0, staleReads = 0, manual = false;
   await page.route('**/api/web-settings', async route => {
-    if (route.request().method() !== 'PUT') return route.continue();
-    writes++; await route.fetch(); await route.abort('failed');
+    if (route.request().method() === 'PUT') {
+      writes++;
+      await route.fetch();
+      return route.abort('failed');
+    }
+    if (!manual && writes > 0) {
+      staleReads++;
+      return route.fulfill({ json: previous });
+    }
+    return route.continue();
   });
   await page.getByLabel('网页 API Key').fill('unknown-result-key');
   await page.getByRole('button', { name: '保存网页配置' }).click();
+  await expect.poll(() => staleReads).toBeGreaterThan(0);
   const reconcile = page.getByRole('button', { name: '核对保存结果' });
-  if (await reconcile.isVisible()) await reconcile.click();
-  await expect(page.getByText(/已核对，配置已保存|已配置。留空保留/u).first()).toBeVisible();
+  await expect(reconcile).toBeEnabled();
+  await expect(page.getByRole('alert').filter({ hasText: '保存结果待核对' })).toBeVisible();
+  manual = true;
+  await reconcile.click();
+  await expect(page.getByText('已核对，配置已保存')).toBeVisible();
   expect(writes).toBe(1);
   await expect(page.getByLabel('网页 API Key')).toHaveValue('');
+});
+
+test('网页配置：自动核对已确认保存，迟到的回执错误不再提示重试', async ({ page }) => {
+  await openWeb(page);
+  let writes = 0, release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/web-settings', async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    writes++;
+    await route.fetch();
+    await delayed;
+    await route.abort('failed');
+  });
+  try {
+    await page.getByLabel('网页 API Key').fill('late-response-key');
+    await page.getByRole('button', { name: '保存网页配置' }).click();
+    await expect(page.getByText('已核对，配置已保存')).toBeVisible();
+  } finally { release(); }
+  await expect(page.getByRole('button', { name: '移除密钥' })).toBeEnabled();
+  await expect(page.getByText('已核对，配置已保存')).toBeVisible();
+  await expect(page.getByText(/保存结果待核对/u)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '核对保存结果' })).toHaveCount(0);
+  await expect(page.getByLabel('网页 API Key')).toHaveValue('');
+  expect(writes).toBe(1);
+});
+
+test('网页配置：自动核对后有其他窗口修改，迟到的成功回执不能回退界面状态', async ({ page, request }) => {
+  await openWeb(page);
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/web-settings', async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    const response = await route.fetch();
+    await delayed;
+    await route.fulfill({ response });
+  });
+  const key = page.getByLabel('网页 API Key');
+  const toggle = page.getByRole('switch', { name: '启用网页能力' });
+  try {
+    await key.fill('delayed-save-key');
+    await toggle.click();
+    await page.getByRole('button', { name: '保存网页配置' }).click();
+    await expect(page.getByText('已核对，配置已保存')).toBeVisible();
+    const current = await (await request.get(`${fakeApiRoot}/api/web-settings`)).json();
+    expect(current.enabled).toBe(true);
+    expect((await request.put(`${fakeApiRoot}/api/web-settings`, { data: {
+      commandId: 'clear-in-another-window', revision: current.revision, enabled: false, provider: 'deepseek', clearKey: true,
+    } })).ok()).toBeTruthy();
+    await expect(toggle).not.toBeChecked();
+  } finally { release(); }
+  await expect(key).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByText('已核对，配置已保存')).toHaveCount(0);
+  await expect(page.getByText('尚未配置。密钥仅保存在本实例，保存后不回显。')).toBeVisible();
+  await expect(page.getByRole('button', { name: '移除密钥' })).toHaveCount(0);
 });

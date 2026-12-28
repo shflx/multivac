@@ -17,12 +17,20 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
   const [enabled, setEnabled] = useState(false), [key, setKey] = useState(''), [base, setBase] = useState(0);
   const [edited, setEdited] = useState(false), [busy, setBusy] = useState(false), [loading, setLoading] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const [pending, setPending] = useState<{ commandId: string; revision: number } | null>(null);
+  const [pending, setPendingState] = useState<{ commandId: string; revision: number } | null>(null);
   const dirty = edited || Boolean(key);
-  const state = useRef({ dirty, pending }); state.current = { dirty, pending };
+  const state = useRef({ dirty, pending, revision: 0 });
+  state.current.dirty = dirty;
+  const setPending = useCallback((value: typeof pending) => {
+    state.current.pending = value;
+    setPendingState(value);
+  }, []);
   const generation = useRef(0), mounted = useRef(true);
   const confirm = useConfirm();
   const adopt = useCallback((value: WebSettings) => {
+    if (value.revision !== state.current.revision) setNotice('');
+    state.current.revision = value.revision;
+    state.current.dirty = false;
     setSnapshot(value); setBase(value.revision); setEnabled(value.enabled); setEdited(false); setKey('');
   }, []);
   const load = useCallback(async (discard = false) => {
@@ -40,7 +48,7 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
       } else if (discard || (!state.current.dirty && !command)) { adopt(value); setError(''); }
     } catch (cause) { if (mounted.current && token === generation.current) setError(cause instanceof Error ? cause.message : '网页配置读取失败。'); }
     finally { if (mounted.current && token === generation.current) setLoading(false); }
-  }, [adopt]);
+  }, [adopt, setPending]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; }; }, []);
   useEffect(() => { if (active) void load(); else setKey(''); }, [active, load]);
   useEffect(() => { if (discardSignal) { setKey(''); setEdited(false); void load(true); } }, [discardSignal, load]);
@@ -54,14 +62,18 @@ export function WebSettingsPanel({ active, onDirtyChange, onBusyChange, discardS
   async function save(clearKey = false) {
     if (!snapshot || disabled) return;
     const command = { commandId: newCommandId(), revision: clearKey ? snapshot.revision : base };
+    // 推送可能在保存请求返回前确认该命令，甚至已载入另一窗口写入的更新版本。
+    const awaitingReceipt = () => mounted.current && state.current.pending?.commandId === command.commandId;
     const apiKey = key.trim();
     generation.current++; setLoading(false); setBusy(true); setError(''); setNotice(''); setPending(command); setKey('');
     try {
       const value = await saveWebSettings({ ...command, enabled, provider: 'deepseek',
         ...(clearKey ? { clearKey: true } : apiKey ? { apiKey } : {}) });
+      if (!awaitingReceipt()) return;
       generation.current++; setLoading(false);
       adopt(value); setPending(null); setNotice(clearKey ? '独立服务密钥已移除' : '已保存，新配置即时生效');
     } catch (cause) {
+      if (!awaitingReceipt()) return;
       const rejected = cause instanceof AssistantApiError && cause.status >= 400 && cause.status < 500;
       if (rejected) setPending(null);
       setError(rejected ? cause.message : '保存结果待核对。请点击“核对保存结果”，不要重复提交密钥。');
