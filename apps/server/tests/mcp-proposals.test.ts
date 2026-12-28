@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mcpFingerprint, mcpToolId } from '../src/modules/mcp/mcp.js';
 import { GLOBAL_ASSISTANT_SESSION_ID } from '@multivac/contracts';
 import { McpAccountService } from '../src/application/mcp-account-service.js';
 import { McpManagementService } from '../src/application/mcp-management-service.js';
@@ -68,4 +69,30 @@ test('MCP 提议固定版本、账号和真实目录，变化失效；确认连�
     assert.equal((await f.proposals.decide(GLOBAL_ASSISTANT_SESSION_ID, f.byCall('scope').proposalId, 'confirm')).status, 'executed');
     assert.equal(f.repository.list('rule').length, 1);
   } finally { await f.dispose(); }
+});
+
+test('管理查询按稳定顺序分页读取历史目录，效果和策略仅随本页工具返回', async t => {
+  const f = await fixture(); t.after(() => f.dispose());
+  const names = Array.from({ length: 257 }, (_, i) => `lookup_${i}`).sort();
+  const { toolId: _id, definitionVersion: _version, ...definition } = f.tool;
+  const tools = [...names].reverse().map(name => ({ ...definition, name, toolId: mcpToolId('service', name), definitionVersion: mcpFingerprint({ ...definition, name }) }));
+  const resources = tools.map(({ name }) => ({ name, uri: `test://${name}`, description: '', mimeType: null }));
+  const resourceTemplates = resources.map(({ uri, ...item }) => ({ ...item, uriTemplate: `${uri}/{id}` }));
+  const catalog = { ...f.catalog, catalogId: 'legacy', version: mcpFingerprint({ tools, resources, resourceTemplates }), discoveredAt: '2099-01-01T00:00:00.000Z', tools, resources, resourceTemplates };
+  f.repository.commit('legacy', mcpFingerprint(catalog), catalog.discoveredAt, tx => tx.put('catalog', catalog, 0));
+  f.policy('ask', tools[0]!.toolId);
+  const seen = { tools: [], resources: [], resourceTemplates: [] } as Record<string, string[]>;
+  for (let offset = 0; offset < names.length; offset += 50) {
+    const outcome = await f.invoke('query_mcp_management', `page-${offset}`, { serviceId: 'service', offset, limit: 50 });
+    assert.ok(outcome.ok);
+    const detail = JSON.parse(outcome.content), page = detail.catalogs[0];
+    for (const [key, items] of Object.entries(seen)) {
+      assert.equal(page.totals[key], names.length);
+      assert.equal(page.nextOffset[key], offset + 50 < names.length ? offset + 50 : null);
+      items.push(...page[key].map((item: { name: string }) => item.name));
+    }
+    assert.equal(Object.keys(detail.toolEffects).length, page.tools.length);
+    assert.equal(detail.toolPolicies.length, offset === 250 ? 1 : 0);
+  }
+  for (const items of Object.values(seen)) assert.deepEqual(items, names);
 });
