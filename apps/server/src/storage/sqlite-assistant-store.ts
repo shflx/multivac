@@ -637,6 +637,15 @@ export class SqliteAssistantStore {
     this.database.close();
   }
 
+  /** Fake 执行器已恢复初始历史后，回收与旧历史配套的命令和事件，不回拨全局游标。 */
+  resetCoordinatorForTest(): void {
+    runInTransaction(this.database, () => {
+      for (const table of ['assistant_event_projection', 'assistant_command_receipt', 'assistant_page_state']) {
+        this.database.prepare(`DELETE FROM ${table} WHERE assistant_id = ?`).run(GLOBAL_ASSISTANT_SESSION_ID);
+      }
+    });
+  }
+
   /** 仅供 Fake E2E 清理业务事实；调用方须先确认所有测试执行停止。 */
   resetTasksForTest(): void {
     if (this.taskRuns.active().length || this.managedProcesses.all().some((record) => !['exited', 'failed'].includes(record.public.state))) throw new Error('尚有未停止的任务执行或托管进程，不能重置。');
