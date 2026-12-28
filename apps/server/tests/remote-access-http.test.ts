@@ -55,6 +55,7 @@ test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒�
     assert.equal((await http(f.port, '/api/assistant/page-state', 'GET', undefined, headers)).status, 200);
     assert.equal((await http(f.port, '/api/assistant/model-selection', 'GET', undefined, headers)).status, 200);
     // 本机共享草稿引用其他对象时，远程读取不携带该来源，也不修改本机原状态。
+    assert.equal((await http(f.port, '/api/host/capabilities', 'GET', undefined, headers)).status, 403);
     const state = (await http(f.port, '/api/assistant/page-state')).body;
     const foreignQuote = { sourceKind: 'file', sourceSessionId: 'other', sourceFile: { root: '/fixture/foreign', path: 'sensitive.md' }, text: '本机文件引用' };
     assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', { draft: '', quote: foreignQuote, revision: state.revision, anchorEntryId: null, anchorOffsetPx: 0 })).status, 200);

@@ -5,6 +5,7 @@ import { newCommandId } from '../../data/command-id.js';
 import { fetchJson } from '../../data/assistant-api.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { TaskIconButton } from '../tasks/task-icon-button.js';
+import { HostCapabilitiesPanel } from './host-capabilities.js';
 import { useProcesses } from './runs-provider.js';
 import { durationLabel } from './run-presentation.js';
 
@@ -154,6 +155,7 @@ export function ProcessRailList({ stop, onOpen, onOpenTask, onOpenSession }: {
       <TaskIconButton label="上一页进程" disabled={loading || !offset} onClick={() => void store.refresh(Math.max(0, offset - PAGE_SIZE))}><ChevronLeft /></TaskIconButton>
       <TaskIconButton label="下一页进程" disabled={loading || data.nextOffset === null} onClick={() => void store.refresh(data.nextOffset!)}><ChevronRight /></TaskIconButton>
     </div>}
+    <HostCapabilitiesPanel />
   </section>;
 }
 
