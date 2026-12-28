@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 import type { DailyCommand, DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { Tooltip } from '../../components/tooltip.js';
@@ -50,9 +50,19 @@ export function DailyRow({ item, hasSession, onConvert, today, projects, project
   const edited = { ...draft, ...patch };
   const version = () => ({ commandId: newCommandId(), id: item.id, revision: item.revision });
   const sessionLabel = hasSession ? '打开会话' : '新建会话';
-  // 菜单项在执行后随菜单消失，焦点回到始终存在的「更多」。
-  const returnFocus = (action: RefObject<HTMLButtonElement | null>) =>
-    requestAnimationFrame(() => (menu ? more.trigger : action).current?.focus());
+
+  const focusAfterClose = useRef<RefObject<HTMLButtonElement | null> | null>(null);
+  const returnFocus = (action: RefObject<HTMLButtonElement | null>) => {
+    // 菜单项随菜单消失，窄栏把焦点还给始终存在的「更多」。
+    focusAfterClose.current = menu ? more.trigger : action;
+  };
+  // 保存回执与浏览器帧互不保证顺序。等弹窗移除、按钮重新可用后再聚焦。
+  useLayoutEffect(() => {
+    const target = focusAfterClose.current;
+    focusAfterClose.current = null;
+    target?.current?.focus();
+  }, [panel, confirmingDelete]);
+
   const openTags = () => {
     if (panel === 'saving') return;
     setConfirmingDelete(false);
@@ -60,19 +70,19 @@ export function DailyRow({ item, hasSession, onConvert, today, projects, project
     setPanel(tags ? null : 'tags');
   };
   const closeTags = () => {
+    if (menu) returnFocus(more.trigger);
     setPatch({});
     setPanel(null);
-    if (menu) returnFocus(more.trigger);
   };
-  const closeMemo = () => { setPanel(null); returnFocus(memoButton); };
+  const closeMemo = () => { returnFocus(memoButton); setPanel(null); };
   async function saveEdit() {
     const nextTitle = edited.title.trim();
     if (!nextTitle) return;
     if (await mutate({ ...version(), kind: 'edit', item: { ...edited, title: nextTitle } })) closeTags();
   }
   function cancelDelete(restoreFocus = false) {
-    setConfirmingDelete(false);
     if (restoreFocus) returnFocus(deleteButton);
+    setConfirmingDelete(false);
   }
   async function confirmDelete() {
     if (deleting) return;
