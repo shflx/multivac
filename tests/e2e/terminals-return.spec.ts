@@ -107,9 +107,20 @@ test('快照写入中断后显示已收到的画面，重连后恢复显示', as
   await expect(view).toContainText('PARTIAL-OK');
   const host = view.locator('.terminal-host');
   await expect(host).toHaveCSS('opacity', '0');
+  // 在页面内记录断线瞬间的画面。分两次跨进程读取时，第二次可能已经进入重连快照。
+  const atDisconnect = await view.evaluateHandle(element => {
+    const sample: { opacity?: string } = {};
+    const observer = new MutationObserver(() => {
+      if (element.getAttribute('data-connection') !== 'disconnected') return;
+      observer.disconnect();
+      sample.opacity = getComputedStyle(element.querySelector('.terminal-host')!).opacity;
+    });
+    observer.observe(element, { attributeFilter: ['data-connection'] });
+    return sample;
+  });
   await disconnect!();
-  await expect(view).toHaveAttribute('data-connection', 'disconnected');
-  expect(await host.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+  await expect.poll(() => atDisconnect.jsonValue()).toEqual({ opacity: '1' });
+  await atDisconnect.dispose();
   await expect(view).toHaveAttribute('data-connection', 'connected');
   await expect(host).toHaveCSS('opacity', '1');
   await expect(view).toContainText('PARTIAL-OK');
