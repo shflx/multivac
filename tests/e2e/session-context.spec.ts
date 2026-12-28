@@ -36,7 +36,7 @@ test('Fake 执行器下 HTTP 查询不初始化工作会话，双宿主显示不
   expect(await (await request.post(`${base}/context/compact`, { data: command })).json()).toEqual(first);
   expect((await (await request.get(`${base}/context/operations/${operationId}`)).json()).operationId).toBe(operationId);
   await page.goto('/');
-  const global = page.locator('.assistant-page').filter({ has: page.getByLabel('会话上下文', { exact: true }) }).first();
+  const global = page.locator('.assistant-page').filter({ has: page.getByRole('button', { name: '当前会话模型与上下文', exact: true }) }).first();
   await expect(await slashCompact(global)).toHaveAttribute('aria-disabled', 'true');
   await global.getByLabel('Multivac 草稿').fill('');
   await openPanel(page, 'workspace');
@@ -57,13 +57,14 @@ for (const width of [320, 1440]) test(`${width}px 受控统计来源、长模型
   await page.setViewportSize({ width, height: 800 });
   await page.route('**/api/assistant/context', route => route.fulfill({ json: snapshot }));
   await page.goto('/');
-  const trigger = page.getByLabel('会话上下文', { exact: true });
-  await expect(trigger).toContainText('20%');
+  const trigger = page.getByRole('button', { name: '当前会话模型与上下文', exact: true });
+  await expect(trigger.locator('.context-pie-value')).toHaveCount(1);
   await trigger.focus(); await page.keyboard.press('Enter');
-  const panel = page.locator('.context-panel-content:visible');
+  const panel = page.locator('.context-embedded:visible');
   await expect(panel).toContainText('2,000 / 10,000');
   await expect(panel).toContainText('更新');
-  await expect(panel).toContainText('长模型名称');
+  await expect(panel.getByRole('meter', { name: '上下文占用' })).toHaveAttribute('aria-valuenow', '20');
+  await expect(panel.locator('.context-embedded-meta [title]')).toHaveAttribute('title', /长模型名称/u);
   await expect(panel).toContainText('/compact');
   const bounds = (await panel.boundingBox())!;
   expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -91,11 +92,11 @@ test('双窗口与刷新仅查询上下文，不自动发起压缩', async ({ pa
   const other = await context.newPage();
   await Promise.all([page.goto('/'), other.goto('/')]);
   for (const window of [page, other]) {
-    await window.getByLabel('会话上下文', { exact: true }).click();
+    await window.getByRole('button', { name: '当前会话模型与上下文', exact: true }).click();
     await expect(await slashCompact(window.locator('.assistant-page').first())).toHaveAttribute('aria-disabled', 'true');
   }
   await page.reload();
-  await page.getByLabel('会话上下文', { exact: true }).click();
+  await page.getByRole('button', { name: '当前会话模型与上下文', exact: true }).click();
   await expect(await slashCompact(page.locator('.assistant-page').first())).toHaveAttribute('aria-disabled', 'true');
   expect(posts).toBe(0);
   await other.close();
@@ -132,8 +133,8 @@ for (const host of ['global', 'work'] as const) test(`${host} 受控压缩交互
     return host === 'global' ? window.locator('.assistant-page').first() : window.locator(`.conversation-panel[data-session-id="${sessionId}"]`);
   };
   const details = async (root: Locator) => {
-    await root.getByLabel('会话上下文', { exact: true }).click();
-    return root.locator('.context-panel-content');
+    await root.getByRole('button', { name: '当前会话模型与上下文', exact: true }).click();
+    return root.locator('.context-embedded');
   };
   await page.goto('/');
   let root = await hostRoot(page);
@@ -157,9 +158,9 @@ for (const host of ['global', 'work'] as const) test(`${host} 受控压缩交互
   expect(operation).not.toBeNull();
   operation = { ...operation!, status: 'succeeded', commitState: 'committed', runtimeCommitRef: 'controlled-native-entry', finishedAt: current.observedAt,
     after: { ...current, source: 'unavailable', tokens: null, basis: null, unavailableReason: '压缩后尚无新的有效请求用量，当前占用未知。' } };
-  await panel.getByRole('button', { name: '刷新状态' }).click();
+  await panel.getByRole('button', { name: '刷新上下文状态' }).click();
   await expect(panel.locator('.context-operation')).toHaveCount(0);
-  await otherPanel.getByRole('button', { name: '刷新状态' }).click();
+  await otherPanel.getByRole('button', { name: '刷新上下文状态' }).click();
   await expect(otherPanel.locator('.context-operation')).toHaveCount(0);
   expect(posts).toBe(1);
   await other.close();

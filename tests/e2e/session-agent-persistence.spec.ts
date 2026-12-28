@@ -1,3 +1,4 @@
+import { chooseAgent } from './composer-helpers.js';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState } from './test-state.js';
 
@@ -18,9 +19,7 @@ async function openAgentSession(page: Page, request: APIRequestContext) {
   const draft = panel.getByLabel('Multivac 草稿');
   await expect(draft).toBeEditable();
   const choose = async (name: string) => {
-    await panel.getByRole('button', { name: '选择本轮智能体' }).click();
-    const search = panel.getByRole('textbox', { name: '搜索执行智能体' });
-    await search.fill(name); await expect(panel.getByRole('option')).toHaveCount(1); await search.press('Enter');
+    await chooseAgent(panel, name);
   };
   await choose('沿用审查');
   const mention = panel.getByRole('group', { name: '本轮智能体', exact: true });

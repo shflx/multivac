@@ -1,3 +1,4 @@
+import { chooseAgent } from './composer-helpers.js';
 import { test, expect } from '@playwright/test';
 import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState } from './test-state.js';
 
@@ -12,10 +13,7 @@ test('智能体发送未到达服务端：刷新后可按原命令重试，保�
   const panel = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '未知发送恢复', exact: true }) });
   const draft = panel.getByLabel('Multivac 草稿');
   await expect(draft).toBeEditable();
-  await panel.getByRole('button', { name: '选择本轮智能体' }).click();
-  const search = panel.getByRole('textbox', { name: '搜索执行智能体' });
-  await search.fill('通用执行');
-  await search.press('Enter');
+  await chooseAgent(panel, '通用执行');
   const sessionId = await panel.getAttribute('data-session-id');
   const commands: Record<string, unknown>[] = [];
   let allowDispatch = false;
@@ -86,10 +84,10 @@ for (const width of [1440, 900]) test(`工作会话 @ 搜索、键盘选择、�
   await search.fill('本轮审查');
   await expect(panel.getByRole('option')).toHaveCount(1);
   await search.press('Enter');
-  const agentTrigger = panel.getByRole('button', { name: '选择本轮智能体' });
+  const agentTrigger = panel.getByRole('button', { name: /^能力[：（]/u });
   const mention = panel.getByRole('group', { name: '本轮智能体', exact: true });
   await expect(mention).toContainText('本轮审查');
-  await expect(agentTrigger).toHaveText('智能体');
+  await expect(agentTrigger).toHaveAttribute('aria-expanded', 'false');
   await expect(draft).toHaveValue('');
   await expect(panel.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
   await draft.fill('请检查当前改动。');
@@ -125,8 +123,7 @@ for (const width of [1440, 900]) test(`工作会话 @ 搜索、键盘选择、�
   await expect(mention.getByRole('button', { name: '更换本轮智能体' })).toBeEnabled();
   await expect(draft).toHaveValue('');
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/sessions/${sessionId}/page-state`)).json()).agentId).toBe(agent.agentId);
-  await panel.getByRole('button', { name: '选择本轮智能体' }).click();
-  await search.fill('通用执行'); await search.press('Enter');
+  await chooseAgent(panel, '通用执行');
   await expect(mention).toContainText('通用执行');
   await draft.fill('切换后按新选择发送。');
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
@@ -135,7 +132,7 @@ for (const width of [1440, 900]) test(`工作会话 @ 搜索、键盘选择、�
   await expect(mention.getByRole('button', { name: '移除本轮智能体' })).toBeEnabled();
   await mention.getByRole('button', { name: '移除本轮智能体' }).click();
   await expect(mention).toHaveCount(0);
-  await expect(agentTrigger).toHaveText('智能体');
+  await expect(agentTrigger).toHaveAttribute('aria-expanded', 'false');
   await draft.fill('普通正文 user@example.com，代码 @本轮审查。');
   await expect(search).toHaveCount(0);
   await panel.getByRole('button', { name: '发送消息', exact: true }).click();
