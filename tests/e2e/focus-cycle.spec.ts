@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { FocusCycle, FocusWriteResult } from '@multivac/contracts';
-import { ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, startTerminal } from './test-state.js';
+import { nativeDesktop, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, startTerminal } from './test-state.js';
 
 type Control = { action: 'enter'; phase: 'harvest' | 'focus' | 'rest' } | { action: 'extend' | 'enable' | 'disable' }
   | { action: 'setMinutes'; phase: 'harvest' | 'focus' | 'rest'; minutes: number };
@@ -375,7 +375,7 @@ test('有任务运行时切换阶段，顶栏相邻按钮位置不变', async ({
 });
 
 test('专注中隐藏终端铃铛，进入处理后显示', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'bell-reader', title: '正在阅读的会话' } })).ok()).toBeTruthy();
   await page.goto('/');
   await openPanel(page, 'workspace');

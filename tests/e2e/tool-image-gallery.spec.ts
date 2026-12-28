@@ -220,7 +220,7 @@ for (const member of [0, 8]) {
     const anchor = page.locator(`[data-entry-id="${anchorEntryId}"]`);
     await expect(anchor).toHaveCount(1);
     await expect(anchor).toBeVisible();
-    const scroll = page.locator('.message-scroll');
+    const scroll = page.locator('.message-scroll > .scroll-area-viewport');
     await expect.poll(async () => Math.abs((await anchor.boundingBox())!.y - (await scroll.boundingBox())!.y)).toBeLessThan(2);
     expect(await scroll.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeGreaterThan(200);
     // 图片仍只是阅读锚点，不因此获得可以引用工具输出的身份。
@@ -257,7 +257,7 @@ for (const crossSession of [false, true]) {
     await page.getByRole('button', { name: '定位引用来源' }).click();
     const anchor = page.locator('[data-entry-id="original-9"]:visible');
     await expect(anchor).toBeVisible();
-    const scroll = page.locator('.message-scroll:visible');
+    const scroll = page.locator('.message-scroll > .scroll-area-viewport:visible');
     await expect.poll(async () => Math.abs((await anchor.boundingBox())!.y - (await scroll.boundingBox())!.y)).toBeLessThan(2);
     await expectPixels(anchor.locator('img'), colors[1]!);
   });

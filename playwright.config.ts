@@ -8,8 +8,9 @@ const webUrl = process.env.MULTIVAC_E2E_WEB_URL ?? `http://127.0.0.1:${sameOrigi
 
 export default defineConfig({
   testDir: './tests/e2e',
-  timeout: 30_000,
-  expect: { timeout: 5_000 },
+  // 冷启动时开发服务器会在首个页面请求内按需编译模块。
+  timeout: sameOrigin ? 30_000 : 60_000,
+  expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
   reporter: [['line']],
@@ -26,7 +27,7 @@ export default defineConfig({
       env: { MULTIVAC_MODE: sameOrigin ? 'production' : 'development', MULTIVAC_WEB_PORT: webPort },
       url: `http://127.0.0.1:${apiPort}/api/assistant/page-state`,
       reuseExistingServer: false,
-      timeout: 30_000,
+      timeout: 90_000,
       // 默认会直接 SIGKILL 进程组；先发 SIGTERM，让服务脚本清理临时数据目录与工作文件根目录。
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     },
@@ -35,7 +36,7 @@ export default defineConfig({
       env: { MULTIVAC_E2E_API_PORT: apiPort, MULTIVAC_WEB_PORT: webPort, MULTIVAC_MODE: 'development' },
       url: webUrl,
       reuseExistingServer: false,
-      timeout: 30_000,
+      timeout: 90_000,
     }]),
   ],
 });
