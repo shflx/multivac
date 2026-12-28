@@ -337,10 +337,12 @@ body > .task-filter-menu { z-index: 1000; }
 .rail-summary:hover { background: var(--surface-strong); }
 .rail-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rail-summary > svg { width: 14px; height: 14px; margin-right: -6px; color: var(--muted); }
-.rail-summary span { display: inline-flex; align-items: center; gap: 5px; }
-.rail-summary span svg { width: 13px; height: 13px; color: var(--muted); }
+.rail-summary .count { display: inline-flex; align-items: center; gap: 5px; }
+.rail-summary .count svg { width: 13px; height: 13px; color: var(--muted); }
 .rail-summary .failed, .rail-summary .failed svg { color: var(--danger); }
 .rail-summary .next { margin-left: auto; color: var(--muted); }
+/* 返回目标的文字：两栏为右栏总览，单栏为任务列表；可访问名称与提示使用同一组类。 */
+.task-rail .rail-narrow { display: none; }
 /* 详情获得焦点时，键盘操作在整栏内侧画焦点框；鼠标打开不画。 */
 .task-rail :is(.task-inspector, .task-rail-detail):focus { outline: none; }
 .task-rail:has(:is(.task-inspector, .task-rail-detail):focus-visible)::after { content: ''; position: absolute; z-index: 7; inset: 0; border: 2px solid var(--accent); pointer-events: none; }
@@ -376,7 +378,7 @@ body > .task-filter-menu { z-index: 1000; }
 .task-rail .process-confirm { flex-wrap: wrap; margin: 0; }
 .task-rail .process-confirm .run-row-actions { width: 100%; }
 .process-detail { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 24px; }
-.process-detail-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.process-detail-header { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px; }
 .process-detail-header .process-dot { margin: 9px 0 0; }
 .process-detail-header h2 { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: var(--t-lg); line-height: 1.4; overflow-wrap: anywhere; }
 .process-detail-header p { margin: 3px 0 0; color: var(--muted); font-size: var(--t-xs); }
@@ -404,6 +406,12 @@ body > .task-filter-menu { z-index: 1000; }
   .task-panel-layout.inspecting > .task-panel-main { visibility: hidden; }
   .task-rail { flex: none; border-top: 1px solid var(--line); border-left: 0; }
   .task-rail.detail { position: absolute; inset: 0; z-index: 6; border-top: 0; }
+  .task-rail .rail-wide { display: none; }
+  .task-rail .rail-narrow { display: inline; }
+  /* 数量靠右；宽度不足时只截断“下次…”。 */
+  .rail-summary > * { flex: none; }
+  .rail-summary > .rail-narrow { margin-right: auto; }
+  .rail-summary .next { flex: 0 1 auto; min-width: 0; margin-left: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 .task-inspector > header { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
 .task-inspector > header h2 { margin: 0; font-size: var(--t-lg); overflow-wrap: anywhere; line-height: 1.5; }

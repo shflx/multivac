@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { type ControlSchedule, type ScheduleDetail, type ScheduleOccurrence, type Schedule } from '@multivac/contracts';
-import { Bell, Bot, CalendarClock, ChevronLeft, ChevronRight, CircleAlert, Globe, Inbox, LoaderCircle, MessageSquare, Pause, Pencil, Play, Plus, RefreshCw, Square, Trash2, X, Zap } from 'lucide-react';
+import { Bell, Bot, CalendarClock, ChevronLeft, ChevronRight, CircleAlert, Globe, Inbox, LoaderCircle, MessageSquare, Pause, Pencil, Play, Plus, RefreshCw, Square, Trash2, Zap } from 'lucide-react';
 import { InfoTip } from '../../components/info-tip.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { agentName, useAgents } from '../agents/use-agents.js';
@@ -74,15 +74,15 @@ export function ScheduleRailList({ model, onOpen, onCreate }: {
 }
 
 /** 侧栏原位展示的安排详情；详情尚未读到时显示读取中，读取失败由列表区的提示与刷新处理。 */
-export function ScheduleRailDetail({ model, onClose, onSession, onInbox }: {
-  model: SchedulesModel; onClose: () => void; onSession: (id: string) => void; onInbox: (id: string | null) => void;
+export function ScheduleRailDetail({ model, onSession, onInbox }: {
+  model: SchedulesModel; onSession: (id: string) => void; onInbox: (id: string | null) => void;
 }) {
   const current = model.current;
   if (!current) return <section className="schedule-detail schedule-detail-empty" aria-label="安排详情">
-    <header className="schedule-detail-header"><div><h2>安排详情</h2></div><TaskIconButton label="关闭安排详情" onClick={onClose}><X /></TaskIconButton></header>
+    <header className="schedule-detail-header"><h2>安排详情</h2></header>
     {model.error ? <p role="alert" className="schedule-muted">{model.error} <button type="button" className="inline-link" onClick={model.retry}>刷新安排</button></p> : <p role="status" className="loading-reveal">正在读取安排详情…</p>}
   </section>;
-  return <ScheduleDetailView detail={current} locked={model.locked} historyOffset={model.historyOffset} onHistory={model.setHistoryOffset} onClose={onClose}
+  return <ScheduleDetailView detail={current} locked={model.locked} historyOffset={model.historyOffset} onHistory={model.setHistoryOffset}
     onEdit={() => model.openEditor(current.schedule)} onControl={(operation) => void model.control(current.schedule, operation, !!current.active)} onSession={onSession} onInbox={onInbox} />;
 }
 
@@ -120,8 +120,8 @@ function ScheduleRow({ item, locked, onSelect, onToggle }: { item: ListItem; loc
   </div>;
 }
 
-export function ScheduleDetailView({ detail, locked, historyOffset, onHistory, onClose, onEdit, onControl, onSession, onInbox }: {
-  detail: ScheduleDetail; locked: boolean; historyOffset: number; onHistory: (offset: number) => void; onClose: () => void;
+export function ScheduleDetailView({ detail, locked, historyOffset, onHistory, onEdit, onControl, onSession, onInbox }: {
+  detail: ScheduleDetail; locked: boolean; historyOffset: number; onHistory: (offset: number) => void;
   onEdit: () => void; onControl: (operation: ControlSchedule['operation']) => void;
   onSession: (id: string) => void; onInbox: (id: string | null) => void;
 }) {
@@ -143,7 +143,6 @@ export function ScheduleDetailView({ detail, locked, historyOffset, onHistory, o
         <p>{ACTION_LABELS[action.kind]} · {describeRule(schedule.rule)}{schedule.legacyReminderId ? ' · 由旧提醒迁移' : ''}</p>
       </div>
       <StatePill {...SCHEDULE_STATES[schedule.state]} />
-      <TaskIconButton label="关闭安排详情" onClick={onClose}><X /></TaskIconButton>
     </header>
 
     {live && <div className="schedule-detail-actions">

@@ -58,7 +58,7 @@ test('任务筛选菜单支持键盘、关闭与焦点恢复，筛选变化保�
   await expect(inspector).toBeVisible();
   expect(await inspector.evaluate((element) => getComputedStyle(element).position)).not.toBe('absolute');
   expect(await inspector.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await inspector.getByRole('button', { name: '关闭任务详情' }).click();
+  await page.getByRole('button', { name: /^返回任务列表：/ }).click();
   await expect(inspector).toHaveCount(0);
 });
 

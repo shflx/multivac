@@ -29,7 +29,7 @@ function subagentTone(items: readonly SubagentListItem[]): string {
  * 任务详情分两层：peek 为列表旁的侧栏速览，只回答“现在怎样、要我做什么”；
  * page 为原地展开的完整详情，左栏为目标、成果与进展，右栏为属性、关系、附件与执行环境。
  */
-export function TaskInspectorContent({ task, relation, detail, requests, project, agent, layout, parent, back, navigation, actions, hint, management, relations, relationOverview, error, retry, earlier, loadingEarlier, onExpand, onCollapse, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onToolAutoReview, onAttachmentsBlocked }: {
+export function TaskInspectorContent({ task, relation, detail, requests, project, agent, layout, parent, back, actions, hint, management, relations, relationOverview, error, retry, earlier, loadingEarlier, onExpand, onCollapse, onPriority, onOpenSession, onHumanOnly, humanOnlyBusy, onToolAutoReview, onAttachmentsBlocked }: {
   task: Task; relation: TaskRelationSummary | undefined; detail: TaskDetail | null; requests: readonly HumanRequest[]; project: string;
   /** 执行智能体的显示名。 */
   agent: string;
@@ -37,7 +37,7 @@ export function TaskInspectorContent({ task, relation, detail, requests, project
   /** 完整详情顶栏中的父任务入口。 */
   parent: ReactNode;
   /** 返回上一层入口，从详情内的链接打开时显示在标题上方。 */
-  back: ReactNode; navigation: ReactNode;
+  back: ReactNode;
   /** 主要动作与进入现场，以及跟随当前情况展示的补充说明。 */
   actions: ReactNode; hint: ReactNode;
   management: ReactNode;
@@ -114,7 +114,6 @@ export function TaskInspectorContent({ task, relation, detail, requests, project
   const iconControls = <>
     {!page && <TaskIconButton label="展开完整详情" data-opens="page:toolbar" onClick={(event) => onExpand(event.currentTarget)}><Maximize2 /></TaskIconButton>}
     <button ref={trigger} type="button" className="icon-button" aria-label="更多任务操作" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><MoreHorizontal /></button>
-    {!page && navigation}
     {menuOpen && <div
       ref={menu} className="task-management-popover" role="group" aria-label="更多任务操作"
       onMouseDown={(event) => {
@@ -122,7 +121,12 @@ export function TaskInspectorContent({ task, relation, detail, requests, project
         if (event.button === 0) event.preventDefault();
       }}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node) && event.relatedTarget !== trigger.current) setMenuOpen(false); }}
-      onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); setMenuOpen(false); trigger.current?.focus(); } }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        // 菜单紧跟触发按钮：从首项向前离开时焦点回到触发按钮，失焦判断不会收起菜单，与 Esc 一并处理。
+        const leavingBackward = event.key === 'Tab' && event.shiftKey && event.target === event.currentTarget.querySelector('button:not(:disabled)');
+        if (event.key === 'Escape' || leavingBackward) { event.preventDefault(); setMenuOpen(false); trigger.current?.focus(); }
+      }}
       onClick={(event) => { if ((event.target as HTMLElement).closest('button:not(:disabled)')) { trigger.current?.focus(); setMenuOpen(false); } }}
     >{management}</div>}
   </>;

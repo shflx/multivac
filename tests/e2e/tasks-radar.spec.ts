@@ -43,7 +43,7 @@ test('只列有任务的分组，完成组默认收起，筛选项目并展开�
     await child.click();
     await expect(rail.getByRole('complementary', { name: '任务详情' })).toBeVisible();
     if (escape) await page.keyboard.press('Escape');
-    else await rail.getByRole('button', { name: '关闭任务详情' }).click();
+    else await rail.getByRole('button', { name: /^返回进程与定时：/ }).click();
     await expect(rail.getByRole('region', { name: '安排列表' })).toBeVisible();
     await expect(child).toBeFocused();
   }
@@ -129,7 +129,7 @@ test('新建定时后开关读回启停，详情原地关闭还焦点', async ({
     await form.getByLabel('时间', { exact: true }).fill(time);
     await form.getByRole('button', { name: '保存并启用' }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '关闭安排详情' }).click();
+    await page.getByRole('button', { name: /^返回进程与定时：/ }).click();
   }
   const rail = page.getByRole('region', { name: '运行与定时' });
   await expect(rail.locator('.schedule-row').filter({ hasText: suffix })).toHaveCount(2);
@@ -141,7 +141,7 @@ test('新建定时后开关读回启停，详情原地关闭还焦点', async ({
     await trigger.click();
     await expect(rail.getByRole('region', { name: '安排详情' })).toHaveAttribute('data-schedule-state', 'active');
     if (escape) await page.keyboard.press('Escape');
-    else await rail.getByRole('button', { name: '关闭安排详情' }).click();
+    else await rail.getByRole('button', { name: /^返回进程与定时：/ }).click();
     await expect(trigger).toBeFocused();
   }
 });
@@ -379,6 +379,36 @@ for (const width of [1280, 1440]) {
     await expect(summary).toHaveAccessibleName('返回进程与定时：进程 0，定时 2');
   });
 }
+
+test('单栏时摘要行写明返回任务列表，返回后焦点还给触发入口', async ({ page, request }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  const task = await create(request, '单栏返回任务');
+  const name = `单栏提醒-${crypto.randomUUID()}`;
+  expect((await request.post(`${fakeApiRoot}/api/schedules`, { data: {
+    commandId: crypto.randomUUID(), name, rule: { kind: 'daily', time: '23:59' }, timeZone: 'UTC', missedPolicy: 'skip', action: { kind: 'reminder', text: '核对资料' },
+  } })).ok()).toBeTruthy();
+  await openTasks(page);
+  const rail = page.getByRole('region', { name: '运行与定时' });
+  const back = rail.getByRole('button', { name: /^返回任务列表：进程 \d+，定时 \d+$/ });
+
+  for (const trigger of [page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }), rail.getByRole('button', { name: `查看安排：${name}`, exact: true })]) {
+    await trigger.click();
+    await expect(back.getByText('返回任务列表', { exact: true })).toBeInViewport();
+    await back.hover();
+    await expect(page.getByRole('tooltip').getByText('返回任务列表', { exact: true })).toBeVisible();
+    await expect(page.getByRole('tooltip').getByText('返回进程与定时', { exact: true })).toBeHidden();
+    await back.click();
+    await expect(page.locator('.task-panel-main')).toBeVisible();
+    await expect(trigger).toBeFocused();
+  }
+
+  // 加宽到两栏后，同一入口恢复为返回右栏总览。
+  await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
+  await expect(back).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(rail.getByRole('button', { name: /^返回进程与定时：进程 \d+，定时 \d+$/ })).toBeVisible();
+  await expect(rail.getByText('返回任务列表', { exact: true })).toBeHidden();
+});
 
 test('搜索只作用于任务，无结果时可清除，不影响定时', async ({ page, request }) => {
   await create(request, '可搜索的任务');

@@ -75,7 +75,7 @@ test('计划 Agent 在独立会话完成，人工等待由 Inbox 原请求继续
   await expect(detail(page).locator('[data-occurrence-status=succeeded]')).toHaveCount(1,{timeout:15000});
   const result=await (await request.get(`${fakeApiRoot}/api/schedules/${saved.scheduleId}`)).json();expect(result.history.items[0].source).toBe('planned');expect(result.history.items[0].executionSnapshot.runtimeConfig.model.provider).toBe('fixture');
   expect((await (await request.get(`${fakeApiRoot}/api/tasks`)).json()).total).toBe(taskCount);
-  await detail(page).getByRole('button', { name: '关闭安排详情' }).click();
+  await page.getByRole('region', { name: '运行与定时', exact: true }).getByRole('button', { name: /^返回进程与定时：/ }).click();
   const askName=`等待回应-${crypto.randomUUID()}`;
   const ask=await (await request.post(`${fakeApiRoot}/api/schedules`,{data:{...draft,name:askName,commandId:crypto.randomUUID(),rule:{kind:'daily',time:'23:59'},action:{...draft.action,instruction:'内部工具：request_schedule_input {"question":"采用哪种输出格式？"}',budget:{...draft.action.budget,maxMillis:20000}}}})).json();
   await page.getByRole('button',{name:new RegExp(askName)}).click();await detail(page).getByRole('button',{name:'立即执行一次',exact:true}).click();await confirm(page,'立即执行一次');
@@ -105,7 +105,7 @@ test('通知跳转保留指定安排结果，不被更新的通知替换且不�
     await confirm(page, '立即执行一次');
     await expect(detail(page).locator('[data-occurrence-status=succeeded]')).toHaveCount(1);
   }
-  await detail(page).getByRole('button', { name: '关闭安排详情' }).click();
+  await page.getByRole('region', { name: '运行与定时', exact: true }).getByRole('button', { name: /^返回进程与定时：/ }).click();
   await page.getByRole('region', { name: '安排列表' }).getByRole('button', { name: new RegExp(older) }).click();
   await detail(page).getByRole('button', { name: 'Inbox 通知', exact: true }).click();
   const inbox = page.getByRole('main', { name: 'Inbox', exact: true });

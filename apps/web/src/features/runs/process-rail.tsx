@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronLeft, ChevronRight, CircleAlert, CircleStop, FileText, LoaderCircle, MessageSquare, Server, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleAlert, CircleStop, FileText, LoaderCircle, MessageSquare, Server } from 'lucide-react';
 import { isActiveManagedProcess, ProcessPreviewSchema, ProcessLogSchema, ProcessStopReceiptSchema, ProcessSessionStopReceiptSchema, type ProcessPreview, type ProcessLog, type ProcessListItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { fetchJson } from '../../data/assistant-api.js';
@@ -159,10 +159,10 @@ export function ProcessRailList({ stop, onOpen, onOpenTask, onOpenSession }: {
 
 /**
  * 侧栏原位展示的进程详情：名称与端口、来源、PID 与已运行时长、日志尾部和停止。
- * 进程结束后移出活跃列表，详情保留最后的信息和日志，直到用户关闭。
+ * 进程结束后移出活跃列表，详情保留最后的信息和日志，直到离开详情。
  */
-export function ProcessRailDetail({ processId, stop, onClose, onOpenTask, onOpenSession }: {
-  processId: string; stop: ProcessStopModel; onClose: () => void;
+export function ProcessRailDetail({ processId, stop, onOpenTask, onOpenSession }: {
+  processId: string; stop: ProcessStopModel;
   onOpenTask: (id: string, trigger: HTMLElement) => void; onOpenSession: (id: string) => void;
 }) {
   const { data } = useProcesses();
@@ -199,7 +199,7 @@ export function ProcessRailDetail({ processId, stop, onClose, onOpenTask, onOpen
   }, [processId]);
 
   if (!item) return <section className="process-detail" aria-label="进程详情">
-    <header className="process-detail-header"><div><h2>进程详情</h2></div><TaskIconButton label="关闭进程详情" onClick={onClose}><X /></TaskIconButton></header>
+    <header className="process-detail-header"><h2>进程详情</h2></header>
     <p className="task-rail-muted loading-reveal" role="status">{data ? '这个进程已不在运行列表中。' : '正在读取进程…'}</p>
   </section>;
 
@@ -210,9 +210,8 @@ export function ProcessRailDetail({ processId, stop, onClose, onOpenTask, onOpen
       <span className={`process-dot ${isEnded ? 'exited' : item.state}`} aria-hidden="true" />
       <div>
         <h2 title={item.name}>{item.name}{item.port && <span className="process-rail-port">:{item.port}</span>}</h2>
-        <p>{isEnded ? '已结束 · 日志保留到关闭' : `${LABELS[item.state]}${item.mode === 'foreground' ? ' · 前台执行' : ''}`}</p>
+        <p>{isEnded ? '已结束 · 离开前可查看日志' : `${LABELS[item.state]}${item.mode === 'foreground' ? ' · 前台执行' : ''}`}</p>
       </div>
-      <TaskIconButton label="关闭进程详情" onClick={onClose}><X /></TaskIconButton>
     </header>
     {!isEnded && <div className="process-detail-actions">
       {item.sessionAvailable && <button type="button" className="secondary-button compact" onClick={() => onOpenSession(item.sessionId)}><MessageSquare aria-hidden="true" />打开来源会话</button>}

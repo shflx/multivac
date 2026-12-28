@@ -58,7 +58,7 @@ test('任务页面真实创建、筛选、详情、分组、启动与取消，�
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: '任务详情' })).toBeVisible();
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '关闭任务详情', exact: true }).click();
+  await page.getByRole('region', { name: '运行与定时', exact: true }).getByRole('button', { name: /^返回进程与定时：/ }).click();
   // 新建未启动的任务落在“待开始”分组。
   await expect(page.getByRole('region', { name: '待开始', exact: true }).locator('.task-list-row').filter({ hasText: title })).toBeVisible();
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill('没有该目标的关键词');

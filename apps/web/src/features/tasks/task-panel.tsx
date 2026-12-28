@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, useRef, type ReactNode } from 'react';
-import { UserRound, Search, Plus, Pause, Play, CircleX, Trash2, ChevronDown, ChevronRight, Folder, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight, ArrowLeft, CalendarClock, CalendarPlus, ChevronLeft, CircleDashed, MessageSquare, Server, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useState, useRef, type ReactNode } from 'react';
+import { UserRound, Search, Plus, Pause, Play, CircleX, Trash2, ChevronDown, ChevronRight, Folder, LoaderCircle, CircleAlert, CheckCircle2, ArrowRight, ArrowLeft, CalendarClock, CalendarPlus, ChevronLeft, CircleDashed, MessageSquare, Server } from 'lucide-react';
 import { type Task, type TaskDetail, type TaskControl, type HumanRequest, type RunSnapshot, type WorkspaceSession } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { useConfirm } from '../../components/confirm-card.js';
@@ -19,7 +19,6 @@ import { useTasks, type PanelRange } from './tasks-provider.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { TaskInspectorContent } from './task-inspector.js';
 import { TaskFilter } from './task-filter.js';
-import { TaskIconButton } from './task-icon-button.js';
 import { TaskRelationOverview, TaskRelations } from './task-relations.js';
 import { useObjectOpener } from '../assistant/object-links.js';
 import { TaskAssignee } from './task-assignee.js';
@@ -61,17 +60,25 @@ function summaryCount(total: number | undefined, error: string) {
   return { text: total !== undefined ? String(total) : error ? '读取失败' : '读取中', failed: total === undefined && !!error };
 }
 
-/** 详情占用右栏时，进程与定时压成顶部一行，点击回到总览。 */
+/**
+ * 详情占用右栏时，进程与定时压成顶部一行，点击回到总览；它是侧栏详情唯一的直接返回入口，任何读取状态下都显示。
+ * 两栏时返回的是右栏总览，单栏时详情盖住了列表，返回的是任务列表；文字与可访问名称随容器宽度一起切换。
+ */
 function RailSummary({ schedules, onClose }: { schedules: SchedulesModel; onClose: () => void }) {
   const { data, error } = useProcesses();
   const { groups } = schedules;
+  const nameId = useId();
   const processCount = summaryCount(data?.total, error);
   const scheduleCount = summaryCount(groups ? groups.active.total + groups.paused.total : undefined, schedules.error);
   const next = groups?.active.items.filter((item) => item.nextAt).sort(byNextTrigger)[0];
-  return <Tooltip content="返回进程与定时"><button type="button" className="rail-summary" aria-label={`返回进程与定时：进程 ${processCount.text}，定时 ${scheduleCount.text}`} onClick={onClose}>
+  const counts = `进程 ${processCount.text}，定时 ${scheduleCount.text}`;
+
+  return <Tooltip content={<><span className="rail-wide">返回进程与定时</span><span className="rail-narrow">返回任务列表</span></>}><button type="button" className="rail-summary" aria-labelledby={nameId} onClick={onClose}>
+    <span id={nameId} className="sr-only"><span className="rail-wide">返回进程与定时：{counts}</span><span className="rail-narrow">返回任务列表：{counts}</span></span>
     <ChevronLeft aria-hidden="true" />
-    <span className={processCount.failed ? 'failed' : undefined}><Server aria-hidden="true" />进程 {processCount.text}</span>
-    <span className={scheduleCount.failed ? 'failed' : undefined}><CalendarClock aria-hidden="true" />定时 {scheduleCount.text}</span>
+    <span className="rail-narrow">返回任务列表</span>
+    <span className={`count ${processCount.failed ? 'failed' : ''}`}><Server aria-hidden="true" />进程 {processCount.text}</span>
+    <span className={`count ${scheduleCount.failed ? 'failed' : ''}`}><CalendarClock aria-hidden="true" />定时 {scheduleCount.text}</span>
     {groups && <span className="next">{next ? `下次 ${formatAt(next.nextAt!, next.timeZone)}` : '没有启用的定时'}</span>}
   </button></Tooltip>;
 }
@@ -491,12 +498,12 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
         </ScrollArea>}
         {top?.kind === 'process' && <div tabIndex={-1} className="task-rail-detail">
           <ScrollArea className="task-rail-detail-scroll" fade>
-            <ProcessRailDetail processId={top.id} stop={processStop} onClose={() => detailTrail.close()} onOpenTask={openLinked} onOpenSession={onOpenSession} />
+            <ProcessRailDetail processId={top.id} stop={processStop} onOpenTask={openLinked} onOpenSession={onOpenSession} />
           </ScrollArea>
         </div>}
         {top?.kind === 'schedule' && <div tabIndex={-1} className="task-rail-detail">
           <ScrollArea className="task-rail-detail-scroll" fade>
-            <ScheduleRailDetail model={schedules} onClose={() => detailTrail.close()} onSession={onOpenSession} onInbox={onInbox} />
+            <ScheduleRailDetail model={schedules} onSession={onOpenSession} onInbox={onInbox} />
           </ScrollArea>
         </div>}
         {/* 完整详情覆盖整个任务区域并收起页头，左侧分组在下方保持挂载。 */}
@@ -504,7 +511,6 @@ export function TaskPanel({ active, focus, onOpenSession, onInbox, onSelectionCh
           <aside tabIndex={-1} className={`task-inspector ${full ? 'task-detail-page' : ''}`} aria-label="任务详情">
             <TaskInspectorContent layout={full ? 'page' : 'peek'} task={chosen} relation={relations[chosen.taskId]} detail={detail?.task.taskId === chosen.taskId ? detail : null} requests={requests} project={projectName(chosen)} agent={agentName(agents, chosen.agentId)}
               back={detailTrail.previous && <button type="button" className="task-relation-back" onClick={detailTrail.pop}><ArrowLeft aria-hidden="true" />返回「{previousName()}」</button>}
-              navigation={<TaskIconButton label="关闭任务详情" onClick={() => detailTrail.close()}><X /></TaskIconButton>}
               actions={actions(chosen)} hint={resumeHint(chosen)} management={management(chosen)}
               parent={chosen.parentTaskId && <button type="button" className="task-page-parent" data-opens={`page-parent:${chosen.parentTaskId}`} onClick={(event) => openLinked(chosen.parentTaskId!, event.currentTarget)}>{taskById.get(chosen.parentTaskId)?.title ?? relations[chosen.taskId]?.parent?.title ?? '查看父任务'}</button>}
               onExpand={detailTrail.expand}

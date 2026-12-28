@@ -69,7 +69,8 @@
 .schedule-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
 .schedule-detail-empty { color: var(--muted); font-size: var(--t-sm); }
 .schedule-detail-empty > p { margin: 0; padding: 0 20px; }
-.schedule-detail-header { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; align-items: start; gap: 10px; padding: 18px 16px 12px 20px; }
+.schedule-detail-header { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 18px 20px 12px; }
+.schedule-detail-empty .schedule-detail-header { display: block; }
 .schedule-detail-header h2 { margin: 0; font-size: var(--t-lg); line-height: 1.35; overflow-wrap: anywhere; }
 .schedule-detail-header p { margin: 3px 0 0; color: var(--muted); font-size: var(--t-xs); }
 .schedule-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 20px 14px; border-bottom: 1px solid var(--line); }

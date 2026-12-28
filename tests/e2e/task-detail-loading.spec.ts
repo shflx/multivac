@@ -40,7 +40,7 @@ test('列表详情不等待网络，保留筛选，快速切换与关闭不受�
     releaseA(); await receivedA;
     await expect(inspector.getByRole('heading', { name: b.title, exact: true })).toBeVisible();
     await expect(inspector.getByText('正在读取任务详情…', { exact: true })).toBeVisible();
-    await inspector.getByRole('button', { name: '关闭任务详情', exact: true }).click();
+    await page.getByRole('region', { name: '运行与定时', exact: true }).getByRole('button', { name: /^返回进程与定时：/ }).click();
     const receivedB = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/tasks/${b.taskId}`);
     releaseB(); await receivedB;
     await expect(inspector).toHaveCount(0);

@@ -45,8 +45,8 @@ test('工作会话后台 bash 在回复结束后保留，任务页侧栏来源�
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   // 离开再回到任务页时侧栏保留刚才打开的进程详情，可直接停止。
   await detail.getByRole('button', { name: '停止进程', exact: true }).click();
-  await expect(detail).toContainText('已结束 · 日志保留到关闭');
-  await detail.getByRole('button', { name: '关闭进程详情', exact: true }).click();
+  await expect(detail).toContainText('已结束 · 离开前可查看日志');
+  await page.getByRole('region', { name: '运行与定时', exact: true }).getByRole('button', { name: /^返回进程与定时：/ }).click();
   await expect(row).toHaveCount(0);
 });
 
