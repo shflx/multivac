@@ -36,6 +36,11 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
     if (agy) await expect(views.last()).toContainText('AGY-E2E-READY');
   }
   const view = views.first();
+  // 终端输入区中的 Ctrl+G 属于前台应用，先将键盘焦点移回外壳。
+  const returnHome = async () => {
+    await page.getByRole('button', { name: '快捷键', exact: true }).focus();
+    await openPanel(page, 'home');
+  };
   const id = (await view.getAttribute('data-terminal-id'))!;
   const first = view.locator('.xterm-rows > div').first();
   const command = async (text: string) => {
@@ -45,7 +50,7 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
   await expect(view).toContainText('ROW-0900');
   await command(agy ? 'background' : `sleep 2; printf 'BKG-%s\\n' 1 2 3 4 5`);
   await expect(view).toContainText(agy ? 'background' : 'sleep 2');
-  await openPanel(page, 'home');
+  await returnHome();
   await page.waitForTimeout(2300);
   const changes = await returnFrames(page, id, () => openPanel(page, 'workspace'));
   await expect(view).toContainText('BKG-5');
@@ -60,12 +65,12 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
       await expect(first).not.toHaveText(beforeWheel);
     }
     const expected = (await first.textContent())!.trim();
-    await openPanel(page, 'home');
+    await returnHome();
     if (history) await page.waitForTimeout(2300);
     expect.soft(await returnFrames(page, id, () => openPanel(page, 'workspace'))).toEqual([expected]);
-    await views.last().getByRole('button', { name: /^放大「/ }).click();
+    await views.last().locator('.terminal-header h2').dblclick();
     await expect(views).toHaveCount(1);
-    expect.soft(await returnFrames(page, id, () => views.getByRole('button', { name: '返回并排' }).click())).toEqual([expected]);
+    expect.soft(await returnFrames(page, id, () => views.locator('.terminal-header h2').dblclick())).toEqual([expected]);
   }
   await command(agy ? 'input' : `printf 'INPUT-%s\\n' OK`);
   await expect(view).toContainText('INPUT-OK');

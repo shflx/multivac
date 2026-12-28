@@ -204,7 +204,7 @@ test('工作会话并排：折叠的输入区说明在等授权，就地批准�
   expect(readFileSync(pending.targetPath, 'utf8')).toBe('Fake 越界写入');
 
   // 聚焦模式：同样就地出现、就地拒绝。
-  await first.getByRole('button', { name: '放大「授权甲」' }).click();
+  await first.getByRole('heading', { name: '授权甲', exact: true }).dblclick();
   await expect(page.locator('.conversation-panel')).toHaveCount(1);
   const denied = await startOutsideWrite(first, request, firstId);
   await expectAwaiting(first, denied);

@@ -5858,6 +5858,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 
 /* 标题栏是工作目录说明的定位参照：说明按标题栏宽度排布，窄栏里也不越出本栏；禁用文字选中避免双击放大时误选标题。 */
 .conversation-header {
+  container: session-header / inline-size;
   position: relative;
   display: flex;
   flex: 0 0 auto;
@@ -6103,6 +6104,16 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   flex: 0 0 auto;
   width: 12px;
   height: 12px;
+}
+
+/* 三栏中的子会话同时带有返回、目录、来源与工具菜单，优先保留可操作的图标。 */
+@container session-header (max-width: 480px) {
+  .conversation-name { gap: 4px; }
+  .session-meta { gap: 3px; }
+  .session-directory { min-width: 32px; }
+  .session-meta:has(.session-directory) { min-width: 40px; }
+  .session-meta:has(.session-directory):has(.stack-source) { min-width: 76px; }
+  .stack-source-trigger span { display: none; }
 }
 
 .stack-source-popover {
