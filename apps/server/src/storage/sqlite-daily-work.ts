@@ -1,3 +1,4 @@
+import type { DailyWorkSource } from '../modules/daily/work.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { HumanRequestSchema, TaskStatusSchema, TerminalStatusSchema, normalizeSessionProgressHint, terminalIsActive, type DailyRef } from '@multivac/contracts';
 import { Type } from 'typebox';
@@ -22,7 +23,7 @@ const args = (ids?: Selection) => Array.isArray(ids) ? [JSON.stringify(ids)] : i
 const presetLabels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 const text = (value: unknown) => typeof value === 'string' ? value : null;
 
-export class SqliteDailyWork {
+export class SqliteDailyWork implements DailyWorkSource {
   constructor(private readonly db: DatabaseSync, readonly now: () => Date) {}
 
   sourceProjectId(ref: DailyRef): string | null {

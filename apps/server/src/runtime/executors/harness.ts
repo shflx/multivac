@@ -1,3 +1,4 @@
+import type { CompleteAuthorizationReview } from '../../modules/tool-authorization/review-policy.js';
 import type { WebSettingsStore } from '../../application/web-settings-service.js';
 import type { CoordinatorHarnessId } from '@multivac/contracts';
 import type { McpAccountService } from '../../application/mcp-account-service.js';
@@ -26,7 +27,7 @@ export interface HarnessRuntime {
   readonly modelSettingsCatalog: ModelSettingsCatalogFactory;
   readonly modelAccess: ModelAccessBackend;
   readonly completeText?: (model: import('@multivac/contracts').CoordinatorModelConfig, instructions: string, text: string, signal: AbortSignal, images?: readonly CoordinatorImage[]) => Promise<string>;
-  readonly reviewToolAuthorization?: (sessionId: string, runtimeSessionId: string, model: import('@multivac/contracts').CoordinatorModelConfig, policy: string, text: string, signal: AbortSignal) => Promise<string>;
+  readonly reviewToolAuthorization?: CompleteAuthorizationReview;
   readonly summarizeSessionProgress?: (sessionId: string, runtimeSessionId: string, model: import('@multivac/contracts').CoordinatorModelConfig, text: string, signal: AbortSignal) => Promise<string>;
   readonly summarizeSubagentTitle?: (sessionId: string, runtimeSessionId: string, model: import('@multivac/contracts').CoordinatorModelConfig, goal: string, signal: AbortSignal) => Promise<string>;
   /** 网页私有配置沿用执行器的凭据存储，装配层只依赖工厂端口。 */

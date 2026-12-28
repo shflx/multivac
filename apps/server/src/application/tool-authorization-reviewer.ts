@@ -1,8 +1,7 @@
 import { stat } from 'node:fs/promises';
 import type { ReviewPaths } from '../modules/tool-authorization/sensitive-path.js';
 import { type CoordinatorModelConfig, type ToolAuthorizationRequest, type ToolAuthorizationReview } from '@multivac/contracts';
-import { parseAdvice, REVIEW_POLICY, reviewMessage, type ReviewContext } from '../modules/tool-authorization/review-policy.js';
-import type { HarnessRuntime } from '../runtime/executors/harness.js';
+import { parseAdvice, REVIEW_POLICY, reviewMessage, type ReviewContext, type CompleteAuthorizationReview } from '../modules/tool-authorization/review-policy.js';
 import { isDeepStrictEqual } from 'node:util';
 
 type Model = Extract<ToolAuthorizationReview, { state: 'allowed' }>['model'];
@@ -14,7 +13,7 @@ export function prepareReview(request: ToolAuthorizationRequest, args: unknown, 
   context: () => ReviewContext | undefined;
   versionGuard: () => () => void;
   resolve: (profileId: string) => Promise<CoordinatorModelConfig | null>;
-  complete: HarnessRuntime['reviewToolAuthorization'];
+  complete: CompleteAuthorizationReview | undefined;
 }, resolvedTargets?: readonly string[]) {
   const context = deps.context();
   if (!context) return;

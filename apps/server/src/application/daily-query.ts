@@ -1,7 +1,7 @@
 import { normalizeSessionProgressHint, taskViewStatus, terminalIsActive, type DailyItem, type DailyRef, type DailyUnassignedInput,
   type DailyUnassignedPage, type DailyWork } from '@multivac/contracts';
 import { DailyError } from '../modules/daily/repository.js';
-import type { SqliteDailyWork } from '../storage/sqlite-daily-work.js';
+import type { DailyWorkSource } from '../modules/daily/work.js';
 import type { TerminalService } from './terminal-service.js';
 
 type Projection = { work: DailyWork; attentionAt: string | null; progressAt: string | null };
@@ -16,7 +16,7 @@ const unknown = (ref: DailyRef): DailyWork => ({ ...ref, title: '关联不可用
   label: '状态未知', running: null, attention: null, progress: null, activityAt: null });
 
 export class DailyQuery {
-  constructor(private readonly source: SqliteDailyWork, private readonly terminals?: Pick<TerminalService, 'agentActivity'>) {}
+  constructor(private readonly source: DailyWorkSource, private readonly terminals?: Pick<TerminalService, 'agentActivity'>) {}
 
   private project(type: DailyRef['type'], ids: string[] | string | undefined, reads: Reads): Projection[] {
     if (type === 'session') {

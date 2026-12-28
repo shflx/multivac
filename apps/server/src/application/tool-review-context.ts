@@ -1,7 +1,13 @@
 import { GLOBAL_ASSISTANT_SESSION_ID, type ToolAuthorizationRequest, type WorkingDirectory } from '@multivac/contracts';
 import type { ReviewContext } from '../modules/tool-authorization/review-policy.js';
-import type { SqliteAssistantStore } from '../storage/sqlite-assistant-store.js';
-import { toolReviewModelRevision } from './preferences-service.js';
+import type { SubagentRepository } from '../modules/agents/subagent-run.js';
+import type { WorkspaceRepository } from '../modules/projects/project.js';
+import type { ScheduleRepository } from '../modules/schedules/repository.js';
+import type { AssistantSessionBindingRepository } from '../modules/sessions/assistant-session.js';
+import type { AssistantCommandRepository } from '../modules/sessions/assistant-turn.js';
+import type { SessionRegistryRepository } from '../modules/sessions/session-registry.js';
+import type { TaskRepository, TaskRunRepository } from '../modules/tasks/task.js';
+import { toolReviewModelRevision, type PreferenceRepository } from './preferences-service.js';
 import type { AssistantTurnCommandService } from './assistant-turn-command-service.js';
 
 export function recentUserIntent(history: ReturnType<AssistantTurnCommandService['currentReviewIntent']>) {
@@ -18,8 +24,20 @@ export function recentUserIntent(history: ReturnType<AssistantTurnCommandService
   return { ...(latest ? { latestUserCommandId: latest.commandId } : {}), intent: { kind: 'work' as const, text } };
 }
 
+interface ReviewFacts {
+  preferences: PreferenceRepository;
+  sessions: Pick<SessionRegistryRepository, 'get'>;
+  commands: Pick<AssistantCommandRepository, 'get'>;
+  bindings: Pick<AssistantSessionBindingRepository, 'get'>;
+  workspaces: Pick<WorkspaceRepository, 'get'>;
+  taskRuns: Pick<TaskRunRepository, 'bySession'>;
+  tasks: Pick<TaskRepository, 'get'>;
+  schedules: Pick<ScheduleRepository, 'bySession'>;
+  subagents: Pick<SubagentRepository, 'bySession'>;
+}
+
 export function toolReviewContext(request: ToolAuthorizationRequest, profileId: string | null,
-  store: Pick<SqliteAssistantStore, 'preferences' | 'sessions' | 'commands' | 'bindings' | 'workspaces' | 'taskRuns' | 'tasks' | 'schedules' | 'subagents'>,
+  store: ReviewFacts,
   commands: Pick<AssistantTurnCommandService, 'currentPromptCommandId' | 'currentReviewIntent'> | undefined,
   ownerId: string,
   roots: (id: string, directory: WorkingDirectory) => readonly string[],
