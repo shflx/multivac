@@ -84,6 +84,10 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onOpenDeletedP
   useLayoutEffect(() => {
     if (active && document.activeElement === document.body) search.current?.focus({ preventScroll: true });
   }, [active]);
+  // 等提示的按钮挂载再交还焦点，避免恢复响应与列表刷新同帧时落到页面根节点。
+  useLayoutEffect(() => {
+    if (notice && visible.current) continueButton.current?.focus({ preventScroll: true });
+  }, [notice]);
   // 从其他入口定位到某个归档时，把那一行滚到可见处。
   useEffect(() => {
     if (active && selectedId) list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -100,9 +104,6 @@ export function ArchivePage({ active, request, onOpenInWorkspace, onOpenDeletedP
       const text = restoreNoticeText(selected.title, result);
       if (text) {
         setNotice({ text, session: result.session });
-        requestAnimationFrame(() => {
-          if (visible.current) continueButton.current?.focus({ preventScroll: true });
-        });
       } else if (open && visible.current) {
         onOpenInWorkspace(result.session);
       } else {
