@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, setWorkspaceMode, selectWorkspaceLayout, ensureWorkspaceRail, expectTurnSettled } from './test-state.js';
+import { expectTooltip, selectWorkspace, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, workspaceRail, setWorkspaceMode, selectWorkspaceLayout, ensureWorkspaceRail, expectTurnSettled } from './test-state.js';
 
 interface ListedSession {
   sessionId: string;
@@ -72,7 +72,7 @@ async function expectDirectory(scope: Locator, kind: keyof typeof RULES, path: s
   const trigger = directoryTrigger(scope);
   await expect(trigger).toHaveAccessibleName(`工作目录：${kind} ${path}`);
   await expect(trigger).toHaveText(name);
-  await expect(trigger).toHaveAttribute('title', `${kind} ${path}\n${RULES[kind]}`);
+  await expectTooltip(trigger, `${kind} ${path}\n${RULES[kind]}`);
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   // 放得下时目录名完整显示，不被省略。
   expect(await scope.locator('.session-directory-name').evaluate((element) => element.scrollWidth <= element.clientWidth))
@@ -126,7 +126,7 @@ test('默认工作区的会话：标题栏只显示目录名，长目录名中�
   expect(shown.startsWith(name.slice(0, 11))).toBe(true);
   expect(shown.endsWith(name.slice(-9))).toBe(true);
   expect(shown).toContain('…');
-  await expect(trigger).toHaveAttribute('title', `临时目录 ${path}\n${RULES.临时目录}`);
+  await expectTooltip(trigger, `临时目录 ${path}\n${RULES.临时目录}`);
 
   // 键盘：聚焦可见，Enter 展开说明，Esc 收起并把焦点还给按钮；工作区与侧栏不受影响。
   await trigger.focus();
@@ -137,8 +137,9 @@ test('默认工作区的会话：标题栏只显示目录名，长目录名中�
   await expect(detail.locator('strong')).toHaveText('临时目录');
   await expect(detail.locator('code')).toHaveText(path);
   await expect(detail.locator('small')).toHaveText(RULES.临时目录);
-  // 展开时不再显示浏览器提示，避免与说明重叠。
-  await expect(trigger).not.toHaveAttribute('title', /./);
+  // 展开时不再显示提示，避免与说明重叠。
+  await trigger.hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(detail).toHaveCount(0);
   await expect(trigger).toBeFocused();
@@ -170,7 +171,19 @@ test('默认工作区的会话：标题栏只显示目录名，长目录名中�
   await expect(directoryTrigger(panel(page, title))).toHaveAccessibleName(`工作目录：临时目录 ${path}`);
 });
 
-test('项目托管目录与挂载目录的会话：标题栏只显示目录名，说明保留类型与规则；全局 Multivac 不显示', async ({ page, request }) => {
+// 工作区主目录在顶栏只显示一次。最近视图混合项目，各会话仍应提供完整目录规则。
+async function expectProjectDirectory(page: Page, project: string, title: string, kind: keyof typeof RULES, path: string) {
+  const breadcrumb = page.locator('.workspace-breadcrumb-static');
+  await expect(breadcrumb).toHaveText(basename(path));
+  await expect(breadcrumb).toHaveAttribute('title', `${kind} · ${path}`);
+  await expect(directoryTrigger(panel(page, title))).toHaveCount(0);
+  await selectWorkspace(page, '最近');
+  await workspaceRail(page).getByRole('button', { name: title, exact: true }).click();
+  await expectDirectory(panel(page, title), kind, path, basename(path));
+  await selectWorkspace(page, project);
+}
+
+test('项目工作区共用顶栏主目录，最近视图按会话区分托管与挂载目录；全局 Multivac 不显示', async ({ page, request }) => {
   const research = await createProject(request, '技术研究');
   await createProject(request, 'Multivac 开发', mountedRoot);
   const managedPath = research.project.directories[0]!.path;
@@ -180,19 +193,21 @@ test('项目托管目录与挂载目录的会话：标题栏只显示目录名�
   await createSessionIn(page, '技术研究', '文献整理');
   const managed = await sessionByTitle(request, '文献整理');
   expect(managed.workingDirectory).toEqual({ kind: 'project-managed', path: managedPath });
-  await expectDirectory(panel(page, '文献整理'), '项目托管目录', managedPath, basename(managedPath));
+  await expectProjectDirectory(page, '技术研究', '文献整理', '项目托管目录', managedPath);
 
   await createSessionIn(page, 'Multivac 开发', '修复恢复问题');
   const mounted = await sessionByTitle(request, '修复恢复问题');
   expect(mounted.workingDirectory).toEqual({ kind: 'project-mounted', path: mountedRoot });
-  await expectDirectory(panel(page, '修复恢复问题'), '挂载目录', mountedRoot, basename(mountedRoot));
+  await expectProjectDirectory(page, 'Multivac 开发', '修复恢复问题', '挂载目录', mountedRoot);
 
-  // 同一工作区里的另一个会话共用项目目录，各自的标题栏都显示它。
+  // 并排查看时共用同一项目主目录。
   await createSession(page, '补充测试');
   await setWorkspaceMode(page, 'parallel');
   await expect(page.locator('.conversation-panel')).toHaveCount(2);
+  await expect(page.locator('.workspace-breadcrumb-static')).toHaveText(basename(mountedRoot));
   for (const title of ['修复恢复问题', '补充测试']) {
-    await expect(directoryTrigger(panel(page, title))).toHaveText(basename(mountedRoot));
+    await expect(panel(page, title)).toBeVisible();
+    await expect(directoryTrigger(panel(page, title))).toHaveCount(0);
   }
 
   // 按原型，全局 Multivac（工作区侧栏与首页）不显示工作目录。
@@ -237,6 +252,8 @@ test('并排窄栏：工作目录与栏位标签、栈式路径、返回父会�
   await expect(child.getByRole('button', { name: '返回父会话' })).toBeVisible();
   await expect(child.locator('.slot-tag')).toBeVisible();
   await expect(directoryTrigger(child)).not.toContainText('临时目录');
+  await expect(directoryTrigger(child)).toBeVisible();
+  await expect(child.getByRole('button', { name: '来自父会话的选中内容' })).toBeVisible();
 
   // 每个标题栏都不横向溢出；工作目录按钮不越过右侧工具区。
   const headers = page.locator('.conversation-header');

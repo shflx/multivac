@@ -5,13 +5,15 @@ import { expect, test } from '@playwright/test';
 import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 test('普通工作会话只读浏览工作树、历史与原文，刷新保持选择', async ({ page, request }, testInfo) => {
+  // 同一仓库连续验证工作树、关联工作树、远程跟踪分支和刷新快照。
+  test.slow();
   await resetE2eState(request);
   const sessionId = crypto.randomUUID();
   const response = await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId, title: '订单导出与汇总' } });
   expect(response.ok()).toBeTruthy();
   const { workingDirectory: { path: root } } = await response.json();
-  const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@localhost', ...args],
-    { cwd: root, env: { PATH: '/usr/bin:/bin', HOME: root, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@localhost', ...args],
+    { cwd: root, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root, GIT_CONFIG_GLOBAL: join(root, '.empty-gitconfig'), GIT_CONFIG_NOSYSTEM: '1' } });
   git('init', '-b', 'main'); mkdirSync(join(root, 'src'));
   const save = (file: string, body: string) => writeFileSync(join(root, 'src', file), body);
   const source = (currency: string) => `type Order = { amount: number; date: string };\n\nexport function total(orders: Order[]) {\n  const currency = '${currency}';\n  const sum = orders.reduce((v, order) => v + order.amount, 0);\n  return new Intl.NumberFormat('zh-CN', {\n    style: 'currency',\n    currency,\n  }).format(sum);\n}\n`;
