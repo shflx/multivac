@@ -211,5 +211,6 @@ test('阅读大选区沿用原长度上限，并可在拒绝后完整恢复', as
   await draft.fill('完整解释大选区。'); await ui.getByRole('button', { name: '发送给书伴' }).click();
   await expect(ui.locator('.reading-send-failed')).toBeVisible(); await expect(draft).toHaveValue('完整解释大选区。');
   expect(new TextEncoder().encode(body!.contextRefs[0].reference.text).length).toBe(length);
-  await expect(ui.locator('.reading-context-preview .reading-context-source')).toHaveAttribute('title', body!.contextRefs[0].reference.text);
+  await ui.locator('.reading-context-preview .reading-context-source').hover();
+  await expect(page.getByRole('tooltip')).toHaveText(body!.contextRefs[0].reference.text);
 });

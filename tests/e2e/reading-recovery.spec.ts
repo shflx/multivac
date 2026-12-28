@@ -1,12 +1,12 @@
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
-import { openPanel, fakeApiRoot } from './test-state.js';
+import { enterReader, openReadingTab } from './reading-helpers.js';
+import { fakeApiRoot } from './test-state.js';
 
 async function openBook(page: Page, request: APIRequestContext, id: string, mobile = false) {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: id, title: id, author: '', format: 'txt', text: mobile ? `原文${id}，用于回归验证。`.repeat(150) : `原文${id}，用于回归验证。` } })).json();
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  if (mobile) await page.getByRole('button', { name: '读书', exact: true }).click();
-  else { await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click(); }
+  await enterReader(page);
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: new RegExp(id) }).click();
   await expect(page.getByLabel('页码', { exact: true })).toBeEnabled();
   return book;
@@ -26,8 +26,9 @@ test('手机打开书伴或导航保持正文尺寸与当前页引用', async ({
   await expect(page.getByRole('button', { name: '发送给书伴' })).toBeEnabled();
   await expect(page.locator('.reading-context-preview')).toHaveCount(0);
   expect(await page.locator('.reading-page-viewport').evaluate(el => el.clientHeight)).toBe(before.height);
-  for (const name of ['返回正文', '书签导航']) {
-    await page.getByRole('button', { name, exact: true }).click();
+  for (const action of ['返回正文', '书签']) {
+    if (action === '返回正文') await page.getByRole('button', { name: '返回正文', exact: true }).click();
+    else await openReadingTab(page, '书签');
     expect(await page.locator('.reading-page-viewport').evaluate(el => el.clientHeight)).toBe(before.height);
   }
   await page.getByRole('button', { name: '书伴', exact: true }).click();
@@ -85,7 +86,7 @@ test('标注冲突同步最新记录并保留备注，重新提交后可继续�
   const book = await openBook(page, request, 'annotation-conflict');
   await page.getByRole('button', { name: '当前页书签' }).click();
   await expect(page.getByRole('button', { name: '当前页书签' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '书签导航', exact: true }).click();
+  await openReadingTab(page, '书签');
   await page.getByRole('button', { name: '编辑备注', exact: true }).click();
   let intercepted = false;
   const statuses: number[] = [];

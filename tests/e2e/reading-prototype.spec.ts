@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { enterReader } from './reading-helpers.js';
 import { openPanel, fakeApiRoot } from './test-state.js';
 
 // 使用原型的同一章作为测试输入，比较实际分页页面；生产书架不植入示例数据。
@@ -22,7 +23,7 @@ test('原型阅读布局与正文笔记定位，浏览不推进边界，底部�
   const toolbar = await page.locator('.reading-toolbar').boundingBox();
   const footer = await page.locator('.reading-pagination').boundingBox();
   const prose = await page.getByLabel('书籍正文', { exact: true }).boundingBox();
-  expect(toolbar!.height).toBe(54); expect(prose!.width).toBe(680);
+  expect(toolbar!.height).toBe(44); expect(prose!.width).toBe(680);
   expect(footer!.y + footer!.height).toBe(900);
   await page.screenshot({ path: testInfo.outputPath('reading-aligned-desktop.png') });
   await page.getByRole('button', { name: '下一页', exact: true }).click();
@@ -32,7 +33,9 @@ test('原型阅读布局与正文笔记定位，浏览不推进边界，底部�
   const boundary = (await scope()).boundary;
   await page.evaluate(() => {
     const paragraphs = document.querySelectorAll('.reading-flow p');
-    const range = document.createRange(); range.setStart(paragraphs[0]!.firstChild!.firstChild!, 0); range.setEnd(paragraphs[1]!.firstChild!.firstChild!, 20);
+    const start = document.createTreeWalker(paragraphs[0]!, NodeFilter.SHOW_TEXT).nextNode()!;
+    const end = document.createTreeWalker(paragraphs[1]!, NodeFilter.SHOW_TEXT).nextNode()!;
+    const range = document.createRange(); range.setStart(start, 0); range.setEnd(end, 20);
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); document.dispatchEvent(new Event('selectionchange'));
   });
   await page.getByRole('toolbar', { name: '选区操作' }).getByRole('button', { name: '写笔记', exact: true }).click();
@@ -58,6 +61,6 @@ test('原型阅读布局与正文笔记定位，浏览不推进边界，底部�
   const controls = await page.locator('.reading-pagination').evaluate(el => [...el.querySelectorAll('button,input')].map(control => { const r = control.getBoundingClientRect(); return { left: r.left, right: r.right }; }));
   expect(controls.every(r => r.left >= 0 && r.right <= 390)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('reading-aligned-mobile.png') });
-  await page.reload(); await page.getByRole('button', { name: '读书', exact: true }).click();
+  await page.reload(); await enterReader(page);
   await expect.poll(async () => (await scope()).boundary).toEqual(boundary);
 });

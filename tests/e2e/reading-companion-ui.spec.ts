@@ -33,6 +33,8 @@ test('书伴可以选择模型与推理等级，菜单不被阅读面板裁切',
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390); expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(480);
   await trigger.focus(); await page.keyboard.press('Tab');
   await expect(popup.getByRole('button').first()).toBeFocused();
+  // 聚焦菜单项会唤起提示；Esc 按浮层顺序先收起提示，再关闭选择器。
+  if (await page.getByRole('tooltip').isVisible()) await page.keyboard.press('Escape');
   await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
   await trigger.click();
   await popup.getByRole('button', { name: /GPT Fixture/ }).click();
