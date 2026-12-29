@@ -4,10 +4,15 @@ import type { SessionContextManagementService } from '../../application/session-
 import type { CoordinatorProjectService } from '../../application/coordinator-project-service.js';
 import { CompactSessionContextSchema, COORDINATOR_PROJECT_PATH, SetCoordinatorProjectSchema } from '@multivac/contracts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isRemoteRequest, remoteBodyAllowed } from './remote-policy.js';
+import { deviceRouteStatus, deviceScope, remoteBodyAllowed, type DeviceScope } from './remote-policy.js';
+import { deviceEvent, devicePage, deviceReceipt, deviceState, deviceToolDetail, deviceTools } from './device-projection.js';
+import { validateAssistantQuote } from '../../modules/sessions/assistant-quote.js';
 import {
   ASSISTANT_DRAFT_MAX_UTF8_BYTES,
   ASSISTANT_EVENT_REPLAY_MAX_LIMIT,
+  ASSISTANT_SESSION_MAX_LIMIT,
+  type AssistantQuote,
+  type AssistantSessionPageResponse,
   ASSISTANT_QUOTE_MAX_UTF8_BYTES,
   ASSISTANT_PAGE_STATE_BODY_LIMIT_BYTES,
   ASSISTANT_TURN_BODY_LIMIT_BYTES,
@@ -36,7 +41,7 @@ import {
   AssistantTurnCommandServiceError,
 } from '../../application/assistant-turn-command-service.js';
 import { WorkspaceSessionServiceError } from '../../application/workspace-session-service.js';
-import type { RemoteAccess } from './remote-access.js';
+import { accessError, type RemoteAccess } from './remote-access.js';
 import { terminalEntryDenial } from './terminal-entry.js';
 import { requestWindowId } from './window-origin.js';
 import {
@@ -45,11 +50,25 @@ import {
 } from '../../modules/sessions/assistant-turn.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
 
-const JSON_HEADERS = {
-  'content-type': 'application/json; charset=utf-8',
-  'cache-control': 'no-store',
-};
+const desktopDraft = '此版本草稿含手机不支持的引用，请先在电脑上处理，再重新读取。';
 
+/** 页面状态仓库只负责版本，不验证来源；旧草稿也必须在当前可读历史找到锚点。 */
+async function readableQuote(scope: DeviceScope, sessionId: string, service: AssistantSessionService, quote?: AssistantQuote | null): Promise<boolean> {
+  if (!quote) return true;
+  if (quote.sourceKind === 'book' || !remoteBodyAllowed({ quote }, sessionId)) return false;
+  let before: string | null = null;
+  do {
+    if (!scope.current() || !scope.session(sessionId)) return false;
+    const page: AssistantSessionPageResponse = await service.getSessionPage({
+      limit: ASSISTANT_SESSION_MAX_LIMIT, ...(before ? { before } : {}),
+    });
+    if (page.assistantSessionId !== sessionId || page.runtimeSessionId !== quote.sourceRuntimeSessionId) return false;
+    if (!validateAssistantQuote(quote, devicePage(page))) return true;
+    if (!page.hasMore || page.nextBefore === before) return false;
+    before = page.nextBefore;
+  } while (before);
+  return false;
+}
 
 /** 引用超限不静默截断；在契约校验前单独判定，返回可被前端区分的 413。 */
 function quoteTextTooLarge(body: unknown): boolean {
@@ -177,11 +196,27 @@ function readEventRange(
   repository: AssistantEventRepository,
   assistantSessionId: string,
   query: EventRangeQuery,
+  scope?: DeviceScope,
 ): AssistantEventRangeResponse {
   const until = Number(query.until);
-  const inRange = repository.listAfter(query.after, query.limit + 1, assistantSessionId)
-    .filter((event) => Number(event.cursor) <= until);
-  return { events: inRange.slice(0, query.limit), hasMore: inRange.length > query.limit };
+  const events: AssistantEventRangeResponse['events'] = [];
+  let after = query.after;
+  // 契约用最后一条可见事件续页；跳过全被过滤的原始页，绝不返回空页 + hasMore。
+  const size = scope ? ASSISTANT_EVENT_REPLAY_MAX_LIMIT : query.limit + 1;
+  do {
+    const page = repository.listAfter(after, size, assistantSessionId);
+    for (const raw of page) {
+      if (Number(raw.cursor) > until) return { events, hasMore: false };
+      after = raw.cursor;
+      if (raw.assistantSessionId !== assistantSessionId) continue;
+      const event = scope ? deviceEvent(scope, raw) : raw;
+      if (!event) continue;
+      if (events.length === query.limit) return { events, hasMore: true };
+      events.push(event);
+    }
+    if (page.length < size) break;
+  } while (Number(after) < until);
+  return { events, hasMore: false };
 }
 
 
@@ -262,8 +297,22 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
   };
 
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    const scope = deviceScope(request);
+    const url = new URL(request.url ?? '/', 'http://localhost');
+    const authorized = () => {
+      if (!scope) return true;
+      const status = deviceRouteStatus(request.method ?? '', url, scope);
+      if (status === 200) return true;
+      if (status === 401) accessError(response, status, 'LOGIN_REQUIRED', '设备登录已失效。');
+      else if (status === 404) writeError(response, status, 'NOT_FOUND', '会话不存在。');
+      else writeError(response, status, 'INVALID_REQUEST', '设备不支持此操作。');
+      return false;
+    };
+    const respond = (status: number, result: unknown) => {
+      if (authorized()) writeJson(response, status, result);
+    };
     try {
-      const url = new URL(request.url ?? '/', 'http://localhost');
+      if (!authorized()) return;
       if (url.pathname === COORDINATOR_PROJECT_PATH && options.coordinatorProject) {
         if (request.method === 'GET') return writeJson(response, 200, options.coordinatorProject.get());
         if (request.method !== 'PUT') return writeError(response, 404, 'NOT_FOUND', '接口不存在。');
@@ -272,7 +321,8 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
         }
         const body = await readJsonBody(request, pageStateBodyLimitBytes);
         if (!Check(SetCoordinatorProjectSchema, body)) return writeError(response, 400, 'INVALID_REQUEST', '关联项目命令无效。');
-        return writeJson(response, 200, await options.coordinatorProject.set(body));
+        if (!authorized()) return;
+        return respond(200, await options.coordinatorProject.set(body));
       }
       const route = sessionRoute(url.pathname);
       if (!route) return writeError(response, 404, 'NOT_FOUND', '接口不存在。');
@@ -280,8 +330,11 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
       if (request.method === 'GET' && path === '/session') {
         const query = parseSessionQuery(url);
         if (!query) return writeError(response, 400, 'INVALID_REQUEST', '会话分页参数无效。');
-        const reader = options.archivedSession?.(route.sessionId) ?? resolveSession(route.sessionId).service;
-        return sendList(request, response, await reader.getSessionPage(query));
+        const reader = (!scope ? options.archivedSession?.(route.sessionId) : undefined) ?? resolveSession(route.sessionId).service;
+        const page = await reader.getSessionPage(query);
+        if (!scope) return sendList(request, response, page);
+        if (page.assistantSessionId !== route.sessionId) return writeError(response, 404, 'NOT_FOUND', '会话不存在。');
+        return respond(200, devicePage(page));
       }
 
       const session = resolveSession(route.sessionId);
@@ -307,10 +360,10 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
 
       if (selectionService && path.startsWith('/model-selection')) {
         if (request.method === 'GET' && path === '/model-selection') {
-          return writeJson(response, 200, await selectionService.getOptions());
+          return respond(200, await selectionService.getOptions());
         }
         const commandMatch = /^\/model-selection\/commands\/([A-Za-z0-9._:-]{1,128})$/u.exec(path);
-        if (request.method === 'GET' && commandMatch) return writeJson(response, 200, await selectionService.getCommand(commandMatch[1]!));
+        if (request.method === 'GET' && commandMatch) return respond(200, await selectionService.getCommand(commandMatch[1]!));
         if (request.method === 'POST' && ['/model-selection/model', '/model-selection/thinking'].includes(path)) {
           if (!request.headers['content-type']?.toLowerCase().startsWith('application/json')) {
             return writeError(response, 415, 'INVALID_REQUEST', '模型选择命令必须使用 application/json。');
@@ -320,31 +373,38 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
           if (isModel ? !Check(SetSessionModelSchema, body) : !Check(SetSessionThinkingLevelSchema, body)) {
             return writeError(response, 400, 'INVALID_REQUEST', '模型选择命令无效。');
           }
+          if (!authorized()) return;
           const result = isModel
             ? await selectionService.setModel(body as import('@multivac/contracts').SetSessionModel)
             : await selectionService.setThinkingLevel(body as import('@multivac/contracts').SetSessionThinkingLevel);
-          return writeJson(response, result.status === 'succeeded' ? 200 : result.status === 'unknown' ? 503 : 409, result);
+          return respond(result.status === 'succeeded' ? 200 : result.status === 'unknown' ? 503 : 409, result);
         }
       }
       if (request.method === 'GET' && path === '/tools') {
         const query = parseToolExecutionQuery(url);
         if (!query) return writeError(response, 400, 'INVALID_REQUEST', '工具执行分页参数无效。');
-        return writeJson(response, 200, await session.service.listToolExecutions(query));
+        const page = await session.service.listToolExecutions(query);
+        if (scope && page.assistantSessionId !== route.sessionId) return writeError(response, 404, 'NOT_FOUND', '会话不存在。');
+        return respond(200, scope ? deviceTools(page) : page);
       }
 
       if (request.method === 'GET') {
         const toolCallId = toolExecutionPathId(path);
         if (toolCallId) {
-          return writeJson(response, 200, await session.service.getToolExecution(toolCallId));
+          const tool = await session.service.getToolExecution(toolCallId);
+          const detail = scope ? deviceToolDetail(tool) : tool;
+          if (!detail || detail.toolCallId !== toolCallId) return writeError(response, 404, 'NOT_FOUND', '未找到该工具执行记录。');
+          return respond(200, detail);
         }
       }
 
       if (request.method === 'GET' && path === '/page-state') {
         const state = await session.service.getPageState();
-        // 本机的共享草稿可能引用文件、书籍或其他会话；远程只保留本会话消息引用。
-        return writeJson(response, 200, isRemoteRequest(request) && !remoteBodyAllowed({ quote: state.quote })
-          ? { ...state, quote: null }
-          : state);
+        if (!scope) return writeJson(response, 200, state);
+        const projected = deviceState(route.sessionId, state);
+        if (!projected || !await readableQuote(scope, route.sessionId, session.service, state.quote))
+          return writeError(response, 409, 'PAGE_STATE_CONFLICT', desktopDraft);
+        return respond(200, projected);
       }
 
       if (request.method === 'PUT' && path === '/page-state') {
@@ -352,9 +412,7 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
           return writeError(response, 415, 'INVALID_REQUEST', '页面状态请求必须使用 application/json。');
         }
         const body = await readJsonBody(request, pageStateBodyLimitBytes);
-        if (isRemoteRequest(request) && !remoteBodyAllowed(body)) {
-          return writeError(response, 403, 'INVALID_REQUEST', '远程请求只能使用当前全局对话来源。');
-        }
+        if (!authorized()) return;
         if (
           typeof body === 'object' && body !== null && 'draft' in body &&
           typeof body.draft === 'string' &&
@@ -368,7 +426,22 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
         if (!Check(AssistantPageStatePutSchema, body)) {
           return writeError(response, 400, 'INVALID_REQUEST', '页面状态请求体无效。');
         }
-        return writeJson(response, 200, await session.service.putPageState(body));
+        if (!scope) return writeJson(response, 200, await session.service.putPageState(body));
+        const { agentId, ...input } = body;
+        if (!remoteBodyAllowed(input, route.sessionId) || body.dailyItems)
+          return writeError(response, 403, 'INVALID_REQUEST', '设备只能引用当前会话的消息。');
+        const current = await session.service.getPageState();
+        if (body.revision !== current.revision) return writeError(response, 409, 'PAGE_STATE_CONFLICT', '草稿已更新，请重新读取。');
+        if (!deviceState(route.sessionId, current) || !await readableQuote(scope, route.sessionId, session.service, current.quote))
+          return writeError(response, 409, 'PAGE_STATE_CONFLICT', desktopDraft);
+        if ((agentId !== undefined && agentId !== (current.agentId ?? null)) ||
+            !await readableQuote(scope, route.sessionId, session.service, body.quote))
+          return writeError(response, 403, 'INVALID_REQUEST', '不能更换智能体或引用不可读的消息。');
+        if (!authorized()) return;
+        const saved = await session.service.putPageState({ ...body, agentId: current.agentId ?? null });
+        const projected = deviceState(route.sessionId, saved);
+        if (!projected) return writeError(response, 409, 'PAGE_STATE_CONFLICT', desktopDraft);
+        return respond(200, projected);
       }
 
       if (request.method === 'POST' && path === '/turns') {
@@ -376,9 +449,7 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
           return writeError(response, 415, 'INVALID_REQUEST', '消息命令必须使用 application/json。');
         }
         const body = await readJsonBody(request, turnBodyLimitBytes);
-        if (isRemoteRequest(request) && !remoteBodyAllowed(body)) {
-          return writeError(response, 403, 'INVALID_REQUEST', '远程请求只能使用当前全局对话来源。');
-        }
+        if (!authorized()) return;
         if (
           typeof body === 'object' && body !== null && 'text' in body &&
           typeof body.text === 'string' &&
@@ -397,22 +468,30 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
         if (!Check(SendAssistantMessageCommandSchema, body)) {
           return writeError(response, 400, 'INVALID_REQUEST', '消息命令请求体无效。');
         }
-        // 发起窗口经请求头携带（与其他写请求一致），记为这一轮的来源，不进入命令本身。
+        if (scope) {
+          const { agentId, ...input } = body;
+          if (!remoteBodyAllowed(input, route.sessionId) || !await readableQuote(scope, route.sessionId, session.service, body.quote))
+            return writeError(response, 403, 'INVALID_REQUEST', '设备只能向当前会话发送消息并引用可读正文。');
+          if (agentId !== undefined && agentId !== (await session.service.getPageState()).agentId)
+            return writeError(response, 403, 'INVALID_REQUEST', '设备不能更换当前智能体。');
+          if (!authorized()) return;
+        }
         const receipt = await session.commandService.send(body, {
           directUser: true,
-          windowId: requestWindowId(request),
-          localPrompt: !isRemoteRequest(request),
-          terminalAccessAllowed: options.remoteAccess !== undefined && terminalEntryDenial(request, options.remoteAccess) === null,
+          windowId: scope ? null : requestWindowId(request),
+          localPrompt: !scope,
+          terminalAccessAllowed: !scope && options.remoteAccess !== undefined && terminalEntryDenial(request, options.remoteAccess) === null,
         });
+        if (!authorized()) return;
         if (receipt.terminalOutcome === 'rejected') {
           return writeError(
             response,
             422,
             receipt.error?.code === 'COMMAND_STATE_MISMATCH' ? 'COMMAND_STATE_MISMATCH' : 'INVALID_REQUEST',
-            receipt.error?.message ?? '消息命令被拒绝。',
+            scope ? '消息命令被拒绝。' : receipt.error?.message ?? '消息命令被拒绝。',
           );
         }
-        return writeJson(response, receipt.status === 'terminal' ? 200 : 202, receipt);
+        return writeJson(response, receipt.status === 'terminal' ? 200 : 202, scope ? deviceReceipt(receipt) : receipt);
       }
 
       if (request.method === 'POST' && path === '/turns/current/cancel') {
@@ -420,17 +499,19 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
           return writeError(response, 415, 'INVALID_REQUEST', '取消命令必须使用 application/json。');
         }
         const body = await readJsonBody(request, pageStateBodyLimitBytes);
-        if (isRemoteRequest(request) && !remoteBodyAllowed(body)) {
-          return writeError(response, 403, 'INVALID_REQUEST', '远程请求只能停止当前全局对话。');
+        if (!authorized()) return;
+        if (scope && !remoteBodyAllowed(body, route.sessionId)) {
+          return writeError(response, 403, 'INVALID_REQUEST', '设备只能停止当前会话。');
         }
         if (!Check(CancelAssistantTurnCommandSchema, body)) {
           return writeError(response, 400, 'INVALID_REQUEST', '取消命令请求体无效。');
         }
         const receipt = await session.commandService.cancel(body);
+        if (!authorized()) return;
         if (receipt.terminalOutcome === 'rejected') {
-          return writeError(response, 422, 'COMMAND_STATE_MISMATCH', receipt.error?.message ?? '取消命令被拒绝。');
+          return writeError(response, 422, 'COMMAND_STATE_MISMATCH', scope ? '取消命令被拒绝。' : receipt.error?.message ?? '取消命令被拒绝。');
         }
-        return writeJson(response, receipt.status === 'terminal' ? 200 : 202, receipt);
+        return writeJson(response, receipt.status === 'terminal' ? 200 : 202, scope ? deviceReceipt(receipt) : receipt);
       }
 
       const commandId = request.method === 'GET' ? commandPathId(path) : null;
@@ -439,7 +520,12 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
         if (!Check(AssistantCommandReconciliationResponseSchema, result)) {
           throw new Error('命令对账响应不符合契约。');
         }
-        return writeJson(response, 200, result);
+        if (scope && result.receipt) {
+          if (result.receipt.assistantSessionId !== route.sessionId || result.receipt.commandId !== commandId)
+            return writeError(response, 404, 'NOT_FOUND', '命令不存在。');
+          return respond(200, { commandId, status: result.status, receipt: deviceReceipt(result.receipt) });
+        }
+        return respond(200, result);
       }
 
       // 按会话的补漏读取（只读，返回 JSON）；事件推送只经全局事件流 `GET /api/events`。
@@ -448,13 +534,17 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
         if (!query) {
           return writeError(response, 400, 'INVALID_REQUEST', '事件区间参数无效：after 与 until 必填；事件推送请连接全局事件流 /api/events。');
         }
-        return writeJson(response, 200, readEventRange(options.eventRepository, route.sessionId, query));
+        return respond(200, readEventRange(options.eventRepository, route.sessionId, query, scope));
       }
 
       writeError(response, 404, 'NOT_FOUND', '接口不存在。');
     } catch (error) {
-      if (!writable(response)) return;
-      if (error instanceof NotesError) return writeError(response, error.status, 'INVALID_REQUEST', error.message);
+      if (!writable(response) || !authorized()) return;
+      if (scope && (error instanceof AssistantTurnCommandServiceError || error instanceof AssistantSessionServiceError || error instanceof WorkspaceSessionServiceError)) {
+        return writeError(response, serviceErrorStatus(error.code), error.code,
+          error.code === 'PAGE_STATE_CONFLICT' ? '草稿已更新，请重新读取。' : '会话操作未完成，请在电脑上核对详情。');
+      }
+      if (error instanceof NotesError) return writeError(response, error.status, 'INVALID_REQUEST', scope ? '会话操作未完成。' : error.message);
       if (error instanceof RequestBodyTooLargeError) {
         return writeError(response, 413, 'BODY_TOO_LARGE', '请求体超过大小限制。');
       }

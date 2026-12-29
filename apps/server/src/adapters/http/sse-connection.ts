@@ -17,12 +17,14 @@ export interface SseTransportOptions {
   /** 积压的字节数上限，超过即断开。 */
   maxQueuedBytes: number;
   onClose: () => void;
+  current?: () => boolean;
+  readable?: (sessionId: string) => boolean;
 }
 
 /** 开流时交给事件来源的写入口。 */
 export interface SseSink {
   /** 推送一条已格式化的 SSE 消息；积压超限时连接随即关闭，之后的推送被忽略。 */
-  send(chunk: string): void;
+  send(chunk: string, sessionId?: string): void;
   isClosed(): boolean;
 }
 
@@ -72,7 +74,7 @@ export function parseEventCursor(
  *   不在内存中无限堆积，由客户端按最后收到的游标续传。
  */
 export function createSseConnection(options: SseConnectionOptions): SseConnection {
-  const queue: string[] = [];
+  const queue: Array<{ chunk: string; sessionId: string | undefined }> = [];
   let queuedBytes = 0;
   let closed = false;
   let started = false;
@@ -113,8 +115,12 @@ export function createSseConnection(options: SseConnectionOptions): SseConnectio
     draining = true;
     try {
       while (queue.length > 0) {
-        const chunk = queue.shift()!;
+        const { chunk, sessionId } = queue.shift()!;
         queuedBytes -= Buffer.byteLength(chunk);
+        // 在背压期间，票据和会话归属都可能改变。
+        if (options.current && !options.current()) return close();
+        if (sessionId && options.readable && !options.readable(sessionId)) continue;
+        if (closed) return;
         if (!options.response.write(chunk)) {
           blocked = true;
           return;
@@ -125,9 +131,9 @@ export function createSseConnection(options: SseConnectionOptions): SseConnectio
     }
   };
 
-  const send = (chunk: string) => {
+  const send = (chunk: string, sessionId?: string) => {
     if (closed) return;
-    queue.push(chunk);
+    queue.push({ chunk, sessionId });
     queuedBytes += Buffer.byteLength(chunk);
     if (queue.length > options.maxQueuedEvents || queuedBytes > options.maxQueuedBytes) {
       close();
@@ -144,6 +150,7 @@ export function createSseConnection(options: SseConnectionOptions): SseConnectio
     options.response.once('error', close);
     options.response.on('drain', onDrain);
     heartbeat = setInterval(() => {
+      if (options.current && !options.current()) return close();
       writeEphemeral(`: heartbeat ${Date.now()}\n\n`);
     }, options.heartbeatMs);
     heartbeat.unref();
@@ -173,6 +180,7 @@ export function createSseConnection(options: SseConnectionOptions): SseConnectio
 
 export interface PublicEventSourceOptions {
   allow?: ((event: AssistantPublicEvent) => boolean) | undefined;
+  project?: (event: AssistantPublicEvent) => AssistantPublicEvent | null;
   initialCursor: string;
   eventRepository: AssistantEventRepository;
   eventStream: AssistantEventStream;
@@ -191,8 +199,10 @@ export function streamPublicEvents(sink: SseSink, options: PublicEventSourceOpti
     if (options.allow && !options.allow(event)) return;
     const cursor = Number(event.cursor);
     if (sink.isClosed() || cursor <= lastSent) return;
+    const projected = options.project ? options.project(event) : event;
+    if (!projected) return;
     lastSent = cursor;
-    sink.send(formatSseEvent(ASSISTANT_SSE_EVENT_NAME, event, event.cursor));
+    sink.send(formatSseEvent(ASSISTANT_SSE_EVENT_NAME, projected, event.cursor), event.assistantSessionId);
   };
 
   const unsubscribe = options.eventStream.subscribe(forward);

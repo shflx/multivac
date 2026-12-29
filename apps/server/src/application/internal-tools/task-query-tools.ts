@@ -43,7 +43,7 @@ export const getTaskTool = defineInternalTool({
   name: 'get_task', effect: 'query', requires: ['tasks'],
   description: '只读查看一个任务的目标、属性、真实状态、下一步、依赖、运行尝试与最近进展。消息正文仍由 Pi 管理；没有记录时写明尚无。返回稳定任务引用与 revision、完整直属子任务完成统计、前置任务状态和分页祖先。更多子任务用 list_tasks 的 parentTaskId，直接后续用 dependencyId。review（审核中）和 done（已完成）均满足依赖；启动父任务时由同一会话处理固定子任务范围，子任务候选不等于交付。普通讨论不会自动转换为任务。超长字段节选，最多读取最近 20 个进展与 10 次运行。',
   parameters: Type.Object({ taskId: TaskIdSchema, before: Type.Optional(Type.Integer({ minimum: 1 })), ancestorOffset: Type.Optional(Type.Integer({ minimum: 0, maximum: 1000000 })) }, { additionalProperties: false }),
-  async execute(params, { services, sessionId, signal }) {
+  async execute(params, { services, sessionId, signal, devicePrompt }) {
     try {
       const detail = services.tasks.detail(params.taskId, params.before);
       const relations = services.tasks.relations(params.taskId, params.ancestorOffset);
@@ -55,9 +55,11 @@ export const getTaskTool = defineInternalTool({
       const runs = detail.runs ?? [];
       const requests = detail.requests ?? [];
       const progress = detail.events.slice(0, 20).map((event) => `- ${event.occurredAt}（版本 ${event.revision}）：${clip(event.summary, 300)}`);
-      const attempts = runs.slice(0, 10).map((run) => `- ${run.runId}：${run.status}；执行方式 ${run.executionMode === 'workspace' ? '共用工作会话后端' : '旧原生隔离'}；停止${run.stopConfirmed ? '已确认' : '未确认'}；会话 ${run.sessionId}；目录 ${run.directory?.path ?? '尚未准备'}；${clip(run.reason, 300)}`);
+      const attempts = runs.slice(0, 10).map((run) => devicePrompt
+        ? `- ${run.runId}：${run.status}；会话 ${run.sessionId}`
+        : `- ${run.runId}：${run.status}；执行方式 ${run.executionMode === 'workspace' ? '共用工作会话后端' : '旧原生隔离'}；停止${run.stopConfirmed ? '已确认' : '未确认'}；会话 ${run.sessionId}；目录 ${run.directory?.path ?? '尚未准备'}；${clip(run.reason, 300)}`);
       let attachmentText = '';
-      if (services.taskAttachments) {
+      if (!devicePrompt && services.taskAttachments) {
         try { attachmentText = `\n输入附件（有界清单；更多用 list_task_attachments 分页，正文用 read_task_attachment 读取）：\n${(await services.taskAttachments.list(sessionId, { taskId: params.taskId, limit: 10 }, signal)).content}`; }
         catch { attachmentText = '\n当前会话不能读取此任务的附件，或执行已停止；查询任务事实不授予材料读取权限。'; }
       }

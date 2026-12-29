@@ -1,10 +1,15 @@
+import { deviceEvent } from './device-projection.js';
+import type { DeviceScope } from './remote-policy.js';
+import { accessError } from './remote-access.js';
 import type { NoteHttpAccess } from './note-access.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   GLOBAL_EVENTS_PATH,
+  GLOBAL_ASSISTANT_SESSION_ID,
   WORKBENCH_SSE_EVENT_NAME,
   WindowIdSchema,
   type AssistantApiErrorCode,
+  type AssistantPublicEvent,
   type AssistantApiErrorResponse,
   type WorkbenchEvent,
 } from '@multivac/contracts';
@@ -75,13 +80,16 @@ function streamWorkbenchEvents(sink: SseSink, events: WorkbenchEvents, windowId:
   return unsubscribe;
 }
 
-/** 会话级流仅通知重读项目关联和日常，序号只计算本连接发出的帧，不暴露工作台活动。 */
-function streamCoordinatorProjectEvents(sink: SseSink, events: WorkbenchEvents): () => void {
+/** 设备流只通知重读项目关联、日常和全局选模，序号只计算本连接发出的帧，不暴露工作台活动。 */
+function streamCoordinatorProjectEvents(sink: SseSink, events: WorkbenchEvents, scope?: DeviceScope): () => void {
   let seq = 1;
   const send = (event: WorkbenchEvent) => sink.send(formatSseEvent(WORKBENCH_SSE_EVENT_NAME, event));
   const unsubscribe = events.subscribe((event, delivery) => {
-    if ((event.type === 'coordinator-project.changed' || event.type === 'daily.changed') && delivery.targetWindowId === undefined) {
+    if (delivery.targetWindowId !== undefined || (scope && !scope.current())) return;
+    if (event.type === 'coordinator-project.changed' || event.type === 'daily.changed') {
       send({ type: event.type, seq: ++seq });
+    } else if (scope && event.type === 'model-selection.changed' && event.sessionId === GLOBAL_ASSISTANT_SESSION_ID) {
+      sink.send(formatSseEvent(WORKBENCH_SSE_EVENT_NAME, { type: event.type, seq: ++seq, sessionId: event.sessionId }), event.sessionId);
     }
   });
   send({ type: 'workbench.connected', seq, windowId: null });
@@ -99,17 +107,18 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
   const maxQueuedEvents = options.maxQueuedEvents ?? GLOBAL_EVENT_STREAM_MAX_QUEUED_EVENTS;
   const maxQueuedBytes = options.maxQueuedBytes ?? GLOBAL_EVENT_STREAM_MAX_QUEUED_BYTES;
 
-  const open = (request: IncomingMessage, sink: SseSink, cursor: string, windowId: string | null, sessionId?: string) => {
+  const open = (request: IncomingMessage, sink: SseSink, cursor: string, windowId: string | null, sessionId?: string, scope?: DeviceScope) => {
     // 先发连接通知再回放；只有本机窗口登记到工作台。
     const releaseWorkbench = options.workbenchEvents
-      ? sessionId === undefined
+      ? !scope && sessionId === undefined
         ? streamWorkbenchEvents(sink, options.workbenchEvents, windowId, event => options.noteAccess?.allowWorkbench(event) ?? true)
-        : streamCoordinatorProjectEvents(sink, options.workbenchEvents)
+        : streamCoordinatorProjectEvents(sink, options.workbenchEvents, scope)
       : () => {};
     try {
       const releasePublic = streamPublicEvents(sink, {
         initialCursor: cursor,
-        allow: options.noteAccess ? event => options.noteAccess!.allowEvent(request, event) : undefined,
+        allow: !scope && options.noteAccess ? event => options.noteAccess!.allowEvent(request, event) : undefined,
+        ...(scope && { project: (event: AssistantPublicEvent) => deviceEvent(scope, event) }),
         eventRepository: options.eventRepository,
         eventStream: options.eventStream,
         ...(sessionId === undefined ? {} : { sessionId }),
@@ -124,10 +133,9 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
     }
   };
 
-  const handle = async (request: IncomingMessage, response: ServerResponse, scope?: {
-    sessionId: string;
-    bind(close: () => void): () => void;
-  }): Promise<boolean> => {
+  const handle = async (request: IncomingMessage, response: ServerResponse, login?:
+    ({ scope: DeviceScope } | { sessionId: string }) & { bind(close: () => void): () => void },
+  ): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     if (url.pathname !== GLOBAL_EVENTS_PATH) return false;
     if (request.method !== 'GET') {
@@ -141,9 +149,15 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
       return true;
     }
 
+    const scope = login && 'scope' in login ? login.scope : undefined;
+    const sessionId = login && 'sessionId' in login ? login.sessionId : undefined;
+    if (scope && !scope.current()) {
+      accessError(response, 401, 'LOGIN_REQUIRED', '设备登录已失效。');
+      return true;
+    }
     try {
       // 在发送 SSE headers 前验证 cursor，失效时返回可解析的错误，窗口据此重读快照。
-      options.eventRepository.listAfter(cursor, 1, scope?.sessionId);
+      options.eventRepository.listAfter(cursor, 1, sessionId);
       let connection!: SseConnection;
       let releaseLogin = () => {};
       let releaseNotes = () => {};
@@ -154,11 +168,12 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
         maxQueuedEvents,
         maxQueuedBytes,
         onClose: () => { releaseLogin(); releaseNotes(); activeConnections.delete(connection); },
-        open: (sink) => open(request, sink, cursor, scope ? null : windowQuery.windowId, scope?.sessionId),
+        ...(scope && { current: () => scope.current(), readable: (id: string) => scope.session(id) !== null }),
+        open: (sink) => open(request, sink, cursor, login ? null : windowQuery.windowId, sessionId, scope),
       });
       activeConnections.add(connection);
-      releaseNotes = options.noteAccess?.bindStream(request, () => connection.close()) ?? (() => {});
-      if (scope) releaseLogin = scope.bind(() => connection.close());
+      if (!login) releaseNotes = options.noteAccess?.bindStream(request, () => connection.close()) ?? (() => {});
+      if (login) releaseLogin = login.bind(() => connection.close());
       connection.start();
     } catch (error) {
       if (error instanceof AssistantEventCursorExpiredError) {

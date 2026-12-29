@@ -145,6 +145,8 @@ export interface InternalToolCallContext<K extends InternalToolCapability = neve
    * 只含 id。不在一轮之中、或发送时没有带视图（例如不是从界面发出的消息）时为 null，不能据此猜测。
    */
   originView: CurrentViewSnapshot | null;
+  /** 仅交互宿主的设备轮次；后台任务与定时安排不据 localPrompt 推断。 */
+  devicePrompt?: boolean;
   /** 本轮由服务端核实且未被远程追加撤销的本机来源。 */
   localPrompt?: boolean;
   /** 服务端终端入口核实的来源，不接受公共消息 JSON 授权。 */
@@ -287,6 +289,21 @@ export interface InternalToolTurn {
   updateView?: (view: CurrentViewSnapshot) => void;
 }
 
+function deviceToolAllowed(name: string, params: unknown): boolean {
+  switch (name) {
+    case 'list_tasks': case 'get_task': case 'list_task_groups': case 'create_task':
+    case 'list_inbox': case 'get_inbox_request': case 'web_search': case 'web_fetch':
+      return true;
+    case 'control_task':
+      return !!params && typeof params === 'object' && 'action' in params &&
+        (params.action === 'start' || params.action === 'pause' || params.action === 'resume');
+    case 'list_task_attachments': case 'read_task_attachment':
+      return !!params && typeof params === 'object' && 'attachmentDraftId' in params &&
+        typeof params.attachmentDraftId === 'string' && !('taskId' in params);
+    default: return false;
+  }
+}
+
 const TOOL_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u;
 const EFFECTS: readonly InternalToolEffect[] = ['query', 'manage', 'propose'];
 
@@ -353,18 +370,27 @@ export class InternalToolService implements CoordinatorInternalTools {
   }
 
   async invoke(invocation: CoordinatorInternalToolInvocation, signal: AbortSignal): Promise<InternalToolOutcome> {
+    const turn = this.options.currentTurn(invocation.assistantSessionId);
     const checked = this.validate(invocation.toolName, invocation.args);
     if (!checked.ok) return checked;
     const tool = this.tools.get(invocation.toolName)!;
     const isMcpCall = tool.name === 'call_mcp_tool';
     if (signal.aborted && !isMcpCall) return { ok: false, reason: '本轮已停止，调用没有执行。' };
 
-    if (tool.name === 'propose_install_skill' && !this.options.currentTurn(invocation.assistantSessionId)?.localPrompt)
+    // 查询、首次执行、在途共享和持久回执重放必须经过同一道来源检查。
+    let devicePrompt = false;
+    if (this.options.interactive) {
+      const current = this.options.currentTurn(invocation.assistantSessionId);
+      if (!turn || !current || current.commandId !== turn.commandId) return { ok: false, reason: '发起轮次已失效，调用没有执行。' };
+      devicePrompt = !turn.localPrompt || !current.localPrompt;
+      if (devicePrompt && !deviceToolAllowed(tool.name, checked.value))
+        return { ok: false, reason: '设备对话不支持此操作，请在电脑上处理。' };
+    }
+    if (tool.name === 'propose_install_skill' && !turn?.localPrompt)
       return { ok: false, reason: '安装 Skill 仅限本机发起。' };
     const commandId = internalToolCommandId(invocation.assistantSessionId, invocation.toolCallId);
-    const turn = this.options.currentTurn(invocation.assistantSessionId);
     const turnCommandId = turn?.commandId ?? null;
-    const originWindowId = turn?.windowId ?? null;
+    const originWindowId = devicePrompt ? null : turn?.windowId ?? null;
     const thisService = this;
     const context: InternalToolCallContext = {
       sessionId: invocation.assistantSessionId,
@@ -373,7 +399,8 @@ export class InternalToolService implements CoordinatorInternalTools {
       turnCommandId,
       originWindowId,
       origin: { windowId: originWindowId, commandId: turnCommandId },
-      originView: turn?.view ?? null,
+      devicePrompt,
+      originView: devicePrompt ? null : turn?.view ?? null,
       get localPrompt() {
         const current = thisService.options.currentTurn(invocation.assistantSessionId);
         return current?.commandId === turnCommandId && current.localPrompt === true;
