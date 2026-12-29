@@ -32,7 +32,7 @@ test('跨端向量：长度按 UTF-8 字节计数，逐字节验证两种派生�
     const server = ['mv/server/1', ...transcript], client = ['mv/client/1', ...transcript, ...args];
     assert.deepEqual({ k0Hex: k0.toString('hex'), kHex: k.toString('hex'), serverInputHex: mobileInput(...server).toString('hex'),
       clientInputHex: mobileInput(...client).toString('hex'), serverProof: sign(key, ...server), clientProof: sign(key, ...client) }, expected);
-    for (const change of [{ origin: 'http://100.64.0.8:3211' }, { protocol: 2 }, { bridge: 2 }]) {
+    for (const change of [{ origin: 'http://100.64.0.8:3211' }, { protocol: 2 }, { bridge: start.bridge + 1 }]) {
       assert.notEqual(sign(key, 'mv/client/1', ...mobileTranscript({ ...start, ...change }, serverNonce), ...args), expected.clientProof);
     }
   }
@@ -44,7 +44,7 @@ type Reply = { status: number; headers: IncomingHttpHeaders; payload: Buffer; co
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'mv-mobile-'));
   const manifest = join(dir, 'mobile-manifest.json');
-  writeFileSync(manifest, JSON.stringify({ protocol: 1, minBridge: 1, maxBridge: 1, webBuild: 'test' }));
+  writeFileSync(manifest, JSON.stringify({ protocol: 1, minBridge: 2, maxBridge: 2, webBuild: 'test' }));
   let now = Date.now();
   const clock = () => now;
   function open(value: string) {
@@ -66,7 +66,7 @@ async function fixture(t: TestContext) {
   function close() { app.remote.close(); app.db.close(); }
   function restart(value = token) { close(); app = open(value); }
   let onPartial: (() => void) | undefined;
-  const streams: RequestAccess[] = [];
+  const streams: Extract<RequestAccess, { authenticated: true }>[] = [];
   const server = createServer((req, res) => {
     const access = app.remote.identify(req);
     if (!access) { res.writeHead(403); res.end(); return; }
@@ -109,7 +109,7 @@ async function fixture(t: TestContext) {
     });
   }
   function stream(cookie: string) {
-    return new Promise<{ access: RequestAccess; ended: Promise<void>; closed: boolean }>((resolve, reject) => {
+    return new Promise<{ access: Extract<RequestAccess, { authenticated: true }>; ended: Promise<void>; closed: boolean }>((resolve, reject) => {
       const req = request({ host: '127.0.0.1', port, path: '/stream', headers: { host, cookie } }, res => {
         assert.equal(res.statusCode, 200);
         const handle = { access: streams.at(-1)!, closed: false, ended: new Promise<void>(done => res.on('end', () => { handle.closed = true; done(); })) };
@@ -119,7 +119,7 @@ async function fixture(t: TestContext) {
     });
   }
   function start(deviceId: string, op: MobileOp): MobileStart {
-    return { protocol: 1, bridge: 1, op, instanceId, deviceId, origin, clientNonce: nonce() };
+    return { protocol: 1, bridge: 2, op, instanceId, deviceId, origin, clientNonce: nonce() };
   }
   async function proof(phone: Phone, op: MobileOp, ...args: string[]) {
     const input = start(phone.deviceId, op);
@@ -149,8 +149,15 @@ async function fixture(t: TestContext) {
     assert.equal(Date.parse(result.json.expiresAt) - Date.parse(result.json.serverTime), 43_200_000);
     return result.cookie;
   }
+  async function checkAnonymous() {
+    const login = await call('/api/access/login', { token });
+    assert.equal(login.status, 404);
+    assert.equal(login.headers['set-cookie'], undefined);
+    assert.deepEqual((await call('/api/access')).json, { kind: 'remote', authenticated: false, remoteEnabled: true });
+    assert.deepEqual((await call('/api/access', undefined, { local: true })).json, { kind: 'local', authenticated: true });
+  }
   const authenticated = async (cookie: string) => (await call('/api/access', undefined, { cookie })).json.authenticated;
-  return { get app() { return app; }, dir, manifest, origin, call, start, proof, scan, pair, session, authenticated, restart, stream,
+  return { get app() { return app; }, dir, manifest, origin, call, start, proof, scan, pair, session, authenticated, restart, stream, checkAnonymous,
     advance(ms: number) { now += ms; } };
 }
 
@@ -172,18 +179,19 @@ test('本机二维码为不缓存的 PNG；非本机、错端口、Cookie、查�
   assert.equal((await f.call('challenge', { extra: 1 })).status, 400);
 });
 
-test('同一手机跨 13 小时、跨重启重新证明；浏览器旧票到期、重启失效，暂停保留，停机换密不复活', async t => {
+test('同一手机跨 13 小时、跨重启重新证明；设备旧票到期、重启失效，暂停保留，停机换密不复活', async t => {
   const f = await fixture(t);
   const phone = await f.pair();
-  const browser = (await f.call('/api/access/login', { token })).cookie;
+  await f.checkAnonymous();
   const cookie = await f.session(phone);
-  assert.ok(await f.authenticated(browser)); assert.ok(await f.authenticated(cookie));
+  assert.deepEqual((await f.call('/api/access', undefined, { cookie })).json, { kind: 'device', authenticated: true });
   f.advance(13 * 3_600_000);
-  assert.equal(await f.authenticated(browser), false); assert.equal(await f.authenticated(cookie), false);
+  assert.equal(await f.authenticated(cookie), false);
   const renewed = await f.session(phone);
-  const browser2 = (await f.call('/api/access/login', { token })).cookie;
+  assert.ok(await f.authenticated(renewed));
   f.restart();
-  assert.equal(await f.authenticated(renewed), false); assert.equal(await f.authenticated(browser2), false);
+  assert.equal(await f.authenticated(renewed), false);
+  await f.checkAnonymous();
   assert.ok(await f.authenticated(await f.session(phone)));
   const config = f.app.remote.settings();
   f.app.remote.configure({ ...config, enabled: false, token: '' });
@@ -217,25 +225,25 @@ test('并发扫码仅一个获胜，复扫拒绝，只有获胜盐能产生正�
   assert.equal((await f.call('challenge', f.start(current.deviceId, 'pair'))).json.error.code, 'PAIR_EXPIRED');
 });
 
-test('撤销与换票读体交错，立即断开对应 SSE，迟到 bind 关闭；其他手机和浏览器不受影响', { timeout: 10_000 }, async t => {
+test('撤销与换票读体交错，立即断开对应 SSE，迟到 bind 关闭；其他设备独立撤销', { timeout: 10_000 }, async t => {
   const f = await fixture(t);
   const first = await f.pair(), second = await f.pair();
   const old = await f.session(first), replaced = await f.stream(old);
   const cookie = await f.session(first);
   await replaced.ended;
   const a = await f.stream(cookie), b = await f.stream(await f.session(second));
-  const browser = await f.stream((await f.call('/api/access/login', { token })).cookie);
+  const third = await f.stream(await f.session(await f.pair()));
   const { finish } = await f.proof(first, 'session');
   const result = await f.call('session', finish, { partial: () => f.app.service.revoke(first.deviceId) });
   assert.notEqual(result.status, 200); assert.equal(result.cookie, '');
   await a.ended;
   let late = false; f.app.remote.bind(a.access, () => { late = true; });
-  assert.ok(late); assert.equal(b.closed, false); assert.equal(browser.closed, false);
+  assert.ok(late); assert.equal(b.closed, false); assert.equal(third.closed, false);
   assert.equal(await f.authenticated(cookie), false);
   assert.equal((await f.call(`devices/${first.deviceId}/revoke`, {}, { local: true })).status, 200);
   assert.equal((await f.call('challenge', f.start(first.deviceId, 'session'))).status, 401);
   assert.equal((await f.call('unpair', (await f.proof(second, 'unpair')).finish)).status, 200);
-  await b.ended; assert.equal(browser.closed, false);
+  await b.ended; assert.equal(third.closed, false);
 });
 
 test('证明方向、用途和载荷不可互换，失败和成功均消费；挑战超时、容量与版本门禁', async t => {
@@ -253,8 +261,9 @@ test('证明方向、用途和载荷不可互换，失败和成功均消费；�
   f.advance(30_001);
   assert.equal((await f.call('session', c.finish)).status, 410);
   const start = f.start(phone.deviceId, 'session');
-  assert.equal((await f.call('challenge', { ...start, bridge: 2 })).json.error.code, 'UPDATE_SERVER');
-  writeFileSync(f.manifest, JSON.stringify({ protocol: 1, minBridge: 2, maxBridge: 2, webBuild: 'new' }));
+  assert.equal((await f.call('challenge', { ...start, bridge: 1 })).json.error.code, 'UPDATE_APP');
+  assert.equal((await f.call('challenge', { ...start, bridge: 3 })).json.error.code, 'UPDATE_SERVER');
+  writeFileSync(f.manifest, JSON.stringify({ protocol: 1, minBridge: 3, maxBridge: 3, webBuild: 'new' }));
   assert.equal((await f.call('challenge', start)).json.error.code, 'UPDATE_APP');
   unlinkSync(f.manifest);
   assert.equal((await f.call('challenge', start)).json.error.code, 'WEB_UNAVAILABLE');
@@ -282,18 +291,18 @@ test('推送引用受 revision 与异步撤销保护；配置来回切换使未�
   assert.deepEqual(f.app.invalidated, [phone.deviceId]);
 });
 
-test('挑战按真实对端独立限频，浏览器登录仍可用，下一分钟恢复', async t => {
+test('挑战按真实对端独立限频，身份查询仍可用，下一分钟恢复', async t => {
   const f = await fixture(t);
   const input = f.start(f.app.service.qr(f.origin).deviceId, 'session');
   for (let i = 0; i < 30; i++) assert.equal((await f.call('challenge', input)).status, 401);
   const limited = await f.call('challenge', input);
   assert.equal(limited.status, 429); assert.equal(limited.headers['retry-after'], '60');
-  assert.equal((await f.call('/api/access/login', { token })).status, 200);
+  await f.checkAnonymous();
   f.advance(60_000);
   assert.equal((await f.call('challenge', input)).status, 401);
 });
 
-test('已有代次缺根或根等长损坏：设备不可用，不重置也不影响浏览器', async t => {
+test('已有代次缺根或根等长损坏：设备不可用，不重置也不回退到 token 登录', async t => {
   const f = await fixture(t), phone = await f.pair();
   const path = join(f.dir, 'private', 'mobile', `${instanceId}.key`);
   const saved = readFileSync(path);
@@ -302,7 +311,7 @@ test('已有代次缺根或根等长损坏：设备不可用，不重置也不�
   assert.equal(f.app.service.snapshot(phone.deviceId)?.active, false);
   unlinkSync(path); f.restart();
   assert.equal((await f.call('devices', undefined, { local: true })).status, 503);
-  assert.equal((await f.call('/api/access/login', { token })).status, 200);
+  await f.checkAnonymous();
   writeFileSync(path, saved, { mode: 0o600, flag: 'wx' }); f.restart();
   assert.ok(await f.session(phone));
 });

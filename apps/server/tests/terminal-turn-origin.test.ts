@@ -37,7 +37,11 @@ async function fixture() {
   const token = 'isolated-fixture-token-at-least-32-bytes';
   const access = new RemoteAccess({ enabled: true, token, origin: '', host: '0.0.0.0' }, Date.now, 'multivac_remote', new LocalEntryPolicy(localEntries('production', 4317)));
   // 通过真实 HTTP factory 分发，但不监听端口、不启动外部服务。
-  const server = createMultivacHttpServer({ service, commandService: commands, eventRepository: store.events, eventStream, remoteAccess: access });
+  const active = (id: string, generation: number) => id === 'phone' && generation === 1;
+  access.attachDevices({ configure() {}, pause() {}, active, connected: active });
+  const server = createMultivacHttpServer({ service, commandService: commands, eventRepository: store.events, eventStream, remoteAccess: access,
+    deviceSessions: { session: id => id === sessionId ? { kind: 'global' } : null,
+      list: () => assert.fail('不应列出会话'), canSendMessageFiles: () => false } });
   let reads = 0, opens = 0, terminalLookups = 0;
   const tools = new InternalToolService({ tools: MULTIVAC_INTERNAL_TOOLS, calls: store.internalToolCalls,
     services: testToolServices({
@@ -52,19 +56,22 @@ async function fixture() {
     currentTurn: () => commands.currentPromptCommandId() ? {
       commandId: commands.currentPromptCommandId()!, windowId: commands.currentPromptWindowId(), view: commands.currentPromptView(),
       // 仅隔离 fixture 读取服务端来源标记；可在修复前的快照复现，公共 JSON 无权设置它。
-      terminalAccessAllowed: commands.currentPromptAllowsTerminalAccess?.(),
+      localPrompt: commands.currentPromptIsLocal(),
+      terminalAccessAllowed: commands.currentPromptAllowsTerminalAccess(),
       updateView: next => commands.updatePromptView(commands.currentPromptCommandId()!, next),
     } : null });
   let sequence = 0;
   const invoke = (toolName = 'read_terminal_screen') => tools.invoke({ assistantSessionId: sessionId, toolCallId: `fixture-${sequence++}`, toolName,
     args: toolName === 'get_current_view' ? {} : toolName === 'open_terminal' ? { projectId: 'project', preset: 'blank' } : { terminalId: 'terminal' } }, new AbortController().signal);
   type RequestOptions = { behavior?: 'steer' | 'followUp'; origin?: string | null; mobile?: boolean; mobileHint?: boolean; host?: string; remote?: boolean; narrow?: boolean; noView?: boolean; forged?: boolean };
-  let remoteCookie = '';
+  const ticket = access.issueDevice({ method: 'POST', headers: { host: 'remote.example', origin: 'http://remote.example' } } as IncomingMessage, 'phone', 1);
+  assert.ok(ticket);
+  const remoteCookie = ticket.cookie.split(';')[0]!;
   function dispatch(body: unknown, options: RequestOptions, path = '/api/assistant/turns') {
     const headers: Record<string, string> = { host: options.host ?? (options.remote ? 'remote.example' : 'localhost:4317'), 'content-type': 'application/json', 'user-agent': options.mobile ? 'iPhone Mobile' : 'Desktop', 'x-multivac-window-id': 'window' };
     if (options.origin !== null) headers.origin = options.origin ?? (options.remote ? 'http://remote.example' : 'http://localhost:4317');
     if (options.mobileHint) headers['sec-ch-ua-mobile'] = '?1';
-    if (options.remote && remoteCookie) headers.cookie = remoteCookie;
+    if (options.remote) headers.cookie = remoteCookie;
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: path, headers,
       socket: { remoteAddress: options.remote ? '192.168.1.5' : '127.0.0.1', localPort: 4317 } }) as unknown as IncomingMessage;
     const ended = deferred();
@@ -75,10 +82,7 @@ async function fixture() {
     server.emit('request', req, res);
     return { done: ended.promise, result };
   }
-  const login = dispatch({ token }, { remote: true }, '/api/access/login');
-  await login.done;
-  assert.equal(login.result.status, 200);
-  remoteCookie = String(login.result.headers['set-cookie']).split(';')[0]!;
+
   function send(options: RequestOptions = {}) {
     const body = { commandId: `send-${sequence++}`, assistantSessionId: sessionId, text: '普通聊天', contextRefs: [],
       ...(options.behavior ? { streamingBehavior: options.behavior } : {}),
@@ -95,7 +99,7 @@ async function fixture() {
     assert.fail('fixture 未进入 streaming');
   }
   return { commands, adapter, invoke, send, streaming, completion, effects: () => ({ reads, opens }), lookups: () => terminalLookups,
-    close() { completion.resolve(); server.close(() => {}); adapter.dispose(); store.close(); } };
+    close() { completion.resolve(); access.close(); server.close(() => {}); adapter.dispose(); store.close(); } };
 }
 
 for (const [name, options, allowed] of [
@@ -108,6 +112,11 @@ for (const [name, options, allowed] of [
   const prompt = f.send(options);
   try {
     await f.streaming();
+    if ('remote' in options && options.remote) {
+      assert.equal(f.commands.currentPromptIsLocal(), false);
+      assert.equal(f.commands.currentPromptAllowsTerminalAccess(), false);
+      assert.equal(f.commands.currentPromptWindowId(), null);
+    }
     assert.equal((await f.invoke()).ok, allowed);
     assert.equal((await f.invoke('read_terminal_recent')).ok, allowed);
     const opened = await f.invoke('open_terminal');
@@ -126,7 +135,7 @@ for (const [name, options, allowed] of [
   assert.equal(prompt.result.status, 200);
 });
 
-for (const behavior of ['steer', 'followUp'] as const) for (const origin of ['remote', 'missing'] as const) test(`HTTP ${behavior}：${origin} 追加在 adapter handoff 前撤销，本轮不可恢复，新 prompt 可恢复`, async () => {
+for (const behavior of ['steer', 'followUp'] as const) test(`HTTP ${behavior}：设备追加被拒，缺 Origin 的本机追加在 adapter handoff 前撤权，本轮不可恢复，新 prompt 可恢复`, async () => {
   const f = await fixture();
   const prompt = f.send();
   try {
@@ -152,9 +161,14 @@ for (const behavior of ['steer', 'followUp'] as const) for (const origin of ['re
       await release.promise;
       return original(...args);
     };
-    const remote = f.send(origin === 'remote' ? { behavior, remote: true, noView: true } : { behavior, origin: null });
     try {
-      await entered.promise;
+      const device = f.send({ behavior, remote: true, noView: true });
+      await Promise.race([device.done, entered.promise]);
+      assert.deepEqual(observed, [], '设备追加不能进入 adapter');
+      assert.equal(device.result.status, 403);
+      assert.equal(f.commands.currentPromptAllowsTerminalAccess(), true);
+      const missing = f.send({ behavior, origin: null });
+      await Promise.race([entered.promise, missing.done]);
       assert.deepEqual(observed, [false, false, false], '追加 Promise 尚未完成时就必须拒绝终端访问');
       assert.equal(observedView.ok, true);
       if (observedView.ok) {
@@ -165,8 +179,9 @@ for (const behavior of ['steer', 'followUp'] as const) for (const origin of ['re
       assert.deepEqual(f.effects(), effectsBefore, '来源拒绝发生在读取和启动端口之前');
       f.commands.updatePromptView(prompt.commandId, view);
       assert.equal((await f.invoke()).ok, false, '导航视图更新不能恢复权限');
-    } finally { release.resolve(); await remote.done; f.adapter[behavior] = original; }
-    assert.equal(remote.result.status, 200);
+      release.resolve(); await missing.done;
+      assert.equal(missing.result.status, 200);
+    } finally { release.resolve(); f.adapter[behavior] = original; }
     await f.send({ behavior }).done;
     assert.equal((await f.invoke()).ok, false, '后续本机追加不能恢复本轮权限');
     f.completion.resolve(); await prompt.done;

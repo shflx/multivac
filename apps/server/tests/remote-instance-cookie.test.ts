@@ -1,71 +1,70 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createServer, request, type Server } from 'node:http';
+import { request } from 'node:http';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RemoteAccess, accessError } from '../src/adapters/http/remote-access.js';
-import { resolveRuntimeConfig } from '../src/runtime-config.js';
+import { createMultivacApplication } from '../src/bootstrap/application.js';
+import { pairDevice, testWebRoot } from './fixtures/device-pair.js';
+import { testApplicationEnvironment } from './fixtures/test-environment.js';
 
-async function listen(server: Server): Promise<number> {
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address(); assert.ok(address && typeof address !== 'string'); return address.port;
-}
-
-test('两个端口共享同一主机Cookie jar时，登录退出和轮换仍按实例隔离', async () => {
+test('两个端口共享同一主机 Cookie jar 时，设备换票、退出和轮换仍按实例隔离', async t => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-cookie-instances-'));
-  const production = resolveRuntimeConfig({}, undefined, root);
-  const development = resolveRuntimeConfig({ MULTIVAC_MODE: 'development' }, undefined, root);
-  const base = { enabled: true, origin: '', host: '127.0.0.1' };
-  const prod = new RemoteAccess({ ...base, token: 'p'.repeat(32) }, Date.now, production.cookieName);
-  const dev = new RemoteAccess({ ...base, token: 'd'.repeat(32) }, Date.now, development.cookieName);
-  const servers = [prod, dev].map(auth => createServer((req, res) => {
-    const access = auth.identify(req);
-    if (!access) { accessError(res, 403, 'ACCESS_DENIED', '拒绝访问'); return; }
-    void auth.handle(req, res, access);
-  }));
+  const webRoot = await testWebRoot(root);
   const jar = new Map<string, string>();
-  async function http(port: number, path: string, token?: string) {
-    const host = `device.example:${port}`;
-    return await new Promise<{ status: number; body: Record<string, unknown> }>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, path, method: path === '/api/access' ? 'GET' : 'POST', headers: {
-        host, origin: `http://${host}`, 'content-type': 'application/json',
-        cookie: [...jar].map(([key, value]) => `${key}=${value}`).join('; '),
-      } }, res => {
-        for (const cookie of res.headers['set-cookie'] ?? []) {
-          assert.match(cookie, /HttpOnly/u); assert.match(cookie, /SameSite=Strict/u);
-          const [name, value] = cookie.split(';')[0]!.split('=');
-          if (cookie.includes('Max-Age=0')) jar.delete(name!); else jar.set(name!, value!);
-        }
-        let body = ''; res.on('data', chunk => { body += String(chunk); });
-        res.on('end', () => resolve({ status: res.statusCode!, body: JSON.parse(body) as Record<string, unknown> }));
-      });
-      req.on('error', reject); req.end(token === undefined ? undefined : JSON.stringify({ token }));
-    });
-  }
-  try {
-    const [prodPort, devPort] = await Promise.all(servers.map(listen));
-    assert.equal((await http(devPort!, '/api/access/login', 'p'.repeat(32))).status, 401);
-    assert.equal((await http(prodPort!, '/api/access/login', 'p'.repeat(32))).status, 200);
-    const original = jar.get(production.cookieName);
-    assert.equal((await http(devPort!, '/api/access/login', 'd'.repeat(32))).status, 200);
-    assert.equal(jar.size, 2);
-    assert.equal((await http(prodPort!, '/api/access')).body.authenticated, true);
-    assert.equal((await http(devPort!, '/api/access')).body.authenticated, true);
-    await http(devPort!, '/api/access/logout');
-    assert.equal((await http(devPort!, '/api/access')).body.authenticated, false);
-    assert.equal((await http(prodPort!, '/api/access')).body.authenticated, true);
-    assert.equal(jar.get(production.cookieName), original);
-    await http(devPort!, '/api/access/login', 'd'.repeat(32));
-    dev.configure({ ...base, token: 'r'.repeat(32) });
-    assert.equal((await http(devPort!, '/api/access')).body.authenticated, false);
-    assert.equal((await http(prodPort!, '/api/access')).body.authenticated, true);
-  } finally {
-    prod.close(); dev.close();
-    await Promise.all(servers.map(async server => {
-      server.closeAllConnections();
-      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    }));
+  const apps: ReturnType<typeof createMultivacApplication>[] = [];
+  t.after(async () => {
+    for (const app of apps) {
+      await new Promise<void>(resolve => { app.server.close(() => resolve()); app.server.closeAllConnections(); });
+      await app.close();
+    }
     await rm(root, { recursive: true, force: true });
+  });
+  async function open(mode: string, token: string) {
+    const app = createMultivacApplication({ ...testApplicationEnvironment(join(root, mode)), MULTIVAC_MODE: mode,
+      MULTIVAC_REMOTE_ENABLED: '1', MULTIVAC_REMOTE_TOKEN: token }, { webRoot });
+    apps.push(app); await app.ready;
+    app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
+    const address = app.server.address(); assert.ok(address && typeof address !== 'string');
+    const { port } = address;
+    const phone = await pairDevice(port);
+    async function signIn() {
+      const { cookie } = await phone.session();
+      const [name, value] = cookie.split('=');
+      jar.set(name!, value!);
+      return name!;
+    }
+    function http(path = '/api/access', body?: unknown) {
+      const host = `100.64.0.8:${port}`;
+      return new Promise<{ status: number; kind: string }>((resolve, reject) => {
+        const req = request({ hostname: '127.0.0.1', port, path, method: path === '/api/access' ? 'GET' : 'POST', headers: {
+          host, origin: `http://${host}`, 'content-type': 'application/json', cookie: [...jar].map(entry => entry.join('=')).join('; '),
+        } }, res => {
+          for (const cookie of res.headers['set-cookie'] ?? []) {
+            assert.match(cookie, /HttpOnly/u); assert.match(cookie, /SameSite=Strict/u); assert.match(cookie, /Max-Age=0/u);
+            jar.delete(cookie.split('=')[0]!);
+          }
+          let data = ''; res.on('data', chunk => { data += String(chunk); });
+          res.on('end', () => resolve({ status: res.statusCode!, kind: JSON.parse(data).kind }));
+        });
+        req.on('error', reject); req.end(JSON.stringify(body));
+      });
+    }
+    return { signIn, http, access: app.remoteAccess };
   }
+  const prod = await open('production', 'p'.repeat(32)), dev = await open('development', 'd'.repeat(32));
+  assert.equal((await dev.http('/api/access/login', { token: 'p'.repeat(32) })).status, 404);
+  assert.equal(jar.size, 0);
+  const name = await prod.signIn(), original = jar.get(name);
+  assert.equal((await dev.http()).kind, 'remote');
+  assert.notEqual(await dev.signIn(), name);
+  assert.equal(jar.size, 2);
+  assert.equal((await prod.http()).kind, 'device'); assert.equal((await dev.http()).kind, 'device');
+  assert.equal((await dev.http('/api/access/logout')).status, 200);
+  assert.equal(jar.size, 1); assert.equal(jar.get(name), original);
+  assert.equal((await dev.http()).kind, 'remote'); assert.equal((await prod.http()).kind, 'device');
+  await dev.signIn();
+  dev.access.configure({ ...dev.access.settings(), token: 'r'.repeat(32) });
+  assert.equal((await dev.http()).kind, 'remote'); assert.equal((await prod.http()).kind, 'device');
 });

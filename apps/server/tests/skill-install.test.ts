@@ -19,7 +19,7 @@ import { previewSkillInstall } from '../src/application/skill-install.js';
 import { createInstallSkillKind } from '../src/application/proposals/skill-proposals.js';
 import { ProposalService } from '../src/application/proposals/proposal-service.js';
 import { createProposalRequestHandler } from '../src/adapters/http/proposal-routes.js';
-import { markRemoteRequest } from '../src/adapters/http/remote-policy.js';
+import { markDeviceRequest as markRemoteRequest } from './fixtures/device-policy.js';
 import { downloadSkill, type SkillNetwork } from '../src/modules/skills/skill-download.js';
 import { unzipSkill } from '../src/modules/skills/skill-package.js';
 import { toolInputText } from '../src/runtime/executors/pi-event-mapper.js';

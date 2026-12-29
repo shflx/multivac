@@ -5,7 +5,7 @@ import { Check } from 'typebox/value';
 import { DailyCommandSchema, type DailyDraft } from '@multivac/contracts';
 import { DAILY_ONGOING_MIGRATION, migrateDailyItems } from '../src/modules/daily/migration.js';
 import { DAILY_SESSION_MIGRATION, DAILY_MIGRATION, DailyError, DailyRepository } from '../src/modules/daily/repository.js';
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 
 const draft: DailyDraft = { title: '会议', date: '2026-11-27', time: null, deadline: null, important: false, projectId: null, source: null };
 

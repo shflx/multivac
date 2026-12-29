@@ -14,8 +14,8 @@ function memory(): KeyValueStorage {
   return { getItem: key => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); }, removeItem: key => { data.delete(key); } };
 }
 
-const identity = { kind: 'remote', authenticated: true, loginEnabled: true } as const;
-test('浏览器没有桥；网页版本和已登录的远程身份缺一不可', async () => {
+const identity = { kind: 'device', authenticated: true } as const;
+test('浏览器没有桥；网页版本和设备身份缺一不可', async () => {
   assert.equal(getMobileBridge(), null);
   assert.equal(mobileStorage(), null);
   assert.equal(mobileWritable(), true);
@@ -26,7 +26,7 @@ test('浏览器没有桥；网页版本和已登录的远程身份缺一不可',
     },
   });
   assert.throws(() => readyMobilePage(bridge, { ...identity, kind: 'local' }, 'build-A'));
-  assert.throws(() => readyMobilePage(bridge, { ...identity, authenticated: false }, 'build-A'));
+  assert.throws(() => readyMobilePage(bridge, { kind: 'remote', authenticated: false, remoteEnabled: true }, 'build-A'));
   await assert.rejects(readyMobilePage(bridge, identity, 'old'), /INCOMPATIBLE/);
   assert.equal((await readyMobilePage(bridge, identity, 'build-A')).scope, 'phone');
 });

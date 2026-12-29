@@ -84,7 +84,7 @@ async function startService(root: string, overrides: NodeJS.ProcessEnv = {}) {
   });
   child.stdout.on('data', chunk => { output += String(chunk); });
   // 启动测试只核对是否展示凭据，不把随机 token 或完整输出写到测试日志。
-  child.stderr.resume();
+  child.stderr.on('data', chunk => { output += String(chunk); });
   const exited = new Promise<number | null>(resolve => child.once('exit', resolve));
   try {
     await new Promise<void>((resolve, reject) => {
@@ -112,23 +112,26 @@ async function startService(root: string, overrides: NodeJS.ProcessEnv = {}) {
   };
 }
 
-test('实际启动命令打印自动 token 和保存位置，重启复用；显式 token 不打印', async () => {
+test('实际启动提示使用配对 APP，自动 token 重启复用，自动与显式 token 均不打印', async () => {
   const root = temporaryRoot();
   try {
     const first = await startService(root);
     const firstOutput = await first.stop();
     const token = readFileSync(remoteTokenPath(join(root, 'data')), 'utf8').trimEnd();
-    assert.equal(firstOutput.includes(`远程访问 token：${token}`), true);
-    assert.equal(firstOutput.includes(remoteTokenPath(join(root, 'data'))), true);
+    assert.ok(token.length >= 32);
     const second = await startService(root);
     const secondOutput = await second.stop();
-    assert.equal(secondOutput.includes(`远程访问 token：${token}`), true);
     assert.equal(readFileSync(remoteTokenPath(join(root, 'data')), 'utf8').trimEnd() === token, true);
     const explicit = 'explicit-fixture-token-with-more-than-32-bytes';
     const third = await startService(root, { MULTIVAC_REMOTE_TOKEN: explicit });
     const explicitOutput = await third.stop();
-    assert.equal(explicitOutput.includes('远程访问 token：'), false);
-    assert.equal(explicitOutput.includes(explicit), false);
+    for (const output of [firstOutput, secondOutput, explicitOutput]) {
+      assert.ok(output.includes('请使用已配对的安卓 APP'));
+      assert.equal(output.includes('远程访问 token：'), false);
+      assert.equal(output.includes(remoteTokenPath(join(root, 'data'))), false);
+      assert.equal(output.includes(token), false);
+      assert.equal(output.includes(explicit), false);
+    }
     assert.equal(readFileSync(remoteTokenPath(join(root, 'data')), 'utf8').trimEnd() === token, true);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

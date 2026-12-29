@@ -15,7 +15,7 @@ import { SqliteWhiteboardRepository, WHITEBOARD_MIGRATION } from '../src/storage
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
 
 const token = 'whiteboard-test-token-with-more-than-32-bytes';
-const remote = { host: 'remote.example', origin: 'https://remote.example' };
+import { pairDevice, testWebRoot } from './fixtures/device-pair.js';
 const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const root = '/api/whiteboard';
 const imageId = 'a'.repeat(64);
@@ -25,7 +25,7 @@ const scene = { format: 1, background: '#fff', elements: [image] };
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'whiteboard-http-'));
   const app = createMultivacApplication({ ...testApplicationEnvironment(dir), MULTIVAC_MODE: 'production',
-    MULTIVAC_REMOTE_ENABLED: '1', MULTIVAC_REMOTE_TOKEN: token, MULTIVAC_REMOTE_ORIGIN: remote.origin });
+    MULTIVAC_REMOTE_ENABLED: '1', MULTIVAC_REMOTE_TOKEN: token, MULTIVAC_REMOTE_ORIGIN: '' }, { webRoot: await testWebRoot(dir) });
   t.after(async () => {
     app.server.closeAllConnections();
     await new Promise<void>(resolve => app.server.close(() => resolve()));
@@ -59,7 +59,7 @@ async function fixture(t: TestContext) {
   assert.equal(initial.headers['cache-control'], 'no-store');
   const scope: string = initial.json().scope;
   const post = (write: object) => http(`${root}/commands`, 'POST', JSON.stringify({ scope, ...write }));
-  return { http, post, scope, dbPath: app.paths.databasePath };
+  return { http, post, scope, port, dbPath: app.paths.databasePath };
 }
 
 test('HTTP 白板命令：严格输入、幂等、冲突分码、过期点和损坏内容保护', async t => {
@@ -132,10 +132,9 @@ test('真实图片流限额、摘要、伪格式和多帧校验；场景只带�
 });
 
 test('远程登录后仍拒绝所有白板路由', async t => {
-  const { http } = await fixture(t);
-  const login = await http('/api/access/login', 'POST', JSON.stringify({ token }), remote);
-  assert.equal(login.status, 200);
-  const cookie = login.headers['set-cookie']![0]!.split(';')[0]!;
+  const { http, port } = await fixture(t);
+  const { cookie, ...remote } = await (await pairDevice(port)).session();
+  assert.equal((await http(root, 'GET', undefined, remote)).status, 401);
   for (const [path, method] of [['', 'GET'], ['/points', 'GET'], ['/commands', 'POST'], ['/commands/abc', 'GET'],
     [`/images/${imageId}`, 'GET'], [`/images/${imageId}`, 'PUT']] as const) {
     assert.equal((await http(root + path, method, undefined, { ...remote, cookie })).status, 403);

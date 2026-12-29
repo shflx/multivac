@@ -2,7 +2,7 @@ import { WebSocket } from 'ws';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { createServer, request } from 'node:http';
+import { createServer, request, type IncomingMessage } from 'node:http';
 import { createServer as createViteServer } from 'vite';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,10 +11,10 @@ import { ASSISTANT_SSE_EVENT_NAME, COORDINATOR_PROJECT_PATH, GLOBAL_ASSISTANT_SE
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { openEventStream } from './fixtures/sse-client.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
+import { pairDevice, testWebRoot } from './fixtures/device-pair.js';
 
 const token = 'fixture-token-with-more-than-32-bytes';
-const origin = 'https://remote.example';
-const config = { enabled: true, token, origin, host: '0.0.0.0' };
+const config = { enabled: true, token, origin: '', host: '0.0.0.0' };
 function http(port: number, path: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}) {
   return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: any }>((resolve, reject) => {
     const outgoing = request({ hostname: '127.0.0.1', port, path, method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers } }, incoming => {
@@ -24,33 +24,36 @@ function http(port: number, path: string, method = 'GET', body?: unknown, header
     outgoing.on('error', reject); outgoing.end(body === undefined ? undefined : JSON.stringify(body));
   });
 }
-async function fixture(remoteOrigin = origin, useDefaultToken = false, mode: 'development' | 'production' = 'production') {
+async function fixture(fixedOrigin = true, useDefaultToken = false, mode: 'development' | 'production' = 'production') {
   const base = mode === 'development' ? tmpdir() : resolve('.tmp'); await mkdir(base, { recursive: true });
   const root = await mkdtemp(join(base, 'remote-http-'));
   const app = createMultivacApplication({ ...testApplicationEnvironment(root), MULTIVAC_E2E_CONTROL: '1', MULTIVAC_MODE: mode,
-    MULTIVAC_REMOTE_ENABLED: '1', ...(useDefaultToken ? {} : { MULTIVAC_REMOTE_TOKEN: token }), MULTIVAC_REMOTE_ORIGIN: remoteOrigin });
+    MULTIVAC_REMOTE_ENABLED: '1', ...(useDefaultToken ? {} : { MULTIVAC_REMOTE_TOKEN: token }), MULTIVAC_REMOTE_ORIGIN: '' }, { webRoot: await testWebRoot(root) });
   await app.ready; await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
   const address = app.server.address(); assert.ok(address && typeof address === 'object');
   const port = address.port;
-  const fixtureToken = app.remoteAccess.settings().token;
-  const login = async (value = fixtureToken) => {
-    const result = await http(port, '/api/access/login', 'POST', { token: value }, { host: 'remote.example', origin });
-    const raw = result.headers['set-cookie'];
-    return { ...result, cookie: (Array.isArray(raw) ? raw[0] : raw)?.split(';')[0] ?? '' };
-  };
-  const remote = (cookie = '') => ({ host: 'remote.example', origin, ...(cookie ? { cookie } : {}) });
-  return { app, port, login, remote, async close() { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await app.close(); await rm(root, { recursive: true, force: true }); } };
+  const host = `100.64.0.8:${port}`, origin = `http://${host}`;
+  if (fixedOrigin) app.remoteAccess.configure({ ...app.remoteAccess.settings(), origin });
+  const remote = () => ({ host, origin });
+  const session = async () => (await pairDevice(port)).session();
+  return { app, port, session, remote, async close() { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await app.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
-test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒绝、本机入口保持', async () => {
+test('远程 HTTP：匿名拒绝、token 不签票、设备越界与正文替换拒绝、本机入口保持', async () => {
   const f = await fixture();
   try {
     assert.equal((await http(f.port, '/api/access', 'GET', undefined, f.remote())).body.authenticated, false);
     assert.equal((await http(f.port, '/api/access', 'GET', undefined, { host: '100.101.102.103:4317' })).status, 403);
-    assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, f.remote())).status, 401);
-    assert.equal((await f.login('wrong')).status, 401);
-    const login = await f.login(); assert.equal(login.status, 200); assert.ok(login.cookie);
-    const headers = f.remote(login.cookie);
+    const anonymous = await http(f.port, '/api/assistant/session', 'GET', undefined, f.remote());
+    assert.equal(anonymous.status, 401);
+    assert.equal(anonymous.body.error.code, 'LOGIN_REQUIRED');
+    for (const value of ['wrong', token]) {
+      const removed = await http(f.port, '/api/access/login', 'POST', { token: value }, f.remote());
+      assert.equal(removed.status, 404);
+      assert.equal(removed.headers['set-cookie'], undefined);
+    }
+    const headers = await f.session();
+    assert.deepEqual((await http(f.port, '/api/access', 'GET', undefined, headers)).body, { kind: 'device', authenticated: true });
     assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, headers)).status, 200);
     assert.equal((await http(f.port, '/api/assistant/page-state', 'GET', undefined, headers)).status, 200);
     assert.equal((await http(f.port, '/api/assistant/model-selection', 'GET', undefined, headers)).status, 200);
@@ -60,13 +63,17 @@ test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒�
     assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', { draft: '', quote: foreignQuote, revision: state.revision, anchorEntryId: null, anchorOffsetPx: 0 })).status, 200);
     assert.equal((await http(f.port, '/api/assistant/page-state', 'GET', undefined, headers)).body.quote, null);
     assert.deepEqual((await http(f.port, '/api/assistant/page-state')).body.quote, foreignQuote);
-    for (const path of ['/api/task-requests', '/api/artifacts/version', '/api/tasks', '/api/projects', '/api/projects/deleted', '/api/projects/p/delete-preview', '/api/preferences', '/api/processes', '/api/reading/books',
-      '/api/terminals', '/api/terminals/list', '/api/terminals/nonexistent/stream', '/api/authorization-grants', '/api/sessions/global-coordinator/session', '/api/sessions/other/session',
-      `/api/sessions/other/images/${'a'.repeat(64)}/content`, '/api/sessions/other/files']) {
+    assert.equal((await http(f.port, '/api/tasks', 'GET', undefined, headers)).status, 200);
+    for (const path of ['/api/artifacts/version', '/api/sessions/other/session', `/api/sessions/other/images/${'a'.repeat(64)}/content`]) {
+      assert.equal((await http(f.port, path, 'GET', undefined, headers)).status, 404, path);
+    }
+    for (const path of ['/api/task-requests', '/api/tasks/other/runs', '/api/projects', '/api/projects/deleted', '/api/projects/p/delete-preview', '/api/preferences', '/api/processes', '/api/reading/books',
+      '/api/terminals', '/api/terminals/list', '/api/terminals/nonexistent/stream', '/api/authorization-grants', '/api/sessions/global-coordinator/session', '/api/sessions/other/files']) {
       assert.equal((await http(f.port, path, 'GET', undefined, headers)).status, 403, path);
     }
-    for (const path of ['/api/__e2e/reset', '/api/projects/p/delete', '/api/projects/p/restore', '/api/assistant/model-selection/model']) assert.equal((await http(f.port, path, 'POST', {}, headers)).status, 403, path);
-    // Inbox 开放请求事实与原决定入口；远程不产生记住的目录授权，任务请求列表和任意成果仍拒绝。
+    for (const path of ['/api/__e2e/reset', '/api/projects/p/delete', '/api/projects/p/restore', '/api/tasks', '/api/assistant/model-selection/thinking']) assert.equal((await http(f.port, path, 'POST', {}, headers)).status, 403, path);
+    assert.equal((await http(f.port, '/api/assistant/model-selection/model', 'POST', {}, headers)).status, 400);
+    // Inbox 开放请求事实与原决定入口，不允许记住目录授权。
     const inbox = await http(f.port, '/api/inbox?status=all', 'GET', undefined, headers);
     assert.equal(inbox.status, 200); assert.equal(typeof inbox.body.pendingCount, 'number');
     assert.equal((await http(f.port, '/api/inbox/missing', 'GET', undefined, headers)).status, 404);
@@ -76,7 +83,8 @@ test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒�
     assert.equal((await http(f.port, '/api/inbox/%E0%A4%A/decision', 'POST', {}, headers)).status, 403);
     for (const decision of ['session', 'project']) {
       const remembered = await http(f.port, '/api/inbox/authorization:missing/decision', 'POST', { commandId: decision, revision: 1, decision }, headers);
-      assert.equal(remembered.status, 400, decision); assert.match(remembered.body.error.message, /只能授权本次/u);
+      // 决定先按持久请求判定，不根据伪造的 authorization: 前缀推测种类。
+      assert.equal(remembered.status, 404, decision); assert.equal(remembered.body.error.code, 'NOT_FOUND');
     }
     assert.equal((await http(f.port, '/api/assistant/turns', 'POST', { assistantSessionId: 'other' }, headers)).status, 403);
     assert.equal((await http(f.port, '/api/assistant/turns/current/cancel', 'POST', { assistantSessionId: 'other' }, headers)).status, 403);
@@ -93,11 +101,13 @@ test('远程HTTP：未登录拒绝、token登录、直接越界/正文替换拒�
       assert.equal(forgedView.status, 403);
     }
     assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, { ...headers, origin: 'https://evil.example' })).status, 403);
-    assert.equal((await http(f.port, '/api/access/login?token=forbidden', 'POST', { token }, headers)).status, 400);
-    // 日常事项读写对远程开放，打开工作区会话与转成任务仍拒绝。
+    const removed = await http(f.port, '/api/access/login?token=forbidden', 'POST', { token }, headers);
+    assert.equal(removed.status, 404);
+    assert.equal(removed.headers['set-cookie'], undefined);
+    // 设备可转换已有事项，但不能打开桌面会话，也不能提交空转换命令。
     assert.equal((await http(f.port, '/api/daily', 'GET', undefined, headers)).status, 200);
     assert.equal((await http(f.port, '/api/daily/session', 'POST', {}, headers)).status, 403);
-    assert.equal((await http(f.port, '/api/daily/convert', 'POST', {}, headers)).status, 403);
+    assert.equal((await http(f.port, '/api/daily/convert', 'POST', {}, headers)).status, 400);
     const daily = await http(f.port, '/api/assistant/turns', 'POST', {
       commandId: 'remote-daily-query', assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID,
       text: '内部工具：list_daily_items', contextRefs: [],
@@ -117,7 +127,7 @@ test('只有本机桌面能读写循环；手机和已登录同源远程只可�
   const f = await fixture();
   try {
     const local = `http://127.0.0.1:${f.port}`;
-    const remote = f.remote((await f.login()).cookie);
+    const remote = await f.session();
     const mobile = { origin: local, 'sec-ch-ua-mobile': '?1' };
     const view = '/api/inbox?view=cycle&status=all';
     const path = '/api/inbox/pull';
@@ -151,7 +161,7 @@ test('语音设置限本机，远程登录后只开放状态和转写', async ()
     const status = '/api/speech/status';
     const settings = '/api/speech-settings';
     assert.equal((await http(f.port, status, 'GET', undefined, f.remote())).status, 401);
-    const headers = f.remote((await f.login()).cookie);
+    const headers = await f.session();
     assert.equal((await http(f.port, status, 'GET', undefined, headers)).body.available, false);
     assert.equal((await http(f.port, '/api/speech/transcriptions', 'POST', {}, headers)).status, 415);
     assert.equal((await http(f.port, settings, 'GET', undefined, headers)).status, 403);
@@ -184,15 +194,17 @@ test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改�
     const review = f.app.humanRequests.list(task.taskId).find(item => item.kind === 'review' && item.status === 'pending')!;
     const path = `/api/inbox/${encodeURIComponent(review.requestId)}`;
     assert.equal((await http(f.port, `${path}/artifact`, 'GET', undefined, f.remote())).status, 401);
-    const login = await f.login(); const headers = f.remote(login.cookie);
+    const headers = await f.session();
     const item = (await http(f.port, path, 'GET', undefined, headers)).body.item;
     assert.equal(item.artifactVersionId, version.versionId);
     assert.match(item.sourceLabel, /手机核对成果/u);
     const content = await http(f.port, `${path}/artifact`, 'GET', undefined, headers);
     assert.equal(content.status, 200); assert.equal(content.body.content, '第一版固定正文');
     assert.equal(content.body.version.versionId, version.versionId);
-    assert.equal((await http(f.port, `${path}/artifact?versionId=other`, 'GET', undefined, headers)).status, 400);
-    assert.equal((await http(f.port, `/api/artifacts/${version.versionId}`, 'GET', undefined, headers)).status, 403);
+    assert.equal((await http(f.port, `${path}/artifact?versionId=other`, 'GET', undefined, headers)).status, 403);
+    const delivered = await http(f.port, `/api/artifacts/${version.versionId}`, 'GET', undefined, headers);
+    assert.equal(delivered.status, 200);
+    assert.equal(delivered.body.content, '第一版固定正文');
     const saved = await http(f.port, `${path}/state`, 'POST', { revision: item.state.revision, draft: '补充来源日期', seen: true }, headers);
     assert.equal(saved.status, 200); assert.equal(saved.body.state.draft, '补充来源日期');
     const decision = { commandId: 'inbox-artifact-changes', revision: item.revision, decision: 'changes', answer: '补充来源日期' };
@@ -202,29 +214,34 @@ test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改�
     assert.equal(f.app.artifacts.get(version.versionId).status, 'changes');
     assert.equal((await http(f.port, `${path}/decision`, 'POST', decision, headers)).status, 200);
     assert.equal((await http(f.port, `${path}/artifact`, 'GET', undefined, headers)).body.content, '第一版固定正文');
-    assert.equal((await http(f.port, '/api/tasks', 'GET', undefined, headers)).status, 403);
+    assert.equal((await http(f.port, '/api/tasks', 'GET', undefined, headers)).status, 200);
+    assert.equal((await http(f.port, '/api/tasks', 'POST', {}, headers)).status, 403);
   } finally { await f.app.taskExecution.idle(); await f.close(); }
 });
 
-test('未配置 token 时自动生成的凭据可登录，身份与远程接口不返回 token', async () => {
-  const f = await fixture('', true);
+test('未配置 token 时自动生成的凭据不能登录，身份与远程接口不返回 token', async () => {
+  const f = await fixture(false, true);
   try {
     const generated = f.app.remoteAccess.settings().token;
     assert.match(generated, /^[a-f0-9]{64}$/u);
     const identity = await http(f.port, '/api/access', 'GET', undefined, f.remote());
     assert.equal(identity.body.authenticated, false);
     assert.equal(JSON.stringify(identity.body).includes(generated), false);
-    const login = await f.login();
-    assert.equal(login.status, 200);
+    const login = await http(f.port, '/api/access/login', 'POST', { token: generated }, f.remote());
+    assert.equal(login.status, 404);
     assert.equal(JSON.stringify(login.body).includes(generated), false);
-    assert.equal(login.cookie.includes(generated), false);
-    assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, f.remote(login.cookie))).status, 200);
-    assert.equal((await http(f.port, '/api/access/token', 'GET', undefined, f.remote(login.cookie))).status, 403);
+    assert.equal(login.headers['set-cookie'], undefined);
+    const headers = await f.session();
+    assert.equal(headers.cookie.includes(generated), false);
+    const session = await http(f.port, '/api/assistant/session', 'GET', undefined, headers);
+    assert.equal(session.status, 200);
+    assert.equal(JSON.stringify(session.body).includes(generated), false);
+    assert.equal((await http(f.port, '/api/access/token', 'GET', undefined, headers)).status, 403);
   } finally { await f.close(); }
 });
 
-test('省略 origin 时局域网、Tailscale IP/域名与 IPv6 共用 token，各入口独立登录并校验同源', async () => {
-  const f = await fixture('');
+test('省略 origin 时局域网、Tailscale IP/域名与 IPv6 分别校验设备票的 Host 与同源', async () => {
+  const f = await fixture(false);
   const logins: Array<{ host: string; cookie: string }> = [];
   try {
     for (const entry of ['http://192.168.1.10:4317', 'http://100.101.102.103:4317',
@@ -234,15 +251,21 @@ test('省略 origin 时局域网、Tailscale IP/域名与 IPv6 共用 token，�
       const navigation = { host };
       const writes = { host, origin: entry };
       assert.deepEqual((await http(f.port, '/api/access', 'GET', undefined, navigation)).body,
-        { kind: 'remote', authenticated: false, loginEnabled: true });
+        { kind: 'remote', authenticated: false, remoteEnabled: true });
       assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, navigation)).status, 401);
-      assert.equal((await http(f.port, '/api/access/login', 'POST', { token: 'wrong' }, writes)).status, 401);
+      assert.equal((await http(f.port, '/api/access/login', 'POST', { token: 'wrong' }, writes)).status, 404);
       assert.equal((await http(f.port, '/api/access/login', 'POST', { token }, navigation)).status, 403);
       assert.equal((await http(f.port, '/api/access/login', 'POST', { token }, { host, origin: 'https://evil.example' })).status, 403);
       const login = await http(f.port, '/api/access/login', 'POST', { token }, writes);
-      assert.equal(login.status, 200);
-      const raw = login.headers['set-cookie'];
-      const setCookie = Array.isArray(raw) ? raw[0]! : raw!;
+      assert.equal(login.status, 404);
+      assert.equal(login.headers['set-cookie'], undefined);
+      // 原生配对只支持实际监听端口的 HTTP；在签票层单测其他端口与 HTTPS 的 Cookie 绑定。
+      const paired = await f.session();
+      const device = f.app.remoteAccess.identify({ headers: paired, method: 'GET' } as IncomingMessage);
+      assert.ok(device?.kind === 'device');
+      const ticket = f.app.remoteAccess.issueDevice({ headers: writes, method: 'POST' } as IncomingMessage, device.deviceId, device.generation);
+      assert.ok(ticket);
+      const setCookie = ticket.cookie;
       assert.match(setCookie, /HttpOnly; SameSite=Strict/u);
       assert.equal(setCookie.includes('; Secure'), entry.startsWith('https:'));
       const cookie = setCookie.split(';')[0]!;
@@ -254,7 +277,8 @@ test('省略 origin 时局域网、Tailscale IP/域名与 IPv6 共用 token，�
       assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', {
         ...state.body, draft: `入口 ${host} 的草稿`,
       }, headers)).status, 200);
-      assert.equal((await http(f.port, '/api/tasks', 'GET', undefined, headers)).status, 403);
+      assert.equal((await http(f.port, '/api/tasks', 'GET', undefined, headers)).status, 200);
+      assert.equal((await http(f.port, '/api/tasks', 'POST', {}, headers)).status, 403);
       const otherProtocol = entry.startsWith('https:') ? 'http:' : 'https:';
       assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, {
         host, cookie, origin: `${otherProtocol}//${host}`,
@@ -290,7 +314,7 @@ test('省略 origin 时局域网、Tailscale IP/域名与 IPv6 共用 token，�
 });
 
 test('开发代理保留局域网身份：关闭时拒绝，启用后要求登录且草稿可保存，本机入口保持', async t => {
-  const f = await fixture(origin, false, 'development');
+  const f = await fixture(true, false, 'development');
   t.after(() => f.close());
   const vite = await createViteServer({
     root: fileURLToPath(new URL('../../web', import.meta.url)),
@@ -308,8 +332,7 @@ test('开发代理保留局域网身份：关闭时拒绝，启用后要求登�
     await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
     const address = proxy.address(); assert.ok(address && typeof address === 'object');
     const port = address.port;
-    const lanHost = `192.168.1.10:${port}`;
-    const lanOrigin = `http://${lanHost}`;
+    const { host: lanHost, origin: lanOrigin } = f.remote();
     // 浏览器同源 GET 通常不带 Origin，不能因为代理的回环连接获得本机身份。
     const navigation = { host: lanHost };
     const writeHeaders = { ...navigation, origin: lanOrigin };
@@ -318,21 +341,23 @@ test('开发代理保留局域网身份：关闭时拒绝，启用后要求登�
     assert.equal((await http(port, '/api/tasks', 'GET', undefined, navigation)).status, 403);
     f.app.remoteAccess.configure({ ...config, origin: lanOrigin });
     assert.deepEqual((await http(port, '/api/access', 'GET', undefined, navigation)).body,
-      { kind: 'remote', authenticated: false, loginEnabled: true });
+      { kind: 'remote', authenticated: false, remoteEnabled: true });
     assert.equal((await http(port, '/api/assistant/session', 'GET', undefined, navigation)).status, 401);
-    assert.equal((await http(port, '/api/access/login', 'POST', { token: 'wrong' }, writeHeaders)).status, 401);
-    const login = await http(port, '/api/access/login', 'POST', { token }, writeHeaders);
-    assert.equal(login.status, 200);
-    const raw = login.headers['set-cookie'];
-    const cookie = (Array.isArray(raw) ? raw[0] : raw)?.split(';')[0]; assert.ok(cookie);
-    const headers = { ...writeHeaders, cookie };
+    for (const value of ['wrong', token]) {
+      const removed = await http(port, '/api/access/login', 'POST', { token: value }, writeHeaders);
+      assert.equal(removed.status, 404);
+      assert.equal(removed.headers['set-cookie'], undefined);
+    }
+    const headers = await f.session();
+    assert.deepEqual((await http(port, '/api/access', 'GET', undefined, headers)).body, { kind: 'device', authenticated: true });
     const state = await http(port, '/api/assistant/page-state', 'GET', undefined, headers);
     assert.equal(state.status, 200);
     assert.equal((await http(port, '/api/assistant/page-state', 'PUT', {
       ...state.body, draft: '局域网代理草稿',
     }, headers)).status, 200);
     assert.equal((await http(port, '/api/assistant/page-state', 'GET', undefined, headers)).body.draft, '局域网代理草稿');
-    assert.equal((await http(port, '/api/tasks', 'GET', undefined, headers)).status, 403);
+    assert.equal((await http(port, '/api/tasks', 'GET', undefined, headers)).status, 200);
+    assert.equal((await http(port, '/api/tasks', 'POST', {}, headers)).status, 403);
     // 任意回环代理端口不自动成为本机入口；开发只登记固定的浏览器 Host。
     assert.equal((await http(port, '/api/access')).status, 403);
     assert.equal((await http(port, '/api/access', 'GET', undefined, { host: '127.0.0.1:5173' })).body.kind, 'local');
@@ -349,20 +374,27 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
   try {
     assert.equal((await http(f.port, '/api/sessions', 'POST', { sessionId: 'remote-other', title: '其他会话' })).status, 201);
     await http(f.port, '/api/sessions/remote-other/session');
+    assert.equal((await http(f.port, '/api/sessions', 'POST', { sessionId: 'hidden-work', title: '归档前' })).status, 201);
+    assert.equal((await http(f.port, '/api/sessions/hidden-work/session')).status, 200);
     const start = (await http(f.port, '/api/assistant/session')).body.eventCursor as string;
     const produce = async (sessionId: string, label: string) => {
       const result = await http(f.port, '/api/__e2e/assistant/events/body', 'POST', { sessionId, messageId: `remote-${label}`, delta: label });
       assert.equal(result.status, 200); return result.body.cursor as string;
     };
-    await produce('remote-other', 'outside-replay'); const first = await produce(GLOBAL_ASSISTANT_SESSION_ID, 'global-replay');
-    const login = await f.login(); const headers = f.remote(login.cookie);
+    const hidden = await produce('hidden-work', 'outside-replay');
+    assert.equal((await http(f.port, '/api/sessions/hidden-work/archive', 'POST')).status, 200);
+    const workFirst = await produce('remote-other', 'work-replay');
+    const first = await produce(GLOBAL_ASSISTANT_SESSION_ID, 'global-replay');
+    const phone = await pairDevice(f.port);
+    const headers = await phone.session();
+    assert.equal((await http(f.port, '/api/sessions/hidden-work/session', 'GET', undefined, headers)).status, 404);
     const open = () => { const stream = openEventStream(f.port, `/api/events?after=${start}&windowId=remote-window`, headers); streams.push(stream); return stream; };
     const one = open(); const two = open(); assert.equal((await one.response).status, 200); assert.equal((await two.response).status, 200);
     const local = openEventStream(f.port, `/api/events?after=${start}&windowId=local-window`); streams.push(local); await local.response;
     assert.equal((await http(f.port, '/api/focus-cycle', 'POST', { action: 'disable', revision: 1 },
       { origin: `http://127.0.0.1:${f.port}` })).status, 200);
     await local.waitFor(messages => messages.some(item => item.data.type === 'focus-cycle.changed'));
-    await produce('remote-other', 'outside-live');
+    const workLast = await produce('remote-other', 'work-live');
     await http(f.port, '/api/sessions/remote-other', 'PATCH', { title: '工作台变更' });
     await local.waitFor(messages => messages.some(item => item.event === WORKBENCH_SSE_EVENT_NAME && item.data.type === 'session.changed'));
     const workbenchFrames = (stream: ReturnType<typeof openEventStream>) => stream.named(WORKBENCH_SSE_EVENT_NAME);
@@ -402,8 +434,10 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
     for (const stream of [one, two]) {
       await stream.waitFor(messages => messages.some(item => item.event === ASSISTANT_SSE_EVENT_NAME && item.id === last));
       const received = stream.named(ASSISTANT_SSE_EVENT_NAME);
-      assert.deepEqual(received.map(item => item.id), [first, last]);
-      assert.ok(received.every(item => (item.data as AssistantPublicEvent).assistantSessionId === GLOBAL_ASSISTANT_SESSION_ID));
+      assert.deepEqual(received.map(item => item.id), [workFirst, first, workLast, last]);
+      assert.deepEqual(received.map(item => (item.data as AssistantPublicEvent).assistantSessionId),
+        ['remote-other', GLOBAL_ASSISTANT_SESSION_ID, 'remote-other', GLOBAL_ASSISTANT_SESSION_ID]);
+      assert.doesNotMatch(JSON.stringify(stream.messages), /hidden-work|outside-replay/u);
       assert.deepEqual(workbenchFrames(stream), [...initialFrames, refresh(4), refresh(5),
         { id: undefined, event: WORKBENCH_SSE_EVENT_NAME, data: { type: 'daily.changed', seq: 6 } }]);
     }
@@ -425,22 +459,29 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
       assert.ok(workbenchFrames(one).every(item => ['workbench.connected', 'coordinator-project.changed', 'daily.changed'].includes(item.data.type)));
     }
     assert.ok(local.named(ASSISTANT_SSE_EVENT_NAME).some(item => item.data.assistantSessionId === 'remote-other'));
+    assert.ok(local.named(ASSISTANT_SSE_EVENT_NAME).some(item => item.id === hidden));
+    const workReplay = await http(f.port, `/api/sessions/remote-other/events?after=${start}&until=${last}`, 'GET', undefined, headers);
+    assert.deepEqual(workReplay.body.events.map((event: AssistantPublicEvent) => event.cursor), [workFirst, workLast]);
     const replay = await http(f.port, `/api/assistant/events?after=${start}&until=${last}`, 'GET', undefined, headers);
     assert.deepEqual(replay.body.events.map((event: AssistantPublicEvent) => event.cursor), [first, last]);
     assert.equal((await http(f.port, '/api/access/logout', 'POST', undefined, headers)).status, 200);
     await Promise.all([one.waitForEnd(), two.waitForEnd()]); assert.equal(local.isEnded(), false);
     assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, headers)).status, 401);
     const oldReconnect = openEventStream(f.port, `/api/events?after=${last}`, headers); streams.push(oldReconnect); assert.equal((await oldReconnect.response).status, 401);
-    const rotatedLogin = await f.login(); const rotated = openEventStream(f.port, `/api/events?after=${last}`, f.remote(rotatedLogin.cookie)); streams.push(rotated); await rotated.response;
+    const renewed = await phone.session();
+    const rotated = openEventStream(f.port, `/api/events?after=${last}`, renewed);
+    streams.push(rotated); assert.equal((await rotated.response).status, 200);
     await rotated.waitFor(() => workbenchFrames(rotated).length > 0);
     assert.deepEqual(workbenchFrames(rotated), [connected]);
-    f.app.remoteAccess.configure({ ...config, token: `${token}-new` }); await rotated.waitForEnd();
-    assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, f.remote(rotatedLogin.cookie))).status, 401);
-    assert.equal((await f.login()).status, 401);
-    const newLogin = await f.login(`${token}-new`); assert.equal(newLogin.status, 200);
-    const closing = openEventStream(f.port, `/api/events?after=${last}`, f.remote(newLogin.cookie)); streams.push(closing); await closing.response;
-    f.app.remoteAccess.configure({ ...config, token: `${token}-new`, enabled: false }); await closing.waitForEnd();
-    assert.equal((await http(f.port, '/api/access', 'GET', undefined, f.remote(newLogin.cookie))).status, 403);
+    const nextConfig = { ...f.app.remoteAccess.settings(), token: `${token}-new` };
+    f.app.remoteAccess.configure(nextConfig); await rotated.waitForEnd();
+    assert.equal((await http(f.port, '/api/assistant/session', 'GET', undefined, renewed)).status, 401);
+    await assert.rejects(phone.session());
+    const next = await f.session();
+    const closing = openEventStream(f.port, `/api/events?after=${last}`, next);
+    streams.push(closing); assert.equal((await closing.response).status, 200);
+    f.app.remoteAccess.configure({ ...nextConfig, enabled: false }); await closing.waitForEnd();
+    assert.equal((await http(f.port, '/api/access', 'GET', undefined, next)).status, 403);
     assert.equal((await http(f.port, '/api/tasks')).status, 200);
   } finally { for (const stream of streams) stream.close(); await f.close(); }
 });
@@ -448,9 +489,7 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
 test('已登录的远程轮次经现有工具创建和启动任务', { skip: process.platform !== 'darwin' }, async () => {
   const f = await fixture();
   try {
-    const login = await f.login();
-    assert.equal(login.status, 200);
-    const headers = f.remote(login.cookie);
+    const headers = await f.session();
     const send = async (commandId: string, tool: string, input: unknown) => {
       const response = await http(f.port, '/api/assistant/turns', 'POST', {
         commandId, assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, contextRefs: [],
@@ -477,7 +516,10 @@ test('已登录的远程轮次经现有工具创建和启动任务', { skip: pro
     }
     assert.equal(f.app.tasks.get(task.taskId).status, 'running');
     assert.equal(f.app.tasks.detail(task.taskId).runs?.length, 1);
-    assert.equal((await http(f.port, '/api/tasks', 'GET', undefined, headers)).status, 403);
+    const list = await http(f.port, '/api/tasks', 'GET', undefined, headers);
+    assert.equal(list.status, 200);
+    assert.ok(list.body.tasks.some((item: { taskId: string }) => item.taskId === task.taskId));
+    assert.equal((await http(f.port, '/api/tasks', 'POST', {}, headers)).status, 403);
   } finally {
     await http(f.port, '/api/__e2e/assistant/prompt-completion/release', 'POST', {});
     await f.app.taskExecution.idle();
@@ -485,20 +527,23 @@ test('已登录的远程轮次经现有工具创建和启动任务', { skip: pro
   }
 });
 
-test('远程提议按当前列表重新验证，未改变不传正文，失效身份不能命中', async () => {
+test('提议仅本机可读，设备带条件请求也不能命中，失效票须重新认证', async () => {
   const f = await fixture();
   try {
-    const headers = f.remote((await f.login()).cookie);
+    const headers = await f.session();
     const path = '/api/assistant/proposals';
-    const first = await http(f.port, path, 'GET', undefined, headers);
-    assert.equal(first.status, 200);
-    const tag = first.headers.etag;
-    assert.ok(typeof tag === 'string');
-    const next = await http(f.port, path, 'GET', undefined, { ...headers, 'if-none-match': tag });
-    assert.equal(next.status, 304);
-    assert.equal(next.body, undefined);
-    assert.equal(next.headers['cache-control'], 'no-store');
-    assert.equal((await http(f.port, path, 'GET', undefined, { ...headers, 'if-none-match': 'W/"old"' })).status, 200);
-    assert.equal((await http(f.port, path, 'GET', undefined, { ...f.remote(), 'if-none-match': tag })).status, 401);
+    assert.equal((await http(f.port, path)).status, 200);
+    for (const condition of [{}, { 'if-none-match': '*' }, { 'if-none-match': 'W/"old"' }] as const) {
+      const denied = await http(f.port, path, 'GET', undefined, { ...headers, ...condition });
+      assert.equal(denied.status, 403);
+      assert.equal(denied.headers.etag, undefined);
+      assert.equal(denied.headers['cache-control'], 'no-store');
+      assert.deepEqual(Object.keys(denied.body), ['error']);
+    }
+    assert.equal((await http(f.port, `${path}/missing/decision`, 'POST', {}, headers)).status, 403);
+    assert.equal((await http(f.port, '/api/access/logout', 'POST', undefined, headers)).status, 200);
+    for (const identity of [headers, f.remote()]) {
+      assert.equal((await http(f.port, path, 'GET', undefined, { ...identity, 'if-none-match': '*' })).status, 401);
+    }
   } finally { await f.close(); }
 });

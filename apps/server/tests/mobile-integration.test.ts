@@ -26,7 +26,7 @@ async function fixture(t: TestContext) {
   const env = { ...testApplicationEnvironment(root), MULTIVAC_REMOTE_ENABLED: '1', MULTIVAC_REMOTE_TOKEN: token };
   const webRoot = join(root, 'web');
   mkdirSync(webRoot);
-  writeFileSync(join(webRoot, 'mobile-manifest.json'), JSON.stringify({ protocol: 1, minBridge: 1, maxBridge: 1, webBuild: 'integration' }));
+  writeFileSync(join(webRoot, 'mobile-manifest.json'), JSON.stringify({ protocol: 1, minBridge: 2, maxBridge: 2, webBuild: 'integration' }));
   const qr = t.mock.method(QRCode, 'toBuffer');
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
@@ -79,7 +79,7 @@ async function fixture(t: TestContext) {
     const { deviceId, instanceId } = data;
     let key: Buffer = Buffer.from(data.key, 'base64url');
     function start(op: MobileOp): MobileStart {
-      return { deviceId, instanceId, protocol: 1, bridge: 1, op, origin, clientNonce: nonce() };
+      return { deviceId, instanceId, protocol: 1, bridge: 2, op, origin, clientNonce: nonce() };
     }
     async function prove(input: MobileStart, ...args: string[]) {
       const challenge = await http('/api/mobile/challenge', remote, input);
@@ -161,7 +161,8 @@ test('未配置 Firebase：配对后重启、超过 12 小时仍可换票，停�
 
 test('设备始终受远程白名单限制，本机撤销断开真实 SSE 并拒绝下一请求', async t => {
   const f = await fixture(t), phone = await f.pair(), headers = await phone.session();
-  for (const path of ['/api/tasks', '/api/terminals', '/api/notification-channels', '/api/mobile/devices']) {
+  assert.equal((await f.http('/api/tasks', headers)).status, 200);
+  for (const path of ['/api/runs', '/api/terminals', '/api/notification-channels', '/api/mobile/devices']) {
     assert.equal((await f.http(path, headers)).status, 403, path);
   }
   const options = await f.http('/api/mobile/devices', f.local, undefined, 'OPTIONS');

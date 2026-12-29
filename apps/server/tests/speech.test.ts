@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { SPEECH_MAX_BYTES, SPEECH_SAMPLE_RATE } from '@multivac/contracts';
 import { createSpeechRequestHandler } from '../src/adapters/http/speech-routes.js';
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 import { DeepSeekTranscriptionProvider } from '../src/adapters/speech/deepseek-transcription-provider.js';
 import { createSpeechProvider } from '../src/bootstrap/speech-provider.js';
 import { SpeechError, TranscriptionService } from '../src/modules/speech/transcription-service.js';

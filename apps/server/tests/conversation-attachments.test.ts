@@ -1,4 +1,4 @@
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -118,10 +118,13 @@ test('全局工具读取真实草稿并一次性领用；未发送、跨会话�
 });
 
 
-test('远程附件路径只开放全局会话，不开放任务、其他会话或伪造内容路径', () => {
+test('设备附件路径只开放全局与可见工作会话，不开放任务、其他会话或伪造内容路径', () => {
   const base = `/api/sessions/${sessionId}/attachment-drafts/${randomUUID()}/attachments`;
   const id = randomUUID();
-  assert.equal(remoteRouteAllowed('PUT', `${base}/${id}`), true);
+  assert.equal(remoteRouteAllowed('PUT', `${base}/${id}`), false);
+  for (const session of [sessionId, 'work']) {
+    assert.equal(remoteRouteAllowed('PUT', `${base.replace(sessionId, session)}/${id}?name=test.txt`), true);
+  }
   assert.equal(remoteRouteAllowed('GET', `${base}/${id}/content`), true);
   assert.equal(remoteRouteAllowed('DELETE', `${base}/${id}`), true);
   assert.equal(remoteRouteAllowed('POST', base), false);

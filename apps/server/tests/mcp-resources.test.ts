@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { McpManagementService } from '../src/application/mcp-management-service.js';
 import { createMcpRequestHandler } from '../src/adapters/http/mcp-routes.js';
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 import assert from 'node:assert/strict';
 import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 import { mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';

@@ -1,209 +1,153 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { AssistantSessionPageResponse } from '@multivac/contracts';
-import { fakeApiRoot, resetE2eState } from './test-state.js';
+import { test } from '../../apps/web/tests/device-browser.js';
 
-// 此组隔离验证精简React树，身份/登录响应由浏览器路由替身提供；
-// 鉴权、真实cookie及服务端过滤另由remote-access-http.test.ts验证，不能混为真实远程网络验收。
-async function remoteIdentity(page: Page) {
-  let authenticated = false;
-  await page.route('**/api/access', route => route.fulfill({ json: { kind: 'remote', authenticated, loginEnabled: true } }));
-  await page.route('**/api/access/login', route => {
-    if (route.request().postDataJSON()?.token !== 'browser-fixture-token') return route.fulfill({ status: 401, json: { error: { code: 'LOGIN_FAILED', message: '错误token' } } });
-    authenticated = true; return route.fulfill({ json: { ok: true } });
+test.use({ trace: 'off' });
+const navigation = (page: Page) => page.getByRole('navigation', { name: '主导航' });
+const draft = (page: Page) => page.getByLabel('发送消息给 Multivac');
+
+function observe(page: Page) {
+  const paths: string[] = [], errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/')) paths.push(path);
   });
-  await page.route('**/api/access/logout', route => { authenticated = false; return route.fulfill({ json: { ok: true } }); });
-  return { expire: () => { authenticated = false; } };
-}
-async function login(page: Page) {
-  await page.getByLabel('访问 token').fill('browser-fixture-token');
-  await page.getByRole('button', { name: '登录', exact: true }).click();
-  await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
-}
-function allowedClientPath(path: string): boolean {
-  return path === '/api/speech/status' || path === '/api/access' || path.startsWith('/api/access/') || path === '/api/events' || path === '/api/inbox' || path.startsWith('/api/inbox/') || path.startsWith('/api/assistant/') || path.startsWith('/api/sessions/global-coordinator/images');
+  page.on('response', response => {
+    if (response.status() === 403) errors.push(`403 ${new URL(response.url()).pathname}`);
+  });
+  return { paths, errors, check() {
+    expect(paths.filter(path => !/^\/api\/(?:access$|events$|speech\/status$|assistant\/(?!proposals)|sessions(?:$|\/global-coordinator\/)|tasks$|inbox(?:$|\/)|daily(?:$|\/))/.test(path))).toEqual([]);
+    expect(errors).toEqual([]);
+  } };
 }
 
-test.beforeEach(async ({ request }) => {
-  await resetE2eState(request);
-  const state = await (await request.get(`${fakeApiRoot}/api/assistant/page-state`)).json() as { revision: number };
-  await request.put(`${fakeApiRoot}/api/assistant/page-state`, { data: { draft: '', anchorEntryId: null, anchorOffsetPx: 0, quote: null, revision: state.revision } });
+test('普通远程浏览器无登录表单，即使带有效设备 Cookie 也不挂业务界面', async ({ page, instance }) => {
+  const observed = observe(page);
+  for (const kind of ['remote', 'device']) {
+    if (kind === 'device') await instance.ticket(page);
+    const identity = page.waitForResponse(r => new URL(r.url()).pathname === '/api/access');
+    await page.goto(instance.remote);
+    expect(await (await identity).json()).toEqual(kind === 'remote'
+      ? { kind, authenticated: false, remoteEnabled: true } : { kind, authenticated: true });
+    await expect(page.getByText(/已配对的安卓\s*APP/i)).toBeVisible();
+    await expect(page.locator('input[type=password]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '登录', exact: true })).toHaveCount(0);
+    await expect(draft(page)).toHaveCount(0);
+    await expect(navigation(page)).toHaveCount(0);
+    expect(observed.paths.every(path => path === '/api/access')).toBe(true);
+  }
+  observed.check();
 });
 
-test('390px手机精简入口：错误token、历史、发送流式、停止、退出，无范围外初始化', async ({ page, request }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const paths: string[] = []; const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('request', req => { const path = new URL(req.url()).pathname; if (path.startsWith('/api/')) paths.push(path); });
-  // 同时模拟LAN HTTP没有randomUUID，getRandomValues仍由真实浏览器实现。
+test('390px 设备入口：历史、普通斜杠、流式发送与停止，不初始化管理功能', async ({ page, request, instance }) => {
+  const observed = observe(page);
   await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined }));
-  await remoteIdentity(page); await page.goto('/');
-  await expect(page.getByRole('heading', { name: '连接 Multivac' })).toBeVisible();
-  expect(paths.every(path => path === '/api/access')).toBe(true);
-  await page.getByLabel('访问 token').fill('wrong'); await page.getByRole('button', { name: '登录', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('访问 token 不正确'); await expect(page.getByLabel('访问 token')).toHaveValue('');
-  await login(page); await expect(page.locator('article.chat-row').first()).toBeVisible();
-  // 已登录的远程入口不挂工作台，也不初始化本机 Skill 目录或拦截普通斜杠输入。
+  await instance.connect(page);
   await expect(page.getByRole('button', { name: '选择 Skill', exact: true })).toHaveCount(0);
-  await page.getByLabel('Multivac 草稿').fill('/');
-  await expect(page.getByLabel('Multivac 草稿')).toHaveValue('/');
+  await draft(page).fill('/'); await expect(draft(page)).toHaveValue('/');
   await expect(page.locator('.skill-picker-menu')).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
-  await expect(page.getByRole('button', { name: '选择 Skill', exact: true })).toHaveCount(0);
+  await page.reload(); await expect(draft(page)).toBeEditable();
   await expect(page.getByRole('complementary', { name: '管理导航' })).toHaveCount(0);
   await expect(page.locator('.workspace-page')).toHaveCount(0);
-  const mobileNav = page.getByRole('navigation', { name: '手机导航' });
-  await expect(mobileNav.getByRole('button')).toHaveCount(3);
-  await expect(mobileNav.getByRole('button', { name: '日常', exact: true })).toHaveCount(0);
-  await expect(mobileNav.getByRole('button', { name: /^Inbox/ })).toBeVisible();
-  await expect(page.locator('.remote-header')).toHaveCount(0);
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm-streaming`, { data: { terminalHistory: 'persist' } })).ok()).toBe(true);
+  await expect(navigation(page).getByRole('button')).toHaveCount(3);
+  for (const name of ['Multivac', '日常', 'Inbox']) await expect(navigation(page).getByRole('button', { name, exact: true })).toBeVisible();
+  const control = `${instance.local}/api/__e2e/assistant/prompt-completion`;
+  expect((await request.post(`${control}/arm-streaming`, { data: { terminalHistory: 'persist' } })).ok()).toBe(true);
   try {
-    await page.getByLabel('Multivac 草稿').fill('手机远程流式停止'); await page.getByLabel('发送消息').click();
-    expect((await request.get(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/entered`)).ok()).toBe(true);
-    const snapshot = await (await request.get(`${fakeApiRoot}/api/assistant/session`)).json() as AssistantSessionPageResponse;
+    await draft(page).fill('手机远程流式停止'); await page.getByRole('button', { name: '发送', exact: true }).click();
+    expect((await request.get(`${control}/entered`)).ok()).toBe(true);
+    const snapshot = await (await request.get(`${instance.local}/api/assistant/session`)).json() as AssistantSessionPageResponse;
     const stream = snapshot.streamingMessages![0]!;
     await expect(page.locator('article.chat-row.assistant').filter({ hasText: stream.text })).toBeVisible();
-    await page.getByRole('button', { name: '取消当前处理' }).click();
-    await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
-    await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
-    await mobileNav.getByRole('button', { name: '设置', exact: true }).click();
-    await page.getByRole('button', { name: '退出登录' }).click(); await expect(page.getByLabel('访问 token')).toBeVisible();
-    expect(paths.filter(path => !allowedClientPath(path))).toEqual([]); expect(errors).toEqual([]);
+    await page.getByRole('button', { name: '停止运行' }).click();
+    await request.post(`${control}/release`);
+    await expect(page.getByRole('button', { name: /停止运行|正在停止/ })).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('article.chat-row').filter({ hasText: '手机远程流式停止' }).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  } finally { await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`); }
+    observed.check();
+  } finally { await request.post(`${control}/release`); }
 });
 
-test.describe('手机设置页退出远程访问', () => {
+test.describe('设备设置与草稿', () => {
   test.use({ hasTouch: true });
-
-  for (const width of [320, 390]) {
-    test(`${width}px下触控退出并重登，保留未发送草稿`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 844 });
-      await remoteIdentity(page); await page.goto('/'); await login(page);
-      await expect(page.locator('.remote-header')).toHaveCount(0);
-      await page.getByLabel('Multivac 草稿').fill('退出后保留的草稿');
-      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('multivac.remote.unsent-draft'))).toBe('退出后保留的草稿');
-      await page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '设置', exact: true }).tap();
-      const logout = page.getByRole('button', { name: '退出登录', exact: true });
-      await expect(logout).toHaveAttribute('title', '退出登录');
-      const buttonBox = await logout.boundingBox();
-      expect(buttonBox).not.toBeNull();
-      expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
-      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(width - 12);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      const response = page.waitForResponse(res => res.url().endsWith('/api/access/logout') && res.request().method() === 'POST');
-      await logout.tap(); expect((await response).ok()).toBe(true);
-      await expect(page.getByRole('heading', { name: '连接 Multivac' })).toBeVisible();
-      await expect(logout).toHaveCount(0);
-      await expect(page.getByLabel('Multivac 草稿')).toHaveCount(0);
-      await login(page);
-      await expect(page.getByLabel('Multivac 草稿')).toHaveValue('退出后保留的草稿');
-      await page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '设置', exact: true }).tap();
-      await expect(logout).toBeEnabled();
-    });
-  }
+  for (const width of [320, 390]) test(`${width}px 触控打开设置，重签后恢复未发送草稿`, async ({ page, instance }) => {
+    const sends: string[] = [];
+    page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/assistant/turns') sends.push(r.method()); });
+    await instance.connect(page, width);
+    await draft(page).fill('失效时尚未发出的草稿');
+    await page.getByRole('button', { name: /设置/ }).first().tap();
+    const unpair = page.getByRole('button', { name: /清除本机登录和草稿/ });
+    const confirm = page.getByRole('button', { name: '解除配对', exact: true });
+    await expect(unpair).toBeVisible();
+    const box = await unpair.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await unpair.focus(); await expect(unpair).toBeFocused();
+    await unpair.press('Enter'); await confirm.tap();
+    await expect(unpair).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('native-unpair-result', { detail: 'OFFLINE' })));
+    await expect(unpair).toBeEnabled();
+    await expect(page.getByText(/未解除配对|解除配对失败/)).toBeVisible();
+    await unpair.tap(); await confirm.tap(); await expect(unpair).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('native-unpair-result', { detail: 'INTERRUPTED' })));
+    await expect(unpair).toBeEnabled();
+    const status = await page.evaluate(async () => (await fetch('/api/access/logout', { method: 'POST' })).status);
+    expect(status).toBe(200);
+    await page.evaluate(() => window.dispatchEvent(new Event('multivac.access-check')));
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/access')).json()).kind), { timeout: 12000 }).toBe('device');
+    await page.reload();
+    await expect(draft(page)).toHaveValue('失效时尚未发出的草稿');
+    expect(sends).toEqual([]);
+  });
 });
 
-test('退出按钮支持键盘操作，等待时禁用，失败后可重试', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await remoteIdentity(page); await page.goto('/'); await login(page);
-  await page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: '设置', exact: true }).click();
-  let releaseLogout!: () => void;
-  const pending = new Promise<void>(resolve => { releaseLogout = resolve; });
-  await page.route('**/api/access/logout', async route => {
-    await pending;
-    await route.fulfill({ status: 503, json: { error: { message: '暂时不可用' } } });
-  }, { times: 1 });
-  const logout = page.getByRole('button', { name: '退出登录', exact: true });
-  try {
-    await logout.focus(); await expect(logout).toBeFocused(); await logout.press('Enter');
-    await expect(logout).toBeDisabled();
-  } finally { releaseLogout(); }
-  await expect(page.getByRole('alert')).toContainText('退出结果尚未确认，请重试');
-  await expect(logout).toBeEnabled();
-  await logout.click();
-  await expect(page.getByLabel('访问 token')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-});
-
-test('登录失效返回登录页，重登保留未发送草稿，未自动发送', async ({ page }) => {
-  const identity = await remoteIdentity(page); const sends: string[] = [];
-  page.on('request', req => { if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/assistant/turns') sends.push(req.postData() ?? ''); });
-  await page.goto('/'); await login(page);
-  await page.getByLabel('Multivac 草稿').fill('失效时尚未发出的草稿');
-  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('multivac.remote.unsent-draft'))).toBe('失效时尚未发出的草稿');
-  identity.expire(); await page.evaluate(() => window.dispatchEvent(new Event('multivac.access-check')));
-  await expect(page.getByLabel('访问 token')).toBeVisible(); await login(page);
-  await expect(page.getByLabel('Multivac 草稿')).toHaveValue('失效时尚未发出的草稿'); expect(sends).toEqual([]);
-});
-
-test('精简Provider树中目录授权可拒绝，卡片不初始化工作区且保留远程 Inbox', async ({ page }) => {
-  const paths: string[] = []; const errors: string[] = [];
-  page.on('request', req => { const path = new URL(req.url()).pathname; if (path.startsWith('/api/')) paths.push(path); });
-  page.on('pageerror', error => errors.push(error.message));
-  await remoteIdentity(page); await page.goto('/'); await login(page);
-  await page.getByLabel('Multivac 草稿').fill('越界读取场景'); await page.getByLabel('发送消息').click();
+test('设备目录授权可拒绝，不能记住许可或初始化工作区', async ({ page, instance }) => {
+  const observed = observe(page);
+  await instance.connect(page);
+  await draft(page).fill('越界读取场景'); await page.getByRole('button', { name: '发送', exact: true }).click();
   const card = page.locator('.authorization-card.pending').last(); await expect(card).toBeVisible();
-  await expect(card.getByRole('button', { name: '仅这一次' })).toBeEnabled();
-  await expect(card.getByText('在 Inbox 中查看原请求')).toHaveCount(0);
+  await expect(card.getByRole('button', { name: '仅允许这一次' })).toBeEnabled();
+  await expect(card.getByRole('button', { name: /当前项目|当前会话|始终允许/ })).toHaveCount(0);
   await card.getByRole('button', { name: '拒绝', exact: true }).click();
   await expect(page.locator('.authorization-card').last()).toContainText('拒绝');
-  expect(paths.filter(path => !allowedClientPath(path))).toEqual([]); expect(errors).toEqual([]);
+  observed.check();
 });
 
-test('360px 任务提示语仅填草稿，创建确认留在对话，任务引用是状态文字', async ({ page, request }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await remoteIdentity(page);
-  await page.goto('/');
-  await login(page);
-  const draft = page.getByLabel('Multivac 草稿');
-  const send = page.getByRole('button', { name: '发送消息', exact: true });
-  const prompts = page.getByRole('group', { name: '任务提示语' });
-  const pending = page.getByRole('navigation', { name: '手机导航' }).getByRole('button', { name: 'Inbox', exact: true });
+test('360px 任务指令填入草稿不自动发送，设备不能确认权限提议', async ({ page, request, instance }) => {
+  await instance.connect(page, 360);
   let sends = 0;
   page.on('request', r => { if (new URL(r.url()).pathname === '/api/assistant/turns' && r.method() === 'POST') sends++; });
-  await prompts.getByRole('button', { name: '新建任务', exact: true }).click();
-  await expect(draft).toHaveValue(/创建任务确认卡/);
-  expect(sends).toBe(0);
   const title = '移动端整理任务', goal = '整理选定摘要';
-  await draft.fill(`内部工具：propose_create_task ${JSON.stringify({ title, goal })}`);
-  await send.click();
-  const card = page.locator('.proposal-card.pending').filter({ hasText: title });
-  await expect(card).toContainText(goal);
-  await expect(pending).toBeVisible();
-  await card.getByRole('button', { name: '创建任务', exact: true }).click();
-  await expect(card).toHaveCount(0);
-  const { tasks: [task] } = await (await request.get(`${fakeApiRoot}/api/tasks?query=${encodeURIComponent(title)}`)).json();
-  expect(task.status).toBe('idle');
-  await prompts.getByRole('button', { name: '启动任务', exact: true }).click();
-  await expect(draft).toHaveValue(/启动这项任务/);
+  await draft(page).fill(`内部工具：create_task ${JSON.stringify({ title, goal })}`);
+  await expect(draft(page)).toHaveValue(/create_task/); expect(sends).toBe(0);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const tasks = async () => (await (await request.get(`${instance.local}/api/tasks?query=${encodeURIComponent(title)}`)).json()).tasks;
+  await expect.poll(async () => (await tasks()).length).toBe(1);
+  const [task] = await tasks(); expect(task.status).toBe('idle');
+  await expect(page.locator('.proposal-card.pending')).toHaveCount(0);
+  await draft(page).fill(`内部工具：get_task ${JSON.stringify({ taskId: task.taskId })}\n内部工具：control_task ${JSON.stringify({ taskId: task.taskId, revision: task.revision, action: 'start' })}`);
   expect(sends).toBe(1);
-  await draft.fill(`内部工具：get_task ${JSON.stringify({ taskId: task.taskId })}\n内部工具：control_task ${JSON.stringify({ taskId: task.taskId, revision: task.revision, action: 'start' })}`);
-  await send.click();
-  await expect(page.locator('.markdown-body .object-link').filter({ hasText: title }).last()).toHaveText(/移动端整理任务（.+）/);
-  await expect(page.getByRole('button', { name: /移动端整理任务（.+）/ })).toHaveCount(0);
-  await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs?.length).toBe(1);
+  await expect(page.getByRole('button', { name: '停止运行' })).toHaveCount(0);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect.poll(async () => (await (await request.get(`${instance.local}/api/tasks/${task.taskId}`)).json()).runs?.length).toBe(1);
+  await expect(page.locator('.markdown-body').filter({ hasText: title }).last()).toBeVisible();
 });
 
-test('360px 模拟键盘缩小可视视口，回到前台续流并重读 Inbox', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await remoteIdentity(page);
+test('360px 模拟键盘缩小可视视口，回到前台续流并重读 Inbox', async ({ page, instance }) => {
   const initialStream = page.waitForRequest(r => new URL(r.url()).pathname === '/api/events');
-  await page.goto('/');
-  await login(page);
-  await initialStream;
-  const draft = page.getByLabel('Multivac 草稿');
-  const navigation = page.getByRole('navigation', { name: '手机导航' });
-  const composer = page.locator('.assistant-composer');
-  await draft.focus();
-  // 浏览器夹具模拟键盘改变 visualViewport，布局视口仍为 800px。
+  await instance.connect(page, 360); await initialStream;
+  await page.setViewportSize({ width: 360, height: 800 });
+  const composer = draft(page);
+  await draft(page).focus();
   await page.evaluate(() => {
     const viewport = window.visualViewport!;
     Object.defineProperty(viewport, 'height', { configurable: true, value: 490 });
     viewport.dispatchEvent(new Event('resize'));
   });
-  await expect(navigation).toBeHidden();
+  await expect(navigation(page)).toBeHidden();
   await expect.poll(async () => {
     const bounds = await composer.boundingBox();
     return bounds ? bounds.y + bounds.height : Infinity;
@@ -212,7 +156,7 @@ test('360px 模拟键盘缩小可视视口，回到前台续流并重读 Inbox',
     Reflect.deleteProperty(window.visualViewport!, 'height');
     window.visualViewport!.dispatchEvent(new Event('resize'));
   });
-  await expect(navigation).toBeVisible();
+  await expect(navigation(page)).toBeVisible();
   const continued = page.waitForRequest(r => new URL(r.url()).pathname === '/api/events');
   const inbox = page.waitForResponse(r => new URL(r.url()).pathname === '/api/inbox' && r.ok());
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
