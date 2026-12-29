@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check } from 'typebox/value';
+import { mobileStorage, waitForMobileLogin } from '../../data/mobile-runtime.js';
 import { newCommandId } from '../../data/command-id.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, TASK_ATTACHMENT_LIMITS as LIMITS, TaskAttachmentSchema, type TaskAttachment } from '@multivac/contracts';
 
 export interface DraftFile { id: string; name: string; bytes: number; file?: File; attachment?: TaskAttachment; status: 'uploading' | 'ready' | 'error'; error?: string | undefined }
 interface FileDraftState { draftId: string; items: DraftFile[] }
 export const sessionAttachmentBase = (sessionId: string, draftId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/attachment-drafts/${encodeURIComponent(draftId)}/attachments`;
-async function request(url: string, init?: RequestInit) {
-  const response = await fetch(url, init);
+async function request(url: string, upload?: { file: File; active: () => boolean }) {
+  const init = upload ? { method: 'PUT', body: upload.file } : undefined;
+  const session = mobileStorage();
+  let response = await fetch(url, init);
+  if (upload && session && response.status === 401 && upload.active()) {
+    if (!(await waitForMobileLogin(session, response)) || !upload.active()) throw new Error('未连接，请恢复连接后重试上传。');
+    response = await fetch(url, init);
+  }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message ?? '附件操作失败，请重试。');
   return result;
@@ -51,7 +58,7 @@ export function useFileDraft(sessionId: string, changed: () => void) {
     const active = () => alive.current && current.current.draftId === draftId && current.current.items.some(value => value.id === item.id);
     update({ ...current.current, items: current.current.items.map(value => value.id === item.id ? { ...value, status: 'uploading', error: undefined } : value) });
     try {
-      const attachment = await request(`${sessionAttachmentBase(sessionId, draftId)}/${item.id}?name=${encodeURIComponent(item.name)}`, { method: 'PUT', body: item.file });
+      const attachment = await request(`${sessionAttachmentBase(sessionId, draftId)}/${item.id}?name=${encodeURIComponent(item.name)}`, { file: item.file, active });
       if (active()) update({ ...current.current, items: current.current.items.map(value => value.id === item.id ? { ...value, attachment, status: 'ready' } : value) });
     } catch (cause) {
       if (active()) update({ ...current.current, items: current.current.items.map(value => value.id === item.id ? { ...value, status: 'error', error: (cause as Error).message } : value) });

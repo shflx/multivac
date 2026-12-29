@@ -1,3 +1,4 @@
+import { notifyAccessFailure } from './access-api.js';
 import { useSyncExternalStore } from 'react';
 
 type StoragePort = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -63,4 +64,22 @@ export function onMobileRecovery(recover: () => Promise<void>) {
 }
 export async function recoverMobileSession() {
   await Promise.all([...recoveries].map(recover => recover()));
+}
+
+/** 文件选择器返回时可能正好换票；只等原配对页面完成身份核对和补读。 */
+export function waitForMobileLogin(session: StoragePort, response: Response): Promise<boolean> {
+  if (storage !== session) return Promise.resolve(false);
+  setMobileWritable(false);
+  notifyAccessFailure(response);
+  return new Promise(resolve => {
+    const unsubscribe = subscribe(() => {
+      if (writable) finish(storage === session);
+    });
+    const timer = setTimeout(() => finish(false), 15000);
+    function finish(ok: boolean) {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve(ok);
+    }
+  });
 }
