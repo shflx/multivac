@@ -111,7 +111,7 @@ test('“把目录作为项目”：对话中的卡与“新建项目…”内�
   // 界面上的“新建项目…”：填写同样的名称与目录，内容与对话中的卡一致。
   await openPanel(page, 'workspace');
   await ensureWorkspaceRail(page);
-  await switcherMenu(page).getByRole('button', { name: '新建项目…' }).click();
+  await switcherMenu(page).getByRole('button', { name: '新建项目', exact: true }).click();
   const uiCard = newProjectCard(page);
   await uiCard.getByLabel('项目名称').fill('notes');
   await uiCard.getByLabel('项目目录').fill(directory);
@@ -132,7 +132,7 @@ test('“把目录作为项目”：对话中的卡与“新建项目…”内�
   await expect(invalid.getByRole('button', { name: '创建项目' })).toBeDisabled();
   await openPanel(page, 'workspace');
   await ensureWorkspaceRail(page);
-  await switcherMenu(page).getByRole('button', { name: '新建项目…' }).click();
+  await switcherMenu(page).getByRole('button', { name: '新建项目', exact: true }).click();
   await uiCard.getByLabel('项目名称').fill('不存在');
   await uiCard.getByLabel('项目目录').fill(missing);
   await expect(uiCard.locator('.confirm-card-error')).toContainText(`目录不存在：${missing}`);
@@ -204,7 +204,7 @@ test('挂载、设主目录、卸载：卡上是与设置 · 项目相同的说�
   await expect(field(mount, '执行')).toHaveText('普通项目工作会话可直接读取、编辑和写入这个目录，无需重复授权。');
   await expect(field(mount, '说明')).toContainText('也可用 bash 的 cwd 指定本次执行目录；挂载、卸载和会话归属变化对后续文件及 bash 调用生效');
   await expect(field(mount, '说明')).toContainText('调整主目录不会迁移已有会话的工作目录');
-  await expect(field(mount, '说明')).toContainText('后台隔离任务、全局 Multivac、书伴和笔记助手维持原范围；文件独立授权不授予 bash 执行目录许可');
+  await expect(field(mount, '说明')).toContainText('项目目录规则适用于工作会话与使用共用执行后端的新任务运行，旧隔离运行、全局 Multivac、书伴和笔记助手维持原范围；文件独立授权不授予 bash 执行目录许可');
   expect(await directoriesOf()).toEqual([app]);
   await mount.getByRole('button', { name: '挂载' }).click();
   await expect(mount).toHaveAttribute('data-status', 'executed');

@@ -196,14 +196,21 @@ test('子会话仍在运行时返回父会话：停在父会话并提示未能�
   const childTitle = 'Fake Multivac 已处理当前消息';
   await expect(panel(page).locator('h2')).toHaveText(childTitle);
 
-  // 发送后立即返回：子会话这一轮还在运行，归档被拒绝。
-  await panel(page).getByLabel('Multivac 草稿').fill('子会话里的一轮');
-  await panel(page).getByLabel('发送消息').click();
-  await expect(panel(page).locator('article.chat-row.user').filter({ hasText: '子会话里的一轮' })).toHaveCount(1);
-  await panel(page).getByRole('button', { name: '返回父会话' }).click();
+  // 保持子会话运行到归档被拒绝，避免回复在点击返回前已经完成。
+  const completion = `${fakeApiRoot}/api/__e2e/assistant/prompt-completion`;
+  expect((await request.post(`${completion}/arm`)).ok()).toBe(true);
+  try {
+    await panel(page).getByLabel('Multivac 草稿').fill('子会话里的一轮');
+    await panel(page).getByLabel('发送消息').click();
+    await expect(panel(page).locator('article.chat-row.user').filter({ hasText: '子会话里的一轮' })).toHaveCount(1);
+    expect((await request.get(`${completion}/entered`)).ok()).toBe(true);
+    await panel(page).getByRole('button', { name: '返回父会话' }).click();
 
-  await expect(panel(page).locator('h2')).toHaveText('导航结构');
-  await expect(page.locator('.workspace-error')).toContainText(`已返回父会话，但「${childTitle}」未能归档`);
+    await expect(panel(page).locator('h2')).toHaveText('导航结构');
+    await expect(page.locator('.workspace-error')).toContainText(`已返回父会话，但「${childTitle}」未能归档`);
+  } finally {
+    expect((await request.post(`${completion}/release`)).ok()).toBe(true);
+  }
   const sessions = await (await request.get(`${fakeApiRoot}/api/sessions`)).json() as {
     sessions: Array<{ title: string; parentSessionId: string | null }>;
   };

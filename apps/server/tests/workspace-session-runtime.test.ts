@@ -530,10 +530,14 @@ test('全局会话发送时附带焦点会话上下文：服务端读取标题�
     assert.equal(current.title, '梳理导航结构');
     assert.match(current.excerpt, /用户：先看顶栏的信息层级/u);
 
-    // 不带上下文时不附加任何上下文。
-    await sendGlobal('context-none', []);
-    const plain = adapter.calls.filter((call) => call.method === 'prompt').at(-1);
-    assert.ok(plain && !('context' in plain && plain.context));
+    // 没有焦点引用时仍应显式传递全局项目的空关联，不能沿用上一轮会话摘录。
+    const empty = await sendGlobal('context-none', []);
+    assert.equal(empty.status, 200);
+    const plain = adapter.calls.filter(call => call.method === 'prompt' && call.assistantSessionId === GLOBAL_ASSISTANT_SESSION_ID).at(-1);
+    assert.ok(plain?.method === 'prompt');
+    assert.equal(plain.context?.current, undefined);
+    assert.equal(plain.context?.inherited, undefined);
+    assert.equal(plain.context?.associatedProject, null);
 
     // 不存在、已归档、自身或全局会话都会在受理前被拒绝，不建立回执。
     const promptsBefore = adapter.calls.filter((call) => call.method === 'prompt').length;
