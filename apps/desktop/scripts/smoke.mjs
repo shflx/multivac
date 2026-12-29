@@ -9,9 +9,10 @@ import { _electron } from 'playwright';
 import { expect } from '@playwright/test';
 import sharp from 'sharp';
 import { launchService } from '../service.mjs';
+import { pairHttp } from '../../web/tests/device-client.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
-const base = join(workspace, '.tmp'); await mkdir(base, { recursive: true });
+const base = join(workspace, '.local', 'tmp'); await mkdir(base, { recursive: true });
 const root = await mkdtemp(join(base, 'desktop-smoke-'));
 const packaged = process.argv.slice(2).find(arg => !arg.startsWith('--'));
 const takeover = process.argv.includes('--takeover');
@@ -21,7 +22,7 @@ await once(reservation, 'listening');
 const { port } = reservation.address();
 await new Promise(resolve => reservation.close(resolve));
 const origin = `http://127.0.0.1:${port}`;
-const remote = { host: 'phone.example', origin: 'http://phone.example' };
+const remote = { host: `100.64.0.8:${port}`, origin: `http://100.64.0.8:${port}` };
 const token = 'desktop-fixture-token-for-this-test-only';
 function http(path, { method = 'GET', headers = {}, body, stream = false } = {}) {
   return new Promise((resolve, reject) => {
@@ -93,8 +94,12 @@ try {
   const unauthenticated = await http('/api/assistant/session', { headers: remote });
   assert.equal(unauthenticated.statusCode, 401);
   const login = await http('/api/access/login', { method: 'POST', headers: { ...remote, 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
-  assert.equal(login.statusCode, 200);
-  const cookie = login.headers['set-cookie'][0].split(';')[0];
+  assert.equal(login.statusCode, 404);
+  assert.equal(login.headers['set-cookie'], undefined);
+  const phone = await pairHttp(port);
+  const ticket = await phone.session();
+  assert.match(ticket.cookie, /HttpOnly; SameSite=Strict; Max-Age=43200/u);
+  const cookie = ticket.cookie.split(';')[0];
   const headers = { ...remote, cookie };
   assert.equal((await http('/api/terminals/list', { method: 'POST', headers })).statusCode, 403);
   stream = await http('/api/events', { headers, stream: true });
