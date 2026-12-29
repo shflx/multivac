@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 取自网页 Graphite 色板（apps/web/src/styles/base.css），与内置页 local.css 保持一致。 -->
+<resources>
+    <color name="page">#FBFCFD</color>
+    <color name="ink">#1B2023</color>
+    <color name="accent">#33424F</color>
+    <color name="surface">#FFFFFF</color>
+</resources>

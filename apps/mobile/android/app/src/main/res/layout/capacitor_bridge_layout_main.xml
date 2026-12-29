@@ -3,7 +3,25 @@
     <app.multivac.mobile.GuardedWebView
         android:id="@+id/webview"
         android:layout_width="match_parent" android:layout_height="match_parent" />
-    <TextView android:id="@+id/cover" android:gravity="center"
-        android:background="?android:attr/colorBackground"
-        android:layout_width="match_parent" android:layout_height="match_parent" />
+
+    <!-- 图标保持在正中，与系统启动画面的位置和大小一致，进度出现时不跳动。 -->
+    <LinearLayout android:id="@+id/cover" android:orientation="vertical" android:gravity="center_horizontal"
+        android:background="@color/page" android:clickable="true"
+        android:layout_width="match_parent" android:layout_height="match_parent">
+        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <ImageView android:id="@+id/mark" android:src="@drawable/ic_multivac"
+            android:importantForAccessibility="no"
+            android:layout_width="72dp" android:layout_height="72dp" />
+        <LinearLayout android:orientation="vertical" android:gravity="center_horizontal"
+            android:paddingHorizontal="24dp" android:paddingTop="24dp"
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <TextView android:id="@+id/status" android:accessibilityLiveRegion="polite"
+                android:gravity="center" android:textColor="@color/ink" android:textSize="16sp"
+                android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <ProgressBar android:id="@+id/progress" android:visibility="gone"
+                android:importantForAccessibility="no" android:indeterminateTint="@color/accent"
+                android:layout_marginTop="20dp"
+                android:layout_width="28dp" android:layout_height="28dp" />
+        </LinearLayout>
+    </LinearLayout>
 </FrameLayout>

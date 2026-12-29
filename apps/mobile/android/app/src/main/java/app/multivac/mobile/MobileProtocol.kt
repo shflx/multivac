@@ -91,20 +91,6 @@ internal class MobileError(val code: String) : Exception() {
         "UPDATE_APP", "UPDATE_SERVER", "WEB_UNAVAILABLE", "BUILD" -> "incompatible"
         else -> "network"
     }
-    val description get() = when (code) {
-        "REMOTE_DISABLED" -> "远程访问未开启。请在电脑上开启后重试。"
-        "UPDATE_APP" -> "版本不兼容。请更新手机 APP。"
-        "UPDATE_SERVER" -> "版本不兼容。请更新电脑端。"
-        "WEB_UNAVAILABLE", "BUILD" -> "版本不兼容。请重新构建电脑端网页后重试。"
-        "PAIR_USED" -> "二维码已使用，请在电脑上刷新后重扫。"
-        "PAIR_EXPIRED" -> "二维码已过期，请在电脑上刷新后重扫。"
-        "QR" -> "这不是有效的 Multivac 配对码。"
-        "DEVICE_INVALID" -> "配对已失效。请核对电脑，解除配对后重新扫码。"
-        "BAD_PROOF", "INSTANCE_MISMATCH", "ORIGIN_MISMATCH" -> "配对已失效或电脑身份不符。请先核对电脑和地址。"
-        "LOGIN_RATE_LIMITED" -> "连接过于频繁，请稍后重试。"
-        "STORAGE" -> "无法读取或保存配对信息。请检查设备存储后重试。"
-        else -> "网络不通。请检查 Tailscale、电脑服务和远程访问开关。"
-    }
 }
 
 internal class Ticket(val cookie: String, val build: String, val renewAfter: Long, val pushConfigured: Boolean)

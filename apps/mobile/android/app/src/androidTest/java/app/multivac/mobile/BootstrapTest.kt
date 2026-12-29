@@ -84,7 +84,7 @@ class BootstrapTest {
                 scenario.onActivity {
                     assertEquals(scope, it.page?.deviceId)
                     assertNull(it.bridge.webView.url)
-                    assertTrue(it.findViewById<TextView>(R.id.cover).text.contains("WebView"))
+                    assertTrue(it.findViewById<TextView>(R.id.status).text.contains("WebView"))
                 }
             }
         } finally {

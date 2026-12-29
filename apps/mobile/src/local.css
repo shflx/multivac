@@ -1,8 +1,133 @@
-:root { color-scheme: light dark; font: 16px/1.65 system-ui, sans-serif; }
-body { margin: 0; min-height: 100dvh; display: grid; place-items: center; }
-main { width: min(82%, 24rem); padding: 2rem 0; }
-small { font-weight: 600; letter-spacing: .06em; }
-h1 { margin: .35rem 0; font-size: 1.7rem; }
-p { margin: 0 0 2rem; opacity: .8; }
-button { width: 100%; min-height: 3rem; border: 0; border-radius: .8rem; color: white; background: #27614d; font: inherit; }
-#remove { color: inherit; background: transparent; margin-top: .6rem; }
+/*
+ * 颜色取自网页 Graphite 色板（apps/web/src/styles/base.css），布局沿用手机设置页。
+ * 本页随安装包发布，不能引用网页样式；深色值按同一中性阶反向取用。
+ */
+:root {
+  color-scheme: light dark;
+  --bg: #fbfcfd;
+  --surface: #ffffff;
+  --surface-strong: #eef1f3;
+  --ink: #1b2023;
+  --muted: #5b6469;
+  --line: #e3e7ea;
+  --accent: #33424f;
+  --accent-active: #263340;
+  --accent-focus: #78889a;
+  --on-accent: #ffffff;
+  --danger: #b91c1c;
+  --danger-bright: #dc2626;
+
+  /* 旧版 WebView 的 env() 不含状态栏和手势区，由原生写入真实值。 */
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+
+  font: 16px/1.5 Inter, system-ui, "PingFang SC", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14181b;
+    --surface: #1b2023;
+    --surface-strong: #2b3236;
+    --ink: #eef1f3;
+    --muted: #aeb6bd;
+    --line: #323a3f;
+    --accent: #d4dbe3;
+    --accent-active: #aeb9c5;
+    --accent-focus: #78889a;
+    --on-accent: #1b2630;
+    --danger: #f3b5b5;
+    --danger-bright: #f07272;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body, h1, p, ol { margin: 0; }
+
+/* 内容滚动时不与状态栏文字重叠。 */
+body::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 1; height: var(--top); background: var(--bg); }
+
+main {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(var(--top) + 16px) max(20px, var(--right)) 0 max(20px, var(--left));
+}
+
+.brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.brand svg { width: 40px; height: 40px; margin-left: -6px; }
+#badge { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); font-size: 13px; font-weight: 550; }
+#badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--danger-bright); }
+
+h1 { font-size: 26px; font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; }
+#lead { margin-top: 8px; color: var(--muted); font-size: 15px; line-height: 1.6; }
+
+ol {
+  margin-top: 24px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  list-style: none;
+  counter-reset: step;
+}
+li { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 14px; counter-increment: step; }
+li + li { border-top: 1px solid var(--line); }
+li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-strong);
+  font-size: 15px;
+  font-weight: 600;
+}
+li div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+strong { font-size: 15px; font-weight: 600; line-height: 1.4; }
+small { color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+/* 操作固定在拇指可及的底部；内容较长时在其下方滚动。 */
+.actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+  padding: 20px 0 calc(var(--bottom) + 8px);
+  background: var(--bg);
+}
+#notice { color: var(--danger); font-size: 14px; }
+#notice:not(:empty) { margin-bottom: 12px; }
+
+button {
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 550;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms ease;
+}
+button:active { background: var(--surface-strong); }
+button:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
+.primary { background: var(--accent); color: var(--on-accent); }
+.primary:active { background: var(--accent-active); }
+
+/* 横屏等高度不足时不固定操作，避免挡住说明。 */
+@media (max-height: 480px) { .actions { position: static; } }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }

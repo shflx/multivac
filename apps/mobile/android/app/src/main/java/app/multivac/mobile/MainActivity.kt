@@ -1,7 +1,9 @@
 package app.multivac.mobile
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -10,9 +12,15 @@ import android.os.SystemClock.elapsedRealtime
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebStorage
+import android.webkit.WebView
+import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewFeature
 import app.multivac.mobile.ports.Bootstrap
 import app.multivac.mobile.ports.RemotePage
@@ -41,7 +49,9 @@ class MainActivity : BridgeActivity(), Bootstrap {
     private val waiters = mutableListOf<PluginCall>()
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = Runnable { if (foreground && ready) connect() }
-    private val cover get() = findViewById<TextView>(R.id.cover)
+    private val cover get() = findViewById<View>(R.id.cover)
+    private var progressSince = 0L
+    private var safeArea = Insets.NONE
     private val plugin get() = bridge.getPlugin("Multivac").instance as MultivacPlugin
     internal val inputs = MobileInputs(this)
     internal val audio = Recorder(this) { kind, run -> emit(kind, "run", run) }
@@ -57,6 +67,8 @@ class MainActivity : BridgeActivity(), Bootstrap {
         config = CapConfig.Builder(this).setLoggingEnabled(false).setWebContentsDebuggingEnabled(false)
             .setResolveServiceWorkerRequests(false).apply { page?.let { setServerUrl(it.origin) } }.create()
         super.onCreate(null)
+        // 遮罩与启动画面的图标位置相同，直接移除启动画面，避免默认淡出时短暂空白。
+        if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { it.remove() }
     }
 
     // 只在此次重建传递一次；进程被回收后必须从内置页重新证明身份。
@@ -67,11 +79,16 @@ class MainActivity : BridgeActivity(), Bootstrap {
         registerPlugins(blocked.values.toList() + MultivacPlugin::class.java)
         super.load()
         val view = bridge.webView as GuardedWebView
-        cover.isClickable = true
-        cover.text = "正在连接电脑…"
+        ViewCompat.setOnApplyWindowInsetsListener(cover) { _, insets ->
+            safeArea = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            if (localLoaded) applySafeArea()
+            insets
+        }
+        // 首次启动先只显示品牌图标，确认已有配对后才显示连接进度。
+        if (page != null) showProgress("正在连接电脑…")
         if (blocked.any { (name, type) -> bridge.getPlugin(name)?.instance?.javaClass != type } ||
             !view.release(bridge, page?.origin, listener)) {
-            cover.text = "请更新 Android 系统 WebView"
+            showProgress("请更新 Android 系统 WebView", false)
             return
         }
         enabled = true
@@ -94,6 +111,30 @@ class MainActivity : BridgeActivity(), Bootstrap {
             bridge.webView.url in setOf(origin, "$origin/")
     }
 
+    private fun showProgress(message: String, running: Boolean = true) {
+        progressSince = elapsedRealtime()
+        cover.visibility = View.VISIBLE
+        // 遮罩覆盖期间，不让读屏读到下面网页的旧状态。
+        bridge.webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        findViewById<TextView>(R.id.status).text = message
+        // 系统关闭动画时只保留文字，不显示静止的进度环。
+        findViewById<View>(R.id.progress).visibility = if (running && ValueAnimator.areAnimatorsEnabled()) View.VISIBLE else View.GONE
+    }
+    private fun hideCover() {
+        progressSince = 0L
+        cover.visibility = View.GONE
+        findViewById<TextView>(R.id.status).text = ""
+        bridge.webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+    // 深浅色切换不重建页面，遮罩的颜色需要手动更新。
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        cover.setBackgroundColor(getColor(R.color.page))
+        findViewById<ImageView>(R.id.mark).setImageResource(R.drawable.ic_multivac)
+        findViewById<TextView>(R.id.status).setTextColor(getColor(R.color.ink))
+        findViewById<ProgressBar>(R.id.progress).indeterminateTintList = getColorStateList(R.color.accent)
+    }
+
     internal fun localFinished() {
         localLoaded = true
         renderLocal()
@@ -105,11 +146,29 @@ class MainActivity : BridgeActivity(), Bootstrap {
         }
         renderLocal()
     }
+    // 旧版 WebView 的 env(safe-area-inset-*) 不含状态栏和手势区，内置页改用原生提供的值。
+    private fun applySafeArea() {
+        val density = resources.displayMetrics.density
+        val sides = mapOf("top" to safeArea.top, "right" to safeArea.right, "bottom" to safeArea.bottom, "left" to safeArea.left)
+        bridge.webView.evaluateJavascript(sides.entries.joinToString("") { (side, px) ->
+            "document.documentElement.style.setProperty('--safe-area-inset-$side','${px / density}px');"
+        }, null)
+    }
     private fun renderLocal() {
         if (!localLoaded || paired == null || !current()) return
-        val state = JSONObject().put("paired", paired).put("error", failure?.description.orEmpty())
-        bridge.webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('local-state',{detail:$state}))") {
-            if (!busy && current()) cover.visibility = View.GONE
+        applySafeArea()
+        val reason = failure?.let { JSONObject().put("reason", it.reason).put("code", it.code) }
+        val state = JSONObject().put("paired", paired).put("failure", reason ?: JSONObject.NULL)
+        val view = bridge.webView
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        view.evaluateJavascript("window.dispatchEvent(new CustomEvent('local-state',{detail:$state}))") {
+            // 等新状态绘制后再揭开遮罩；进度至少停留片刻，避免快速失败时一闪而过。
+            view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                override fun onComplete(id: Long) {
+                    val remaining = progressSince + MIN_PROGRESS_MS - elapsedRealtime()
+                    handler.postDelayed({ if (!busy && current()) hideCover() }, maxOf(0L, remaining))
+                }
+            })
         }
     }
 
@@ -140,7 +199,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
         if (busy || !current()) return
         operation = Operation.CONNECT
         handler.removeCallbacks(refresh)
-        if (page == null) cover.visibility = View.VISIBLE
+        if (page == null && (qr != null || paired == true)) showProgress("正在连接电脑…")
         val previous = page
         io.execute {
             try {
@@ -164,6 +223,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
                     return@execute
                 }
                 checkNotNull(device)
+                if (previous == null && paired == null) handler.post { if (busy && current()) showProgress("正在连接电脑…") }
                 check(previous == null || previous.deviceId == device.id)
                 val start = elapsedRealtime()
                 val ticket = try { MobileApi(device).session() } catch (e: MobileError) {
@@ -246,7 +306,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
             put("push", Push.status(this@MainActivity))
         }
         ready = true
-        cover.visibility = View.GONE
+        hideCover()
         schedule()
         call.resolve(response)
         syncPush()
@@ -279,7 +339,12 @@ class MainActivity : BridgeActivity(), Bootstrap {
         operation = Operation.UNPAIR
         inputs.close()
         handler.removeCallbacks(refresh)
-        fun cancel() { operation = Operation.IDLE; schedule(); call.reject("已取消", "INTERRUPTED") }
+        fun cancel() {
+            operation = Operation.IDLE
+            if (page == null) hideCover()
+            schedule()
+            call.reject("已取消", "INTERRUPTED")
+        }
         fun clear() {
             audio.interrupt()
             bridge.webView.stopLoading()
@@ -304,10 +369,11 @@ class MainActivity : BridgeActivity(), Bootstrap {
                 .setNegativeButton("取消") { _, _ -> cancel() }.setOnCancelListener { cancel() }
                 .setPositiveButton("只清除此机") { _, _ -> clear() }.show()
         }
-        AlertDialog.Builder(this).setTitle("解除配对？").setMessage("将撤销此设备，清除本机登录、草稿和通知。")
+        AlertDialog.Builder(this).setTitle("解除配对？").setMessage("将撤销此设备，并清除本机的登录、草稿和通知。之后可以扫描新的配对码重新连接。")
             .setNegativeButton("取消") { _, _ -> cancel() }.setOnCancelListener { cancel() }
             .setPositiveButton("解除配对") { _, _ ->
                 audio.interrupt()
+                if (page == null) showProgress("正在解除配对…")
                 io.execute {
                     val success = runCatching { MobileApi(requireNotNull(Vault.read(this))).unpair() }.isSuccess
                     handler.post { if (current()) { if (success) clear() else confirmLocal() } }
@@ -345,6 +411,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
     }
 
     companion object {
+        private const val MIN_PROGRESS_MS = 600L
         private val io = Executors.newSingleThreadExecutor()
         private val serial = AtomicLong()
         private var liveGeneration: Long? = null

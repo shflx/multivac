@@ -1,0 +1,2 @@
+<!-- 系统启动图标画布为 288dp，留白后标识为 72dp，与连接遮罩一致。 -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/ic_multivac" android:inset="37.5%" />
