@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class BootstrapTest {
+    @get:org.junit.Rule val authentication = TestAuthentication()
     private val scope = UUID.randomUUID().toString()
     private val cookie = "multivac_remote=$scope"
 
@@ -57,11 +58,42 @@ class BootstrapTest {
     }
 
     @Test fun remoteDocumentCallsMultivac() = remote("""
-        Capacitor.Plugins.Multivac.ready({bridge:1, webBuild:'test'}).then(result => {
+        Capacitor.Plugins.Multivac.ready({bridge:2, webBuild:'test'}).then(result => {
           if (!window.CapacitorHttpAndroidInterface && !window.CapacitorCookiesAndroidInterface &&
               !document.cookie && !Capacitor.Plugins.CapacitorHttp.request) document.title = result.scope;
         }).catch(error => document.title = error.code);
     """) { _, scenario -> awaitTitle(scenario, scope) }
+
+    @Test fun lockedPageCannotRevealOrUseInteractiveBridge() {
+        authentication.secure = false
+        remote("""
+            const m = Capacitor.Plugins.Multivac;
+            m.ready({bridge:2,webBuild:'test'}).then(() => document.title='ready');
+            m.background({}).catch(e => document.title=e.code);
+        """) { _, scenario ->
+            awaitTitle(scenario, "DENIED")
+            scenario.onActivity {
+                assertFalse(it.bridge.webView.isShown)
+                assertEquals(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, it.bridge.webView.importantForAccessibility)
+                assertTrue(it.findViewById<android.view.View>(R.id.gate).isShown)
+                authentication.secure = true
+                it.findViewById<android.view.View>(R.id.recheck).performClick()
+            }
+            awaitTitle(scenario, "ready")
+            scenario.onActivity { assertTrue(it.bridge.webView.isShown) }
+        }
+    }
+
+    @Test fun hardwareBackEmitsSingleEvent() = remote("""
+        const m = Capacitor.Plugins.Multivac;
+        let count = 0;
+        m.addListener('mobile', e => { if (e.kind==='back') document.title='back:'+ ++count; });
+        m.ready({bridge:2,webBuild:'test'}).then(() => document.title='ready');
+    """) { _, scenario ->
+        awaitTitle(scenario, "ready")
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        awaitTitle(scenario, "back:1")
+    }
 
     @Test fun blocksCrossPortNavigation() {
         MockWebServer().use { other ->

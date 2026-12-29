@@ -22,7 +22,7 @@ class MobileTest {
     private val session = JSONObject().put("cookieName", "multivac_remote_$instance").put("pushConfigured", false)
         .put("serverTime", "2026-01-01T00:00:00.000Z").put("expiresAt", "2026-01-01T12:00:00.000Z").put("webBuild", "test")
 
-    @Test fun sharedBytesAndHandshake() {
+    @Test fun sharedV1BytesAndV2Handshake() {
         for (index in 0 until vectors.length()) {
             val vector = vectors.getJSONObject(index)
             val start = vector.getJSONObject("start")
@@ -39,16 +39,20 @@ class MobileTest {
             assertEquals(expected.getString("kHex"), active.key.hex())
             var pending: Binding? = null
             var proven = false
-            val api = MobileApi(if (op == "pair") qr else active, { address, route, body ->
+            val binding = if (op == "pair") qr else active
+            assertEquals(expected.getString("serverProof"), hmac(binding.key, listOf("mv/server/1") + transcript).encode())
+            assertEquals(expected.getString("clientProof"), hmac(binding.key, listOf("mv/client/1") + transcript + args).encode())
+            val v2 = listOf("1", "2", op, instance, device, origin, c, s)
+            val api = MobileApi(binding, { address, route, body ->
                 assertEquals(origin, address)
                 if (route == "challenge") {
                     assertEquals(start.length(), body.length())
-                    start.keys().forEach { key -> assertEquals(start.get(key), body.get(key)) }
-                    Reply(JSONObject().put("serverNonce", s).put("serverProof", expected.getString("serverProof")))
+                    start.keys().forEach { key -> assertEquals(if (key == "bridge") 2 else start.get(key), body.get(key)) }
+                    Reply(JSONObject().put("serverNonce", s).put("serverProof", hmac(binding.key, listOf("mv/server/1") + v2).encode()))
                 } else {
                     assertEquals(op, route)
                     assertEquals(s, body.getString("serverNonce"))
-                    assertEquals(expected.getString("clientProof"), body.getString("clientProof"))
+                    assertEquals(hmac(binding.key, listOf("mv/client/1") + v2 + args).encode(), body.getString("clientProof"))
                     if (op == "pair") assertArrayEquals(active.key, pending?.key)
                     proven = true
                     if (op == "session") Reply(session, listOf(cookie)) else Reply(JSONObject().put("ok", true))
@@ -64,10 +68,10 @@ class MobileTest {
     }
 
     @Test fun forgedChallengesStopBeforePersistenceOrProof() {
-        val transcript = listOf("1", "1", "pair", instance, device, origin, first.getString("pairNonce"), first.getString("serverNonce"))
+        val transcript = listOf("1", "2", "pair", instance, device, origin, first.getString("pairNonce"), first.getString("serverNonce"))
         for (index in listOf(-1, 0, 1, 2, 5, 6)) {
             val wrong = transcript.toMutableList()
-            if (index >= 0) wrong[index] += "1"
+            if (index == 1) wrong[index] = "1" else if (index >= 0) wrong[index] += "1"
             val proof = hmac(qr.key, listOf(if (index == -1) "mv/client/1" else "mv/server/1") + wrong)
             val api = MobileApi(qr, { _, route, _ ->
                 assertEquals("challenge", route)
@@ -110,6 +114,13 @@ class MobileTest {
 
     @Test fun filePickerLimitsMatchComposer() {
         val mib = 1024L * 1024
+        val camera = Selection(arrayOf("image/*"), true, capture = true)
+        assertTrue(camera.camera)
+        assertFalse(Selection(arrayOf("*/*"), false, capture = true).camera)
+        assertFalse(Selection(arrayOf("image/*"), true).camera)
+        assertTrue(camera.accepts(listOf(16 * mib)))
+        assertFalse(camera.accepts(listOf(16 * mib + 1)))
+        assertFalse(camera.accepts(listOf(1L, 1L)))
         val files = Selection(emptyArray(), true)
         assertFalse(files.imagesOnly)
         assertFalse(Selection(arrayOf("*/*"), true).imagesOnly)

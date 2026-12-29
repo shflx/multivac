@@ -97,7 +97,7 @@ internal object Push {
         notice.target?.let {
             val ref = UUID.randomUUID().toString()
             val jump = JSONObject().put("eventId", notice.id).put("target", it)
-            edit.putString("ref:$ref", JSONObject().put("jump", jump).put("expires", notice.expires).toString())
+            edit.putString("ref:$ref", JSONObject().put("deviceId", device).put("jump", jump).put("expires", notice.expires).toString())
             val intent = Intent(context, MainActivity::class.java).setAction(ACTION).setIdentifier(ref)
             notification.setContentIntent(PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT))
         }
@@ -112,17 +112,17 @@ internal object Push {
         if (!mobileId.matches(ref)) return@synchronized
         val prefs = Vault.prefs(context)
         val entry = JSONObject(prefs.getString("ref:$ref", null) ?: return@synchronized)
-        if (entry.getLong("expires") <= System.currentTimeMillis()) return@synchronized
+        if (!Vault.active(context, entry.getString("deviceId")) || entry.getLong("expires") <= System.currentTimeMillis()) return@synchronized
         val queue = queue(context).put(entry.getJSONObject("jump"))
-        check(prefs.edit().remove("ref:$ref").putString("pending", queue.toString()).commit())
+        check(prefs.edit().remove("ref:$ref").putString("pendingOpens", queue.toString()).commit())
     }
-    private fun queue(context: Context) = JSONArray(Vault.prefs(context).getString("pending", null) ?: "[]")
+    private fun queue(context: Context) = JSONArray(Vault.prefs(context).getString("pendingOpens", null) ?: "[]")
     fun pending(context: Context): JSONObject? = queue(context).optJSONObject(0)
     fun acknowledge(context: Context, id: String): Boolean = synchronized(Vault) {
         val queue = queue(context)
         if (queue.optJSONObject(0)?.getString("eventId") != id) return@synchronized false
         queue.remove(0)
-        check(Vault.prefs(context).edit().putString("pending", queue.toString()).commit())
+        check(Vault.prefs(context).edit().putString("pendingOpens", queue.toString()).commit())
         true
     }
 }

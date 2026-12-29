@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
+internal const val BRIDGE_VERSION = 2
 internal val mobileId = Regex("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}")
 private val utc = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
 internal fun timestamp(value: String) = Instant.parse(value).also {
@@ -140,11 +141,11 @@ internal class MobileApi(
 ) {
     private fun exchange(op: String, args: List<String> = emptyList(), beforeProof: (String) -> Unit = {}): Reply {
         val c = nonce()
-        val start = device.base().put("protocol", 1).put("bridge", 1).put("op", op).put("clientNonce", c)
+        val start = device.base().put("protocol", 1).put("bridge", BRIDGE_VERSION).put("op", op).put("clientNonce", c)
         val challenge = send(device.origin, "challenge", start).body.exact("serverNonce", "serverProof")
         val s = challenge.text("serverNonce")
         s.secret()
-        val transcript = listOf("1", "1", op, device.instance, device.id, device.origin, c, s)
+        val transcript = listOf("1", BRIDGE_VERSION.toString(), op, device.instance, device.id, device.origin, c, s)
         val expected = hmac(device.key, listOf("mv/server/1") + transcript)
         val actual = runCatching { challenge.text("serverProof").secret() }.getOrElse { throw MobileError("BAD_PROOF") }
         if (!MessageDigest.isEqual(expected, actual)) throw MobileError("BAD_PROOF")

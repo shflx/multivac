@@ -27,6 +27,7 @@ internal class Scanner(host: Activity, private val accept: (String) -> String?) 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setTitle("扫描配对码")
         setContentView(R.layout.scanner)
         camera = findViewById(R.id.camera)
@@ -67,9 +68,19 @@ internal class Scanner(host: Activity, private val accept: (String) -> String?) 
         // 同一内容会被连续识别，文字不变时不重复触发读屏播报。
         if (hint.text.toString() == text) return
         hint.text = text
+        hint.setTextColor(if (problem == null) Color.WHITE else context.getColor(R.color.scan_problem))
         if (problem == null) hint.setBackgroundColor(Color.TRANSPARENT) else hint.setBackgroundResource(R.drawable.scan_problem)
     }
 
+    fun connecting() {
+        hint.removeCallbacks(resetHint)
+        showHint(null)
+        hint.text = "正在连接电脑…"
+    }
+    fun problem(message: String) {
+        hint.removeCallbacks(resetHint)
+        showHint(message)
+    }
     fun resume() = camera.resume()
     fun pause() = camera.pause()
 }

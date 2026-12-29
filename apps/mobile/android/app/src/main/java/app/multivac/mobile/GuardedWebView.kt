@@ -42,7 +42,7 @@ class GuardedWebView(context: Context, attrs: AttributeSet) : CapacitorWebView(c
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
                 if (remote == null || !view.hasWindowFocus()) return false
                 val multiple = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
-                return host.inputs.choose(callback, Selection(params.acceptTypes, multiple))
+                return host.inputs.choose(callback, Selection(params.acceptTypes, multiple, params.isCaptureEnabled))
             }
         }
         bridge.setWebViewClient(OriginClient(bridge, origin, remote == null, host))
@@ -57,8 +57,7 @@ class GuardedWebView(context: Context, attrs: AttributeSet) : CapacitorWebView(c
 
 private class OriginClient(bridge: Bridge, val origin: String, val local: Boolean, val host: MainActivity) : BridgeWebViewClient(bridge) {
     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-        host.inputs.close()
-        host.audio.interrupt()
+        host.pageStarted()
         super.onPageStarted(view, url, favicon)
     }
 

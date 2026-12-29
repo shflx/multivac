@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
+import androidx.work.WorkManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.multivac.mobile.ports.RemotePage
@@ -17,6 +19,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.time.Instant
@@ -25,6 +28,7 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class MobileTest {
+    @get:org.junit.Rule val authentication = TestAuthentication()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext
     private val id = UUID.randomUUID().toString()
@@ -48,7 +52,8 @@ class MobileTest {
                 assertEquals(qr.origin, address)
                 if (route == "challenge") {
                     val nonce = ByteArray(32) { hour.toByte() }.encode()
-                    fields = listOf("1", "1", data.getString("op"), instance, id, address, data.getString("clientNonce"), nonce)
+                    assertEquals(2, data.getInt("bridge"))
+                    fields = listOf("1", "2", data.getString("op"), instance, id, address, data.getString("clientNonce"), nonce)
                     Reply(JSONObject().put("serverNonce", nonce).put("serverProof", hmac(server.key, listOf("mv/server/1") + fields).encode()))
                 } else {
                     val args = if (route == "pair") listOf("手机A") else emptyList()
@@ -102,7 +107,7 @@ class MobileTest {
             server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("""
                 <!doctype html><title>loading</title><link rel="icon" href="data:,"><script>
                 const m = Capacitor.Plugins.Multivac;
-                m.ready({bridge:1,webBuild:'test'}).then(async () => { $script }).catch(e => document.title=e.code);
+                m.ready({bridge:2,webBuild:'test'}).then(async () => { $script }).catch(e => document.title=e.code);
                 </script>
             """))
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -115,6 +120,20 @@ class MobileTest {
         var loaded = false
         scenario.onActivity { loaded = it.bridge.webView.title == expected }
         loaded
+    }
+
+    @Test fun cameraProviderOnlyServesTemporaryCaptureDirectory() {
+        val directory = File(app.cacheDir, "capture").apply { mkdirs() }
+        val photo = File.createTempFile("photo-", ".jpg", directory)
+        try {
+            val authority = "${app.packageName}.capture"
+            val uri = FileProvider.getUriForFile(app, authority, photo)
+            assertEquals("content", uri.scheme)
+            assertEquals("image/jpeg", app.contentResolver.getType(uri))
+            assertThrows(IllegalArgumentException::class.java) {
+                FileProvider.getUriForFile(app, authority, File(app.cacheDir, "other.jpg"))
+            }
+        } finally { photo.delete() }
     }
 
     @Test fun remoteCannotScanOrReadInvalidRun() = remote("""
@@ -140,16 +159,45 @@ class MobileTest {
         val event = "multivac:$id"
         val target = JSONObject().put("kind", "inbox")
         val jump = JSONObject().put("eventId", event).put("target", target)
-        val ref = JSONObject().put("expires", timestamp(expiry)).put("jump", jump)
+        authentication.secure = false
+        Vault.pending(app, qr)
+        Vault.activate(app, id, true)
+        val ref = JSONObject().put("deviceId", id).put("expires", timestamp(expiry)).put("jump", jump)
         Vault.prefs(app).edit().putString("ref:$id", ref.toString()).commit()
         val intent = Intent(app, MainActivity::class.java).setAction("app.multivac.mobile.OPEN")
             .setIdentifier(id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+            scenario.onActivity { activity ->
+                assertFalse(activity.available(false, false))
+                activity.acknowledge(event)
+            }
+            val registrations = WorkManager.getInstance(app).getWorkInfosForUniqueWork("mobile-push").get()
+            assertTrue(registrations.isNotEmpty())
+            Vault.activate(app, id, true)
             assertEquals(event, Push.pending(app)?.getString("eventId"))
             assertFalse(Push.acknowledge(app, "other"))
             assertTrue(Push.acknowledge(app, event))
             assertNull(Push.pending(app))
         }
+    }
+
+    @Test fun pendingClicksAreBoundToDeviceAndClearedOnInvalidation() = isolated {
+        Vault.pending(app, qr)
+        Vault.activate(app, id, true)
+        val prefs = Vault.prefs(app)
+        fun click(device: String, expires: Long) {
+            val jump = JSONObject().put("eventId", "multivac:$id").put("target", JSONObject().put("kind", "inbox"))
+            val ref = JSONObject().put("deviceId", device).put("expires", expires).put("jump", jump)
+            prefs.edit().putString("ref:$id", ref.toString()).commit()
+            Push.click(app, Intent().setAction("app.multivac.mobile.OPEN").setIdentifier(id))
+        }
+        click(UUID.randomUUID().toString(), timestamp(expiry))
+        click(id, 0)
+        assertNull(Push.pending(app))
+        click(id, timestamp(expiry))
+        assertNotNull(Push.pending(app))
+        Vault.pause(app)
+        assertNull(Push.pending(app))
     }
 
     @Test fun privateReminderDedupAndJump() = isolated {
