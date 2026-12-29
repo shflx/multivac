@@ -123,6 +123,29 @@ test('MCP stdio 监护器保留参数和 UTF-8 字节边界，断开后回收本
   assert.deepEqual(await done, [0, null]);
 });
 
+if (process.platform === 'win32') test('Windows Job 关闭输入后，子进程读到 EOF 并返回完整数据', { timeout }, async t => {
+  const cwd = await fixture(t);
+  const payload = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+  // 先等子进程就绪，再关闭写端。仅凭监护器的退出码无法区分自然退出和超时回收。
+  const script = `
+    const chunks = [];
+    process.stdin.on('data', chunk => chunks.push(chunk));
+    process.stdin.on('end', () => process.stdout.write(Buffer.concat(chunks).toString('hex')));
+    process.stdout.write('ready\\n');
+  `;
+  const child = windowsStdio(process.execPath, ['-e', script], cwd, sessionEnvironment());
+  t.after(() => { if (child.exitCode === null) stopStdio(child); });
+  child.stderr.resume();
+  const done = once(child, 'close');
+  let output = '';
+  for await (const chunk of child.stdout) {
+    output += chunk.toString();
+    if (!child.stdin.writableEnded && output.startsWith('ready\n')) child.stdin.end(payload);
+  }
+  assert.deepEqual(await done, [0, null]);
+  assert.equal(output, 'ready\n' + payload.toString('hex'));
+});
+
 test('隔离脚本可落盘，不能打开受保护文件、派生进程或连接回环，输出超限时停止', { timeout }, async t => {
   const root = await fixture(t), cwd = join(root, '工作目录'), privateDir = join(root, '受保护');
   await mkdir(cwd);

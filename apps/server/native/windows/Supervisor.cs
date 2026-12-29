@@ -43,8 +43,9 @@ namespace Multivac.Host {
                 var stdout = Forward(job.Output, output);
                 var stderr = Forward(job.Error, Console.OpenStandardError());
                 Start(delegate {
-                    try { input.CopyTo(job.Input); job.Input.Dispose(); }
+                    try { using (var sink = job.Input) input.CopyTo(sink); }
                     catch (IOException) {}
+                    catch (ObjectDisposedException) { /* 子进程先结束时，Job 也会关闭管道。 */ }
                     finally { stopping = true; }
                 });
                 while (!stopping && !job.Exited) Thread.Sleep(20);

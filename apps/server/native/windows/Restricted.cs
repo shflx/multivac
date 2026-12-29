@@ -28,8 +28,7 @@ namespace Multivac.Host {
                         var stderr = Forward(job.Error, Console.OpenStandardError());
                         var stdin = Start(delegate {
                             try {
-                                job.Input.Write(payload, 0, payload.Length);
-                                job.Input.Dispose();
+                                using (var sink = job.Input) sink.Write(payload, 0, payload.Length);
                             } catch (IOException) { /* 命令可不读取全部输入。 */ }
                         });
                         while (!job.Exited && !stopping) Thread.Sleep(10);
