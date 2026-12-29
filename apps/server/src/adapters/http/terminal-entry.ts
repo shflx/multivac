@@ -12,9 +12,8 @@ export function isTerminalPath(path: string): boolean {
   return path === '/api/terminals' || path.startsWith('/api/terminals/');
 }
 
-/** 必须在读取终端、创建进程或附着前调用。HTTP 与 upgrade 采用相同身份及来源门禁。 */
-export function terminalEntryDenial(request: IncomingMessage, access: RemoteAccess,
-  host: TerminalHost = process): string | null {
+/** 只检查本机桌面身份和来源。未安装终端的桌面仍能使用日常的会话、任务。 */
+export function terminalSourceDenial(request: IncomingMessage, access: RemoteAccess): string | null {
   const identity = access.identify(request);
   if (identity?.kind !== 'local' || !identity.authenticated || isRemoteRequest(request) || !access.allowsLocalEntry(request, true)) {
     return '终端只允许有效的本机桌面来源。';
@@ -22,7 +21,13 @@ export function terminalEntryDenial(request: IncomingMessage, access: RemoteAcce
   if (isMobileRequest(request)) {
     return '终端仅支持本机桌面。';
   }
-  return terminalUnavailable(host);
+  return null;
+}
+
+/** 必须在读取终端、创建进程或附着前调用。HTTP 与 upgrade 采用相同身份及来源门禁。 */
+export function terminalEntryDenial(request: IncomingMessage, access: RemoteAccess,
+  host: TerminalHost = process): string | null {
+  return terminalSourceDenial(request, access) ?? terminalUnavailable(host);
 }
 
 export function guardTerminalHttp(request: IncomingMessage, response: ServerResponse, access: RemoteAccess, host?: TerminalHost): boolean {

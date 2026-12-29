@@ -1,7 +1,7 @@
 import { normalizeSessionProgressHint, taskViewStatus, terminalIsActive, type DailyItem, type DailyRef, type DailyUnassignedInput,
   type DailyUnassignedPage, type DailyWork } from '@multivac/contracts';
 import { DailyError } from '../modules/daily/repository.js';
-import type { SqliteDailyWork } from '../storage/sqlite-daily-work.js';
+import type { DailyWorkSource } from '../modules/daily/work.js';
 import type { TerminalService } from './terminal-service.js';
 
 type Projection = { work: DailyWork; attentionAt: string | null; progressAt: string | null };
@@ -16,7 +16,7 @@ const unknown = (ref: DailyRef): DailyWork => ({ ...ref, title: '关联不可用
   label: '状态未知', running: null, attention: null, progress: null, activityAt: null });
 
 export class DailyQuery {
-  constructor(private readonly source: SqliteDailyWork, private readonly terminals?: Pick<TerminalService, 'agentActivity'>) {}
+  constructor(private readonly source: DailyWorkSource, private readonly terminals?: Pick<TerminalService, 'agentActivity'>) {}
 
   private project(type: DailyRef['type'], ids: string[] | string | undefined, reads: Reads): Projection[] {
     if (type === 'session') {
@@ -61,7 +61,9 @@ export class DailyQuery {
     catch { throw new DailyError('时区无效。'); }
     const today = format.format(this.source.now());
     try {
-      const projections = ref ? this.project(ref.type, idOf(ref), reads) : types.flatMap(type => this.project(type, undefined, reads));
+      // 批量查询只列出可用来源。显式操作仍做权限校验，已启用的来源读失败仍须报错。
+      const projections = ref ? this.project(ref.type, idOf(ref), reads) :
+        types.flatMap(type => type === 'terminal' && !this.terminals ? [] : this.project(type, undefined, reads));
       return projections.map(row => row.work).filter(work => work.running || work.attention ||
         (work.activityAt && format.format(new Date(work.activityAt)) === today));
     } catch (error) {
