@@ -1,5 +1,6 @@
 import { mobileStorage, useMobileWritable } from '../../data/mobile-runtime.js';
 import { useCoordinatorProject, type CoordinatorProject } from './coordinator-project.js';
+import { useRemoteConversation } from './remote-context.js';
 import { useFileDraft } from './file-draft.js';
 import { onNoteAccessChange, protectedNote, unlockedNote, sessionNoteOwner } from '../../data/note-access.js';
 import { useSessionContextController, type SessionContext } from './session-context.js';
@@ -302,7 +303,8 @@ function SessionHost({ sessionId, store, active }: { sessionId: string; store: S
   const isCoordinator = sessionId === GLOBAL_ASSISTANT_SESSION_ID;
   const coordinatorProject = useCoordinatorProject(isCoordinator);
   // 笔记讨论不提供上下文管理入口，所属笔记已由服务端伴随讨论返回并登记。
-  const contextActive = active && !sessionNoteOwner(sessionId);
+  const remote = useRemoteConversation();
+  const contextActive = active && !remote && !sessionNoteOwner(sessionId);
   const context = useSessionContextController(sessionId, contextActive);
   const session = useAssistantSessionController(sessionId, {
     available: model.available,
