@@ -3,6 +3,8 @@ import { LoaderCircle, Mic, Square, X } from 'lucide-react';
 import { SPEECH_MAX_SECONDS } from '@multivac/contracts';
 import { getSpeechStatus, transcribeSpeech } from '../../data/speech-api.js';
 import { useOptionalWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
+import { getMobileBridge } from '../../data/mobile-bridge.js';
+import { recordNativeSpeech } from './native-speech.js';
 import { recordSpeech } from './record-speech.js';
 import './speech-input.css';
 
@@ -20,7 +22,8 @@ function browserRestriction(): string {
 }
 
 export function SpeechInputButton({ disabled, onText, onErrorChange }: { disabled: boolean; onText: (text: string) => void; onErrorChange?: (error: string) => void }) {
-  const restriction = browserRestriction();
+  const bridge = getMobileBridge();
+  const restriction = bridge ? '' : browserRestriction();
   const [status, setStatus] = useState<Awaited<ReturnType<typeof getSpeechStatus>> | null>(null);
   const [statusError, setStatusError] = useState(false);
   const [permission, setPermission] = useState<PermissionState>('prompt');
@@ -78,7 +81,7 @@ export function SpeechInputButton({ disabled, onText, onErrorChange }: { disable
     if (event.type === 'speech-settings.changed' || event.type === 'workbench.connected') refresh();
   });
   useEffect(() => {
-    if (restriction) return;
+    if (bridge || restriction) return;
     let closed = false;
     let state: PermissionStatus | undefined;
     const update = () => { if (state) setPermission(state.state); };
@@ -89,7 +92,7 @@ export function SpeechInputButton({ disabled, onText, onErrorChange }: { disable
       state.addEventListener('change', update);
     }).catch(() => {});
     return () => { closed = true; state?.removeEventListener('change', update); };
-  }, [restriction]);
+  }, [bridge, restriction]);
   useEffect(() => {
     if (phase !== 'recording') return;
     const start = performance.now();
@@ -106,7 +109,7 @@ export function SpeechInputButton({ disabled, onText, onErrorChange }: { disable
     element.querySelector<HTMLButtonElement>(`${target}:not(:disabled)`)?.focus();
   }, [phase]);
 
-  const blocked = restriction || (permission === 'denied' ? '请在浏览器设置中允许访问麦克风。' : '') ||
+  const blocked = restriction || (!bridge && permission === 'denied' ? '请在浏览器设置中允许访问麦克风。' : '') ||
     (statusError ? '无法读取语音状态。' : status === null ? '正在读取语音状态。' : !status.available ? '语音输入未启用。' : '') ||
     (disabled ? '输入框尚未就绪。' : '');
 
@@ -120,7 +123,10 @@ export function SpeechInputButton({ disabled, onText, onErrorChange }: { disable
     setPhase('requesting');
     try {
       const maxSeconds = Math.max(1, Math.min(SPEECH_MAX_SECONDS, status.maxSeconds));
-      const recording = recordSpeech(maxSeconds, controller.signal, () => setPhase('recording'));
+      const onRecording = () => setPhase('recording');
+      const recording = bridge
+        ? recordNativeSpeech(bridge, maxSeconds, controller.signal, onRecording)
+        : recordSpeech(maxSeconds, controller.signal, onRecording);
       run.stop = recording.stop;
       const wav = await recording.result;
       if (controller.signal.aborted) return;
@@ -131,7 +137,7 @@ export function SpeechInputButton({ disabled, onText, onErrorChange }: { disable
       else setError('未识别到文字，请重试。');
     } catch (cause) {
       if (controller.signal.aborted) return;
-      if (cause instanceof DOMException && (cause.name === 'NotAllowedError' || cause.name === 'SecurityError')) {
+      if (!bridge && cause instanceof DOMException && (cause.name === 'NotAllowedError' || cause.name === 'SecurityError')) {
         setPermission('denied');
       } else if (cause instanceof DOMException && ['NotFoundError', 'NotReadableError'].includes(cause.name)) {
         setError('无法访问麦克风，请检查设备。');
