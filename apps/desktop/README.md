@@ -1,6 +1,35 @@
-# Multivac 桌面版 · macOS arm64
+# Multivac 桌面版
 
-## 安装及切换
+一个桌面窗口配一个本地服务。安装包包含前端、标准 Node.js、服务与目标系统的原生模块。Electron 只接受本次子进程发来的就绪消息，使用回环地址打开页面。若端口已被占用，启动失败并提示原因。
+
+从命令行版本切换到桌面版前先退出原服务。默认使用当前账号的 `.multivac` 数据目录与 `Multivac` 工作根。自定义目录、Pi 配置和项目挂载请核对真实路径，切勿让两个实例共用同一份活动数据库。重装前先正常退出，并备份数据、工作文件和自管项目。安装包的校验值放在同目录的 `.sha256` 文件中，`-local` 表示本地试装。
+
+## Ubuntu 24.04 与 Debian 13 · x64
+
+在图形桌面下安装 DEB。将示例文件名替换为实际下载的包名。
+
+```bash
+sha256sum Multivac-0.1.0-linux-x64-local.deb
+sudo apt install ./Multivac-0.1.0-linux-x64-local.deb
+```
+
+从应用菜单启动 Multivac，或用日常账号启动 `/opt/Multivac/multivac`。退出时确认关闭窗口，等待本地服务收尾。软件包声明 Git、Bash、procps、lsof、bubblewrap、xdg-utils 和图形库等依赖。Ubuntu 的 AppArmor 配置只给固定安装入口声明用户命名空间权限。若桌面或受控 Git 无法启动，请检查系统策略、安装路径和配置是否已加载。保留 Chromium 沙箱与系统安全开关。
+
+### 从回收站找回项目资料
+
+移除项目目录里的引用时，原文件留在项目中。移除在“项目资料”中新建或上传的文件时，Multivac 会把文件放进带项目名的文件夹，再移入系统回收站。
+
+1. 在文件管理器的回收站中找到对应文件夹，选择“恢复”。Ubuntu 24.04 上的 GLib 2.80.0 在执行 `gio trash --restore` 时可能把中文路径恢复到带转义字符的目录，建议使用“文件”（Nautilus）的图形操作。
+2. 在工作根的 `project-resources/<项目 ID>/.removing/` 下找到恢复的文件夹。在 Nautilus 中按 `Ctrl+H` 显示隐藏目录。
+3. 核对内容并将文件复制到便于保管的位置。需要重新列入项目资料时，再从界面添加。系统恢复文件后不会自动重建资料记录。
+
+## Windows 11 · x64
+
+安装 Git for Windows。默认搜索 `Program Files\Git` 和用户的 `AppData\Local\Programs\Git`，也可在启动前把 `MULTIVAC_GIT_ROOT` 设为安装根。Windows 直接运行 Node、.NET Framework 本机助手和 ConPTY，开发命令调用 Git Bash，无需安装 WSL 或 Linux 发行版。数据、工作目录与临时文件使用本地 NTFS。
+
+Windows 安装程序使用 NSIS，按向导选择当前用户安装。试装 ZIP 请完整解压到本地短路径，保留 `resources` 等同级目录，从解压后的 `Multivac\Multivac.exe` 启动。文件名带 `-local` 的 EXE 和 ZIP 均未签名，仅供受信任的测试环境使用。确认关闭窗口会请求本地服务退出。卸载后用户数据独立保留，切换前核对目录和版本。
+
+## macOS · Apple Silicon
 
 1. 使用已通过 Developer ID 签名和 Apple 公证的 `Multivac-<版本>-arm64.dmg`。打开磁盘映像，将 `Multivac.app` 拖到“应用程序”，再推出映像。带 `-local` 后缀的包仅供构建机测试，不是发布包。
 2. 如果正在运行旧的 `npm start` 或其他生产服务，请先正常停止它，并确认它已退出。旧版本不识别新目录锁。不要让新旧版本同时操作同一个数据目录，也不要删除锁文件来绕过占用提示。
@@ -17,20 +46,27 @@
 npm ci
 node node_modules/electron/install.js
 npm run build
-MULTIVAC_DESKTOP_NODE="$(which node)" npm run start -w @multivac/desktop
+MULTIVAC_DESKTOP_NODE="$(command -v node)" npm run start -w @multivac/desktop
+```
+
+Windows 使用 PowerShell，在相同的安装和构建步骤后用下面的命令启动。
+
+```powershell
+$env:MULTIVAC_DESKTOP_NODE = (Get-Command node.exe).Source
+npm.cmd run start -w @multivac/desktop
 ```
 
 `MULTIVAC_DESKTOP_NODE` 是运行本地服务所用 Node.js 的绝对路径。这样启动的桌面端使用生产数据 `~/.multivac` 和 `~/Multivac`，端口默认 `4317`；启动前先停止占用它们的 `npm start` 服务或已安装的 App。代码更新后需重新执行 `npm run build`。
 
 ## 手机访问与启动环境
 
-手机访问默认关闭。先退出 App，然后从终端选择本次启动开启：
+手机访问默认关闭。退出 App 后，可给桌面程序传入 `--enable-remote-access` 只在本次启动开启。以下是 macOS 示例。
 
 ```bash
 open -a /Applications/Multivac.app --args --enable-remote-access
 ```
 
-手机在可控局域网或 Tailscale 上访问 `http://<Mac 地址>:4317`，使用数据目录内 `remote-access-token` 文件中的 token 登录。不要把 token 加入命令、截图或反馈。继续使用原有登录和远程路由白名单；远程不开放终端。关窗后手机可继续连接；确认退出 App 后停止连接。再从 Finder 普通启动会回到默认关闭状态。显式配置 `MULTIVAC_REMOTE_ENABLED=1` 也可在该进程中启用。桌面窗口必须保留回环入口；远程监听默认 `0.0.0.0`，不要改成仅绑定单一局域网地址。
+手机在可控局域网或 Tailscale 上访问 `http://<本机局域网地址>:4317`，使用数据目录内 `remote-access-token` 文件中的 token 登录。不要把 token 加入命令、截图或反馈。继续使用原有登录和远程路由白名单；远程不开放终端。macOS 关闭窗口后手机可继续连接。各平台确认退出 App 后停止连接。再从 Finder 普通启动会回到默认关闭状态。显式配置 `MULTIVAC_REMOTE_ENABLED=1` 也可在该进程中启用。桌面窗口必须保留回环入口；远程监听默认 `0.0.0.0`，不要改成仅绑定单一局域网地址。
 
 Finder 不加载启动终端里的 `.zshrc` 或 shell 临时变量。服务使用内置 Node、可用的绝对 `PATH` 项及常用的 Homebrew、`~/.local/bin` 和系统路径。工作区终端仍遵循原有登录 shell 行为。Codex、Claude Code 等外部 CLI 及其认证不随 App 安装；若安装到了其他位置，可使用自定义终端命令的绝对路径或为本次启动提供 `PATH`。环境变量配置也可按次提供，例如（路径请替换）：
 
@@ -42,7 +78,64 @@ open --env MULTIVAC_DATA_DIR=/absolute/path/to/data \
 
 仅能通过 shell 注入的模型凭据不会由 Finder 自动导入。请优先使用 Multivac 原有的模型设置和已保存凭据。更多配置见 [运行配置](../../docs/runtime-configuration.md)。
 
+## 用安装包验收本机能力
+
+准备与安装包对应的源码快照，在解压后的源码根目录下用普通账号执行。这个入口直接使用安装包中的 Node.js、服务和原生依赖，无需运行 `npm ci`。建议使用独立测试账号和本地临时目录，保留系统安全策略。终端会启动登录 Shell，请检查测试账号的启动脚本。
+
+Linux 使用固定安装路径。
+
+```bash
+/opt/Multivac/resources/runtime/bin/node --test apps/server/tests/native/installed.mjs
+```
+
+Ubuntu 24.04 会区分桌面入口和直接从 Shell 启动的 Node 进程。若受控 Git 或 Skill 不可用，分别记录命令行和桌面冒烟结果，核对系统审计日志中的 AppArmor 配置与拒绝原因。不要关闭用户命名空间限制或 Chromium 沙箱。
+
+Windows 在 PowerShell 中将 `$app` 指向包含 `Multivac.exe` 的已安装目录或完整解压目录。
+
+```powershell
+$app = 'C:\Apps\Multivac'
+& "$app\resources\runtime\bin\node.exe" --test apps/server/tests/native/installed.mjs
+```
+
+检查范围包括终端输入、前台进程读到的窗口尺寸、退出与回收、Bash 和 MCP 进程监护、受限脚本、临时 Git 工作树和选择性提交。Windows 还会验证文件权限与路径别名。用例在临时目录中创建合成数据。图形入口、CLI 数据接管和窗口退出仍需单独运行下方的桌面冒烟测试。
+
 ## 构建与验证
+
+所有命令从仓库根目录执行。先安装 Node.js 22.19 以上版本，运行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。打包脚本在临时目录重建 Web 与服务、按锁文件安装生产依赖，产物在 `apps/desktop/dist/` 下的独立目录。可通过 `MULTIVAC_NODE_ARCHIVE` 指向匹配目标平台的官方 Node 22.23.5 归档，脚本核对内置 SHA-256。
+
+### Linux 构建机
+
+需要 Python 3、make、C++ 工具链、tar 和带 zstd 的 dpkg-deb。PTY 针对随包的 Node 重新编译。以下命令分别用于构建试装包、检查本机能力、验证安装后的程序。最后一步需要图形会话。
+
+```bash
+npm run package:linux -w @multivac/desktop -- --local
+npm run test:native
+npm run smoke -w @multivac/desktop -- /opt/Multivac/multivac --takeover --strict --native
+```
+
+`--strict` 要求所有桌面能力均可用。`--native` 只适用于已打包的应用。它让桌面主进程从安装目录启动 Node，在合成环境中执行同一组 `installed.mjs` 用例，验证桌面服务实际使用的系统权限。命令行入口的结果单独记录。
+
+Linux 构建机可另装 Mono 的 `mcs` 和 `System.Web.Extensions`、zip 及 unzip，再执行 `npm run package:windows -w @multivac/desktop -- --local --cross` 生成 Windows 试装 ZIP。`MULTIVAC_ELECTRON_ARCHIVE` 可指向同版本官方 Windows x64 归档。需要同时生成未签名的 NSIS 试装安装程序时，使用支持运行 32 位 Windows 程序的 Wine，并提供图形会话或 Xvfb。
+
+```bash
+npm run package:windows -w @multivac/desktop -- --local --cross --with-installer
+```
+
+应用主体为 Windows x64，NSIS 引导程序以 32 位方式运行。每个文件附带独立的 `.sha256`。在原生 Windows 11 验收首次安装、同版本覆盖、升级保留数据、完整启动与卸载。
+
+### Windows 构建机
+
+需要系统 .NET Framework 4.8 的 x64 C# 编译器。安装和构建脚本会生成 `apps/server/native/windows/dist/multivac-host.exe`。以下是 PowerShell 的本机验收与试装命令，最后一行的路径须指向已安装或已解压的应用。
+
+```powershell
+npm.cmd run test:native
+npm.cmd run package:windows -w @multivac/desktop -- --local
+npm.cmd run smoke -w @multivac/desktop -- "C:\Apps\Multivac\Multivac.exe" --takeover --strict --native
+```
+
+构建正式 NSIS 安装程序时移除 `--local`，通过受保护的构建环境配置 `WIN_CSC_LINK` 或 `CSC_LINK` 及对应的签名凭据。构建不发布到外部。试装与签名包分别验证首次打开、重复启动、中文目录、升级保留数据、退出清理和卸载。
+
+### macOS 构建机
 
 在 macOS arm64 构建机上安装 Node.js 22.19 或更高版本及 Xcode Command Line Tools。消费者不需要这些构建依赖。
 
