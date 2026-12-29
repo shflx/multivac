@@ -188,6 +188,23 @@ export class ArtifactService {
   }
   list(taskId: string): ArtifactVersion[] { this.tasks.get(taskId); return this.versions.list(taskId); }
   get(id: string): ArtifactVersion { const version = this.versions.get(id); if (!version) throw new TaskServiceError('NOT_FOUND', '成果版本不存在。'); return version; }
+  delivered(taskId: string) { return this.tasks.deliveredArtifacts(taskId); }
+
+  async readDelivered(id: string, boundTaskId?: string) {
+    const version = this.get(id);
+    const verify = () => {
+      if (version.versionId !== id || (boundTaskId !== undefined && boundTaskId !== version.taskId)) {
+        throw new TaskServiceError('NOT_FOUND', '成果版本不存在。');
+      }
+      const actual = this.delivered(version.taskId).find(v => v.versionId === id && v.runId === version.runId && v.sha256 === version.sha256);
+      if (!actual) throw new TaskServiceError('NOT_FOUND', '成果尚未交付。');
+      return actual;
+    };
+    verify();
+    const { content } = await this.read(id);
+    return { version: verify(), content };
+  }
+
   async read(id: string): Promise<{ version: ArtifactVersion; content: string }> {
     const version = this.get(id);
     let bytes: Buffer;

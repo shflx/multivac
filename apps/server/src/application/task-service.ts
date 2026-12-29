@@ -98,6 +98,22 @@ export class TaskService {
     return this.options.facts.tasks.list(query);
   }
 
+  /** submitted 也可能只是候选。普通交付绑定审核请求，随顶层验收的子项则有独立的固定回执。 */
+  deliveredArtifacts(taskId: string) {
+    this.get(taskId);
+    const facts = this.options.facts;
+    const reviews = facts.requests.list(taskId).filter(r => r.taskId === taskId && r.kind === 'review');
+    return facts.artifacts.list(taskId).filter(version => {
+      if (version.taskId !== taskId) return false;
+      if (version.status === 'accepted' || version.status === 'changes') return true;
+      if (version.status !== 'submitted' || version.checks.some(check => !check.passed)) return false;
+      if (reviews.some(r => r.artifactVersionId === version.versionId && r.runId === version.runId)) return true;
+      const ready = facts.tasks.command(`artifact-group-ready:${version.versionId}`);
+      return ready?.fingerprint === version.versionId && 'taskId' in ready.result && ready.result.taskId === taskId &&
+        ready.result.artifactVersionId === version.versionId && ready.result.currentRunId === version.runId && ready.result.status === 'review';
+    });
+  }
+
   detail(taskId: string, before?: number): TaskDetail {
     if (before !== undefined && (!Number.isSafeInteger(before) || before < 1)) invalid('进展游标无效。');
     const task = this.get(taskId);

@@ -206,7 +206,7 @@ export class DailyRepository {
   }
 
   private requireProject(projectId: string | null) {
-    if (projectId && !this.db.prepare('SELECT 1 FROM project WHERE project_id=? AND deleted_at IS NULL').get(projectId)) {
+    if (projectId !== null && !this.db.prepare('SELECT 1 FROM project WHERE project_id=? AND deleted_at IS NULL').get(projectId)) {
       throw new DailyError('项目不存在，请重新选择。');
     }
   }
@@ -251,10 +251,17 @@ export class DailyRepository {
     this.db.prepare('INSERT INTO app_daily_command VALUES (?, ?, ?)').run(id, fingerprint, JSON.stringify(receipt));
   }
 
+  taskLinks(selection: { ids: string[] } | { taskId: string }) {
+    const rows = this.db.prepare(`SELECT i.id, t.task_id FROM app_daily_link l
+      JOIN app_daily_item i ON i.id=l.item_id
+      JOIN task t ON t.task_id=l.object_id AND json_extract(t.record_json,'$.deletedAt') IS NULL
+      WHERE l.type='task' AND l.origin='created' AND ${'ids' in selection
+        ? 'l.item_id IN (SELECT value FROM json_each(?))' : 'l.object_id=?'}
+      ORDER BY i.id`).all('ids' in selection ? JSON.stringify(selection.ids) : selection.taskId);
+    return rows.map(row => ({ itemId: String(row.id), taskId: String(row.task_id) }));
+  }
+
   requireConvertible(input: DailyConvert): DailyItem | DailyDraft {
-    if (input.kind === 'convert' && (input.projectId === null || input.note !== undefined)) {
-      throw new DailyError('暂不支持无项目转换或附加任务说明。');
-    }
     this.requireProject(input.projectId);
     if (input.kind === 'createWithTask') {
       if (input.draft.projectId && input.draft.projectId !== input.projectId) throw new DailyError('请沿用事项所属项目。');
@@ -282,7 +289,7 @@ export class DailyRepository {
     const item = 'revision' in draft
       ? { ...draft, revision: draft.revision + 1 }
       : { ...draft, id: randomUUID(), position: this.nextPosition(), createdAt: this.now().toISOString(), completedAt: null, revision: 1 };
-    const saved = this.save({ ...item, projectId: input.projectId, phase: { state: 'doing' } });
+    const saved = this.save({ ...item, projectId: input.kind === 'convert' ? item.projectId : input.projectId, phase: { state: 'doing' } });
     this.addCreatedLink(saved.id, 'task', taskId);
     this.record(input.commandId, commandFingerprint(input), [saved], { createdTaskId: taskId });
   }

@@ -27,14 +27,21 @@ export class DailyService {
   }
 
   async convert(input: DailyConvert, tasks: TaskService, images?: DailyImageService,
-    attachments?: TaskAttachmentService): Promise<DailyConvertReceipt> {
+    attachments?: TaskAttachmentService, assertCurrent?: () => void): Promise<DailyConvertReceipt> {
+    if (input.kind === 'convert' && input.note !== undefined) {
+      const note = input.note.trim();
+      if (note.length > 2000) throw new DailyError('任务说明不能超过 2000 字。');
+      input = { ...input, note };
+    }
     const replay = this.daily.conversionReceipt(input);
     if (replay) return replay;
     const item = this.daily.requireConvertible(input);
     const title = input.title.trim();
     if (!title) throw new DailyError('请输入任务标题。');
     const quote = item.source?.quote;
-    const goal = quote && quote !== item.title ? `${item.title}\n\n原话：${quote}` : item.title;
+    const original = quote && quote !== item.title ? `${item.title}\n\n原话：${quote}` : item.title;
+    const goal = input.kind === 'convert' && input.note ? `${original}\n\n说明：${input.note}` : original;
+    if (goal.length > 16000) throw new DailyError('任务目标合计不能超过 16000 字。');
     const commandId = `daily-${jsonSha256Fingerprint([input.kind, input.commandId])}`;
     let draftId: string | undefined;
     try {
@@ -43,12 +50,14 @@ export class DailyService {
         draftId = randomUUID();
         for (const image of item.images) {
           const { data } = await images.read(image.id);
+          assertCurrent?.();
           const uploaded = await attachments.upload({ draftId }, randomUUID(), image.name, data);
           if (uploaded.sha256 !== image.id) throw new DailyError('图片内容已变化，请重新上传。');
         }
         const winner = this.daily.conversionReceipt(input);
         if (winner) return winner;
       }
+      assertCurrent?.();
       tasks.create({ commandId, title, goal, projectId: input.projectId, ...(draftId ? { attachmentDraftId: draftId } : {}) },
         undefined, undefined, (task, daily) => daily.finishTaskCreation(input, task.taskId));
       const receipt = this.daily.conversionReceipt(input);
