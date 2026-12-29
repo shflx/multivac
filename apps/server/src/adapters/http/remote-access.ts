@@ -22,7 +22,13 @@ export interface RequestAccess {
   authenticated: boolean;
   loginKey: string | null;
 }
-interface Login { host: string; origin: string; expires: number; connections: Set<() => void>; timer: ReturnType<typeof setTimeout>; }
+type Principal = { kind: 'browser' } | { kind: 'device'; deviceId: string; generation: number };
+interface DeviceAccess {
+  configure(config: Readonly<RemoteAccessConfig>): void;
+  connected(deviceId: string, generation: number, now: number, issued: boolean): boolean;
+  pause(): void;
+}
+interface Login { principal: Principal; host: string; origin: string; expires: number; connections: Set<() => void>; timer: ReturnType<typeof setTimeout>; }
 interface Attempt { start: number; count: number; }
 
 function digest(value: string): Buffer { return createHash('sha256').update(value).digest(); }
@@ -81,6 +87,23 @@ function json(response: ServerResponse, value: unknown): void {
 export class RemoteAccess {
   private config: RemoteAccessConfig;
   private readonly logins = new Map<string, Login>();
+  private devices?: DeviceAccess;
+
+  attachDevices(devices: DeviceAccess): void {
+    if (this.devices) throw new Error('手机身份服务已登记。');
+    this.devices = devices;
+    devices.configure(this.settings());
+  }
+
+  revokeDevice(deviceId: string): void {
+    for (const [key, { principal }] of this.logins) {
+      if (principal.kind === 'device' && principal.deviceId === deviceId) this.revoke(key);
+    }
+  }
+
+  revokeDevices(): void {
+    for (const [key, { principal }] of this.logins) if (principal.kind === 'device') this.revoke(key);
+  }
   private readonly attempts = new Map<string, Attempt>();
   private globalAttempts: Attempt = { start: 0, count: 0 };
   constructor(config: RemoteAccessConfig, private readonly now: () => number = Date.now,
@@ -94,8 +117,14 @@ export class RemoteAccess {
     const next = validateRemoteConfig(config);
     if (next.enabled !== this.config.enabled || next.token !== this.config.token || next.origin !== this.config.origin) this.revokeAll();
     this.config = next;
+    this.devices?.configure(next);
   }
-  close(): void { this.config = { ...this.config, enabled: false }; this.revokeAll(); this.attempts.clear(); }
+  close(): void {
+    this.config = { ...this.config, enabled: false };
+    this.devices?.pause();
+    this.revokeAll();
+    this.attempts.clear();
+  }
   private revoke(loginKey: string): void {
     const login = this.logins.get(loginKey);
     if (!login) return;
@@ -145,6 +174,13 @@ export class RemoteAccess {
     // 无 Origin 的读取仍绑定 Host；带 Origin 的请求还必须匹配登录时的完整来源。
     const authenticated = Boolean(login && login.host === this.remoteHost(request) &&
       (request.headers.origin === undefined || request.headers.origin === login.origin) && login.expires > this.now());
+    if (authenticated && login?.principal.kind === 'device') {
+      const { deviceId, generation } = login.principal;
+      if (!this.devices?.connected(deviceId, generation, this.now(), false)) {
+        this.revokeDevice(deviceId);
+        return { kind: 'remote', authenticated: false, loginKey: null };
+      }
+    }
     return { kind: 'remote', authenticated, loginKey: authenticated ? loginKey : null };
   }
   /** 各个 SSE 绑定具体登录，撤销时同步清理订阅及传输队列。 */
@@ -173,6 +209,32 @@ export class RemoteAccess {
     const secure = request.headers.origin?.startsWith('https:');
     return `${this.cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${expired ? 0 : LOGIN_TTL / 1000}${secure ? '; Secure' : ''}`;
   }
+  private issue(request: IncomingMessage, principal: Principal, previous: string | null) {
+    const now = this.now();
+    for (const [loginKey, login] of this.logins) if (login.expires <= now) this.revoke(loginKey);
+    if (principal.kind === 'device') {
+      const { deviceId, generation } = principal;
+      if (this.logins.size >= MAX_LOGINS && ![...this.logins.values()].some(login =>
+        login.principal.kind === 'device' && login.principal.deviceId === deviceId)) return null;
+      if (!this.devices?.connected(deviceId, generation, now, true)) throw new Error('DEVICE_INVALID');
+      this.revokeDevice(deviceId);
+    }
+    if (this.logins.size >= MAX_LOGINS) return null;
+    if (previous) this.revoke(previous);
+    const credential = randomBytes(32).toString('base64url'), loginKey = key(credential);
+    const timer = setTimeout(() => this.revoke(loginKey), LOGIN_TTL); timer.unref();
+    const expires = now + LOGIN_TTL;
+    this.logins.set(loginKey, { principal, host: this.remoteHost(request)!, origin: request.headers.origin!,
+      expires, connections: new Set(), timer });
+    return { cookie: this.cookie(request, credential), cookieName: this.cookieName,
+      expiresAt: new Date(expires).toISOString(), serverTime: new Date(now).toISOString() };
+  }
+
+  issueDevice(request: IncomingMessage, deviceId: string, generation: number) {
+    if (!request.headers.origin || request.headers.cookie !== undefined || !this.sameOrigin(request)) throw new Error('ACCESS_DENIED');
+    return this.issue(request, { kind: 'device', deviceId, generation }, null);
+  }
+
   async handle(request: IncomingMessage, response: ServerResponse, access: RequestAccess): Promise<boolean> {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const path = url.pathname;
@@ -216,15 +278,9 @@ export class RemoteAccess {
       if (!timingSafeEqual(digest(body.token), digest(this.config.token))) {
         accessError(response, 401, 'LOGIN_FAILED', '访问 token 不正确。'); return true;
       }
-      // 上限固定；清除已到期登录，不逐出其他有效用户的连接。
-      for (const [loginKey, login] of this.logins) if (login.expires <= this.now()) this.revoke(loginKey);
-      if (this.logins.size >= MAX_LOGINS) { accessError(response, 429, 'LOGIN_RATE_LIMITED', '有效登录数量已达上限。'); return true; }
-      if (access.loginKey) this.revoke(access.loginKey);
-      const credential = randomBytes(32).toString('base64url'); const loginKey = key(credential);
-      const timer = setTimeout(() => this.revoke(loginKey), LOGIN_TTL); timer.unref();
-      this.logins.set(loginKey, { host: this.remoteHost(request)!, origin: request.headers.origin!,
-        expires: this.now() + LOGIN_TTL, connections: new Set(), timer });
-      response.setHeader('set-cookie', this.cookie(request, credential)); json(response, { ok: true });
+      const ticket = this.issue(request, { kind: 'browser' }, access.loginKey);
+      if (!ticket) { accessError(response, 429, 'LOGIN_RATE_LIMITED', '有效登录数量已达上限。'); return true; }
+      response.setHeader('set-cookie', ticket.cookie); json(response, { ok: true });
     } catch { accessError(response, 400, 'INVALID_REQUEST', '登录请求格式无效。'); }
     return true;
   }
