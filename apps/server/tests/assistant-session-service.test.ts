@@ -98,6 +98,23 @@ function service(
   });
 }
 
+test('初始化缺少模型或认证时提示检查默认模型，隐藏底层详情并允许修正后重试', async () => {
+  for (const [code, reason] of [['MODEL_AUTH_UNAVAILABLE', '缺少可用认证'], ['MODEL_NOT_FOUND', '找不到当前会话的模型']] as const) {
+    const adapter = new FakeCoordinatorAdapter();
+    const ready = adapter.continueRecentSession.bind(adapter);
+    const bindings = new MemoryBindingRepository();
+    const target = service(adapter, bindings);
+    adapter.continueRecentSession = async () => ({ ok: false, error: { code, message: 'private-provider-detail' } });
+
+    await assert.rejects(target.initialize(), (error: unknown) => error instanceof AssistantSessionServiceError &&
+      error.code === 'ASSISTANT_SESSION_UNAVAILABLE' && error.message.includes(reason) &&
+      error.message.includes('设为默认') && !error.message.includes('private-provider-detail'));
+    assert.equal(bindings.binding, undefined);
+    adapter.continueRecentSession = ready;
+    assert.deepEqual(await target.initialize(), bindings.binding);
+  }
+});
+
 test('首次初始化幂等接续最近会话并写入固定 binding', async () => {
   const adapter = new FakeCoordinatorAdapter();
   const bindings = new MemoryBindingRepository();
