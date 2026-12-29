@@ -47,6 +47,11 @@ test('拉取按提交身份，不按生成时间；各来源、终态和关闭�
   assert.equal(inbox.get('recovery').status, 'pending');
   review.status = 'answered'; inputs[0]!.status = 'invalidated';
   assert.equal(inbox.viewPage({}, snapshot).pendingCount, 3);
+  const pending = inbox.viewPage({ status: 'pending' }, snapshot);
+  assert.equal(pending.total, 6);
+  assert.equal(pending.pendingCount, 3);
+  assert.equal(pending.pull.hasUnpulled, true);
+  assert.ok(pending.items.every(item => item.status === 'pending'));
   const captured = inbox.deferredPendingIds();
   assert.deepEqual(captured, new Set(['agent', 'clarification', 'recovery']));
   notifications.push({ ...notice, id: 'new', source: 'agent' });

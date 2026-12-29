@@ -180,3 +180,37 @@ test('待核对或打开中的事项已不存在时，仍能完成恢复', async
   assert.equal(store.snapshot().uncertainDecisions.size, 0);
   assert.equal(mobileStorage()!.getItem('inbox-checks'), '[]');
 });
+
+test('手机恢复只读待处理投影，旧事项离开待处理后不能再决定', async t => {
+  beginMobileSession('phone', memory);
+  t.after(endMobileSession);
+  const store = new TaskRequestsStore(true);
+  store.applyInbox(reminder);
+  const reads: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    reads.push(url);
+    return Response.json({ items: [], total: 0, pendingCount: 0, unseenCount: 0, nextOffset: null, visible: [],
+      pull: { revision: 1, lastPulledAt: 0, enabled: true, hasUnpulled: false } });
+  });
+  await store.recoverMobile(null);
+  setMobileWritable(true);
+  await store.decideItem(reminder, 'acknowledge', true);
+  assert.deepEqual(reads, ['/api/inbox?view=cycle&status=pending&limit=100&offset=0']);
+});
+
+test('轮询慢于间隔时，手机不会在请求结束后不断追加整轮读取', async t => {
+  beginMobileSession('phone', memory);
+  t.after(endMobileSession);
+  setMobileWritable(true);
+  const store = new TaskRequestsStore(true);
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    reads++;
+    return Response.json({ items: [], total: 0, pendingCount: 0, unseenCount: 0, nextOffset: null, visible: [],
+      pull: { revision: 1, lastPulledAt: 0, enabled: true, hasUnpulled: false } });
+  });
+  const first = store.refreshInbox();
+  store.pollInbox();
+  await first;
+  assert.equal(reads, 1);
+});

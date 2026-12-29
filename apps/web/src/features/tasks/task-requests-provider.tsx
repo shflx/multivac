@@ -126,6 +126,11 @@ export class TaskRequestsStore {
       }
     }
   };
+  // 轮询不是变更通知，不在慢请求后追加整轮分页。
+  pollInbox = () => {
+    if (this.mobile && (!mobileWritable() || this.inboxRefresh)) return;
+    void this.refreshInbox().catch(() => undefined);
+  };
   refreshInbox = (): Promise<void> => {
     this.inboxRefreshAgain = true;
     if (this.inboxRefresh) return this.inboxRefresh;
@@ -145,9 +150,19 @@ export class TaskRequestsStore {
       const { items, visible, pull } = await this.readProjection();
       this.visible = visible;
       this.revision = pull.revision;
-      const merged = items.reduce((state, item) => this.mergeInbox(state, item), this.state);
+      // 待处理投影中消失的旧卡立即失效，不能在补读回执期间继续决定。
+      const ids = this.mobile && new Set(items.map(item => item.id));
+      const removed = ids ? this.state.items.filter(item => item.status === 'pending' && !ids.has(item.id)) : [];
+      const base = removed.length ? { ...this.state,
+        items: this.state.items.filter(item => !removed.includes(item)),
+        requests: this.state.requests.filter(request => !removed.some(item => item.human?.requestId === request.requestId)),
+      } : this.state;
+      const merged = items.reduce((state, item) => this.mergeInbox(state, item), base);
       this.replace({ ...merged, loaded: true, inboxError: '', pullMeta: pull, pullError: pull.hasUnpulled ? this.state.pullError : '',
         ...this.detectNew(merged.items) });
+      if (mobileWritable()) {
+        for (const item of removed) void this.readDetail(item.id).catch(() => undefined);
+      }
       if (this.readsClock && this.state.clock && this.state.clock.cycle.revision < pull.revision) void this.refreshCycle();
     } catch (error) {
       this.replace({ ...this.state, inboxError: messageOf(error, 'Inbox 未读取。') });
@@ -168,7 +183,8 @@ export class TaskRequestsStore {
     let first: InboxViewPage | null = null;
     let offset: number | null = 0;
     do {
-      const page: InboxViewPage = await fetchJson(`/api/inbox?view=cycle&status=all&limit=100&offset=${offset}`, undefined, InboxViewPageSchema);
+      const status = this.mobile ? 'pending' : 'all';
+      const page: InboxViewPage = await fetchJson(`/api/inbox?view=cycle&status=${status}&limit=100&offset=${offset}`, undefined, InboxViewPageSchema);
       first ??= page;
       if (page.total !== first.total || page.pendingCount !== first.pendingCount || page.unseenCount !== first.unseenCount
         || page.pull.revision !== first.pull.revision) return null;
@@ -459,7 +475,7 @@ const REMOTE_INBOX_POLL_MS = 5000;
 export function RemoteTaskRequestsProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => new TaskRequestsStore(true));
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') void store.refreshInbox().catch(() => undefined); };
+    const refresh = () => { if (document.visibilityState === 'visible') store.pollInbox(); };
     refresh();
     const timer = window.setInterval(refresh, REMOTE_INBOX_POLL_MS);
     document.addEventListener('visibilitychange', refresh);

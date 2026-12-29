@@ -157,9 +157,9 @@ export class InboxService {
     return new Set(this.collect(true, false).filter(item => item.status === 'pending' && deferred(item)).map(item => item.id));
   }
 
-  viewPage(query: Pick<InboxQuery, 'offset' | 'limit'>,
+  viewPage(query: Pick<InboxQuery, 'offset' | 'limit' | 'status'>,
     { cycle, captured }: { cycle: FocusCycle; captured: ReadonlySet<string> }): InboxViewPage {
-    const all = this.collect(false, true).sort(compareInboxItems);
+    const all = this.collect(query.status === 'pending', true).sort(compareInboxItems);
     const via = new Map<string, 'pull' | 'live'>();
     let hasUnpulled = false;
     const pending = all.filter(item => {

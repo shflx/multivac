@@ -1,3 +1,4 @@
+import { mobileStorage } from '../../data/mobile-runtime.js';
 import { useRemoteConversation } from './remote-context.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -157,7 +158,11 @@ function useLinkedObject(target: ObjectLinkTarget): { title: string; archived: b
   const { workspaces, ensureLoaded: ensureWorkspacesLoaded } = useWorkspaces();
   useEffect(() => {
     if (target.kind === 'book') { void getBook(target.id).then(book => setBookTitle(book.title)).catch(() => setBookTitle(null)); return; }
-    if (target.kind === 'inbox') { void inbox.store?.refreshInbox().catch(() => undefined); return; }
+    if (target.kind === 'inbox') {
+      const read = mobileStorage() ? inbox.store?.readDetail(target.id) : inbox.store?.refreshInbox();
+      void read?.catch(() => undefined);
+      return;
+    }
     if (target.kind === 'task') { if (!tasks.some((task) => task.taskId === target.id)) void store?.load(target.id).catch(() => undefined); return; }
     if (target.kind === 'session') void ensureLoaded().catch(() => undefined);
     else void ensureWorkspacesLoaded().catch(() => undefined);

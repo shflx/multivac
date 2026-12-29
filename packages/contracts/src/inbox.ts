@@ -43,7 +43,7 @@ export const InboxListSchema = Type.Object({
 export type InboxList = Type.Static<typeof InboxListSchema>;
 
 export const InboxViewQuerySchema = Type.Object({
-  view: Type.Literal('cycle'), status: Type.Literal('all'),
+  view: Type.Literal('cycle'), status: Type.Union([Type.Literal('pending'), Type.Literal('all')]),
   offset: InboxQuerySchema.properties.offset, limit: InboxQuerySchema.properties.limit,
 }, { additionalProperties: false });
 const pullFields = { revision: FocusRevisionSchema, lastPulledAt: FocusTimeSchema };
