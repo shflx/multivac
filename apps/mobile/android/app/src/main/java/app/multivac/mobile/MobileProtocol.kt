@@ -87,7 +87,7 @@ internal class Binding(val instance: String, val id: String, val origin: String,
 internal class MobileError(val code: String) : Exception() {
     val reason get() = when (code) {
         "REMOTE_DISABLED" -> "disabled"
-        "DEVICE_INVALID", "INSTANCE_MISMATCH", "BAD_PROOF", "PAIR_USED", "PAIR_EXPIRED", "ORIGIN_MISMATCH", "QR" -> "invalid"
+        "DEVICE_INVALID", "INSTANCE_MISMATCH", "BAD_PROOF", "PAIR_USED", "PAIR_EXPIRED", "ORIGIN_MISMATCH" -> "invalid"
         "UPDATE_APP", "UPDATE_SERVER", "WEB_UNAVAILABLE", "BUILD" -> "incompatible"
         else -> "network"
     }

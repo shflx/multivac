@@ -174,13 +174,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
 
     internal fun scan(call: PluginCall) {
         if (busy || paired != false) return call.reject("当前无法扫码", "BUSY")
-        inputs.scan(call) decoded@{ raw ->
-            val qr = try { Binding.scan(raw) } catch (e: Exception) {
-                fail(e as? MobileError ?: MobileError("QR"))
-                return@decoded
-            }
-            connect(qr)
-        }
+        inputs.scan(call, Binding::scan) { connect(it) }
     }
 
     internal fun reconnect(call: PluginCall) {

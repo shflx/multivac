@@ -7,13 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.webkit.ValueCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import com.getcapacitor.PluginCall
-import com.google.zxing.BarcodeFormat
-import com.journeyapps.barcodescanner.BarcodeCallback
-import com.journeyapps.barcodescanner.BarcodeResult
-import com.journeyapps.barcodescanner.BarcodeView
-import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import java.util.concurrent.Executors
 
 internal class Selection(types: Array<String>, multiple: Boolean) {
@@ -36,15 +30,14 @@ internal class MobileInputs(private val host: MainActivity) {
     private var pending: Permission? = null
     private var granted = false
     private var resumed = false
-    private var camera: BarcodeView? = null
-    private var dialog: AlertDialog? = null
+    private var scanner: Scanner? = null
     private class Picker(val callback: ValueCallback<Array<Uri>>, val selection: Selection)
     private var picker: Picker? = null
     private var deliver: (() -> Unit)? = null
     // 系统回调没有请求标识。页面作废后等旧结果返回，不能把授权或文件转给下一次请求。
     private var awaitingResult = false
     private val images = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
-    val occupied get() = awaitingResult || pending != null || camera != null || picker != null
+    val occupied get() = awaitingResult || pending != null || scanner != null || picker != null
 
     private val permission = host.registerForActivityResult(ActivityResultContracts.RequestPermission()) { result ->
         awaitingResult = false
@@ -84,32 +77,26 @@ internal class MobileInputs(private val host: MainActivity) {
         }
     }
 
-    fun scan(call: PluginCall, complete: (String) -> Unit) = request(Manifest.permission.CAMERA, call) {
-        val view = BarcodeView(host)
-        view.decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
-        camera = view
-        val popup = AlertDialog.Builder(host).setTitle("扫描电脑上的配对二维码").setView(view)
-            .setNegativeButton("取消") { _, _ -> call.reject("已取消", "INTERRUPTED") }
-            .setOnCancelListener { call.reject("已取消", "INTERRUPTED") }.create()
-        dialog = popup
-        popup.setOnDismissListener {
-            view.pause()
-            camera = null
-            dialog = null
-        }
-        popup.show()
-        popup.window?.setLayout(-1, (host.resources.displayMetrics.heightPixels * 0.8).toInt())
-        view.decodeSingle(object : BarcodeCallback {
-            override fun barcodeResult(result: BarcodeResult) {
-                if (camera === view && resumed && popup.isShowing) {
-                    view.pause()
-                    popup.dismiss()
-                    call.resolve()
-                    complete(result.text)
-                }
+    /** [read] 拒绝的内容只在取景页提示并继续扫描，识别成功才关闭相机。 */
+    fun <T> scan(call: PluginCall, read: (String) -> T, complete: (T) -> Unit) = request(Manifest.permission.CAMERA, call) {
+        val view = Scanner(host) { raw ->
+            if (!resumed) return@Scanner null
+            val value = try { read(raw) } catch (e: Exception) {
+                return@Scanner if (e is MobileError && e.reason == "incompatible") "手机应用版本较旧，请更新后再扫码"
+                    else "这不是 Multivac 配对码，请对准电脑上「手机设备」中的二维码"
             }
-            override fun possibleResultPoints(points: MutableList<com.google.zxing.ResultPoint>?) = Unit
-        })
+            scanner?.dismiss()
+            call.resolve()
+            complete(value)
+            null
+        }
+        scanner = view
+        view.setOnCancelListener { call.reject("已取消", "INTERRUPTED") }
+        view.setOnDismissListener {
+            view.pause()
+            scanner = null
+        }
+        view.show()
         view.resume()
     }
 
@@ -161,12 +148,12 @@ internal class MobileInputs(private val host: MainActivity) {
             false
         }
     }
-    fun resume() { resumed = true; camera?.resume(); startIfReady(); deliver?.invoke() }
-    fun pause() { resumed = false; camera?.pause() }
+    fun resume() { resumed = true; scanner?.resume(); startIfReady(); deliver?.invoke() }
+    fun pause() { resumed = false; scanner?.pause() }
     fun close() {
         pending?.call?.reject("操作已中断", "INTERRUPTED")
         pending = null
-        dialog?.dismiss()
+        scanner?.dismiss()
         deliver = null
         picker?.callback?.onReceiveValue(null)
         picker = null

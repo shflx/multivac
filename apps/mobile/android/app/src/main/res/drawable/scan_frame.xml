@@ -1,0 +1,8 @@
+<!-- 圆角外的四个角继续压暗，与框外遮罩衔接；四角白线标出对准范围。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="264dp" android:height="264dp"
+    android:viewportWidth="264" android:viewportHeight="264">
+    <path android:fillColor="@color/scan_mask" android:fillType="evenOdd"
+        android:pathData="M0,0H264V264H0zM24,0H240A24,24 0 0 1 264,24V240A24,24 0 0 1 240,264H24A24,24 0 0 1 0,240V24A24,24 0 0 1 24,0z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M2,56V24A22,22 0 0 1 24,2H56M208,2H240A22,22 0 0 1 262,24V56M262,208V240A22,22 0 0 1 240,262H208M56,262H24A22,22 0 0 1 2,240V208" />
+</vector>

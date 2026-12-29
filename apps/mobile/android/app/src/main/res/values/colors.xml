@@ -4,5 +4,7 @@
     <color name="page">#FBFCFD</color>
     <color name="ink">#1B2023</color>
     <color name="accent">#33424F</color>
+    <color name="scan_mask">#A6000000</color>
+    <color name="scan_problem">#B91C1C</color>
     <color name="surface">#FFFFFF</color>
 </resources>
