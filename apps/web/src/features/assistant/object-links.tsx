@@ -18,6 +18,7 @@ import type { ToolExecution } from './tool-executions.js';
 import { useTasks } from '../tasks/tasks-provider.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, validBookLocation, validBookReference, type BookReference, type BookLocation } from '@multivac/contracts';
 import { getBook } from '../../data/reading-api.js';
+import { DeviceNavContext, type Target } from '../../app/device/ports.js';
 
 /**
  * 对话中的对象链接：Multivac 回复里的 `[名称](multivac://session|project|workspace/<id>)`，
@@ -204,12 +205,25 @@ export function RemoteTaskReferences({ records, children }: { records: readonly 
   return <RemoteTaskReferenceContext.Provider value={references}>{children}</RemoteTaskReferenceContext.Provider>;
 }
 
+/** 手机页面能打开的对象；其余对象只显示文字。 */
+function deviceTarget({ kind, id }: ObjectLinkTarget): Target | null {
+  if (kind === 'session') return id === GLOBAL_ASSISTANT_SESSION_ID ? null : { kind: 'work', id };
+  return kind === 'task' || kind === 'inbox' ? { kind, id } : null;
+}
+
 export function ObjectLink(props: { target: ObjectLinkTarget; children: ReactNode; variant?: 'inline' | 'chip' }) {
   const remote = useRemoteConversation();
   const references = useContext(RemoteTaskReferenceContext);
+  const deviceNav = useContext(DeviceNavContext);
   if (!remote) return <LocalObjectLink {...props} />;
   const task = props.target.kind === 'task' ? references?.get(props.target.id) : undefined;
-  return <span className="object-link unavailable">{task?.status ? `${task.label}（${TASK_STATUS_LABELS[task.status]}）` : props.children}</span>;
+  const content = task?.status ? `${task.label}（${TASK_STATUS_LABELS[task.status]}）` : props.children;
+  const destination = deviceNav ? deviceTarget(props.target) : null;
+
+  if (deviceNav && destination) return (
+    <button type="button" className={`object-link ${props.variant ?? 'inline'}`} onClick={() => deviceNav.open(destination)}>{content}</button>
+  );
+  return <span className="object-link unavailable">{content}</span>;
 }
 
 function LocalObjectLink({ target, children, variant = 'inline' }: {

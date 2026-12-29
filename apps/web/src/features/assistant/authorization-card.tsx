@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ObjectLink } from './object-links.js';
 import { useRemoteConversation } from './remote-context.js';
 import { useTaskRequests } from '../tasks/task-requests-provider.js';
@@ -59,14 +59,18 @@ interface DecisionOption {
  * 有可记住的范围且会话属于项目时是“本项目内始终允许”，只能记在会话上时是“本会话内允许”，
  * 不能记住（目录范围过大，或是全局 Multivac 的对话）时只有“仅这一次”。不属于项目的会话不出现“本项目内”。
  */
-function decisionOptions(request: ToolAuthorizationRequest): DecisionOption[] {
+export function decisionOptions(request: ToolAuthorizationRequest, device = false): DecisionOption[] {
   const remember = request.remember;
   const widest = 'once';
   const option = (decision: ToolAuthorizationDecision, label: string): DecisionOption => ({
     decision, label, className: decision === widest ? 'primary-button' : 'secondary-button',
   });
+  const deny: DecisionOption = { decision: 'deny', label: '拒绝', className: 'secondary-button danger' };
+  // 手机只处理这一次的决定，会话与项目范围的长期允许留在电脑上设置。
+  if (device) return [deny, option('once', '仅允许这一次')];
+
   return [
-    { decision: 'deny', label: '拒绝', className: 'secondary-button danger' },
+    deny,
     option('once', '仅这一次'),
     ...(remember ? [option('session', '本会话内允许')] : []),
     ...(remember?.projectId ? [option('project', '本项目内始终允许')] : []),
@@ -90,8 +94,26 @@ function MobileAuthorizationCard(props: AuthorizationCardProps) {
   const shared = useTaskRequests();
   const id = `authorization:${props.request.requestId}`;
   const item = shared.items.find(value => value.id === id);
-  return <AuthorizationContent {...props} request={item?.authorization ?? props.request}
-    unavailable={!item || shared.pending.has(id) || shared.uncertainDecisions.has(id)}
+  const writable = useMobileWritable();
+  const { store } = shared;
+  const [readFailed, setReadFailed] = useState(false);
+  const missing = !item && props.request.status === 'pending';
+
+  async function check() {
+    try {
+      await store?.readDetail(id);
+      setReadFailed(false);
+    } catch { setReadFailed(true); }
+  }
+
+  // 对话事件可能早于 Inbox 轮询到达，先按编号读取事项，拿到版本后才能决定。
+  useEffect(() => {
+    if (missing && writable) void check();
+  }, [id, missing, writable, store]);
+
+  return <AuthorizationContent {...props} request={item?.authorization ?? props.request} device
+    unavailable={!item || shared.pending.has(id)}
+    onCheck={shared.uncertainDecisions.has(id) || missing && readFailed ? () => void check() : undefined}
     decision={{ submitting: null, error: shared.errors[id] ?? '' }}
     onDecide={value => { if (item) void shared.store?.decideItem(item, value, true); }} />;
 }
@@ -113,7 +135,13 @@ function LocalAuthorizationCard({ request: original, decision: originalDecision,
   return <AuthorizationContent request={request} decision={decision} onDecide={onDecide} projectName={projectName} />;
 }
 
-function AuthorizationContent({ request, decision, onDecide, projectName, unavailable }: AuthorizationCardProps & { projectName?: string | undefined; unavailable?: boolean }) {
+function AuthorizationContent({ request, decision, onDecide, projectName, unavailable, device, onCheck }: AuthorizationCardProps & {
+  projectName?: string | undefined;
+  unavailable?: boolean;
+  device?: boolean;
+  /** 决定结果未知或事项未读到时只允许核对，不再提交。 */
+  onCheck?: (() => void) | undefined;
+}) {
   const writable = useMobileWritable();
   const remote = useRemoteConversation();
   const action = AUTHORIZATION_TOOL_ACTIONS[request.toolName];
@@ -239,6 +267,8 @@ function AuthorizationContent({ request, decision, onDecide, projectName, unavai
           <dd className="authorization-remember">
             {bash ? (
               '批准只对这一条命令的这一次执行有效，不会记住，也不授予后续文件或命令访问。'
+            ) : device ? (
+              '只对这一次有效。需要长期允许时，请在电脑上设置。'
             ) : remember ? (
               <>
                 选择记住时，之后{rememberedScopeText(request.toolName, remember.directory)}（含子目录）不再确认：
@@ -267,7 +297,9 @@ function AuthorizationContent({ request, decision, onDecide, projectName, unavai
       </div>
 
       <div className="authorization-actions">
-        {decisionOptions(request).map((option) => (
+        {onCheck ? (
+          <button type="button" className="secondary-button" disabled={!writable || unavailable && submitting !== null} onClick={onCheck}>核对结果</button>
+        ) : decisionOptions(request, device).map((option) => (
           <button
             key={option.decision}
             type="button"

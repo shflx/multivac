@@ -21,7 +21,18 @@ function browserRestriction(): string {
   return '';
 }
 
-export function SpeechInputButton({ disabled, onText, onErrorChange }: { disabled: boolean; onText: (text: string) => void; onErrorChange?: (error: string) => void }) {
+interface SpeechInputProps {
+  disabled: boolean;
+  onText: (text: string) => void;
+  onErrorChange?: (error: string) => void;
+  /** 从其他入口请求录音：语音状态就绪后开始一次，并通过 onAutoStart 告知请求已处理。 */
+  autoStart?: boolean;
+  onAutoStart?: () => void;
+  /** 录音或转写期间为 true，外层据此保留控件。 */
+  onActiveChange?: (active: boolean) => void;
+}
+
+export function SpeechInputButton({ disabled, onText, onErrorChange, autoStart = false, onAutoStart, onActiveChange }: SpeechInputProps) {
   const bridge = getMobileBridge();
   const restriction = bridge ? '' : browserRestriction();
   const [status, setStatus] = useState<Awaited<ReturnType<typeof getSpeechStatus>> | null>(null);
@@ -36,6 +47,8 @@ export function SpeechInputButton({ disabled, onText, onErrorChange }: { disable
   onTextRef.current = onText;
   const onErrorChangeRef = useRef(onErrorChange);
   onErrorChangeRef.current = onErrorChange;
+  const onActiveChangeRef = useRef(onActiveChange);
+  onActiveChangeRef.current = onActiveChange;
   // 阶段切换会替换按钮；焦点原本在控件内时移到新阶段的主控件，避免落回页面开头。
   const root = useRef<HTMLDivElement>(null);
   const focusInside = useRef(false);
@@ -43,6 +56,10 @@ export function SpeechInputButton({ disabled, onText, onErrorChange }: { disable
   useEffect(() => {
     onErrorChangeRef.current?.(error);
   }, [error]);
+
+  useEffect(() => {
+    onActiveChangeRef.current?.(phase !== 'idle');
+  }, [phase]);
 
   function refresh() {
     if (restriction) return;
@@ -146,6 +163,15 @@ export function SpeechInputButton({ disabled, onText, onErrorChange }: { disable
       if (active.current === run) { active.current = null; setPhase('idle'); }
     }
   }
+
+  // 状态读取完才能判断能否录音；不能录音时说明原因，不让点击没有反应。
+  const statusKnown = Boolean(restriction) || statusError || status !== null;
+  useEffect(() => {
+    if (!autoStart || !statusKnown) return;
+    if (blocked) onErrorChangeRef.current?.(blocked);
+    else void start();
+    onAutoStart?.();
+  }, [autoStart, statusKnown]);
 
   const time = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
   return <div className="speech-input" ref={root}
