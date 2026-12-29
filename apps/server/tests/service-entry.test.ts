@@ -85,6 +85,13 @@ test('真实服务入口独占真实数据目录、区分端口冲突并可再�
     assert.ok(!JSON.stringify(capabilities).includes(root));
     assert.equal((await fetch(settings, { headers: { origin: 'https://remote.invalid' } })).status, 403);
     assert.equal((await fetch(settings, { method: 'POST' })).status, 405);
+    // 桌面端缺少终端绑定时，日常页仍能加载未归入列表，终端接口继续拒绝访问。
+    const headers = { origin: baseUrl, 'content-type': 'application/json' };
+    const unassigned = await fetch(baseUrl + '/api/daily/unassigned', { method: 'POST', headers,
+      body: JSON.stringify({ zone: 'Asia/Shanghai', reads: [], offset: 0, limit: 20 }) });
+    assert.equal(unassigned.status, 200);
+    assert.deepEqual(await unassigned.json(), { items: [], total: 0, nextOffset: null, targets: [] });
+    assert.equal((await fetch(baseUrl + '/api/terminals', { headers })).status, 403);
     const page = baseUrl + '/api/assistant/page-state';
     const before = await (await fetch(page)).json();
     const draft = '重启后保留中文草稿 📝';
