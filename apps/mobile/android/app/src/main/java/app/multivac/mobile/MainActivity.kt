@@ -500,6 +500,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
         pendingReady?.let { pendingReady = null; markReady(it); return }
         schedule()
         syncPush()
+        if (available(true)) emit("push", "status", Push.status(this))
         dispatchOpen()
     }
 

@@ -36,6 +36,7 @@ export function needsRepair(reason: OfflineReason): boolean {
 interface ConnectionHandlers {
   onReady: (ready: MobileReady) => void;
   onConnection: (connection: MobileConnection) => void;
+  onPush: (status: MobilePush) => void;
   onJump: (jump: Jump) => void;
 }
 
@@ -114,6 +115,7 @@ export function startMobileConnection(bridge: MobileBridge, webBuild: string, ha
   const offline = () => disconnect('network');
   const unsubscribe = bridge.listen(event => {
     if (disposed) return;
+    if (event.kind === 'push') handlers.onPush(event.status);
     if (event.kind === 'open') handlers.onJump(event.jump);
     if (event.kind === 'disconnected') disconnect(event.reason);
     if (event.kind === 'connected') {
@@ -185,6 +187,7 @@ export function MobileAccess({ bridge, children }: { bridge: MobileBridge; child
     const session = startMobileConnection(bridge, __MOBILE_WEB_BUILD__, {
       onConnection: setConnection,
       onJump: setJump,
+      onPush: setPush,
       onReady: ready => {
         setJump(previous => previous ?? ready.pending);
         setPush(ready.push);

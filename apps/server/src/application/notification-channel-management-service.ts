@@ -1,15 +1,15 @@
-import type { NotificationChannel, NotificationChannelOperation } from '@multivac/contracts';
+import type { DevicePushCommand, DevicePushSettings, NotificationChannel, NotificationChannelOperation } from '@multivac/contracts';
 import type { FcmRegistrationService } from './fcm-registration-service.js';
 import type { NotificationChannelRepository } from '../modules/notifications/repository.js';
 import { WechatBindingService, WECHAT_CHANNEL_ID } from './wechat-binding-service.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
 
-/** 只由本机HTTP设置入口调用；不注册为模型工具或远程操作。 */
+/** 渠道管理只供本机；设备入口只允许查询、静音和自测，不授予启用或确认渠道的权限。 */
 export class NotificationChannelManagementService {
   private readonly active = new Set<Promise<NotificationChannelOperation>>();
   constructor(private readonly repository: NotificationChannelRepository, private readonly wechat: WechatBindingService,
     private readonly now: () => string = () => new Date().toISOString(),
-    private readonly mobile?: Pick<FcmRegistrationService, 'inspect'>) {}
+    private readonly mobile?: Pick<FcmRegistrationService, 'inspect' | 'configured'>) {}
   private visible(channel: NotificationChannel): NotificationChannel | null {
     if (channel.type !== 'fcm') return channel;
     const status = this.mobile?.inspect(channel);
@@ -21,6 +21,20 @@ export class NotificationChannelManagementService {
     const channel = stored && this.visible(stored);
     if (!channel) throw new TaskServiceError('NOT_FOUND', '通知渠道不存在。');
     return channel;
+  }
+  devicePush(deviceId: string, command?: DevicePushCommand): DevicePushSettings {
+    const id = `fcm:${deviceId}`, now = this.now();
+    let channel = this.requireChannel(id);
+    if (command && 'enabled' in command) channel = this.repository.setDeviceMuted(id, !command.enabled, now);
+    const enabled = !channel.deviceMuted;
+    const result = (status: DevicePushSettings['status']) => ({ enabled, channelEnabled: channel.enabled, status });
+    if (!this.mobile?.configured()) return result('unconfigured');
+    if (!enabled || this.mobile.inspect(channel)?.state !== 'ready') return result('waiting');
+    if (!command || !('test' in command)) return result('ready');
+    const last = channel.deviceTestId && this.repository.delivery(channel.deviceTestId);
+    if (last && Date.parse(now) - Date.parse(last.createdAt) < 60_000) return result('limited');
+    this.repository.createTest(id, channel.version, now, 'device');
+    return result('queued');
   }
   list() { return { items: this.repository.channels().map(channel => this.visible(channel)).filter(channel => channel !== null) }; }
   records(id: string, offset: number, limit: number) {

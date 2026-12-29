@@ -111,6 +111,7 @@ function DeviceSurface({ access, slots }: ShellProps) {
         webBuild={access.webBuild}
         optionalTabs={optionalTabs}
         onOptionalTabs={changeTabs}
+        notificationSettings={bridge.notificationSettings}
         unpair={bridge.unpair}
       />;
     }

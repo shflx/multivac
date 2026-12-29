@@ -115,6 +115,19 @@ test('仅 bridge 2 持钥设备可签票，公开身份无内部凭据，重签�
   const { headers: first } = await login();
   assert.equal((await call('access', undefined, { ...first, origin: local.origin })).status, 403);
   assert.deepEqual((await call('access', undefined, { ...first, cookie: `${first.cookie}; ${first.cookie}` })).body, anonymous);
+  await t.test('推送偏好只绑定当前登录设备，不接受目标、内容或额外参数', async () => {
+    const path = 'device-push';
+    const defaults = { enabled: true, channelEnabled: false, status: 'unconfigured' };
+    assert.equal((await call(path, { test: true })).status, 401);
+    assert.equal((await call(path, { test: true }, { ...first, origin: local.origin })).status, 403);
+    for (const body of [{ test: true, deviceId: data.deviceId }, { test: true, text: 'hello' }, { enabled: false, test: true }]) {
+      assert.equal((await call(path, body, first)).status, 400);
+    }
+    assert.deepEqual((await call(path, { test: true }, first)).body, defaults);
+    assert.equal((await call(path, { enabled: false }, first)).status, 200);
+    assert.deepEqual((await call(path, undefined, first)).body, { ...defaults, enabled: false });
+    assert.deepEqual((await call(path, { enabled: true }, first)).body, defaults);
+  });
   await t.test('真实设备可读写普通工作会话，不能操作桌面或归档会话', async () => {
     const sessionId = 'device-work';
     const path = `sessions/${sessionId}`;

@@ -17,7 +17,9 @@ export interface NotificationChannelRepository {
   deliveries(channelId: string, offset: number, limit: number): { items: NotificationDelivery[]; total: number; nextOffset: number | null };
   content(id: string): NotificationContent;
   saveDelivery(record: NotificationDelivery): void;
-  createTest(id: string, version: number, now: string): NotificationDelivery;
+  setDeviceMuted(id: string, muted: boolean, now: string): NotificationChannel;
+  delivery(id: string): NotificationDelivery | null;
+  createTest(id: string, version: number, now: string, source?: 'desktop' | 'device'): NotificationDelivery;
   confirmTest(id: string, version: number, deliveryId: string, now: string): NotificationChannel;
   syncInboxCount(count: number, arrived: boolean, now: string): void;
   reconcile(now: string): number;

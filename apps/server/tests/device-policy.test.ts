@@ -31,7 +31,7 @@ test('设备允许的业务路由逐项核对方法、全路径和查询', () =>
     'inbox/human%3Aa/artifact?child=c', 'sessions?workspace=all', 'assistant/model-selection/commands/c');
   matrix('POST', 'access/logout', 'speech/transcriptions', 'daily/preview', 'daily/images', 'daily/convert',
     'tasks/a/control', 'inbox/pull', 'inbox/human%3Aa/state', 'inbox/human%3Aa/decision', 'assistant/model-selection/model');
-  matrix('GET POST', 'daily');
+  matrix('GET POST', 'daily', 'device-push');
   matrix('GET PUT', 'assistant/project-association');
   for (const sessionId of [GLOBAL_ASSISTANT_SESSION_ID, 'work', 'run']) {
     const prefix = sessionId === GLOBAL_ASSISTANT_SESSION_ID ? 'assistant' : `sessions/${sessionId}`;

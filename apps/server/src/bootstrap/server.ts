@@ -50,6 +50,9 @@ import type { McpManagementService } from '../application/mcp-management-service
 import { createMcpRequestHandler } from '../adapters/http/mcp-routes.js';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WINDOW_ID_HEADER } from '@multivac/contracts';
+import { DevicePushCommandSchema } from '@multivac/contracts';
+import { checkSchema } from '../modules/validation.js';
+import { readJsonBody } from '../adapters/http/json-body.js';
 import type { MobileAccessService } from '../application/mobile-access-service.js';
 import { createMobileRequestHandler } from '../adapters/http/mobile-routes.js';
 import { RemoteAccess, accessError } from '../adapters/http/remote-access.js';
@@ -449,6 +452,21 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
         if (segment === 'events') {
           await eventStreamRoutes.handle(request, response, { scope, bind: close => remoteAccess.bind(access, close) });
           return;
+        }
+        if (path === '/api/device-push') {
+          if (!options.notificationChannels) { accessError(response, 503, 'UNAVAILABLE', '推送服务不可用。'); return; }
+          let command;
+          if (request.method === 'POST') {
+            const body = await readJsonBody(request, 256).catch(() => null);
+            if (!checkSchema(DevicePushCommandSchema, body)) {
+              accessError(response, 400, 'INVALID', '通知参数无效。'); return;
+            }
+            command = body;
+          }
+          if (!scope.current()) { accessError(response, 401, 'LOGIN_REQUIRED', '设备登录已失效。'); return; }
+          const result = options.notificationChannels.devicePush(access.deviceId, command);
+          response.writeHead(result.status === 'limited' ? 429 : 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+          response.end(JSON.stringify(result)); return;
         }
         if (path === '/api/sessions') {
           const result = deviceSessions.list();

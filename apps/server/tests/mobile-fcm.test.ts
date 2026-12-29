@@ -249,3 +249,37 @@ test('登记文件丢失：同版本对账拒绝，重登不能继承原确认',
   assert.equal(f.outbox.channel(id).enabled, false);
   assert.equal(f.outbox.channel(id).receivedConfirmedAt, null);
 });
+
+test('设备静音与自测独立于电脑确认，限频且不会发送给其他手机', async t => {
+  const f = setup(t);
+  await f.activate();
+  await f.register(1, 'second-token', other);
+  const confirmed = f.outbox.channel(id).receivedConfirmedAt;
+  const test = () => f.manage.devicePush(deviceId, { test: true }).status;
+  assert.equal(test(), 'queued');
+  assert.equal(test(), 'limited');
+  await f.worker.tick();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.message().data.deviceId, deviceId);
+  assert.equal(f.message().data.kind, 'test');
+  assert.equal(f.message().token, 'private-device-token');
+  assert.equal(f.manage.devicePush(deviceId, { enabled: false }).enabled, false);
+  assert.equal(f.manage.devicePush(other).enabled, true);
+  f.outbox.syncInboxCount(3, true, f.now());
+  f.clock.ms += 60000;
+  assert.equal(test(), 'waiting');
+  assert.equal(f.manage.devicePush(deviceId, { enabled: true }).channelEnabled, true);
+  await f.worker.tick();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.outbox.channel(id).receivedConfirmedAt, confirmed);
+  assert.equal(test(), 'queued');
+  f.manage.devicePush(deviceId, { enabled: false });
+  await f.worker.tick();
+  assert.equal(f.calls.length, 2);
+});
+
+test('设备自测在电脑无配置时不排队', t => {
+  const f = setup(t, false);
+  assert.equal(f.manage.devicePush(deviceId, { test: true }).status, 'unconfigured');
+  assert.equal(f.outbox.deliveries(id).total, 0);
+});

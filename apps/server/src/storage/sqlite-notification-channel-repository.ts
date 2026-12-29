@@ -85,6 +85,17 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
   private closeRange(id: string): void {
     this.db.prepare('UPDATE notification_channel_range SET end_seq=? WHERE channel_id=? AND end_seq IS NULL').run(this.lastSequence(), id);
   }
+  // 手机静音不改变电脑的启用和确认状态，但必须截断区间，重新开启不补发静音期的消息。
+  setDeviceMuted(id: string, muted: boolean, now: string): NotificationChannel {
+    return this.transaction(() => {
+      const current = this.channel(id);
+      if (current?.type !== 'fcm') throw new TaskServiceError('NOT_FOUND', '手机渠道不存在。');
+      if (!!current.deviceMuted === muted) return current;
+      const next = { ...current, deviceMuted: muted, version: current.version + 1 };
+      this.updateRange(next, now);
+      return next;
+    });
+  }
   setEnabled(id: string, version: number, enabled: boolean, now: string): NotificationChannel {
     return this.transaction(() => {
       const current = this.requireVersion(id, version);
@@ -97,16 +108,19 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
         next.testedDeliveryId = null;
         next.receivedConfirmedAt = null;
       }
-      this.closeRange(id);
-      if (enabled) {
-        const seq = this.lastSequence();
-        this.db.prepare('INSERT INTO notification_channel_range(channel_id,config_version,binding_generation,start_seq,end_seq,scanned_seq) VALUES (?,?,?,?,NULL,?)')
-          .run(id, next.version, next.bindingGeneration, seq, seq);
-      }
-      this.saveChannel(next);
-      if (!enabled) this.cancelQueued(id, now, '渠道已暂停；在途请求保留真实结果。');
+      this.updateRange(next, now);
       return next;
     });
+  }
+  private updateRange(next: NotificationChannel, now: string): void {
+    const { id } = next;
+    this.closeRange(id);
+    if (next.enabled && !next.deviceMuted) {
+      const seq = this.lastSequence();
+      this.db.prepare('INSERT INTO notification_channel_range(channel_id,config_version,binding_generation,start_seq,end_seq,scanned_seq) VALUES (?,?,?,?,NULL,?)')
+        .run(id, next.version, next.bindingGeneration, seq, seq);
+    } else this.cancelQueued(id, now, '渠道已暂停；在途请求保留真实结果。');
+    this.saveChannel(next);
   }
   /** 重绑先关闭旧范围，旧记录保留原代次；不新建历史副本。 */
   resetBinding(id: string, version: number, now: string): NotificationChannel {
@@ -150,15 +164,19 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
       .run(id, record.notificationId, channelId, record.state, nextAttemptAt, JSON.stringify(record), JSON.stringify(content));
     return record;
   }
-  createTest(id: string, version: number, now: string): NotificationDelivery {
+  createTest(id: string, version: number, now: string, source: 'desktop' | 'device' = 'desktop'): NotificationDelivery {
     return this.transaction(() => {
       const channel = this.requireVersion(id, version);
-      if (channel.enabled) throw new TaskServiceError('TASK_CONFLICT', '请先暂停正式通知，再发送新的编号测试。');
+      if (channel.deviceMuted || (source === 'device' && channel.type !== 'fcm')) {
+        throw new TaskServiceError('TASK_CONFLICT', '请先在手机上开启推送。');
+      }
+      if (source === 'desktop' && channel.enabled) throw new TaskServiceError('TASK_CONFLICT', '请先暂停正式通知，再发送新的编号测试。');
       const localMessageId = `multivac:${randomUUID()}`;
       const record = this.insertDelivery(id, version, channel.bindingGeneration, { notificationId: `test:${randomUUID()}`,
         text: `✅ Multivac 通知测试\n\n编号：${localMessageId}\n收到后请回到 Multivac 确认。`, scheduledAt: now,
         localTime: now.slice(0, 19), timeZone: 'UTC', createdAt: now }, 'test', now, now, localMessageId);
-      this.saveChannel({ ...channel, testedDeliveryId: record.id, receivedConfirmedAt: null });
+      this.saveChannel(source === 'device' ? { ...channel, deviceTestId: record.id }
+        : { ...channel, testedDeliveryId: record.id, receivedConfirmedAt: null });
       return record;
     });
   }
@@ -184,7 +202,7 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
   syncInboxCount(count: number, arrived: boolean, now: string): void {
     this.transaction(() => {
       for (const channel of this.channels()) {
-        if (!channel.enabled) continue;
+        if (!channel.enabled || channel.deviceMuted) continue;
         const row = this.db.prepare(`SELECT record_json FROM notification_delivery
           WHERE channel_id=? AND state='pending' AND next_attempt_at>?
           AND json_extract(record_json, '$.kind')='inbox-count' AND json_extract(record_json, '$.attempts')=0
@@ -311,9 +329,9 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
     if (!queued.has(record.state)) return false;
     const channel = this.channel(record.channelId);
     let state: 'cancelled' | 'expired' | null = null;
-    if (!channel || channel.bindingGeneration !== record.bindingGeneration || channel.version !== record.configVersion ||
+    if (!channel || channel.deviceMuted || channel.bindingGeneration !== record.bindingGeneration || channel.version !== record.configVersion ||
       (record.kind !== 'test' && !channel.enabled) ||
-      (record.kind === 'test' && channel.type === 'fcm' && channel.testedDeliveryId !== record.id) ||
+      (record.kind === 'test' && channel.type === 'fcm' && channel.testedDeliveryId !== record.id && channel.deviceTestId !== record.id) ||
       (record.kind === 'notification' && (!record.notificationId || !this.unacknowledged(record.notificationId)))) state = 'cancelled';
     else if (record.expiresAt <= now) state = 'expired';
     if (state) { this.saveDelivery({ ...record, state, completedAt: now, diagnostic: state === 'expired' ? '已超过24小时外发期限，原通知保留在 Inbox。' : '配置或原通知已变化，未开始的投递已取消。' }); return false; }

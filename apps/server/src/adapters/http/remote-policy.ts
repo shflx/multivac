@@ -96,6 +96,7 @@ function resource(method: string, path: string, params: URLSearchParams, writabl
 
 function business(method: string, path: string, params: URLSearchParams): boolean {
   const get = method === 'GET', post = method === 'POST';
+  if (path === '/api/device-push') return (get || post) && !params.size;
   if (get && path === '/api/events') return only(params, 'after', 'windowId') && cursor.test(params.get('after') ?? '0') &&
     (!params.has('windowId') || id.test(params.get('windowId')!));
   if (get && path === '/api/sessions') return params.size === 1 && params.get('workspace') === 'all';

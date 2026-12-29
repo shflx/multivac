@@ -40,6 +40,7 @@ export class FcmRegistrationService implements MobilePushService {
     const device = this.gate.snapshot(id);
     if (!device) return null;
     if (!device.active) return { state: 'waiting', diagnostic: '远程访问已暂停，请在电脑端重新开启远程访问。' };
+    if (channel.deviceMuted) return { state: 'waiting', diagnostic: '这台手机已关闭推送通知。' };
     if (!this.configured()) return { state: 'waiting', diagnostic: '电脑端尚未配置可用的推送服务账号，请按 apps/mobile/README.md 放好配置文件后重启 Multivac。' };
     // 新配对设备的初始状态也是 unconfigured，只有正版本才是手机上报的结果。
     if (device.state === 'unconfigured' && device.revision > 0) {
@@ -98,8 +99,10 @@ export class FcmRegistrationService implements MobilePushService {
     if (this.closed || !current?.active || current.generation !== snapshot.generation || current.state !== 'ready' ||
       current.revision !== snapshot.revision || !channel || channel.id !== context.channel.id || channel.type !== 'fcm' ||
       channel.version !== context.channel.version || channel.bindingGeneration !== context.channel.bindingGeneration) return null;
+    if (channel.deviceMuted) return null;
     if (context.kind === 'test') {
-      if (!channel.testedDeliveryId || this.repository.delivery(channel.testedDeliveryId)?.localMessageId !== context.localMessageId) return null;
+      if (![channel.testedDeliveryId, channel.deviceTestId].some(test => test &&
+        this.repository.delivery(test)?.localMessageId === context.localMessageId)) return null;
     } else if (!channel.enabled) return null;
     if (context.kind === 'notification' && (!context.notificationId || !this.repository.unacknowledged(context.notificationId))) return null;
     return this.secrets.read(id, snapshot.revision);

@@ -1,17 +1,12 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Bell, Fingerprint, ListChecks, MessagesSquare, Monitor, Smartphone, Unlink, X, type LucideIcon } from 'lucide-react';
-import type { MobileBridge } from '@multivac/contracts';
+import { useId, useEffect, useState, type ReactNode } from 'react';
+import { ArrowLeft, Bell, Fingerprint, ListChecks, MessagesSquare, Monitor, Smartphone, Unlink, ExternalLink, Send, type LucideIcon } from 'lucide-react';
+import { DevicePushSettingsSchema, type DevicePushCommand, type DevicePushSettings, type MobileBridge } from '@multivac/contracts';
+import { Check } from 'typebox/value';
+import { notifyAccessFailure } from '../../data/access-api.js';
 import type { MobileConnection, MobilePush } from '../mobile-access.js';
 import { TAB_VIEWS } from './navigation.js';
 import type { DevicePageProps } from './ports.js';
 import { visibleTabs, type OptionalTab, type OptionalTabs } from './preferences.js';
-
-const PUSH_TEXT: Record<MobilePush, string> = {
-  registered: '已开启',
-  waiting: '正在登记，稍后生效',
-  denied: '系统未允许通知，请在手机的系统设置中开启',
-  unconfigured: '电脑尚未配置通知服务',
-};
 
 function connectionText(connection: MobileConnection): string {
   if (connection.kind === 'online') return '已连接';
@@ -27,17 +22,16 @@ export interface DeviceSettingsProps extends DevicePageProps {
   webBuild: string;
   optionalTabs: OptionalTabs;
   onOptionalTabs: (next: OptionalTabs) => void;
+  notificationSettings: MobileBridge['notificationSettings'];
   unpair: MobileBridge['unpair'];
 }
 
 /** 只放本机偏好、状态和解除本机配对；电脑的管理设置不在这里。 */
-export function DeviceSettings({ nav, connection, push, webBuild, optionalTabs, onOptionalTabs, unpair }: DeviceSettingsProps) {
-  const [confirming, setConfirming] = useState(false);
+export function DeviceSettings({ nav, connection, push, webBuild, optionalTabs, onOptionalTabs, notificationSettings, unpair }: DeviceSettingsProps) {
   const [unpairing, setUnpairing] = useState(false);
   const [error, setError] = useState('');
 
   async function confirmUnpair(): Promise<void> {
-    setConfirming(false);
     setUnpairing(true);
     setError('');
     try { await unpair(); }
@@ -75,7 +69,7 @@ export function DeviceSettings({ nav, connection, push, webBuild, optionalTabs, 
       </Group>
 
       <Group title="通知" note="锁屏上只显示“Multivac 有新通知”，不显示内容。">
-        <Row Icon={Bell} title="系统通知" text={PUSH_TEXT[push]} />
+        <PushControls push={push} online={connection.kind === 'online'} open={notificationSettings} />
       </Group>
 
       <Group title="安全">
@@ -84,7 +78,7 @@ export function DeviceSettings({ nav, connection, push, webBuild, optionalTabs, 
 
       <section className="device-settings-group">
         <div className="device-settings-card">
-          <button className="device-settings-row danger" type="button" disabled={unpairing} onClick={() => setConfirming(true)}>
+          <button className="device-settings-row danger" type="button" disabled={unpairing} onClick={() => void confirmUnpair()}>
             <span className="device-settings-icon"><Unlink aria-hidden="true" /></span>
             <span><strong>{unpairing ? '正在解除配对…' : '解除配对'}</strong><small>清除本机登录和草稿，电脑上的内容不变</small></span>
           </button>
@@ -94,8 +88,6 @@ export function DeviceSettings({ nav, connection, push, webBuild, optionalTabs, 
 
       <p className="device-settings-note">工作会话的模型、凭据、目录和长期授权请在电脑上设置。</p>
     </div>
-
-    {confirming && <UnpairSheet onCancel={() => setConfirming(false)} onConfirm={() => { void confirmUnpair(); }} />}
   </div>;
 }
 
@@ -139,40 +131,64 @@ function TabSwitch({ tab, Icon, value, onChange }: {
   </button>;
 }
 
-/** 使用原生模态框：焦点限制、背景不可操作和 Esc 由浏览器处理。 */
-function UnpairSheet({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
-  const titleId = useId();
-  const textId = useId();
+async function devicePush(command?: DevicePushCommand): Promise<DevicePushSettings> {
+  const response = await fetch('/api/device-push', command ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
+  } : { cache: 'no-store' });
+  notifyAccessFailure(response);
+  if (!response.ok && response.status !== 429) throw new Error('推送服务不可用');
+  const result: unknown = await response.json();
+  if (!Check(DevicePushSettingsSchema, result)) throw new Error('无法读取推送设置');
+  return result;
+}
 
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    element.showModal();
-    // 危险操作默认聚焦取消；移除前关闭，焦点才会回到打开它的按钮。
-    cancel.current?.focus();
-    return () => element.close();
-  }, []);
+function PushControls({ push, online, open }: { push: MobilePush; online: boolean; open: MobileBridge['notificationSettings'] }) {
+  const [settings, setSettings] = useState<DevicePushSettings>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const denied = push === 'denied';
+  useEffect(() => {
+    if (denied || !online) return;
+    let active = true;
+    setError('');
+    void devicePush().then(value => { if (active) setSettings(value); }, () => {
+      if (active) setError('读取失败，请重新打开设置。');
+    });
+    return () => { active = false; };
+  }, [denied, online]);
 
-  return <dialog
-    ref={dialog}
-    className="device-sheet"
-    aria-labelledby={titleId}
-    aria-describedby={textId}
-    onCancel={event => { event.preventDefault(); onCancel(); }}
-    onClick={event => { if (event.target === event.currentTarget) onCancel(); }}
-  >
-    <div>
-      <header>
-        <h2 id={titleId}>解除配对？</h2>
-        <button type="button" aria-label="关闭" onClick={onCancel}><X aria-hidden="true" /></button>
-      </header>
-      <p id={textId}>会清除这台手机上的登录、草稿和通知。电脑上的会话与任务不受影响，重新使用需要再次扫码。</p>
-      <footer>
-        <button ref={cancel} type="button" onClick={onCancel}>取消</button>
-        <button className="danger" type="button" onClick={onConfirm}>解除配对</button>
-      </footer>
-    </div>
-  </dialog>;
+  async function update(command: DevicePushCommand) {
+    setBusy(true);
+    setError('');
+    try { setSettings(await devicePush(command)); }
+    catch { setError('结果未确认，请重新打开设置核对。'); }
+    finally { setBusy(false); }
+  }
+
+  if (denied) return <>
+    <Row Icon={Bell} title="系统通知已关闭" text="手机收不到提醒和待处理数量" />
+    <button className="device-settings-row" type="button" onClick={() => void open().catch(() => setError('请在系统设置中允许 Multivac 发送通知。'))}>
+      <span className="device-settings-icon"><ExternalLink aria-hidden="true" /></span><strong>去系统设置开启</strong>
+    </button>
+    {error && <p role="alert" className="device-settings-error">{error}</p>}
+  </>;
+  if (!settings) return <Row Icon={Bell} title="推送通知" text={online ? error || '正在读取…' : '连接电脑后可设置'} />;
+  const { enabled, status, channelEnabled } = settings;
+  const messages = {
+    unconfigured: '电脑尚未配置推送服务', waiting: push === 'unconfigured' ? '此 APP 未配置推送' : '手机尚未完成登记，请稍后重试',
+    ready: '确认手机能收到', queued: '测试已排队，请查看手机通知', limited: '每分钟只能测试一次，请稍后再试',
+  };
+  return <>
+    <button type="button" className="device-settings-row" role="switch" aria-checked={enabled} aria-label="推送通知"
+      disabled={!online || busy} onClick={() => void update({ enabled: !enabled })}>
+      <span className="device-settings-icon"><Bell aria-hidden="true" /></span>
+      <span><strong>推送通知</strong><small>{!enabled ? '已关闭，Inbox 仍会更新' : channelEnabled ? '提醒和待处理数量会发到手机' : '请在电脑上确认并启用此手机渠道'}</small></span>
+      <span className="device-switch" aria-hidden="true" />
+    </button>
+    {enabled && <button type="button" className="device-settings-row" disabled={!online || busy} onClick={() => void update({ test: true })}>
+      <span className="device-settings-icon"><Send aria-hidden="true" /></span>
+      <span><strong>发送测试通知</strong><small role="status">{messages[status]}</small></span>
+    </button>}
+    {error && <p role="alert" className="device-settings-error">{error}</p>}
+  </>;
 }

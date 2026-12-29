@@ -41,6 +41,11 @@ class MultivacPlugin : Plugin() {
     private fun PluginCall.number(name: String, min: Int) = (data.get(name) as Int).also { require(it >= min) }
 
     @PluginMethod fun ready(call: PluginCall) = invoke(call, "bridge", "webBuild") { markReady(call) }
+    @PluginMethod fun notificationSettings(call: PluginCall) = invoke(call) {
+        startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        call.resolve()
+    }
     @PluginMethod fun background(call: PluginCall) = invoke(call) {
         if (moveTaskToBack(true)) call.resolve() else call.reject("无法退到后台", "DENIED")
     }

@@ -128,8 +128,7 @@
   border-bottom: 1px solid var(--line);
 }
 .device-settings-header h1 { margin: 0; font-size: var(--t-md); font-weight: 600; }
-.device-settings-header > button,
-.device-sheet header > button {
+.device-settings-header > button {
   display: grid;
   flex: none;
   place-items: center;
@@ -141,7 +140,7 @@
   background: transparent;
   color: var(--ink);
 }
-.device-settings-header svg, .device-sheet header svg { width: 21px; height: 21px; }
+.device-settings-header svg { width: 21px; height: 21px; }
 .device-settings-body {
   display: flex;
   flex: 1;
@@ -220,39 +219,7 @@ button.device-settings-row:active { background: var(--surface-subtle); }
 .device-tabbar-preview > span { display: grid; justify-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
 .device-tabbar-preview svg { width: 18px; height: 18px; }
 
-/* 底部弹层贴住屏幕下缘。 */
-.device-sheet {
-  width: 100%;
-  max-width: 560px;
-  max-height: calc(100dvh - 48px);
-  margin: auto auto 0;
-  padding: 0;
-  border: 0;
-  border-radius: 20px 20px 0 0;
-  background: var(--surface);
-  color: var(--ink);
-}
-.device-sheet[open] { animation: device-sheet-in 200ms var(--ease-out); }
-.device-sheet::backdrop { background: var(--scrim-overlay); }
-.device-sheet > div { padding: 12px 20px max(20px, env(safe-area-inset-bottom)); }
-.device-sheet header { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
-.device-sheet h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
-.device-sheet p { margin: 4px 0 20px; color: var(--muted); font-size: var(--t-md); line-height: 1.6; }
-.device-sheet footer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.device-sheet footer > button {
-  min-height: 48px;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--t-md);
-  font-weight: 600;
-}
-.device-sheet footer > button.danger { border-color: var(--danger); background: var(--danger); color: var(--n-0); }
-
-@keyframes device-sheet-in { from { transform: translateY(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .device-sheet[open] { animation: none; }
   .device-switch, .device-switch::before, .device-tab-icon { transition: none; }
 }
 

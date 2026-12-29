@@ -55,11 +55,11 @@ internal object Push {
     }
 
     fun status(context: Context): String {
+        if (!allowed(context)) return "denied"
         if (!Messaging.configured) return "unconfigured"
         val prefs = Vault.prefs(context)
         return when {
             !prefs.getBoolean("serverPush", false) -> "unconfigured"
-            !allowed(context) -> "denied"
             prefs.getString("state", null) == "ready" && prefs.getInt("sent", -1) == prefs.getInt("revision", 0) -> "registered"
             else -> "waiting"
         }

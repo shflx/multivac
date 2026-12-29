@@ -57,6 +57,7 @@ function connect(t: TestContext, identity: AccessIdentity, overrides: Partial<Mo
   let ready = 0;
   const session = startMobileConnection(bridge, 'build', {
     onConnection: value => { seen.push(value); },
+    onPush() {},
     onReady: () => { ready++; },
     onJump() {},
   });
@@ -196,10 +197,11 @@ test('设置页反映真实的底栏选择与通知状态', () => {
   const html = renderToStaticMarkup(createElement(DeviceSettings, {
     active: true, nav: { open() {}, back() {}, writable: true },
     connection: { kind: 'online' }, push: 'denied', webBuild: 'build-A',
-    optionalTabs: { sessions: true, tasks: false }, onOptionalTabs() {}, unpair: async () => {},
+    optionalTabs: { sessions: true, tasks: false }, onOptionalTabs() {}, unpair: async () => {}, notificationSettings: async () => {},
   }));
   assert.match(html, /role="switch" aria-checked="true" aria-label="会话放到底栏"/);
   assert.match(html, /role="switch" aria-checked="false" aria-label="任务放到底栏"/);
-  assert.match(html, /系统未允许通知/);
+  assert.match(html, /系统通知已关闭/);
+  assert.match(html, /去系统设置开启/);
   assert.match(html, /build-A/);
 });

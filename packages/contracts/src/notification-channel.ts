@@ -24,6 +24,7 @@ export const NotificationChannelSchema = Type.Object({
   bindingGeneration: Type.Integer({ minimum: 1 }), scope: Type.Literal('notification'),
   readiness: Type.Union([Type.Literal('ready'), Type.Literal('waiting'), Type.Literal('invalid')]),
   diagnostic: Type.Union([Type.String(), Type.Null()]),
+  deviceMuted: Type.Optional(Type.Boolean()), deviceTestId: Type.Optional(Id),
   testedDeliveryId: Type.Union([Id, Type.Null()]), receivedConfirmedAt: NullableTime,
 }, { additionalProperties: false });
 export type NotificationChannel = Type.Static<typeof NotificationChannelSchema>;

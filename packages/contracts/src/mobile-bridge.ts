@@ -6,8 +6,19 @@ export type Jump = { eventId: string; target: { kind: 'reminder'; notificationId
 export const MobileReadySchema = Type.Object({
   bridge: Type.Literal(2), webBuild: Type.String(),
 }, { additionalProperties: false });
+export const DevicePushCommandSchema = Type.Union([
+  Type.Object({ enabled: Type.Boolean() }, { additionalProperties: false }),
+  Type.Object({ test: Type.Literal(true) }, { additionalProperties: false }),
+]);
+export type DevicePushCommand = Type.Static<typeof DevicePushCommandSchema>;
+export const DevicePushSettingsSchema = Type.Object({
+  enabled: Type.Boolean(), channelEnabled: Type.Boolean(),
+  status: Type.Union([Type.Literal('unconfigured'), Type.Literal('waiting'), Type.Literal('ready'), Type.Literal('limited'), Type.Literal('queued')]),
+}, { additionalProperties: false });
+export type DevicePushSettings = Type.Static<typeof DevicePushSettingsSchema>;
 export type DeviceBack = { kind: 'back' };
 export type MobileEvent =
+  | { kind: 'push'; status: Awaited<ReturnType<MobileBridge['ready']>>['push'] }
   | DeviceBack
   | { kind: 'open'; jump: Jump }
   | { kind: 'connected' }
@@ -20,6 +31,7 @@ export interface MobileBridge {
   }>;
   listen(handler: (event: MobileEvent) => void): () => void;
   acknowledgeOpen(x: { eventId: string }): Promise<void>;
+  notificationSettings(): Promise<void>;
   background(): Promise<void>;
   reconnect(): Promise<void>;
   unpair(): Promise<void>;
