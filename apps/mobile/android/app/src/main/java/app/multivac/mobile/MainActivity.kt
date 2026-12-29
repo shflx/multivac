@@ -191,12 +191,14 @@ class MainActivity : BridgeActivity(), Bootstrap {
         val reason = failure?.let { JSONObject().put("reason", it.reason).put("code", it.code) }
         val state = JSONObject().put("paired", paired).put("failure", reason ?: JSONObject.NULL)
         val view = bridge.webView
+        val generation = document
         view.evaluateJavascript("window.dispatchEvent(new CustomEvent('local-state',{detail:$state}))") {
+            if (!current() || generation != document || !view.isAttachedToWindow) return@evaluateJavascript
             // 等新状态绘制后再揭开遮罩；进度至少停留片刻，避免快速失败时一闪而过。
             view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
                 override fun onComplete(id: Long) {
                     val remaining = progressSince + MIN_PROGRESS_MS - elapsedRealtime()
-                    handler.postDelayed({ if (!busy && current()) hideCover() }, maxOf(0L, remaining))
+                    handler.postDelayed({ if (!busy && current() && generation == document) hideCover() }, maxOf(0L, remaining))
                 }
             })
         }
