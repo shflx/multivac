@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft } from 'lucide-react';
+import { openHistoryLayer } from '../../app/history-layers.js';
 import { useNarrowViewport } from '../../app/narrow-viewport.js';
 import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js';
 import { Tooltip } from '../../components/tooltip.js';
@@ -41,6 +42,10 @@ export function ReadonlySessionDialog({ label, closeLabel, contentLabel, header,
   // 观察器只随 framed 重建：若跟着父级重渲染重建，同一次提交里的 hidden 变化会随旧观察器断开而丢失。
   const closeRef = useRef(onClose);
   useLayoutEffect(() => { closeRef.current = onClose; });
+
+  // 导航手势、侧键和快捷键的后退先关闭最上层只读会话，不直接离开底层页面。
+  useLayoutEffect(() => root.current ? openHistoryLayer({ element: root.current, close: () => closeRef.current() }) : undefined, []);
+
   useLayoutEffect(() => {
     const source = anchor.current?.parentElement;
     if (!framed || !source) return;

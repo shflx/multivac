@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { isHistoryLayer, topHistoryLayer } from './history-layers.js';
 import type { Direction } from './navigation-history.js';
 import type { ShortcutKeyInput } from './shell-shortcuts.js';
 
@@ -122,26 +123,37 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
       Object.assign(next, { state, step, progress });
       frame ||= requestAnimationFrame(paint);
     }
-    const modal = () => [...document.querySelectorAll('[aria-modal="true"], [role="dialog"], [role="menu"]')].some(node => node.checkVisibility());
+    // 只读视图也是对话框，但它自带返回，不算阻断导航的弹层；其上的菜单、弹窗仍然阻断。
+    const modal = () => [...document.querySelectorAll('[aria-modal="true"], [role="dialog"], [role="menu"]')]
+      .some(node => !isHistoryLayer(node) && node.checkVisibility());
+    // 有只读视图时只能后退，前进不越过它切换底层页面。
+    const reachable = (step: Direction) => topHistoryLayer() ? step < 0 : actions.current.available(step);
+    async function go(step: Direction) {
+      const layer = topHistoryLayer();
+      if (!layer) return actions.current.move(step);
+      if (step > 0) return false;
+      layer.close();
+      return true;
+    }
     function key(event: KeyboardEvent) {
       const step = historyKey(event, mac);
       if (!step || event.defaultPrevented || event.isComposing) return;
       if (event.target instanceof Element && event.target.closest(keyboardOwners)) return;
       event.preventDefault();
-      if (!event.repeat && !modal()) void actions.current.move(step);
+      if (!event.repeat && !modal()) void go(step);
     }
     function side(event: MouseEvent) {
       if (event.button !== 3 && event.button !== 4 || event.defaultPrevented) return;
       event.preventDefault();
-      if (event.type === 'mousedown' && !modal()) void actions.current.move(event.button === 3 ? -1 : 1);
+      if (event.type === 'mousedown' && !modal()) void go(event.button === 3 ? -1 : 1);
     }
     let active = true;
-    const swipe = serialSwipes(async step => active && !modal() && actions.current.move(step));
+    const swipe = serialSwipes(async step => active && !modal() && go(step));
     function update(released: Direction | null) {
       const { step, progress } = gesture;
-      if (progress && actions.current.available(step)) show(progress === 1 ? 'go' : 'track', step, progress);
+      if (progress && reachable(step)) show(progress === 1 ? 'go' : 'track', step, progress);
       else show('idle');
-      if (released && actions.current.available(released)) void swipe(released);
+      if (released && reachable(released)) void swipe(released);
     }
     const end = () => update(gesture.end());
     const unsubscribe = subscribe && subscribe(phase => phase === 'begin' ? gesture.begin() : end());

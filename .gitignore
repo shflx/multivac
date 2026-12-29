@@ -38,6 +38,8 @@ docs/*
 !docs/notes-prototype-comparison.md
 !docs/design/
 docs/design/*
+!docs/design/index.html
+!docs/mobile-access.md
 !docs/design/notes.md
 !docs/design/whiteboard.md
 !docs/reminders.md

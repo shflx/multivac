@@ -8,7 +8,7 @@ Multivac 是面向个人使用的本地 AI 工作台。通过对话承接意图�
 
 日常与 Multivac 对话，需要深入时进入工作区，需要整理时打开管理面板。
 
-管理 · 应用提供支持 TXT、Markdown、PDF、EPUB 的真实书架、逐页读书、书伴及阅读笔记。PDF / EPUB 流式导入，正文分块按需加载；PDF 采用原页显示，支持缩放、文字选区及原页记录定位。支持桌面和手机，具体来源、范围和限额见 [读书应用](docs/reading.md)。
+管理 · 应用提供支持 TXT、Markdown、PDF、EPUB 的真实书架、逐页读书、书伴及阅读笔记。PDF / EPUB 流式导入，正文分块按需加载；PDF 采用原页显示，支持缩放、文字选区及原页记录定位。支持本机宽屏和窄屏，不向配对手机开放，具体来源、范围和限额见 [读书应用](docs/reading.md)。
 
 安卓 10 及以上可通过 Tailscale 扫码配对，长期登录电脑上的 Multivac。参见 [安卓 APP 构建、安装、配对和可选推送配置](apps/mobile/README.md)。
 
@@ -62,7 +62,9 @@ npm start
 
 构建后的服务地址为 `http://127.0.0.1:4317`，同源托管 Web 页面和 API；开发热更新仍使用上面的开发启动方式。
 
-`npm run dev` 默认开启远程对话，自动生成的 token 会显示在启动终端并在后续启动复用。开发手机入口为 `http://<电脑局域网或 Tailscale 地址>:4318`；生产入口仍为 `:4317`。手机页面使用构建产物，首次使用或前端更新后需先执行 `npm run build`。使用 `npm start` 时，需设置 `MULTIVAC_REMOTE_ENABLED=1` 开启远程访问。两个实例分别保存 token，浏览器 Cookie 也按实例区分。
+手机远程访问仅支持[配对的安卓 APP](apps/mobile/README.md)，已移除浏览器登录。**本次升级必须同时更新电脑服务和 APP**。先在电脑运行 `npm run build`，再启动服务；手机的业务页面由电脑提供，前端更新后需重新构建并重启。`npm run dev` 默认开启远程访问（API 4318）；`npm start` 需显式设置 `MULTIVAC_REMOTE_ENABLED=1`（API 4317）。只在可信 Tailscale 网络上使用 HTTP，在本机生成二维码配对。系统推送需自行配置 Firebase。
+
+每个实例独立保存访问 token，不打印、不用来登录；更换生效值会撤销该实例的全部配对。APP 锁只保护手机显示。手机可继续已有工作会话，Agent 仍可在电脑执行命令，不是沙箱。详见[手机访问契约](docs/mobile-access.md)。
 
 | 启动方式 | 模式 | 应用数据 | 工作文件根 | API | 浏览器入口 |
 | --- | --- | --- | --- | --- | --- |

@@ -95,7 +95,7 @@ declare function activateMessagedItems(): number;
 
 ## 4. 手机与其他消费者
 
-`remote-policy.ts:5–24` 只看路径，不能把新能力都塞进根 POST。远程路径不扩；在路由用 `isRemoteRequest` 和本机移动端判定执行同一受限策略，根 POST 明列原六种及 park/resume，拒绝其余；保留项目 ID/名、预览、日常图片。拒绝 session、convert、links、unassigned、reference-candidates。**列表、回执、冲突 current、错误、SSE** 全部白名单：原可编辑内容、phase（含原因）、完成时间和版本等基础字段；绝无对象 ID、链接、运行/未读、新结果、未归入或结果。禁止先查后藏；手机的完成确认只看阶段，不读终端。宽度不是身份。`bootstrap/server.ts:252,272,379` 将真实 access 传入，任何终端读取/命令复用 `adapters/http/terminal-entry.ts:10–22`；不满足时不得查终端元数据或开入口，不以日常绕过门禁。
+本机窄屏与配对设备都只取基础事项、项目 ID/名称、预览和日常图片；列表、回执、冲突 current、错误和 SSE 都不能带出桌面关联投影、运行/未读、结果或终端。手机的完成确认只看阶段，不读终端。宽度不是身份：仅配对设备另可转换已有事项、按任务关系核对转换结果，见[手机访问契约](../mobile-access.md)。不开放从日常创建会话、浏览未归入对象或引用候选。终端访问必须经过本机终端守卫。
 
 全仓 `DailyItem/DailyDraft/DailyView/app_daily_item/bug(s)/开发事项/done-today/dailyBound` 命中除前述外：
 

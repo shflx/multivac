@@ -252,6 +252,88 @@ test('两层委派在会话与协作现场按层级展示，可逐层打开只�
   await page.screenshot({ path: testInfo.outputPath('two-level-narrow.png') });
 });
 
+/** 模拟一次触控板滑动：手指位移后跟惯性，惯性到达即视为抬手。普通 Chromium 不提供 momentum，这里补上。 */
+async function trackpad(target: Locator, deltaX: number, deltaY = 0) {
+  await target.evaluate((node, delta) => {
+    for (const momentum of [false, false, true]) {
+      const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX: delta.x / 2, deltaY: delta.y / 2 });
+      Object.defineProperty(event, 'momentum', { value: momentum });
+      node.dispatchEvent(event);
+    }
+  }, { x: deltaX, y: deltaY });
+}
+
+test('导航后退逐层关闭子智能体会话，再回放页面历史；滚动区、弹层与前进不误触', async ({ page, request }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
+  const { panel, draft, delegate, cards } = await startParallelDelegations(page, request);
+  await draft.fill(delegate('汇总来源', { context: delegate('核对引用') }));
+  await panel.getByRole('button', { name: '发送消息', exact: true }).click();
+  await expect(cards).toHaveCount(4);
+  await expect(panel.locator('.collaboration-bar')).toContainText('2 项委派 · 2 项完成');
+  await openAllTraces(panel);
+
+  const first = page.getByRole('dialog', { name: '子智能体会话', exact: true });
+  const second = page.getByRole('dialog', { name: '第二层子智能体会话' });
+  const upperStep = panel.locator('.run-trace-tool.linked').filter({ hasText: '汇总来源' });
+  const step = first.locator('.run-trace-tool.linked');
+  const openBoth = async () => {
+    await upperStep.click();
+    await openAllTraces(first);
+    await step.click();
+    await expect(second).toBeVisible();
+  };
+
+  // 触控板：每次只退一层，关闭后焦点回到来源步骤，底层页面不变。
+  await openBoth();
+  await trackpad(second.locator('.message-stream'), -200);
+  await expect(second).toHaveCount(0);
+  await expect(first).toBeVisible();
+  await expect(step).toBeFocused();
+
+  // 纵向滚动、可横向滚动的内容、未过线和前进都不关闭会话。
+  const stream = first.locator('.message-stream');
+  await trackpad(stream, -200, 400);
+  await trackpad(stream, -60);
+  await trackpad(stream, 200);
+  await stream.evaluate(node => {
+    const wide = node.appendChild(document.createElement('div'));
+    wide.className = 'wide-probe';
+    wide.style.cssText = 'width:100px;overflow-x:auto';
+    wide.innerHTML = '<div style="width:400px;height:20px"></div>';
+  });
+  await trackpad(first.locator('.wide-probe'), -200);
+  // 会话之上的弹层仍然阻断后退。
+  await page.keyboard.press('ControlOrMeta+G');
+  await expect(page.getByRole('dialog', { name: '面板跳转' })).toBeVisible();
+  await trackpad(stream, -200);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '面板跳转' })).toHaveCount(0);
+  await expect(first).toBeVisible();
+
+  await trackpad(stream, -200);
+  await expect(first).toHaveCount(0);
+  await expect(panel).toBeVisible();
+
+  // 鼠标侧键与快捷键遵循同一规则。
+  await openBoth();
+  await second.dispatchEvent('mousedown', { button: 3 });
+  await expect(second).toHaveCount(0);
+  await expect(first).toBeVisible();
+  await page.keyboard.press('Meta+[');
+  await expect(first).toHaveCount(0);
+  await expect(panel).toBeVisible();
+
+  // 会话全部关闭后，后退回放页面历史；退到起点后没有历史，再退不动。
+  const home = page.locator('.work-surface').first().getByLabel('Multivac 草稿');
+  await trackpad(panel.locator('.conversation-header, header').first(), -200);
+  await expect(panel).toBeHidden();
+  await expect(home).toBeVisible();
+  await trackpad(page.locator('.shell-header'), -200);
+  await expect(home).toBeVisible();
+  await trackpad(page.locator('.shell-header'), 200);
+  await expect(panel).toBeVisible();
+});
+
 test('切换会话再返回后协作现场仍停靠右侧，且不影响其他会话', async ({ page, request }, testInfo) => {
   const { panel } = await startParallelDelegations(page, request);
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: crypto.randomUUID(), title: '对照会话' } })).ok()).toBe(true);
