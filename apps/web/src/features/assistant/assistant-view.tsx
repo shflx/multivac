@@ -591,11 +591,20 @@ function AssistantSessionView({
     return () => observer.disconnect();
   }, [active, status, conversationOrder]);
 
+  const wasClaimingFocus = useRef(false);
   useLayoutEffect(() => {
     // 侧栏只是顺手打开的面板：用户没在其中操作过时不抢焦点，Esc 也能直接收起。
     // 工作区并排时只有当前会话接住焦点。
-    const claimsFocus = variant === 'sidebar' ? Boolean(lastFocusRef.current) : focusOnActivate;
-    if (!active || !claimsFocus) return;
+    const claimsFocus = active && (variant === 'sidebar' ? Boolean(lastFocusRef.current) : focusOnActivate);
+    const activating = claimsFocus && !wasClaimingFocus.current;
+    wasClaimingFocus.current = claimsFocus;
+    if (!claimsFocus) return;
+    // 恢复会话和加载模型都可能晚于用户的下一次操作。只在激活时从外部接手焦点，
+    // 已打开的对话框及其触发按钮仍由用户控制。
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !assistantRootRef.current?.contains(focused)) {
+      if (!activating || focused.closest('[role="dialog"], dialog[open], [aria-haspopup="dialog"][aria-expanded="true"]')) return;
+    }
     const previous = lastFocusRef.current;
     if (previous && !previous.element.matches(':disabled') && restoreFocusReturn(previous)) return;
     const target = composerRef.current ?? scrollRef.current ?? assistantRootRef.current;
