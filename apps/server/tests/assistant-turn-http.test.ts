@@ -44,13 +44,8 @@ async function harness(options: {
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'multivac-assistant-turn-http-'));
   const store = new SqliteAssistantStore(join(root, 'data.sqlite'));
-  const adapter = new FakeCoordinatorAdapter({
-    promptDelayMs: options.promptDelayMs ?? 0,
-    promptBarrier: options.promptBarrier,
-    promptCompletionBarrier: options.promptCompletionBarrier,
-    promptReturnBarrier: options.promptReturnBarrier,
-    abortBarrier: options.abortBarrier,
-  });
+  const { maxQueuedBytes, ...adapterOptions } = options;
+  const adapter = new FakeCoordinatorAdapter({ promptDelayMs: 0, ...adapterOptions });
   const commandRepository = store.commands;
   const eventRepository = store.events;
   const eventStream = new AssistantEventStream();
@@ -83,7 +78,7 @@ async function harness(options: {
     eventRepository,
     eventStream,
     heartbeatMs: 25,
-    maxQueuedBytes: options.maxQueuedBytes,
+    maxQueuedBytes,
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -331,8 +326,9 @@ test('turn HTTP 校验 12 KiB/80 KiB/contextRefs、幂等冲突和命令对账',
   }
 });
 
-test('POST 客户端断开不触发 abort，稍后可按 commandId 看到真实终态', async () => {
-  const target = await harness({ promptDelayMs: 80 });
+test('POST 客户端断开不触发 abort，稍后可按 commandId 看到真实终态', { timeout: 15_000 }, async () => {
+  const target = await harness();
+  target.adapter.armPromptCompletionBarrier();
   try {
     const body = JSON.stringify(sendBody('disconnect-1', '客户端会提前断开'));
     const req = request({
@@ -340,11 +336,19 @@ test('POST 客户端断开不触发 abort，稍后可按 commandId 看到真实�
       headers: { 'content-type': 'application/json' },
     });
     req.on('error', () => {});
+    const closed = new Promise<void>(resolve => req.once('close', resolve));
     req.end(body);
-    setTimeout(() => req.destroy(), 10);
+    // 确认服务已接收命令且仍在执行，避免先断开尚未完成连接的套接字。
+    const state = await Promise.race([
+      target.adapter.waitForPromptCompletionBarrierEntry().then(() => 'running'),
+      closed.then(() => 'closed'),
+    ]);
+    assert.equal(state, 'running');
+    req.destroy();
+    await closed;
+    target.adapter.releasePromptCompletionBarrier();
 
-    // 轮询到终态为止：固定等待在全量并行测试的负载下会偶发早于 prompt 完成
-    const deadline = Date.now() + 2_000;
+    const deadline = Date.now() + 5_000;
     let result = await jsonRequest(target.port, '/api/assistant/commands/disconnect-1');
     while (result.body.status !== 'terminal' && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -353,7 +357,9 @@ test('POST 客户端断开不触发 abort，稍后可按 commandId 看到真实�
     assert.equal(result.body.status, 'terminal');
     assert.equal(result.body.receipt.terminalOutcome, 'succeeded');
     assert.equal(target.adapter.calls.some((call) => call.method === 'abort'), false);
+    assert.equal(target.adapter.calls.filter((call) => call.method === 'prompt').length, 1);
   } finally {
+    target.adapter.releasePromptCompletionBarrier();
     await target.close();
   }
 });
@@ -586,6 +592,38 @@ test('SSE 慢客户端超过字节上限会主动关闭并释放 listener', asyn
   } finally {
     await target.close();
   }
+});
+
+test('SSE 连续事件尾部只补一条独立注释，背压时等 drain，关闭后不再写入', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const response = new ControlledResponse([true, true, false]);
+  let send!: (chunk: string) => void;
+  const connection = createSseConnection({
+    request: new ControlledRequest() as unknown as IncomingMessage,
+    response: response as unknown as ServerResponse,
+    heartbeatMs: 15_000, maxQueuedEvents: 4, maxQueuedBytes: 1024,
+    onClose: () => {},
+    open: sink => { send = sink.send; return () => {}; },
+  });
+  connection.start();
+  send('data: 1\n\n');
+  send('data: 2\n\n');
+  t.mock.timers.tick(1500);
+  assert.deepEqual(response.writes, [': connected\n\n', 'data: 1\n\n', 'data: 2\n\n']);
+  response.emit('drain');
+  t.mock.timers.tick(1000);
+  assert.equal(response.writes.at(-1), ': flush\n\n');
+  send('data: 3\n\n');
+  t.mock.timers.tick(600);
+  send('data: 4\n\n');
+  t.mock.timers.tick(600);
+  assert.equal(response.writes.at(-1), 'data: 4\n\n');
+  t.mock.timers.tick(400);
+  assert.deepEqual(response.writes.slice(3), [': flush\n\n', 'data: 3\n\n', 'data: 4\n\n', ': flush\n\n']);
+  send('data: 5\n\n');
+  connection.close();
+  t.mock.timers.tick(20_000);
+  assert.equal(response.writes.at(-1), 'data: 5\n\n');
 });
 
 test('SSE heartbeat 在 write(false) 后停止写入，drain 恢复且 close 清理全部引用', async () => {
