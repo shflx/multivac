@@ -333,11 +333,13 @@ export class AssistantSessionController {
     this.mounted = true;
     const initial = this.load(lifecycle);
     if (this.persistence.mobile) {
-      this.removeRecovery = onMobileRecovery(async () => {
+      this.removeRecovery = onMobileRecovery(async mode => {
         await initial;
         if (!this.isActive(lifecycle)) return;
         if (this.state.status === 'error') await this.load(lifecycle);
         if (this.state.status !== 'ready' || this.eventRecovering) throw new Error('正在读取对话。');
+        // 首次加载已衔接快照和事件流；换票或存在未完成命令时仍须重新对账。
+        if (mode === 'initial' && !this.state.pendingCommand && !this.state.activePrompt) return;
         await this.recoverExpiredEventCursor(lifecycle, 0, true);
       });
     }
@@ -504,7 +506,7 @@ export class AssistantSessionController {
 
     try {
       const [state, latestPage] = await Promise.all([this.api.getPageState(this.sessionId), this.api.getPage(this.sessionId)]);
-      const page = await loadInitialWindow(state, latestPage, (before) => this.api.getPage(this.sessionId, before), isCurrent);
+      const page = this.persistence.mobile ? latestPage : await loadInitialWindow(state, latestPage, (before) => this.api.getPage(this.sessionId, before), isCurrent);
       if (!page || !isCurrent()) return;
       // 授权请求在快照之后读取：快照水位之前创建的请求都在结果里，之后的变化由事件补上。
       const authorizationList = await this.api.listAuthorizations(this.sessionId);

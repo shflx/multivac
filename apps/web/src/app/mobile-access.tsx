@@ -31,6 +31,7 @@ export function MobileAccess({ bridge, children }: { bridge: MobileBridge; child
   useEffect(() => {
     let disposed = false, initialized = false, checking = false, again = false;
     let generation = 0;
+    let initialGeneration: number | null = null;
     let reconnecting = false;
     let blocked = false;
     function disconnect(reason: MobileFailure) {
@@ -52,7 +53,7 @@ export function MobileAccess({ bridge, children }: { bridge: MobileBridge; child
       const current = () => !disposed && generation === ticket;
       let authenticated = false;
       try {
-        const identity = await readAccessIdentity(AbortSignal.timeout(4500));
+        const identity = await readAccessIdentity(AbortSignal.timeout(15_000));
         if (!current()) return;
         if (identity.kind !== 'remote' || !identity.authenticated) {
           disconnect(identity.loginEnabled ? 'network' : 'disabled');
@@ -65,11 +66,14 @@ export function MobileAccess({ bridge, children }: { bridge: MobileBridge; child
           if (!current()) return;
           beginMobileSession(response.scope);
           initialized = true;
+          initialGeneration = ticket;
           setJump(previous => previous ?? response.pending);
           setNotice('正在核对消息和待处理事项…');
           setReady(true);
         } else if (!mobileWritable()) {
-          await recoverMobileSession();
+          const initial = initialGeneration === ticket;
+          initialGeneration = null;
+          await recoverMobileSession(initial ? 'initial' : 'reconnect');
           if (!current()) return;
           setMobileWritable(true);
           setNotice('');
@@ -77,7 +81,7 @@ export function MobileAccess({ bridge, children }: { bridge: MobileBridge; child
       } catch (error) {
         if (!current()) return;
         disconnect(error && typeof error === 'object' && 'code' in error && error.code === 'INCOMPATIBLE' ? 'incompatible' : 'network');
-        if (!authenticated) reconnect();
+        if (authenticated && initialized) setNotice('未连接，消息和待处理事项核对失败，正在自动重试。');
       } finally {
         checking = false;
         if (again) { again = false; void probe(); }

@@ -3,7 +3,8 @@ import { useSyncExternalStore } from 'react';
 
 type StoragePort = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const listeners = new Set<() => void>();
-const recoveries = new Set<() => Promise<void>>();
+type Recovery = (mode: 'initial' | 'reconnect') => Promise<void>;
+const recoveries = new Set<Recovery>();
 let storage: StoragePort | null = null;
 let writable = true;
 let storageError = false;
@@ -58,12 +59,17 @@ export function endMobileSession() {
   setMobileWritable(true);
 }
 
-export function onMobileRecovery(recover: () => Promise<void>) {
+export function onMobileRecovery(recover: Recovery) {
   if (storage) recoveries.add(recover);
   return () => { recoveries.delete(recover); };
 }
-export async function recoverMobileSession() {
-  await Promise.all([...recoveries].map(recover => recover()));
+export async function recoverMobileSession(mode: 'initial' | 'reconnect' = 'reconnect') {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('核对超时。')), 30_000);
+  });
+  try { await Promise.race([Promise.all([...recoveries].map(recover => recover(mode))), timeout]); }
+  finally { clearTimeout(timer); }
 }
 
 /** 文件选择器返回时可能正好换票；只等原配对页面完成身份核对和补读。 */

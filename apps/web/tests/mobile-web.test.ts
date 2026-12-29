@@ -63,7 +63,7 @@ test('存储故障保留本次内存值；补读失败时保持禁止提交，�
   assert.equal(mobileStorage()!.getItem('draft'), null);
 });
 
-function session(api: Pick<SessionApi, 'send' | 'getCommand'>) {
+function session(api: Pick<SessionApi, 'send' | 'getCommand'>, onPage = () => {}) {
   const unused = async (): Promise<never> => { throw new Error('不应写入'); };
   const controller = new AssistantSessionController({ sessionId,
     events: new GlobalEventRouter({ readRange: unused, onStart() {}, isCursorExpired: () => false }),
@@ -72,7 +72,7 @@ function session(api: Pick<SessionApi, 'send' | 'getCommand'>) {
       ...api, cancel: unused, decideAuthorization: unused, putPageState: unused,
       listAuthorizations: async () => ({ sessionId, requests: [] }),
       getPageState: async () => ({ draft: '', revision: 1, quote: null, anchorEntryId: null, anchorOffsetPx: 0 }),
-      getPage: async () => ({ assistantSessionId: sessionId, runtimeSessionId: 'pi', messages: [], hasMore: false, nextBefore: null, cursor: 'c', eventCursor: '1' }),
+      getPage: async () => { onPage(); return { assistantSessionId: sessionId, runtimeSessionId: 'pi', messages: [], hasMore: false, nextBefore: null, cursor: 'c', eventCursor: '1' }; },
     },
   });
   controller.model = { available: true, busy: false, loaded: true };
@@ -110,7 +110,7 @@ test('断线仍可编辑；重开先读取原命令的成功回执，不重发�
   endMobileSession();
   beginMobileSession('a', () => storage);
   const second = session(api);
-  await recoverMobileSession();
+  await recoverMobileSession('initial');
   assert.equal(second.getState().page.draft, '新稿');
   assert.equal(second.getState().pendingCommand, null);
   assert.equal(posts, 1);
@@ -213,4 +213,31 @@ test('轮询慢于间隔时，手机不会在请求结束后不断追加整轮�
   store.pollInbox();
   await first;
   assert.equal(reads, 1);
+});
+
+test('仅首次无遗留命令时复用启动快照，断线后必须重新读取', async t => {
+  beginMobileSession('phone', memory);
+  t.after(endMobileSession);
+  let pages = 0;
+  const unused = async (): Promise<never> => { throw new Error('不应提交'); };
+  const controller = session({ send: unused, getCommand: unused }, () => { pages++; });
+  t.after(() => controller.dispose());
+  await recoverMobileSession('initial');
+  assert.equal(pages, 1);
+  await recoverMobileSession('reconnect');
+  assert.equal(pages, 2);
+});
+
+test('核对超时仍禁止提交，迟到的请求不能打开写入口', async t => {
+  beginMobileSession('phone', memory);
+  t.after(endMobileSession);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let finish!: () => void;
+  onMobileRecovery(() => new Promise<void>(resolve => { finish = resolve; }));
+  const recovery = recoverMobileSession('initial');
+  t.mock.timers.tick(30_000);
+  await assert.rejects(recovery, /核对超时/);
+  finish();
+  await Promise.resolve();
+  assert.equal(mobileWritable(), false);
 });

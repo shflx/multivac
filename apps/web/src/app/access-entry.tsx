@@ -113,8 +113,8 @@ function RemoteSurface({ busy, error, onLogout, jump, acknowledge }: RemoteProps
   const [detailOpen, setDetailOpen] = useState(false);
   const scroll = useRef<Record<string, number>>({});
   const choices = useRef<Record<string, string>>({});
-  useEffect(() => onMobileRecovery(async () => {
-    stream.close(); stream.open();
+  useEffect(() => onMobileRecovery(async mode => {
+    if (mode === 'reconnect') { stream.close(); stream.open(); }
     await store?.recoverMobile(detailOpen ? selected : null);
   }), [store, stream, selected, detailOpen]);
   useEffect(() => {

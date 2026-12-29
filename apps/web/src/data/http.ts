@@ -33,6 +33,7 @@ export async function requestJson<S extends TSchema>(url: string, schema: S, ini
   if (!mobileWritable() && init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) {
     throw new Error('未连接，请连接后重试。');
   }
+  if (!mobileWritable() && !init?.signal) init = { ...init, signal: AbortSignal.timeout(15_000) };
   const response = await noteFetch(url, withWindowId(init));
   return readJsonResponse(response, schema, errors);
 }

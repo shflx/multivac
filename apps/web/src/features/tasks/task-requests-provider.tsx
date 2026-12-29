@@ -180,11 +180,12 @@ export class TaskRequestsStore {
   private async readPages(): Promise<Projection | null> {
     const items = new Map<string, InboxItem>();
     const visible = new Map<string, Via>();
+    const status = this.mobile ? 'pending' : 'all';
+    const init = this.mobile ? { signal: AbortSignal.timeout(15_000) } : undefined;
     let first: InboxViewPage | null = null;
     let offset: number | null = 0;
     do {
-      const status = this.mobile ? 'pending' : 'all';
-      const page: InboxViewPage = await fetchJson(`/api/inbox?view=cycle&status=${status}&limit=100&offset=${offset}`, undefined, InboxViewPageSchema);
+      const page: InboxViewPage = await fetchJson(`/api/inbox?view=cycle&status=${status}&limit=100&offset=${offset}`, init, InboxViewPageSchema);
       first ??= page;
       if (page.total !== first.total || page.pendingCount !== first.pendingCount || page.unseenCount !== first.unseenCount
         || page.pull.revision !== first.pull.revision) return null;
