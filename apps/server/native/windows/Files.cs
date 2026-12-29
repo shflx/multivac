@@ -51,7 +51,7 @@ namespace Multivac.Host {
             public uint Volume, SizeHigh, SizeLow, Links, IdHigh, IdLow;
         }
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-        static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
+        internal static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
             uint disposition, uint flags, IntPtr template);
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfo info);
@@ -133,6 +133,9 @@ namespace Multivac.Host {
                 case "private-directory":
                     PrivateDirectory(path);
                     break;
+                case "data-directory":
+                case "initialize-empty-data-directory":
+                    return DataDirectory.Prepare(path, mode == "initialize-empty-data-directory");
                 case "private-file":
                     CheckPath(path, false, true);
                     VerifyAcl(File.GetAccessControl(path), false);

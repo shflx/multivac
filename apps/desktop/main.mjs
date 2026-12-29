@@ -88,7 +88,7 @@ async function confirmQuit() {
   await stopAndQuit();
 }
 
-async function start() {
+async function start(initializeEmptyDirectory = false) {
   const home = app.getPath('home');
   const node = app.isPackaged ? join(process.resourcesPath, 'runtime', 'bin', process.platform === 'win32' ? 'node.exe' : 'node') : process.env.MULTIVAC_DESKTOP_NODE;
   if (!node || !isAbsolute(node)) {
@@ -98,12 +98,26 @@ async function start() {
   }
   const entry = app.isPackaged ? join(process.resourcesPath, 'service/apps/server/dist/main.js')
     : fileURLToPath(new URL('../server/dist/main.js', import.meta.url));
-  service = launchService({ node, entry, home, environment: serviceEnvironment(process.env, home, node,
+  service = launchService({ node, entry, home, initializeEmptyDirectory, environment: serviceEnvironment(process.env, home, node,
     process.argv.includes('--enable-remote-access')) });
   try {
     ({ origin } = await service.ready);
   } catch (error) {
     if (stopRequested) return;
+    if (process.platform === 'win32' && !initializeEmptyDirectory && error.code === 'DATA_DIR_EMPTY_INHERITED') {
+      const stopped = await service.stop();
+      if (stopRequested) return;
+      if (stopped) {
+        const choice = dialog.showMessageBoxSync({
+          type: 'warning', title: '保护 Multivac 数据', message: error.message,
+          detail: `${join(home, '.multivac')}\n\n是否停止继承并移除其他帐户的读取权限？保留本人、系统和管理员原有的权限。仅当目录仍为空且属于当前用户时才会执行。`,
+          buttons: ['退出', '收紧权限并重试'], defaultId: 0, cancelId: 0,
+        });
+        if (choice === 1) return start(true);
+        quitNow();
+        return;
+      }
+    }
     quitInProgress = true;
     dialog.showErrorBox('无法启动 Multivac', error.message);
     if (service.running) await stopAndQuit();
@@ -130,5 +144,5 @@ else {
     event.preventDefault();
     if (!quitInProgress) void confirmQuit();
   });
-  void app.whenReady().then(start);
+  void app.whenReady().then(() => start());
 }

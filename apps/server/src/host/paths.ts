@@ -19,7 +19,17 @@ export function assertWindowsPath(path: string, absolute = true): void {
   }
 }
 
-export function windowsFileOperation(mode: 'path' | 'private-directory' | 'private-file' | 'recycle', path: string): void {
+export class WindowsDataDirectoryError extends Error {
+  readonly canInitialize: boolean;
+  constructor(canInitialize: boolean) {
+    super(canInitialize ? '默认数据目录为空，继承了其他帐户的读取权限。请从桌面确认初始化。'
+      : '请核对 Windows 数据目录所有者与权限，或设置 MULTIVAC_DATA_DIR 指向新的专用目录。');
+    this.canInitialize = canInitialize;
+  }
+}
+
+export function windowsFileOperation(mode: 'path' | 'private-directory' | 'private-file' | 'recycle'
+  | 'data-directory' | 'initialize-empty-data-directory', path: string): void {
   assertWindowsPath(path);
   try {
     execFileSync(windowsHelper, [mode], {
@@ -30,6 +40,9 @@ export function windowsFileOperation(mode: 'path' | 'private-directory' | 'priva
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') throw new Error('Windows 本机助手缺失，请检查安装。');
     if (code === 'ETIMEDOUT') throw new Error('Windows 本机助手超时，请先核对原操作结果。');
+    if (mode === 'data-directory' || mode === 'initialize-empty-data-directory') {
+      throw new WindowsDataDirectoryError(mode === 'data-directory' && (error as { status?: number }).status === 19);
+    }
     throw new Error(mode === 'path' ? '需要本地 NTFS 普通路径，不能包含链接、短名或云占位文件。'
       : mode === 'recycle' ? '无法确认系统回收站操作，未尝试永久删除。' : '无法确认私密目录所有者或 Windows 访问权限。');
   }

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { linkSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
-import { assertWindowsPath, checkLocalPath } from '../src/host/paths.js';
+import { assertWindowsPath, checkLocalPath, WindowsDataDirectoryError } from '../src/host/paths.js';
 import { publishFile, publishFileSync } from '../src/host/durable-files.js';
 import { openPrivateOutput, privateDirectory, readPrivateText } from '../src/host/private-storage.js';
 import { loadOrCreateRemoteToken, remoteTokenPath } from '../src/storage/remote-access-token.js';
@@ -99,5 +100,26 @@ test('Windows 私密目录和文件经过原生 DACL 校验，目录别名不能
     assert.equal(token, loadOrCreateRemoteToken(dir.toUpperCase()));
     symlinkSync(dir, join(root, 'alias'), 'junction');
     assert.throws(() => checkLocalPath(join(root, 'alias', 'new')));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Windows 不对自定义数据目录执行默认空目录的权限初始化', { skip: process.platform !== 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'multivac-test-acl-'));
+  try {
+    const parent = join(root, '测试账号');
+    privateDirectory(parent);
+    const icacls = join(process.env.SystemRoot!, 'System32', 'icacls.exe');
+    // 仅为临时空目录添加一条可继承的合成 SID 规则，不接触用户配置。
+    execFileSync(icacls, [parent, '/grant', '*S-1-5-21-0-0-0-4242:(OI)(CI)(RX)'], { windowsHide: true });
+    const dir = join(parent, '.multivac');
+    mkdirSync(dir);
+    const rules = () => execFileSync(icacls, [dir], { windowsHide: true });
+    const before = rules();
+    for (const initialize of [false, true]) {
+      assert.throws(() => lockDataDirectory(dir, initialize),
+        error => error instanceof WindowsDataDirectoryError && !error.canInitialize);
+      assert.deepEqual(rules(), before);
+      assert.deepEqual(readdirSync(dir), []);
+    }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

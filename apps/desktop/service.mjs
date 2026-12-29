@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { posix, win32 } from 'node:path';
 
 const startupErrors = {
+  DATA_DIR_EMPTY_INHERITED: '默认数据目录为空，但其他帐户可以通过继承的权限读取该目录。',
+  DATA_DIR_PERMISSIONS: '无法验证 Windows 数据目录的所有者或权限。请确认目录属于当前用户，仅本人、系统和管理员有访问权限。已有数据请先备份，也可以用 MULTIVAC_DATA_DIR 指定新的专用目录。',
   DATA_DIR_IN_USE: '数据目录已被另一个 Multivac 服务占用。请先停止旧服务，再重新打开 App。',
   EADDRINUSE: '服务端口已被占用。请先释放端口，再重新打开 App。Multivac 不会连接占用该端口的进程。',
   STARTUP_FAILED: '服务无法初始化。请检查运行配置和数据目录的访问权限。',
@@ -44,8 +46,10 @@ export function serviceEnvironment(environment, home, node, remoteRequested, pla
   return env;
 }
 
-export function launchService({ node, entry, home, environment, startupTimeout = 60_000 }) {
-  const child = spawn(node, [entry, '--mode=production', '--parent-ipc'], {
+export function launchService({ node, entry, home, environment, startupTimeout = 60_000, initializeEmptyDirectory = false }) {
+  const args = [entry, '--mode=production', '--parent-ipc'];
+  if (initializeEmptyDirectory) args.push('--initialize-empty-data-directory');
+  const child = spawn(node, args, {
     cwd: home, env: environment, windowsHide: true,
     // CLI 会在启动终端显示远程 token，桌面端不采集或转发其输出。
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -73,7 +77,8 @@ export function launchService({ node, entry, home, environment, startupTimeout =
     };
     const onMessage = message => {
       if (message?.type === 'multivac.startup-error') {
-        finish(new Error(Object.hasOwn(startupErrors, message.code) ? startupErrors[message.code] : startupErrors.STARTUP_FAILED));
+        const code = typeof message.code === 'string' && Object.hasOwn(startupErrors, message.code) ? message.code : 'STARTUP_FAILED';
+        finish(Object.assign(new Error(startupErrors[code]), { code }));
       } else if (message?.type === 'multivac.ready') {
         const origin = localServiceOrigin(message, child.pid);
         if (origin) finish(null, { origin, instanceId: message.instanceId });
