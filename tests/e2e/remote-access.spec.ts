@@ -79,19 +79,19 @@ test.describe('设备设置与草稿', () => {
     await draft(page).fill('失效时尚未发出的草稿');
     await page.getByRole('button', { name: /设置/ }).first().tap();
     const unpair = page.getByRole('button', { name: /清除本机登录和草稿/ });
-    const confirm = page.getByRole('button', { name: '解除配对', exact: true });
+    // 唯一确认框由原生插件展示；桥接返回前入口保持禁用。
     await expect(unpair).toBeVisible();
     const box = await unpair.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);
     expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await unpair.focus(); await expect(unpair).toBeFocused();
-    await unpair.press('Enter'); await confirm.tap();
+    await unpair.press('Enter');
     await expect(unpair).toBeDisabled();
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('native-unpair-result', { detail: 'OFFLINE' })));
     await expect(unpair).toBeEnabled();
     await expect(page.getByText(/未解除配对|解除配对失败/)).toBeVisible();
-    await unpair.tap(); await confirm.tap(); await expect(unpair).toBeDisabled();
+    await unpair.tap(); await expect(unpair).toBeDisabled();
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('native-unpair-result', { detail: 'INTERRUPTED' })));
     await expect(unpair).toBeEnabled();
     const status = await page.evaluate(async () => (await fetch('/api/access/logout', { method: 'POST' })).status);
