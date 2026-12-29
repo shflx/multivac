@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock.elapsedRealtime
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebStorage
@@ -117,6 +118,18 @@ class MainActivity : BridgeActivity(), Bootstrap {
         super.load()
         gateScreen = GateScreen(this) { resumeGate(retry = true) }
         val view = bridge.webView as GuardedWebView
+        // 部分系统 WebView 不报告安全区或键盘高度，直接收缩远端网页的实际视口。
+        if (page != null) ViewCompat.setOnApplyWindowInsetsListener(view) { web, insets ->
+            val bounds = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            val params = web.layoutParams as ViewGroup.MarginLayoutParams
+            if (params.leftMargin != bounds.left || params.topMargin != bounds.top ||
+                params.rightMargin != bounds.right || params.bottomMargin != bounds.bottom) {
+                params.setMargins(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                web.layoutParams = params
+            }
+            WindowInsetsCompat.CONSUMED
+        }
         ViewCompat.setOnApplyWindowInsetsListener(cover) { _, insets ->
             safeArea = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             if (localLoaded) applySafeArea()
