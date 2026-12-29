@@ -80,6 +80,8 @@ Linux 使用固定安装路径。
 /opt/Multivac/resources/runtime/bin/node --test apps/server/tests/native/installed.mjs
 ```
 
+Ubuntu 24.04 会区分桌面入口和直接从 Shell 启动的 Node 进程。若受控 Git 或 Skill 不可用，分别记录命令行和桌面冒烟结果，核对系统审计日志中的 AppArmor 配置与拒绝原因。不要关闭用户命名空间限制或 Chromium 沙箱。
+
 Windows 在 PowerShell 中将 `$app` 指向包含 `Multivac.exe` 的已安装目录或完整解压目录。
 
 ```powershell
