@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -27,11 +28,22 @@ export async function sendText(request: IncomingMessage, response: ServerRespons
   response.end(request.method === 'HEAD' ? undefined : body);
 }
 
-export async function sendList(request: IncomingMessage, response: ServerResponse, value: unknown) {
+export async function sendList(request: IncomingMessage, response: ServerResponse, value: unknown, revalidate = false) {
   const data = Buffer.from(JSON.stringify(value));
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
   // 本机版本缓存保存原始 JSON，不让编码后的字节进入缓存。
-  if (isRemoteRequest(request)) return sendText(request, response, data, headers);
+  if (isRemoteRequest(request)) {
+    if (revalidate) {
+      const etag = `W/"${createHash('sha256').update(data).digest('base64url')}"`;
+      if (request.headers['if-none-match'] === etag) {
+        response.writeHead(304, { ...headers, etag, vary: 'Accept-Encoding' });
+        response.end();
+        return;
+      }
+      return sendText(request, response, data, { ...headers, etag });
+    }
+    return sendText(request, response, data, headers);
+  }
   response.writeHead(200, { ...headers, 'content-length': data.length });
   response.end(data);
 }

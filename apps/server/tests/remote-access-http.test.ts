@@ -484,3 +484,21 @@ test('已登录的远程轮次经现有工具创建和启动任务', { skip: pro
     await f.close();
   }
 });
+
+test('远程提议按当前列表重新验证，未改变不传正文，失效身份不能命中', async () => {
+  const f = await fixture();
+  try {
+    const headers = f.remote((await f.login()).cookie);
+    const path = '/api/assistant/proposals';
+    const first = await http(f.port, path, 'GET', undefined, headers);
+    assert.equal(first.status, 200);
+    const tag = first.headers.etag;
+    assert.ok(typeof tag === 'string');
+    const next = await http(f.port, path, 'GET', undefined, { ...headers, 'if-none-match': tag });
+    assert.equal(next.status, 304);
+    assert.equal(next.body, undefined);
+    assert.equal(next.headers['cache-control'], 'no-store');
+    assert.equal((await http(f.port, path, 'GET', undefined, { ...headers, 'if-none-match': 'W/"old"' })).status, 200);
+    assert.equal((await http(f.port, path, 'GET', undefined, { ...f.remote(), 'if-none-match': tag })).status, 401);
+  } finally { await f.close(); }
+});

@@ -44,7 +44,7 @@ import {
 } from '@multivac/contracts';
 import { Check } from 'typebox/value';
 import type { Static, TSchema } from 'typebox';
-import { requestJson, type JsonRequestErrors } from './http.js';
+import { readJsonResponse, requestJson, type JsonRequestErrors } from './http.js';
 import { windowId } from './window-id.js';
 import { notifyAccessFailure } from './access-api.js';
 
@@ -191,8 +191,21 @@ export function decideToolAuthorization(
 }
 
 /** 全局 Multivac 对话内的提议（确认卡，含历史），按提出的先后。 */
-export function listProposals(): Promise<ProposalListResponse> {
-  return fetchJson('/api/assistant/proposals', undefined, ProposalListResponseSchema);
+export function createProposalReader(mobile: boolean) {
+  const path = '/api/assistant/proposals';
+  // 只在当前已登录的 Provider 内复用通过契约校验的列表。每次仍由服务端核对身份与过期状态。
+  let previous: { tag: string; body: ProposalListResponse } | undefined;
+  return async () => {
+    if (!mobile) return (await fetchJson(path, undefined, ProposalListResponseSchema)).proposals;
+    const cached = previous;
+    const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(15000),
+      headers: cached ? { 'If-None-Match': cached.tag } : {} });
+    if (response.status === 304 && cached) return cached.body.proposals;
+    const body = await readJsonResponse(response, ProposalListResponseSchema, ASSISTANT_ERRORS);
+    const tag = response.headers.get('etag');
+    previous = tag ? { tag, body } : undefined;
+    return body.proposals;
+  };
 }
 
 /**

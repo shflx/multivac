@@ -34,6 +34,10 @@ export async function requestJson<S extends TSchema>(url: string, schema: S, ini
     throw new Error('未连接，请连接后重试。');
   }
   const response = await noteFetch(url, withWindowId(init));
+  return readJsonResponse(response, schema, errors);
+}
+
+export async function readJsonResponse<S extends TSchema>(response: Response, schema: S, errors: JsonRequestErrors): Promise<Static<S>> {
   notifyAccessFailure(response);
   let body: unknown;
   try { body = await response.json(); } catch { throw errors.unreadable(response.status); }

@@ -64,7 +64,7 @@ export function createProposalRequestHandler(service: ProposalService) {
           return true;
         }
         const body: ProposalListResponse = { proposals: service.list(GLOBAL_ASSISTANT_SESSION_ID) };
-        await sendList(request, response, body);
+        await sendList(request, response, body, true);
         return true;
       }
 

@@ -10,7 +10,7 @@ import { AssistantView } from '../features/assistant/assistant-view.js';
 import { RemoteTaskReferences } from '../features/assistant/object-links.js';
 import { RemoteConversationContext } from '../features/assistant/remote-context.js';
 import { getMobileBridge, mobileInboxSelection } from '../data/mobile-bridge.js';
-import { mobileStorage, onMobileRecovery } from '../data/mobile-runtime.js';
+import { mobileStorage, mobileWritable, onMobileRecovery } from '../data/mobile-runtime.js';
 import { MobileAccess, type MobileAccessState } from './mobile-access.js';
 import { GlobalEventsProvider, useGlobalEvents } from '../features/events/global-events-provider.js';
 import { ProposalsProvider, useProposalsStore } from '../features/proposals/proposals-provider.js';
@@ -185,7 +185,7 @@ function RemoteConversation({ active, narrow }: { active: boolean; narrow: boole
   useEffect(() => {
     let disposed = false; let reading = false;
     const refresh = async () => {
-      if (disposed || reading) return;
+      if (disposed || reading || !mobileWritable()) return;
       reading = true;
       try { await proposals.refresh(); } catch { /* 401/403 经统一 API 通知登录入口，网络错误保留已有卡片。 */ }
       finally { reading = false; }
