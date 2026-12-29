@@ -8,14 +8,16 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright';
 import { expect } from '@playwright/test';
 import sharp from 'sharp';
-import { launchService } from '../service.mjs';
+import { launchService, serviceEnvironment } from '../service.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
-const base = join(workspace, '.local/runs'); await mkdir(base, { recursive: true });
-const root = await mkdtemp(join(base, '桌面 验证-'));
 const packaged = process.argv.slice(2).find(arg => !arg.startsWith('--'));
 const takeover = process.argv.includes('--takeover');
 const codex = process.argv.includes('--codex');
+const native = process.argv.includes('--native');
+if (native && !packaged) throw new Error('--native 需要指定已安装的桌面程序。');
+const base = join(workspace, '.local/runs'); await mkdir(base, { recursive: true });
+const root = await mkdtemp(join(base, '桌面 验证-'));
 const reservation = createServer().listen(0, '127.0.0.1');
 await once(reservation, 'listening');
 const { port } = reservation.address();
@@ -67,6 +69,25 @@ async function prepareTakeover() {
   await cp(original, data, { recursive: true });
 }
 
+// AppArmor 等系统策略会区分启动入口。由桌面主进程启动随包 Node，复用服务的环境构造和验收用例。
+async function verifyPackagedService(desktop) {
+  const resources = await desktop.evaluate(({ app }) => app.isPackaged && process.resourcesPath);
+  assert.ok(resources, '需要已打包的桌面应用。');
+  const node = join(resources, 'runtime', 'bin', windows ? 'node.exe' : 'node');
+  const entry = join(workspace, 'apps/server/tests/native/installed.mjs');
+  const options = { cwd: root, env: serviceEnvironment(environment, root, node, false), windowsHide: true, timeout: 180_000 };
+  const result = await desktop.evaluate((_, { node, entry, options }) => new Promise(resolve => {
+    const { execFile } = process.getBuiltinModule('node:child_process');
+    execFile(node, ['--test', entry], options, (error, stdout, stderr) => {
+      resolve({ error: error?.message, stdout, stderr });
+    });
+  }), { node, entry, options });
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+  assert.equal(result.error, undefined, result.error);
+  console.log('桌面主进程启动随包服务验收：通过。');
+}
+
 let electron;
 let child;
 let stream;
@@ -91,6 +112,7 @@ try {
   console.log('本机能力', platform, capabilities.map(item => item.id + '=' + item.available).join(' '));
   assert.ok(!missing.some(item => ['storage', 'terminal', 'workspace'].includes(item.id)), JSON.stringify(missing));
   if (process.argv.includes('--strict')) assert.deepEqual(missing, []);
+  if (native) await verifyPackagedService(electron);
   if (takeover) {
     const sessions = await (await fetch(`${origin}/api/sessions`)).json();
     assert.ok(sessions.sessions.some(record => record.sessionId === session.sessionId && record.title === session.title));
