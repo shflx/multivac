@@ -155,6 +155,7 @@ export class AssistantSessionRuntime implements SessionRuntime {
       ...(options.resolveBookQuote ? { resolveBookQuote: options.resolveBookQuote } : {}),
       ...(dependencies.images ? { images: dependencies.images } : {}),
       ...(dependencies.attachments ? { attachments: dependencies.attachments } : {}),
+      ...(dependencies.canSendMessageFiles ? { canSendMessageFiles: dependencies.canSendMessageFiles } : {}),
       authorizeSend: (command) => {
         if (this.disposed) throw new AssistantSessionServiceError('COMMAND_STATE_MISMATCH', '此会话运行时已释放，请重新打开会话。');
         this.context?.settleRecoveredOperation();
