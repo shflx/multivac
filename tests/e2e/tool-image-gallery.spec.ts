@@ -287,7 +287,7 @@ test('真实任务回应到达后断开图片组，已打开的第二张预览�
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: `查看任务：${title}`, exact: true }).click();
-  await page.getByRole('button', { name: `打开任务会话：${title}`, exact: true }).click();
+  await page.getByRole('button', { name: `进入现场：${title}`, exact: true }).click();
   const view = page.getByRole('region', { name: '任务会话视图' });
   await expect(view.locator('.message-note')).toHaveText('工具读取了 2 张图片');
   await view.locator('.tool-image-row summary').click();

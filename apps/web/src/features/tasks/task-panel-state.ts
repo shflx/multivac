@@ -1,4 +1,4 @@
-import { taskViewStatus, type Task, type HumanRequest } from '@multivac/contracts';
+import { taskViewStatus, type Task, type HumanRequest, type TaskRelationSummary } from '@multivac/contracts';
 import { CheckCircle2, CircleAlert, CircleDashed, CircleX, LoaderCircle, Pause } from 'lucide-react';
 export const TASK_COLUMNS = [
   { id: 'idle', label: '未开始' }, { id: 'running', label: '执行中' }, { id: 'waiting', label: '阻塞' },
@@ -22,6 +22,28 @@ export function taskLabel(task: Task, requests: readonly HumanRequest[] = []): s
     return ({ pending: '待处理', processing: '处理中', ready: '已处理，待核对', paused: '待继续' })[task.executionProgress];
   }
   return columnLabel(taskColumn(task, requests));
+}
+/** 分组标题已经说明的常规状态，列表行内不再重复。 */
+const ROUTINE_LABELS = new Set(['未开始', '执行中', '处理中', '已完成']);
+/** 状态文字与色调：列表标签、详情胶囊与关系行共用，保证同一任务处处一致。 */
+export function taskStatusView(task: Task, requests: readonly HumanRequest[] = [], relation?: TaskRelationSummary): { label: string; tone: string; exceptional: boolean } {
+  // 前置任务未满足的排队任务不是在等资源，单独说明为被阻塞。
+  const blocked = task.status === 'queued' && !!relation && relation.dependencies.done < relation.dependencies.total;
+  const label = blocked ? '被阻塞' : taskLabel(task, requests);
+  const tone = blocked ? 'waiting' : task.status === 'queued' ? 'queued'
+    : ['failed', 'recovery'].includes(task.status) ? 'waiting danger' : taskColumn(task, requests);
+  return { label, tone, exceptional: !ROUTINE_LABELS.has(label) };
+}
+/** 列表摘要只取一行纯文本：去掉 Markdown 标记，保留文字内容。 */
+export function plainSummary(markdown: string): string {
+  return markdown
+    .replace(/^\s*(?:```|~~~).*$/gmu, '')
+    .replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/gmu, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
+    .replace(/(\*\*|__|~~|`)(.+?)\1/gu, '$2')
+    .replace(/(^|[^\w*])\*([^*\s][^*]*)\*(?!\w)/gu, '$1$2')
+    .replace(/\s+/gu, ' ')
+    .trim();
 }
 export function columnLabel(id: TaskColumn): string {
   return TASK_COLUMNS.find((column) => column.id === id)!.label;

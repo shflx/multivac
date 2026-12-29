@@ -22,8 +22,8 @@ test('概览精简关系并保留排队等待，详情保留长目标与完整�
   await expect(card).not.toContainText('已取消 0');
   await card.getByRole('button', { name: `查看任务：${child.title}`, exact: true }).click();
   const inspector = page.getByRole('complementary', { name: '任务详情' });
-  // 侧栏速览只看最近三条进展，长目标可在侧栏内展开。
-  await expect(inspector.locator('.task-events li')).toHaveCount(3);
+  // 侧栏详情直接展示最近进展（最多十条），长目标可在侧栏内展开。
+  await expect(inspector.locator('.task-events li')).toHaveCount(7);
   await expect(inspector.getByText('暂无成果', { exact: true })).toHaveCount(0);
   await expect(inspector.getByText(child.taskId, { exact: true })).toHaveCount(0);
   const goal = inspector.locator('.task-goal-section .expandable-content');
@@ -52,8 +52,11 @@ test('概览精简关系并保留排队等待，详情保留长目标与完整�
   await page.screenshot({ path: testInfo.outputPath('task-density-narrow.png'), animations: 'disabled' });
   const queued = await request.post(`${fakeApiRoot}/api/tasks/${child.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: child.revision, action: 'start' } });
   expect(queued.ok()).toBeTruthy();
-  // Esc 从完整详情一步关闭详情回到任务页。
+  // Esc 从完整详情先退回侧栏详情，再关闭详情回到总览。
   await inspector.focus(); await page.keyboard.press('Escape');
+  await expect(inspector.getByRole('button', { name: '返回任务', exact: true })).toHaveCount(0);
+  await expect(inspector).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(inspector).toHaveCount(0);
   await expect(card.getByText('等待「准备登录接口」进入审核中或已完成', { exact: true })).toHaveCount(1);
   await page.getByRole('button', { name: `收起子任务：${parent.title}` }).click();
@@ -70,7 +73,7 @@ test('任务操作菜单支持鼠标取消，键盘离开和 Esc 关闭后不丢
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务', exact: true });
   const title = '核对菜单取消操作';
   await dialog.getByLabel('任务名称', { exact: true }).fill(title);

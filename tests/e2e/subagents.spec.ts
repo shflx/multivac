@@ -344,7 +344,7 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
   // 子智能体委派列在完整详情的进展中。
   await expandTaskDetail(page);
   await expect(inspector.locator('.subagent-open')).toHaveCount(2);
-  await inspector.getByRole('button', { name: `打开任务会话：${task.title}`, exact: true }).click();
+  await inspector.getByRole('button', { name: `进入现场：${task.title}`, exact: true }).click();
   const timeline = page.getByRole('region', { name: '任务会话视图' });
   const cards = timeline.locator('.run-trace-tool.linked');
   await expect(cards).toHaveCount(2);
@@ -444,7 +444,7 @@ test('任务会话中途进入与刷新恢复当前运行，确认停止后可�
     await openPanel(page, 'management');
     await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
     await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
-    await page.getByRole('button', { name: `打开任务会话：${task.title}`, exact: true }).click();
+    await page.getByRole('button', { name: `进入现场：${task.title}`, exact: true }).click();
     await expect(bar).toContainText('主智能体执行中');
     await page.reload();
     await expect(bar).toContainText('1 个智能体工作中');
@@ -501,7 +501,7 @@ test('任务会话暂停恢复后两轮委派并入各自轨迹，重连与重�
     await palette.getByRole('combobox').fill(task.title);
     await expect(palette.locator('.palette-title')).toHaveText(task.title);
     await page.keyboard.press('Enter');
-    await page.getByRole('button', { name: `打开任务会话：${task.title}`, exact: true }).click();
+    await page.getByRole('button', { name: `进入现场：${task.title}`, exact: true }).click();
     await expect(bar).toContainText('1 个智能体工作中');
   };
   expect((await request.post(`${barrier}/arm`)).ok()).toBe(true);

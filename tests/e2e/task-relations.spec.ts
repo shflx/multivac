@@ -120,6 +120,7 @@ test('超过百条子任务完整统计与分页，展开去重、深层关系�
   await expect(inspector.getByRole('button', { name: '加载更多子任务', exact: true })).toHaveCount(0);
   await expect(inspector.getByRole('region', { name: '直属子任务', exact: true }).locator('.task-relation-items > li')).toHaveCount(110);
   await inspector.getByRole('button', { name: '返回任务' }).click();
+  await page.getByRole('region', { name: '运行与定时', exact: true }).getByRole('button', { name: /^返回进程与定时：/ }).click();
   await page.getByRole('button', { name: `展开子任务：${parent.title}`, exact: true }).click();
   await expect(page.locator('.task-list-row')).toHaveCount(51);
   await page.getByRole('button', { name: `加载更多子任务：${parent.title}`, exact: true }).click();

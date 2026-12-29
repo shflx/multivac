@@ -420,7 +420,7 @@ test('从任务会话返回工作区时重新展开并定位原项目', async ({
   await palette.getByRole('combobox').fill(title);
   await expect(palette.locator('.palette-title')).toHaveText(title);
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: `打开任务会话：${title}`, exact: true }).click();
+  await page.getByRole('button', { name: `进入现场：${title}`, exact: true }).click();
   const view = page.getByRole('region', { name: '任务会话视图' });
   await expect(view).toBeVisible();
   await expect(workspaceRail(page)).toBeHidden();

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronLeft, ChevronRight, CircleAlert, CircleStop, FileText, LoaderCircle, MessageSquare, Server, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleAlert, CircleStop, FileText, LoaderCircle, MessageSquare, Server } from 'lucide-react';
 import { isActiveManagedProcess, ProcessPreviewSchema, ProcessLogSchema, ProcessStopReceiptSchema, ProcessSessionStopReceiptSchema, type ProcessPreview, type ProcessLog, type ProcessListItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { fetchJson } from '../../data/assistant-api.js';
@@ -37,7 +37,7 @@ export function useProcessStop(container: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!confirmation) return;
     cancelButton.current?.focus({ preventScroll: true });
-    // 捕获阶段拦截 Esc：先取消确认，不让侧栏把详情一起关掉。
+    // 捕获阶段拦截 Esc：先取消确认，不让任务页同时退回上一层。
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       event.preventDefault(); event.stopPropagation();
@@ -101,7 +101,7 @@ function uptime(item: ProcessListItem, now: number) { return item.startedAt ? du
 
 /** 来源：任务可打开任务详情，工作会话可进入会话；来源已失效时如实说明。 */
 function ProcessSource({ item, onOpenTask, onOpenSession }: { item: ProcessListItem; onOpenTask: (id: string, trigger: HTMLElement) => void; onOpenSession: (id: string) => void }) {
-  if (item.taskAvailable && item.taskId) return <Tooltip content={item.taskTitle ?? undefined}><button type="button" className="inline-link" aria-label={`来源任务：${item.taskTitle ?? item.taskId}`} onClick={(event) => onOpenTask(item.taskId!, event.currentTarget)}>{item.taskTitle}</button></Tooltip>;
+  if (item.taskAvailable && item.taskId) return <Tooltip content={item.taskTitle ?? undefined}><button type="button" className="inline-link" data-opens={`task:${item.taskId}`} aria-label={`来源任务：${item.taskTitle ?? item.taskId}`} onClick={(event) => onOpenTask(item.taskId!, event.currentTarget)}>{item.taskTitle}</button></Tooltip>;
   if (item.taskId) return <span>来源任务已不可用</span>;
   if (item.sessionAvailable) return <button type="button" className="inline-link" aria-label={`来源会话：${item.sessionTitle ?? '工作会话'}`} onClick={() => onOpenSession(item.sessionId)}>{item.sessionTitle ?? '工作会话'}</button>;
   return <span>来源会话已不可用</span>;
@@ -130,7 +130,7 @@ export function ProcessRailList({ stop, onOpen, onOpenTask, onOpenSession }: {
       {items.map((item) => {
         const confirming = confirmation?.processId === item.processId ? confirmation : null;
         return <article key={item.processId} className="process-rail-row" data-process-id={item.processId}>
-          <button type="button" className="process-rail-open" aria-label={`查看进程：${item.name}`} onClick={(event) => onOpen(item.processId, event.currentTarget)}>
+          <button type="button" className="process-rail-open" data-opens={`process:${item.processId}`} aria-label={`查看进程：${item.name}`} onClick={(event) => onOpen(item.processId, event.currentTarget)}>
             <span className={`process-dot ${item.state}`} aria-hidden="true" />
             <strong title={item.name}>{item.name}</strong>
             <span className="process-rail-port">{item.port ? `:${item.port}` : <span title="尚无已核对的监听端口">无端口</span>}</span>
@@ -140,7 +140,7 @@ export function ProcessRailList({ stop, onOpen, onOpenTask, onOpenSession }: {
             {item.state !== 'running' && <small title={item.reason}>{LABELS[item.state]}</small>}
           </div>
           <div className="process-rail-actions">
-            <button type="button" className="secondary-button compact" aria-label={`查看「${item.name}」日志`} onClick={(event) => onOpen(item.processId, event.currentTarget)}><FileText aria-hidden="true" />日志</button>
+            <button type="button" className="secondary-button compact" data-opens={`process-log:${item.processId}`} aria-label={`查看「${item.name}」日志`} onClick={(event) => onOpen(item.processId, event.currentTarget)}><FileText aria-hidden="true" />日志</button>
             {stoppable(item) && <button type="button" className="secondary-button compact danger" aria-label={`停止「${item.name}」`} disabled={stop.pending !== null || !!confirming || item.state === 'stopping'} onClick={(event) => void stop.request(item, event.currentTarget)}>
               <CircleStop aria-hidden="true" />{stop.pending === item.processId ? '处理中…' : item.state === 'stopping' ? '停止中' : '停止'}
             </button>}
@@ -159,10 +159,10 @@ export function ProcessRailList({ stop, onOpen, onOpenTask, onOpenSession }: {
 
 /**
  * 侧栏原位展示的进程详情：名称与端口、来源、PID 与已运行时长、日志尾部和停止。
- * 进程结束后移出活跃列表，详情保留最后的信息和日志，直到用户关闭。
+ * 进程结束后移出活跃列表，详情保留最后的信息和日志，直到离开详情。
  */
-export function ProcessRailDetail({ processId, stop, onClose, onOpenTask, onOpenSession }: {
-  processId: string; stop: ProcessStopModel; onClose: () => void;
+export function ProcessRailDetail({ processId, stop, onOpenTask, onOpenSession }: {
+  processId: string; stop: ProcessStopModel;
   onOpenTask: (id: string, trigger: HTMLElement) => void; onOpenSession: (id: string) => void;
 }) {
   const { data } = useProcesses();
@@ -198,24 +198,20 @@ export function ProcessRailDetail({ processId, stop, onClose, onOpenTask, onOpen
     return () => { cancelled = true; clearTimeout(timer); };
   }, [processId]);
 
-  const closeOnEscape = (event: React.KeyboardEvent) => {
-    if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); onClose(); }
-  };
-  if (!item) return <section className="process-detail" aria-label="进程详情" onKeyDown={closeOnEscape}>
-    <header className="process-detail-header"><div><h2>进程详情</h2></div><TaskIconButton label="关闭进程详情" onClick={onClose}><X /></TaskIconButton></header>
+  if (!item) return <section className="process-detail" aria-label="进程详情">
+    <header className="process-detail-header"><h2>进程详情</h2></header>
     <p className="task-rail-muted loading-reveal" role="status">{data ? '这个进程已不在运行列表中。' : '正在读取进程…'}</p>
   </section>;
 
   const isEnded = !live;
   const confirming = stop.confirmation?.processId === item.processId ? stop.confirmation : null;
-  return <section className="process-detail" aria-label="进程详情" data-process-id={item.processId} onKeyDown={closeOnEscape}>
+  return <section className="process-detail" aria-label="进程详情" data-process-id={item.processId}>
     <header className="process-detail-header">
       <span className={`process-dot ${isEnded ? 'exited' : item.state}`} aria-hidden="true" />
       <div>
         <h2 title={item.name}>{item.name}{item.port && <span className="process-rail-port">:{item.port}</span>}</h2>
-        <p>{isEnded ? '已结束 · 日志保留到关闭' : `${LABELS[item.state]}${item.mode === 'foreground' ? ' · 前台执行' : ''}`}</p>
+        <p>{isEnded ? '已结束 · 离开前可查看日志' : `${LABELS[item.state]}${item.mode === 'foreground' ? ' · 前台执行' : ''}`}</p>
       </div>
-      <TaskIconButton label="关闭进程详情" onClick={onClose}><X /></TaskIconButton>
     </header>
     {!isEnded && <div className="process-detail-actions">
       {item.sessionAvailable && <button type="button" className="secondary-button compact" onClick={() => onOpenSession(item.sessionId)}><MessageSquare aria-hidden="true" />打开来源会话</button>}

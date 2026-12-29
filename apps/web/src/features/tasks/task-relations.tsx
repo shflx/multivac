@@ -8,19 +8,23 @@ import { useTasks } from './tasks-provider.js';
 import { TaskRelationContext } from './task-relation-queries.js';
 import { useRelationQuery } from './task-picker.js';
 import { TaskRelationshipFields } from './task-relationship-fields.js';
-import { taskColumn, taskLabel } from './task-panel-state.js';
+import { taskStatusView } from './task-panel-state.js';
 import { useTaskRequests } from './task-requests-provider.js';
 
+type OpenTask = (id: string, trigger: HTMLElement) => void;
+
 /** 关系任务整行可打开，标题与真实状态各占一列。 */
-function RelationTaskButton({ task, onOpen }: { task: Task; onOpen: (id: string) => void }) {
+function RelationTaskButton({ task, onOpen }: { task: Task; onOpen: OpenTask }) {
   const { requests } = useTaskRequests();
-  return <button type="button" className="task-relation-link task-relation-row" onClick={() => onOpen(task.taskId)}>
+  const { relations } = useTasks();
+  const status = taskStatusView(task, requests, relations[task.taskId]);
+  return <button type="button" className="task-relation-link task-relation-row" data-opens={`task:${task.taskId}`} onClick={(event) => onOpen(task.taskId, event.currentTarget)}>
     <strong title={task.title}>{task.title}</strong>
-    <span className={`task-status ${taskColumn(task, requests)} ${['failed', 'recovery'].includes(task.status) ? 'danger' : ''}`}>{taskLabel(task, requests)}</span>
+    <span className={`task-status ${status.tone}`}>{status.label}</span>
   </button>;
 }
 
-function ChildTasks({ taskId, onOpen }: { taskId: string; onOpen: (id: string) => void }) {
+function ChildTasks({ taskId, onOpen }: { taskId: string; onOpen: OpenTask }) {
   const { tasks } = useTasks();
   const page = useRelationQuery({ parentTaskId: taskId });
   const cache = new Map(tasks.map((task) => [task.taskId, task]));
@@ -39,7 +43,7 @@ function ChildTasks({ taskId, onOpen }: { taskId: string; onOpen: (id: string) =
 }
 
 /** 编辑基于打开时的 revision；外部更新只更新事实，保留本地待保存的选择。 */
-export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onOpen: (id: string) => void; onCreateChild: () => void }) {
+export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onOpen: OpenTask; onCreateChild: () => void }) {
   const { store, tasks, relationVersion } = useTasks();
   const reader = useMemo(() => store ? new TaskRelationContext(store, task.taskId) : null, [store, task.taskId]);
   const context = useSyncExternalStore(reader!.subscribe, reader!.snapshot);
@@ -111,7 +115,7 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
       {/* 与速览一致：左侧为关系类别及其汇总，右侧为可打开的任务行；未满足用提醒色表示，不另写说明句。 */}
       {task.parentTaskId && <div className="task-relation-group">
         <div className="task-relation-group-label"><span>父任务</span></div>
-        <div className="task-relation-group-body">{parentTitle ? <button type="button" className="task-relation-link task-relation-card" onClick={() => onOpen(task.parentTaskId!)}><strong>{parentTitle}</strong></button> : <span className="task-muted">{context.loading ? '正在读取父任务' : '父任务暂不可用'}</span>}</div>
+        <div className="task-relation-group-body">{parentTitle ? <button type="button" className="task-relation-link task-relation-card" data-opens={`task:${task.parentTaskId}`} onClick={(event) => onOpen(task.parentTaskId!, event.currentTarget)}><strong>{parentTitle}</strong></button> : <span className="task-muted">{context.loading ? '正在读取父任务' : '父任务暂不可用'}</span>}</div>
       </div>}
       {task.dependencyIds.length > 0 && <div className="task-relation-group">
         <div className="task-relation-group-label"><span>前置任务</span>{dependencySummary}</div>
@@ -132,23 +136,27 @@ export function TaskRelations({ task, onOpen, onCreateChild }: { task: Task; onO
   </section>;
 }
 
+/** 无法定位到单个任务的汇总行，点击后展开完整详情。 */
+const EXPAND = '';
+
 /** 侧栏速览中的关系汇总：父任务、前置任务与子任务各一行；能定位到具体任务时直接跳转，否则展开完整详情。 */
-export function TaskRelationOverview({ task, onOpen, onExpand }: { task: Task; onOpen: (id: string) => void; onExpand: () => void }) {
+export function TaskRelationOverview({ task, onOpen, onExpand }: { task: Task; onOpen: OpenTask; onExpand: (trigger: HTMLElement) => void }) {
   const { relations } = useTasks();
   const summary = relations[task.taskId];
   if (!summary) return null;
   const { parent, dependencies, children } = summary;
   const unmet = dependencies.total - dependencies.done;
   if (!parent && !dependencies.total && !children.total) return null;
-  const row = (label: string, value: string, state: string, onClick: () => void, tone = '') => <button type="button" className="task-overview-row" onClick={onClick}>
+  const row = (label: string, value: string, state: string, target: string, tone = '') => <button type="button" className="task-overview-row" data-opens={target === EXPAND ? `page:${label}` : `task:${target}`}
+    onClick={(event) => target === EXPAND ? onExpand(event.currentTarget) : onOpen(target, event.currentTarget)}>
     <span className="task-overview-label">{label}</span><span className="task-overview-value" title={value}>{value}</span><span className={`task-overview-state ${tone}`}>{state}</span>
   </button>;
 
   return <section className="task-relations task-relation-overview" aria-label="任务关系">
     <div className="task-section-header"><h3>任务关系</h3></div>
-    {parent && row('父任务', parent.title, '', () => onOpen(parent.taskId))}
+    {parent && row('父任务', parent.title, '', parent.taskId)}
     {!!dependencies.total && row('前置任务', unmet && dependencies.firstUnmet ? dependencies.firstUnmet.title + (unmet > 1 ? ` 等 ${unmet} 项` : '') : `${dependencies.total} 项`, unmet ? '未满足' : '已满足',
-      () => unmet && dependencies.firstUnmet ? onOpen(dependencies.firstUnmet.taskId) : onExpand(), unmet ? 'warn' : '')}
-    {!!children.total && row('子任务', `${children.total} 项`, `已完成 ${children.done} / ${children.total}`, onExpand)}
+      unmet && dependencies.firstUnmet ? dependencies.firstUnmet.taskId : EXPAND, unmet ? 'warn' : '')}
+    {!!children.total && row('子任务', `${children.total} 项`, `已完成 ${children.done} / ${children.total}`, EXPAND)}
   </section>;
 }

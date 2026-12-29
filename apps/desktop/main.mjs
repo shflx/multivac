@@ -16,8 +16,14 @@ function openWindow() {
   if (window) { window.show(); window.focus(); return; }
   const trustedOrigin = origin;
   const view = new BrowserWindow({ width: 1360, height: 900, minWidth: 480, minHeight: 420,
-    show: false, title: 'Multivac', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
+    show: false, title: 'Multivac', webPreferences: {
+      preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)),
+      nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
   window = view;
+  view.webContents.on('input-event', (_, event) => {
+    if (event.type === 'gestureScrollBegin') view.webContents.send('history-scroll-phase', 'begin');
+    if (event.type === 'gestureScrollEnd') view.webContents.send('history-scroll-phase', 'end');
+  });
   view.once('closed', () => { if (window === view) window = undefined; });
   view.once('ready-to-show', () => { if (service.running && !stopRequested) view.show(); });
   view.webContents.on('will-prevent-unload', event => {

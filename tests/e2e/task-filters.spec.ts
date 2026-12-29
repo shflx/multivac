@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fakeApiRoot, resetE2eState, openPanel } from './test-state.js';
 
-test('任务筛选菜单支持键盘、关闭与焦点恢复，筛选移除选中详情', async ({ page, request }, testInfo) => {
+test('任务筛选菜单支持键盘、关闭与焦点恢复，筛选变化保留已打开的详情', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
   const projectName = '用于检查筛选菜单截断与换行的长项目名称';
   const workspace = (await (await request.post(`${fakeApiRoot}/api/projects`, { data: { name: projectName } })).json()).workspace;
@@ -26,7 +26,7 @@ test('任务筛选菜单支持键盘、关闭与焦点恢复，筛选移除选�
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
   await expect(page.getByRole('button', { name: '任务项目筛选：日常', exact: true })).toBeFocused();
-  await expect(page.getByRole('complementary', { name: '任务详情' })).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: '任务详情' })).toContainText('项目任务');
   await expect(page.getByRole('button', { name: '查看任务：项目任务', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '查看任务：日常任务', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '任务项目筛选：日常', exact: true }).click();
@@ -53,13 +53,12 @@ test('任务筛选菜单支持键盘、关闭与焦点恢复，筛选移除选�
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(900);
   await page.screenshot({ path: testInfo.outputPath('task-filters-900.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '查看任务：项目任务', exact: true }).click();
+  // 单栏宽度下，之前打开的详情继续保留。
   const inspector = page.getByRole('complementary', { name: '任务详情' });
   await expect(inspector).toBeVisible();
-  // 详情在右侧栏原位展开，不再是覆盖主区的绝对定位抽屉。
   expect(await inspector.evaluate((element) => getComputedStyle(element).position)).not.toBe('absolute');
   expect(await inspector.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await inspector.getByRole('button', { name: '关闭任务详情' }).click();
+  await page.getByRole('button', { name: /^返回任务列表：/ }).click();
   await expect(inspector).toHaveCount(0);
 });
 
@@ -86,7 +85,7 @@ test('暂停任务归入待开始，实时取消后移到已完成并保留详�
   await expect(page.getByRole('region', { name: '已完成', exact: true }).getByRole('button', { name: /已完成/ })).toContainText('1');
 });
 
-test('项目与搜索筛选同时作用于各分组，筛掉选中任务时收起详情', async ({ page, request }) => {
+test('项目与搜索筛选同时作用于各分组，筛掉选中任务时保留详情', async ({ page, request }) => {
   await resetE2eState(request);
   for (const title of ['范围内未开始', '范围内已取消']) {
     const task = (await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: crypto.randomUUID(), title, goal: title } })).json()).task;
@@ -114,7 +113,8 @@ test('项目与搜索筛选同时作用于各分组，筛掉选中任务时收�
   const inspector = page.getByRole('complementary', { name: '任务详情' });
   await expect(inspector).toContainText('范围内已取消');
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill('范围内未开始');
-  await expect(inspector).toHaveCount(0);
+  await expect(done).toHaveCount(0);
+  await expect(inspector).toContainText('范围内已取消');
   await page.getByRole('button', { name: '查看任务：范围内未开始', exact: true }).click();
   await expect(inspector).toContainText('范围内未开始');
   await expect(page.getByRole('textbox', { name: '搜索任务', exact: true })).toHaveValue('范围内未开始');
