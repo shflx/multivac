@@ -19,6 +19,11 @@ namespace Multivac.Host {
         public long? timeoutMillis { get; set; }
         public string path { get; set; }
         public string target { get; set; }
+        public string[] write { get; set; }
+        public int inputLength { get; set; }
+        public string gitDirectory { get; set; }
+        public string commonDirectory { get; set; }
+        public string branch { get; set; }
         public string[] read { get; set; }
     }
 
@@ -43,6 +48,7 @@ namespace Multivac.Host {
             if (mode == "terminal" || mode == "terminal-stop") return Terminal.Run(mode, args);
             if (mode == "open-file" || mode == "reveal-file" || mode == "reveal-directory")
                 return Files.Show(mode, args[1]);
+            if (mode == "restricted") return Restricted(ReadRequest());
             if (mode == "stdio") return Stdio(ReadRequest());
             if (mode == "bash") return Bash(ReadRequest());
             return Files.Handle(mode, ReadRequest());
