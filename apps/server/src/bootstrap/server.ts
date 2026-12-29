@@ -55,7 +55,8 @@ import { createMobileRequestHandler } from '../adapters/http/mobile-routes.js';
 import { RemoteAccess, accessError } from '../adapters/http/remote-access.js';
 import { LocalEntryPolicy } from '../adapters/http/local-entry-policy.js';
 import { guardTerminalHttp, isTerminalPath } from '../adapters/http/terminal-entry.js';
-import { markRemoteRequest, remoteRouteAllowed } from '../adapters/http/remote-policy.js';
+import { deviceRouteStatus, markRemoteRequest, type DeviceScope } from '../adapters/http/remote-policy.js';
+import type { DeviceSessionPolicy } from '../adapters/http/device-session-policy.js';
 import { createWebAssetsHandler } from '../adapters/http/web-assets.js';
 import type { AssistantSessionService } from '../application/assistant-session-service.js';
 import { createAssistantRequestHandler, type AssistantRoutesOptions } from '../adapters/http/assistant-routes.js';
@@ -172,6 +173,7 @@ export interface MultivacHttpServerOptions {
   schedules?: ScheduleService;
   notificationChannels?: NotificationChannelManagementService;
   remoteAccess?: RemoteAccess;
+  deviceSessions?: DeviceSessionPolicy;
   mobileAccess?: MobileAccessService;
   webRoot?: string;
   skills?: SkillService;
@@ -394,7 +396,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
       accessError(response, 403, 'ACCESS_DENIED', '此访问地址、来源或外部访问配置不允许请求。');
       return;
     }
-    const remote = access?.kind === 'remote';
+    const remote = !!access && access.kind !== 'local';
     if (!remote && !hostAllowed(request.headers.host)) {
       reject(response, 'HOST_NOT_ALLOWED');
       return;
@@ -425,15 +427,35 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
 
     const execute = async () => {
       const segment = apiFirstSegment(path);
-      if (segment === 'access' && access && options.remoteAccess && await options.remoteAccess.handle(request, response, access)) return;
+      if (segment === 'access' && access && options.remoteAccess?.handle(request, response, access)) return;
       if (segment === null && webAssets && await webAssets(request, response)) return;
-      if (remote && access) {
-        if (!access.authenticated) { accessError(response, 401, 'LOGIN_REQUIRED', '请使用访问 token 登录。'); return; }
-        if (!remoteRouteAllowed(request.method ?? '', path)) { accessError(response, 403, 'ACCESS_DENIED', '远程入口只开放全局 Multivac 对话、日常与 Inbox。'); return; }
-        markRemoteRequest(request);
+      if (access?.kind === 'remote') { accessError(response, 401, 'LOGIN_REQUIRED', '请使用已配对的安卓 APP。'); return; }
+      // 集成时删除此闸门：会话投影、动作复核与全局事件流必须同时就绪。
+      if (remote && segment !== 'access') { accessError(response, 403, 'ACCESS_DENIED', '设备业务入口尚未开放。'); return; }
+      if (remote) {
+        const { deviceSessions, remoteAccess } = options;
+        if (access?.kind !== 'device' || !deviceSessions || !remoteAccess) {
+          accessError(response, 403, 'ACCESS_DENIED', '设备访问不可用。'); return;
+        }
+        const scope: DeviceScope = { current: () => remoteAccess.current(access), session: deviceSessions.session };
+        const raw = request.url ?? '';
+        const url = new URL(raw, 'http://localhost');
+        const status = raw.split('?')[0] === url.pathname && !raw.includes('#')
+          ? deviceRouteStatus(request.method ?? '', url, scope) : 403;
+        if (status === 401) { accessError(response, 401, 'LOGIN_REQUIRED', '设备登录已失效。'); return; }
+        if (status === 404) { accessError(response, 404, 'NOT_FOUND', '对象不可用。'); return; }
+        if (status !== 200) { accessError(response, 403, 'ACCESS_DENIED', '设备不允许此操作。'); return; }
+        markRemoteRequest(request, scope);
+        delete request.headers[WINDOW_ID_HEADER];
+        if (path === '/api/sessions') {
+          const result = deviceSessions.list();
+          if (!scope.current()) { accessError(response, 401, 'LOGIN_REQUIRED', '设备登录已失效。'); return; }
+          response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+          response.end(JSON.stringify(result)); return;
+        }
       }
-      if (options.testRequestHandler && await options.testRequestHandler(request, response, testControls)) return;
-      if (segment === 'events' && await eventStreamRoutes.handle(request, response, remote && access && options.remoteAccess ? {
+      if (!remote && options.testRequestHandler && await options.testRequestHandler(request, response, testControls)) return;
+      if (segment === 'events' && await eventStreamRoutes.handle(request, response, access?.kind === 'device' && options.remoteAccess ? {
         sessionId: GLOBAL_ASSISTANT_SESSION_ID,
         bind: close => options.remoteAccess!.bind(access, close),
       } : undefined)) return;

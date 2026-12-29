@@ -75,7 +75,7 @@ export class MobileAccessService implements DeviceGate {
       }
       this.unavailable = false;
     } catch {
-      // 文件和库无法对账时只阻断设备入口；浏览器仍可按原规则登录。
+      // 文件和库无法对账时撤销所有短票，本机入口不受影响。
       this.epoch = null;
       this.remote.revokeDevices();
     }
@@ -102,10 +102,16 @@ export class MobileAccessService implements DeviceGate {
     return { state, generation, revision, active: this.epoch?.generation === generation && (!configured || origin === configured) };
   }
 
-  connected(id: string, generation: number, now: number, issued: boolean): boolean {
+  active(id: string, generation: number): boolean {
     try {
       const current = this.snapshot(id);
-      if (!current?.active || current.generation !== generation) return false;
+      return !!current?.active && current.generation === generation;
+    } catch { return false; }
+  }
+
+  connected(id: string, generation: number, now: number, issued: boolean): boolean {
+    if (!this.active(id, generation)) return false;
+    try {
       this.repository.connected(id, now, issued);
       return true;
     } catch { return false; }
@@ -176,6 +182,7 @@ export class MobileAccessService implements DeviceGate {
   private compatible(start: MobileStart): string {
     if (start.protocol > 1) throw new MobileError(426, 'UPDATE_SERVER');
     if (start.op !== 'pair' && start.op !== 'session') return '';
+    if (start.bridge < 2) throw new MobileError(426, 'UPDATE_APP');
     let manifest: unknown;
     try { manifest = JSON.parse(readFileSync(join(this.options.webRoot, 'mobile-manifest.json'), 'utf8')); }
     catch { throw new MobileError(503, 'WEB_UNAVAILABLE'); }

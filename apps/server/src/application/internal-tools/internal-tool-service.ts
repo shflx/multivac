@@ -261,6 +261,8 @@ export function defineInternalTool<TParams extends TSchema, K extends InternalTo
 }
 
 export interface InternalToolServiceOptions {
+  /** 仅全局和工作会话按本轮 localPrompt 区分本机与设备，不据此推断后台来源。 */
+  interactive?: boolean;
   nativeSearch?: CoordinatorInternalTools['nativeSearch'];
   tools: readonly InternalToolDefinition[];
   services: InternalToolServices;

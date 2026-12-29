@@ -111,6 +111,7 @@ import { fileURLToPath } from 'node:url';
 import { MobileAccessService } from '../application/mobile-access-service.js';
 import { FcmRegistrationService } from '../application/fcm-registration-service.js';
 import { RemoteAccess, remoteConfigFromEnvironment } from '../adapters/http/remote-access.js';
+import { createDeviceSessionPolicy } from '../adapters/http/device-session-policy.js';
 import { loadOrCreateRemoteToken } from '../storage/remote-access-token.js';
 import { TASK_EXECUTION_TOOLS } from '../application/internal-tools/task-execution-tools.js';
 import {
@@ -742,6 +743,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     changed: () => workbenchEvents.publish({ type: 'coordinator-project.changed' }),
   });
   const internalTools = delegationTools(new InternalToolService({
+    interactive: true,
     nativeSearch: nativeSearch('session'),
     tools: [...MULTIVAC_INTERNAL_TOOLS, ...webTools, ...(exampleProposals ? [exampleProposeRenameSessionTool] : [])],
     services: {
@@ -790,7 +792,11 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     sendMessageDraft: (...args: Parameters<TaskAttachmentService['sendMessageDraft']>) => taskAttachments.sendMessageDraft(...args),
     projectMessageAttachments: (...args: Parameters<TaskAttachmentService['projectMessageAttachments']>) => taskAttachments.projectMessageAttachments(...args),
   };
+  const deviceSessions = createDeviceSessionPolicy(store,
+    id => workspaceSessionService.isCreating(id) || workspaceSessionService.isResetting(id),
+    id => !!sessionRuntimes.get(id));
   const runtimeDependencies: AssistantSessionRuntimeDependencies = {
+    canSendMessageFiles: deviceSessions.canSendMessageFiles,
     dailyImages,
     attachments: attachmentAccess,
     images,
@@ -894,6 +900,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   // session，不能误接到工作会话上。工作会话运行时在首次访问时创建，归档后释放。
   const workConfig = workRuntimeConfig(baseRuntimeConfig);
   const workSessionTaskTools: InternalToolService = new InternalToolService({
+    interactive: true,
     nativeSearch: nativeSearch('session'),
     tools: [...WORK_SESSION_TASK_TOOLS, ...WORK_SESSION_TERMINAL_TOOLS, ...webTools],
     services: internalToolServices,
@@ -902,6 +909,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       const commands = sessionRuntimes.get(id)?.commands;
       const commandId = commands?.currentPromptCommandId();
       return commands && commandId ? { commandId, windowId: commands.currentPromptWindowId(), view: commands.currentPromptView(),
+        localPrompt: commands.currentPromptIsLocal(),
         terminalAccessAllowed: commands.currentPromptAllowsTerminalAccess(),
         updateView: view => commands.updatePromptView(commandId, view) } : null;
     },
@@ -1408,9 +1416,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     const record = store.sessions.get(id);
     const commands = sessionRuntimes.get(id)?.commands;
     const commandId = commands?.currentPromptCommandId();
-    if (id === GLOBAL_ASSISTANT_SESSION_ID && !commands?.currentPromptIsLocal()) throw new Error('全局委派仅限本机发起的轮次。');
     if (!delegationAllowed(id) || !record?.workingDirectory || !commandId) throw new Error('当前宿主或执行轮次不能委派。');
     const run = store.taskRuns.bySession(id);
+    if (!run && !commands?.currentPromptIsLocal()) throw new Error('交互会话委派仅限本机发起的轮次。');
     let budget;
     if (run) {
       taskExecution.nativeLease(id, 'check', 'subagent-admission', 0);
@@ -1569,10 +1577,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const taskAttachmentReader = new TaskAttachmentReader(taskAttachments, {
     context: id => {
       const record = sessionRegistry.get(id);
-      if (id === GLOBAL_ASSISTANT_SESSION_ID) return null;
-      if (!record || record.kind !== 'work' || record.archivedAt || record.host || store.schedules.bySession(id)) throw new TaskServiceError('INVALID_REQUEST', '当前宿主不能读取任务附件。');
+      if (deviceSessions.canSendMessageFiles(id)) return null;
       const run = store.taskRuns.bySession(id);
-      if (!run) return null;
+      if (!run || !record || record.kind !== 'work' || record.archivedAt || record.host || store.schedules.bySession(id)) throw new TaskServiceError('INVALID_REQUEST', '当前宿主不能读取任务附件。');
       taskScheduler.assertOwner();
       const task = tasks.get(run.taskId);
       if (run.executionMode !== 'workspace' || run.ownerId !== taskExecution.ownerId || run.stopIntent || run.stopConfirmed || run.status !== 'running' || task.status !== 'running' || task.currentRunId !== run.runId) throw new TaskServiceError('INVALID_REQUEST', '当前任务执行或输入快照已失效。');
@@ -1932,6 +1939,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     usage: usageStatistics,
     subagentQueries,
     remoteAccess,
+    deviceSessions,
     mobileAccess,
     webRoot,
     reading: readingService,

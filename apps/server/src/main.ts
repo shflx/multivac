@@ -3,7 +3,6 @@ import { APP_NAME } from '@multivac/contracts';
 import { createMultivacApplication } from './bootstrap/application.js';
 import { resolveMode, resolveRuntimeConfig, runtimeEnvironment } from './runtime-config.js';
 import { DataDirectoryInUseError, lockDataDirectory } from './storage/data-directory-lock.js';
-import { remoteTokenPath } from './storage/remote-access-token.js';
 
 function reply(message: object): void {
   if (process.connected) process.send?.(message, () => {});
@@ -67,18 +66,7 @@ async function main(): Promise<void> {
     const displayHost = address.family === 'IPv6' ? `[${address.address}]` : address.address;
     console.log(`${APP_NAME} ${config.mode} [${config.instanceId}] server: http://${displayHost}:${address.port}`);
     console.log(`数据目录：${config.dataDir}；工作根：${config.workRoot}`);
-    if (remote.enabled) {
-      console.log('远程对话入口已启用，需要访问 token 登录。');
-      if (!process.env.MULTIVAC_REMOTE_TOKEN) {
-        // 自动凭据仅在 CLI 启动终端展示；桌面端不转发子进程输出。
-        console.log(`远程访问 token：${remote.token}`);
-        console.log(`token 已保存至 ${remoteTokenPath(application.paths.dataDir)}，下次启动将复用。`);
-      } else {
-        console.log('访问 token 使用 MULTIVAC_REMOTE_TOKEN 中的手动配置值。');
-      }
-    } else {
-      console.log('远程对话入口未启用；设置 MULTIVAC_REMOTE_ENABLED=1 后启动，自动 token 才会生成并显示。');
-    }
+    console.log(remote.enabled ? '远程访问已启用，请使用已配对的安卓 APP。' : '远程访问未启用；设置 MULTIVAC_REMOTE_ENABLED=1 后启动。');
     reply({ type: 'multivac.ready', address, instanceId: config.instanceId, pid: process.pid });
   } catch (error) {
     reportStartupError(error);

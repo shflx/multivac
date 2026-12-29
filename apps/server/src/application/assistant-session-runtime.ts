@@ -33,6 +33,7 @@ import { sameSessionModelConfig } from '../modules/sessions/session-model-select
 
 /** 所有会话共享的依赖：同一个 Pi 适配器、SQLite 仓储、公共事件流与模型配置。 */
 export interface AssistantSessionRuntimeDependencies {
+  canSendMessageFiles?(sessionId: string): boolean;
   contextCompactions?: ContextCompactionRepository;
   stopExecution?: (sessionId: string, executionId: string) => Promise<void>;
   images?: ImageService;
