@@ -536,3 +536,52 @@ for (const clearOnSubmit of [false, true]) test(`附件未完成时禁发；未�
   assert.equal(controller.getState().page.draft, '下一份文件');
   controller.dispose();
 });
+
+test('服务端草稿须在电脑处理：正文可读、本地文字保留、禁止发送，重新读取后恢复', async () => {
+  let locked = true;
+  const remote: AssistantPageState = { draft: '', anchorEntryId: null, anchorOffsetPx: 0, quote: null, agentId: 'agent', revision: 3 };
+  const conflict = () => new AssistantApiError('PAGE_STATE_CONFLICT', '请先在电脑上处理', 409);
+  const { controller, sent } = harness({
+    getPageState: async () => { if (locked) throw conflict(); return remote; },
+    putPageState: async (_session, state) => { if (locked) throw conflict(); return { ...remote, ...state, quote: null, revision: 4 }; },
+  });
+  await ready(controller);
+  assert.equal(controller.getState().draftLocked, true);
+  assert.equal(controller.getState().saveFeedback.message, '请先在电脑上处理');
+
+  // 编辑不会解除锁定，也不能借此发送。
+  controller.updateDraft('还没发送');
+  await controller.submitDraft();
+  await settle();
+  assert.equal(sent.length, 0);
+  assert.equal(controller.getState().page.draft, '还没发送');
+  assert.equal(controller.getState().draftLocked, true);
+
+  locked = false;
+  controller.retrySave();
+  await settle();
+  assert.equal(controller.getState().draftLocked, false);
+  assert.equal(controller.getState().page.draft, '还没发送');
+  assert.equal(controller.getState().page.agentId, 'agent');
+  await controller.submitDraft();
+  await settle();
+  assert.equal(sent[0]?.agentId, 'agent');
+});
+
+test('编辑途中服务端草稿变为不可用：保存冲突后锁定并保留文字', async () => {
+  let locked = false;
+  const remote: AssistantPageState = { draft: '', anchorEntryId: null, anchorOffsetPx: 0, quote: null, revision: 1 };
+  const conflict = () => new AssistantApiError('PAGE_STATE_CONFLICT', '请先在电脑上处理', 409);
+  const { controller, sent } = harness({
+    getPageState: async () => { if (locked) throw conflict(); return remote; },
+    putPageState: async () => { throw conflict(); },
+  });
+  await ready(controller);
+  locked = true;
+  controller.updateDraft('手机上的文字');
+  await settle();
+  assert.equal(controller.getState().draftLocked, true);
+  await controller.submitDraft();
+  assert.equal(sent.length, 0);
+  assert.equal(controller.getState().page.draft, '手机上的文字');
+});

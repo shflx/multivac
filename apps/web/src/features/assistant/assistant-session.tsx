@@ -87,6 +87,8 @@ export interface AssistantSession {
 
   pageState: AssistantPageState;
   saveFeedback: SaveFeedback;
+  /** 草稿须先在电脑上处理，本会话暂不能编辑或发送。 */
+  draftLocked: boolean;
   updateDraft(draft: string): void;
   setDailyItems(items: DailyReferenceLabel[], draft?: string): void;
   setAgentId(agentId: string | null): void;
@@ -209,6 +211,7 @@ function useAssistantSessionController(sessionId: string, modelState: SessionMod
     imageDraft,
     fileDraft,
     saveFeedback: state.saveFeedback,
+    draftLocked: state.draftLocked,
     updateDraft: (draft) => controller.updateDraft(draft),
     setDailyItems: (items, draft) => controller.setDailyItems(items, draft),
     setAgentId: (agentId) => controller.setAgentId(agentId),

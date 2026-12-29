@@ -53,7 +53,7 @@ export function ChatComposer({
   const unknown = session.pendingSubmission?.unknown ?? false;
   const blocked = desktopOnlyContext({ ...pageState, readingQuote: session.readingQuote }, session.sessionId);
   const hasContent = Boolean(pageState.draft.trim()) || imageDraft.items.length > 0 || fileDraft.items.length > 0;
-  const editable = writable && session.status === 'ready' && !session.submitting && !unknown;
+  const editable = writable && !session.draftLocked && session.status === 'ready' && !session.submitting && !unknown;
   const canSend = editable && !blocked && !startedElsewhere && (runActive ? session.canQueue : session.canSubmit);
 
   function send() {
@@ -112,7 +112,7 @@ export function ChatComposer({
           active={active}
           value={pageState.draft}
           disabled={session.status !== 'ready'}
-          readOnly={session.submitting || unknown}
+          readOnly={session.submitting || unknown || session.draftLocked}
           placeholder={placeholder}
           onChange={session.updateDraft}
         />
@@ -247,6 +247,10 @@ function composerNotice({ session, writable, blocked, unknown, startedElsewhere,
         label: '重试', disabled: !session.canRetryUnknown || pending.checking, run: () => void session.retryUnknownSubmission(),
       }]),
     ],
+  };
+
+  if (session.draftLocked) return {
+    text: session.saveFeedback.message, tone: 'error', actions: [{ label: '重新读取', disabled: !writable, run: session.retrySave }],
   };
 
   // 已放回输入框的内容就在下方，不再重复提示。

@@ -69,6 +69,11 @@ export function readErrorMessage(error: unknown): string {
   return '无法读取 Multivac 会话，请稍后重试。';
 }
 
+/** 服务端草稿含手机不支持的引用：读取草稿返回 409，正文仍可读。保存时的同名错误是版本冲突，不经过这里。 */
+export function unreadableDraft(error: unknown): error is AssistantApiError {
+  return error instanceof AssistantApiError && error.code === 'PAGE_STATE_CONFLICT';
+}
+
 function saveErrorMessage(error: unknown): string {
   if (error instanceof AssistantApiError) {
     if (error.code === 'BODY_TOO_LARGE') return '草稿超过可保存的大小限制，请缩短后重试。';
@@ -145,6 +150,8 @@ export class PageStateSaver {
   private needsRevisionRefresh = false;
   /** 冲突补读只同步 revision，不授权后台保存覆盖远端；需等待用户重试或实际修改草稿。 */
   private conflictBlocked = false;
+  /** 服务端草稿须在电脑上处理：本地内容保留，重新读到可用版本前不保存也不发送。 */
+  private remoteLocked = false;
   private exitFlushVersion = -1;
   private chain: Promise<void> = Promise.resolve();
   private timer: number | undefined;
@@ -160,6 +167,10 @@ export class PageStateSaver {
 
   get blocked(): boolean {
     return this.conflictBlocked;
+  }
+
+  get locked(): boolean {
+    return this.remoteLocked;
   }
 
   /** 重新读取会话期间不保存。 */
@@ -186,6 +197,7 @@ export class PageStateSaver {
     this.dirty = dirty;
     this.needsRevisionRefresh = false;
     this.conflictBlocked = false;
+    this.remoteLocked = false;
     this.exitFlushVersion = -1;
     this.initialized = true;
     this.feedback = dirty ? PENDING : SAVED;
@@ -203,7 +215,7 @@ export class PageStateSaver {
       this.options.persistDraftVersion(this.currentDraftVersion);
     }
     this.exitFlushVersion = -1;
-    if (kind === 'draft-intent') this.conflictBlocked = false;
+    if (kind === 'draft-intent' && !this.remoteLocked) this.conflictBlocked = false;
 
     // 阅读锚点仍保留在本地待恢复快照中，但不能代表用户决定覆盖冲突的远端草稿。
     if (this.conflictBlocked) return this.options.changed();
@@ -217,8 +229,23 @@ export class PageStateSaver {
     this.schedule();
   }
 
+  /** 服务端草稿手机无法读取：停止保存并保留本地内容。 */
+  lock(error: AssistantApiError, lifecycle: number): void {
+    this.options.timers.clearTimeout(this.timer);
+    this.remoteLocked = true;
+    this.conflictBlocked = true;
+    this.setFeedback(lifecycle, { phase: 'error', message: error.message });
+  }
+
   /** 事件流恢复后以服务端现场核对本地副本。 */
   reconcileRemote(remote: AssistantPageState, lifecycle: number): void {
+    if (this.remoteLocked) {
+      // 锁定期间没有读到智能体，恢复后以服务端为准；本地文字仍按未保存的修改核对。
+      this.remoteLocked = false;
+      this.conflictBlocked = false;
+      this.needsRevisionRefresh = false;
+      this.page = { ...this.page, agentId: remote.agentId ?? null };
+    }
     const conflictWasBlocked = this.conflictBlocked;
     this.updateRevision(remote.revision);
     if (!conflictWasBlocked && sameContent(remote, this.page)) {
@@ -302,6 +329,7 @@ export class PageStateSaver {
         this.updateRevision((await this.options.read()).revision);
         this.needsRevisionRefresh = false;
       } catch (error) {
+        if (unreadableDraft(error)) return this.lock(error, lifecycle);
         this.conflictBlocked = true;
         return this.setFeedback(lifecycle, { phase: 'error', message: `草稿尚未保存，最新版本读取失败：${readErrorMessage(error)}` });
       }
@@ -355,6 +383,7 @@ export class PageStateSaver {
           this.conflictBlocked = true;
           this.setFeedback(lifecycle, CONFLICT);
         } catch (refreshError) {
+          if (unreadableDraft(refreshError)) return this.lock(refreshError, lifecycle);
           this.needsRevisionRefresh = true;
           this.conflictBlocked = true;
           this.setFeedback(lifecycle, { phase: 'error', message: `保存版本冲突，且最新版本读取失败：${readErrorMessage(refreshError)}` });

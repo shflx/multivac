@@ -52,9 +52,9 @@ export function deriveSessionView(
   const hasExecutor = Boolean(page.agentId) || Boolean(activePrompt && history.executors[activePrompt.commandId]) || model.available;
   const contentReady = (Boolean(page.draft.trim()) || imageDraft.ids().length > 0 || Boolean(fileDraft.id())) && imageDraft.ready && fileDraft.ready &&
     draftSizeBytes(page.draft) <= ASSISTANT_DRAFT_MAX_UTF8_BYTES;
-  const canSubmit = hasExecutor && !model.busy && contentReady && !state.submitting &&
+  const canSubmit = !state.draftLocked && hasExecutor && !model.busy && contentReady && !state.submitting &&
     !pendingReconciliation && !pendingCommand?.clearOnSubmit && (!runActive || Boolean(streamingBehavior) || canRetryUnknown);
-  const canQueue = runActive && !canRetryUnknown && contentReady && state.queuedSubmissions.length < QUEUED_SUBMISSIONS_MAX;
+  const canQueue = !state.draftLocked && runActive && !canRetryUnknown && contentReady && state.queuedSubmissions.length < QUEUED_SUBMISSIONS_MAX;
 
   return {
     displayMessages: messages,
