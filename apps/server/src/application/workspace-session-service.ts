@@ -280,6 +280,8 @@ export class WorkspaceSessionService {
 
   isCreating(sessionId: string): boolean { return this.creating.has(sessionId); }
 
+  isResetting(sessionId: string): boolean { return this.resetting.has(sessionId); }
+
   /** 会话是否有进行中的一轮（含等待授权）；运行时尚未创建或已释放（如已归档）的会话不在运行。 */
   isRunning(sessionId: string): boolean {
     return this.options.runtimes.get(sessionId)?.isRunning?.() ?? false;
