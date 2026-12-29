@@ -668,6 +668,8 @@ test('Mermaid 图表使用静态图片，图内链接和外部资源不会打开
   await publish(request, `# Markdown 验证\n\n${mermaidFence(linked)}\n\n${mermaidFence(remoteImage)}`, true);
   await page.goto('/');
   const row = markdownRow(page);
+  // 等两段源码随会话一起挂载后，再计图表渲染时间。
+  await expect(row.locator('.markdown-code-block')).toHaveCount(2);
   const image = await expectDiagram(row, '静态图表');
   await image.click();
   await expect(row.getByRole('link')).toHaveCount(0);
