@@ -40,7 +40,7 @@ export function fakeMobileBridge(scope: string, overrides: Partial<MobileBridge>
       listeners.add(handler);
       return () => listeners.delete(handler);
     },
-    async acknowledgeOpen() {}, async reconnect() {}, async unpair() {},
+    async background() {}, async acknowledgeOpen() {}, async reconnect() {}, async unpair() {},
     start: unsupported, stop: unsupported, read: unsupported, discard: unsupported,
     ...overrides,
   };

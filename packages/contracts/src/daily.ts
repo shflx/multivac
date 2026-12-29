@@ -172,9 +172,13 @@ export type DailyOpenSessionResult = Static<typeof DailyOpenSessionResultSchema>
 
 const taskFields = { commandId: id, projectId: id, title: fields.title };
 export const DailyConvertSchema = Type.Union([
-  Type.Object({ kind: Type.Literal('convert'), ...version, ...taskFields }, { additionalProperties: false }),
+  Type.Object({
+    kind: Type.Literal('convert'), ...version, projectId: fields.projectId, title: fields.title,
+    note: Type.Optional(Type.Refine(Type.String(), value => value.trim().length <= 2000)),
+  }, { additionalProperties: false }),
   Type.Object({ kind: Type.Literal('createWithTask'), draft: DailyDraftSchema, ...taskFields }, { additionalProperties: false }),
 ]);
 export const DailyConvertReceiptSchema = Type.Object({ items: Type.Array(DailyItemSchema, { minItems: 1, maxItems: 1 }), createdTaskId: id });
 export type DailyConvertReceipt = Static<typeof DailyConvertReceiptSchema>;
 export type DailyConvert = Static<typeof DailyConvertSchema>;
+export type ConvertExisting = Extract<DailyConvert, { kind: 'convert' }>;

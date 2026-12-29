@@ -252,6 +252,9 @@ export class DailyRepository {
   }
 
   requireConvertible(input: DailyConvert): DailyItem | DailyDraft {
+    if (input.kind === 'convert' && (input.projectId === null || input.note !== undefined)) {
+      throw new DailyError('暂不支持无项目转换或附加任务说明。');
+    }
     this.requireProject(input.projectId);
     if (input.kind === 'createWithTask') {
       if (input.draft.projectId && input.draft.projectId !== input.projectId) throw new DailyError('请沿用事项所属项目。');

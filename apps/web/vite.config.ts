@@ -61,7 +61,7 @@ function developmentServer(): ServerOptions {
   };
 }
 
-const manifest: MobileManifest = { protocol: 1, minBridge: 1, maxBridge: 1, webBuild: randomUUID() };
+const manifest: MobileManifest = { protocol: 1, minBridge: 2, maxBridge: 2, webBuild: randomUUID() };
 
 // 构建静态页面不解析运行实例配置；生产构建环境无需改成开发模式。
 export default defineConfig(({ command }) => ({

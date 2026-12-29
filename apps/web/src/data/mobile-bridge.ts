@@ -4,15 +4,16 @@ import type { AccessIdentity } from './access-api.js';
 
 export function readyMobilePage(bridge: MobileBridge, identity: AccessIdentity, webBuild: string) {
   if (identity.kind !== 'remote' || !identity.authenticated) throw new Error('手机尚未连接电脑。');
-  return bridge.ready({ bridge: 1, webBuild });
+  return bridge.ready({ bridge: 2, webBuild });
 }
 
 export function mobileInboxSelection({ target }: Jump) {
   return target.kind === 'reminder' ? { selected: target.notificationId, detailOpen: true } : { selected: null, detailOpen: false };
 }
 
-type NativePlugin = Omit<MobileBridge, 'listen' | 'reconnect' | 'unpair'> & {
+type NativePlugin = Omit<MobileBridge, 'listen' | 'background' | 'reconnect' | 'unpair'> & {
   addListener(name: 'mobile', handler: (event: MobileEvent) => void): Promise<PluginListenerHandle>;
+  background(options: Record<string, never>): Promise<void>;
   reconnect(options: Record<string, never>): Promise<void>;
   unpair(options: Record<string, never>): Promise<void>;
 };
@@ -24,6 +25,7 @@ export function getMobileBridge(): MobileBridge | null {
   const plugin = registerPlugin<NativePlugin>('Multivac');
   bridge = {
     ready: input => plugin.ready(input),
+    background: () => plugin.background({}),
     reconnect: () => plugin.reconnect({}),
     unpair: () => plugin.unpair({}),
     acknowledgeOpen: input => plugin.acknowledgeOpen(input),

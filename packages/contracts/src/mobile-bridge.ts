@@ -1,18 +1,26 @@
+import { Type } from 'typebox';
+
 export type MobileFailure = 'network' | 'disabled' | 'invalid' | 'incompatible';
 export type MobileBridgeError = 'DENIED' | 'SETTINGS' | 'BUSY' | 'INTERRUPTED' | 'UNSUPPORTED' | 'INVALID' | 'OFFLINE' | 'INCOMPATIBLE';
 export type Jump = { eventId: string; target: { kind: 'reminder'; notificationId: string } | { kind: 'inbox' } };
+export const MobileReadySchema = Type.Object({
+  bridge: Type.Literal(2), webBuild: Type.String(),
+}, { additionalProperties: false });
+export type DeviceBack = { kind: 'back' };
 export type MobileEvent =
+  | DeviceBack
   | { kind: 'open'; jump: Jump }
   | { kind: 'connected' }
   | { kind: 'disconnected'; reason: MobileFailure }
   | { kind: 'interrupted' | 'limit'; run: string };
 
 export interface MobileBridge {
-  ready(x: { bridge: 1; webBuild: string }): Promise<{
+  ready(x: Type.Static<typeof MobileReadySchema>): Promise<{
     scope: string; pending: Jump | null; push: 'unconfigured' | 'denied' | 'registered' | 'waiting';
   }>;
   listen(handler: (event: MobileEvent) => void): () => void;
   acknowledgeOpen(x: { eventId: string }): Promise<void>;
+  background(): Promise<void>;
   reconnect(): Promise<void>;
   unpair(): Promise<void>;
   start(x: { run: string; maxSeconds: number }): Promise<void>;

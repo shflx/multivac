@@ -21,7 +21,7 @@ test('浏览器没有桥；网页版本和已登录的远程身份缺一不可',
   assert.equal(mobileWritable(), true);
   const { bridge } = fakeMobileBridge('phone', {
     ready: async ({ bridge, webBuild }) => {
-      if (bridge !== 1 || webBuild !== 'build-A') throw new Error('INCOMPATIBLE');
+      if (bridge !== 2 || webBuild !== 'build-A') throw new Error('INCOMPATIBLE');
       return { scope: 'phone', pending: null, push: 'waiting' };
     },
   });
