@@ -25,7 +25,9 @@ export function desktopEnvironment(source = process.env) {
 }
 
 const runRevealCommand: RevealCommand = (program, args) => new Promise((resolve, reject) => {
-  execFile(program, [...args], { shell: false, windowsHide: true, timeout: 5000,
+  // xdg-open 可能要通过 D-Bus 冷启动文件管理器，首次打开目录会超过五秒。
+  const timeout = program === xdgOpen ? 15_000 : 5_000;
+  execFile(program, [...args], { shell: false, windowsHide: true, timeout,
     killSignal: 'SIGKILL', maxBuffer: 8192, env: desktopEnvironment() }, error => error ? reject(error) : resolve());
 });
 
