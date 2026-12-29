@@ -162,6 +162,8 @@ function TaskRow({ task, pending, relation, projects, onOpen }: {
   </button>;
 }
 
+const QUEUED_REREAD_MS = 600;
+
 /** 新读到的首页与已翻出的旧进展合并；离开太久而首页接不上时，从首页重新开始翻。 */
 function mergeEvents(previous: { events: TaskEvent[]; before: number | null } | null, detail: DeviceTaskDetail) {
   const { events, nextEventBefore } = detail;
@@ -204,6 +206,13 @@ function TaskDetailPage({ taskId, active, nav, pending }: { taskId: string; acti
     } finally { reading.current = false; }
   }
   usePolling(active && !missing, () => void load());
+  // 排队通常很快转为运行并产生新版本；尽早补读，避免紧接着的暂停因版本过旧而失败。
+  const queuedRevision = tasks[taskId]?.status === 'queued' ? tasks[taskId].revision : null;
+  useEffect(() => {
+    if (!active || queuedRevision === null) return;
+    const timer = window.setTimeout(() => void load(), QUEUED_REREAD_MS);
+    return () => window.clearTimeout(timer);
+  }, [active, queuedRevision]);
   // 请求状态变化通常伴随任务状态变化，不等下一轮定时读取。
   const requestVersion = pending ? `${pending.id}:${pending.revision}` : '';
   const seenRequest = useRef(requestVersion);
