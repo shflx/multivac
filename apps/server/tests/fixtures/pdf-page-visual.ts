@@ -18,7 +18,8 @@ BT /F1 12 Tf 50 430 Td (Table A) Tj ET BT /F1 12 Tf 250 430 Td (Table B) Tj ET`;
   }
   const image = 'ff000000ff000000ffffffff>';
   objects.push(`<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${image.length} >>\nstream\n${image}\nendstream`);
-  let pdf = '%PDF-1.7\n'; const offsets = [0];
+  // 导入按原文件字节去重。头部注释让各轮视觉验收独立持有书签，不改变页面绘制内容。
+  let pdf = `%PDF-1.7\n% ${crypto.randomUUID()}\n`; const offsets = [0];
   for (const [i, object] of objects.entries()) { offsets.push(Buffer.byteLength(pdf)); pdf += `${i + 1} 0 obj\n${object}\nendobj\n`; }
   const xref = Buffer.byteLength(pdf);
   pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
