@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck, CircleSlash, CircleX, LoaderCircle, Pause, TimerOff } from 'lucide-react';
 import { useState } from 'react';
+import { useMobileWritable } from '../../data/mobile-runtime.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import type { Proposal, ProposalDecision } from '@multivac/contracts';
 import { ObjectRefLinks } from '../assistant/object-links.js';
@@ -77,6 +78,7 @@ function PendingProposalCard({ proposal, view, decision, onDecide }: ProposalCar
   const { options, blocker: choiceBlocker } = useChoice(proposal, selection, view.initialOptions?.(proposal) ?? null);
   const blocker = remote && proposal.kind === 'skill.install' ? '安装 Skill 只能在本机确认。' : choiceBlocker;
   const submitting = decision?.submitting ?? null;
+  const writable = useMobileWritable();
   const Icon = view.icon;
   const Body = view.Body;
   return (
@@ -105,14 +107,14 @@ function PendingProposalCard({ proposal, view, decision, onDecide }: ProposalCar
       )}
       <DecisionError error={decision?.error ?? null} />
       <div className="receipt-actions">
-        <button type="button" className="secondary-button" disabled={submitting !== null} onClick={() => onDecide('cancel')}>
+        <button type="button" className="secondary-button" disabled={!writable || submitting !== null} onClick={() => onDecide('cancel')}>
           {submitting === 'cancel' && <LoaderCircle className="spin" aria-hidden="true" />}
           取消
         </button>
         <button
           type="button"
           className="primary-button"
-          disabled={submitting !== null || proposal.problem !== null || blocker !== null}
+          disabled={!writable || submitting !== null || proposal.problem !== null || blocker !== null}
           onClick={() => onDecide('confirm', options ?? undefined)}
         >
           {submitting === 'confirm' && <LoaderCircle className="spin" aria-hidden="true" />}
