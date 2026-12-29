@@ -53,6 +53,23 @@ test('Windows 桌面使用随包 node.exe，合并 Path 并剔除相对路径、
   });
 });
 
+test('空数据目录仅在明确确认后才传入初始化参数，启动错误不透传服务详情', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'desktop-data-acl-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const entry = join(home, 'fixture.mjs');
+  writeFileSync(entry, `
+    const initialized = process.argv.includes('--initialize-empty-data-directory');
+    const code = initialized ? 'DATA_DIR_PERMISSIONS' : 'DATA_DIR_EMPTY_INHERITED';
+    process.send({ type: 'multivac.startup-error', code, message: 'private-detail' }, () => process.disconnect());
+  `);
+  for (const [options, code] of [[{}, 'DATA_DIR_EMPTY_INHERITED'], [{ initializeEmptyDirectory: true }, 'DATA_DIR_PERMISSIONS']]) {
+    const service = launchService({ node: process.execPath, entry, home, environment: {}, ...options });
+    try {
+      await assert.rejects(service.ready, error => error.code === code && !error.message.includes('private-detail'));
+    } finally { await service.stop(); }
+  }
+});
+
 test('启动文件不存在时及时返回错误，停止请求不会挂起', async () => {
   const home = mkdtempSync(join(tmpdir(), 'desktop-unavailable-'));
   try {
