@@ -47,11 +47,20 @@ test('真实接口接入、默认范围、维度切换、当天明细与侧栏�
   await expect(usage.locator('.usage-bar')).toHaveCount(1);
   await expect(usage.locator('.usage-day-detail')).toContainText('2026-10-13');
   await page.getByRole('radio', { name: '近 30 天', exact: true }).click();
-  await expect(usage.locator('.usage-bar')).toHaveCount(30);
-  await usage.locator('.usage-bar').first().hover();
+  const bars = usage.locator('.usage-bar');
+  await expect(bars).toHaveCount(30);
+  await bars.first().hover();
   await expect(usage.locator('.usage-day-detail')).toContainText('2026-09-14');
-  await usage.locator('.usage-bar').last().focus();
+  // 提示浮层会插在柱子之间。浮层打开时，键盘仍应逐日移动并同步明细。
+  await expect(usage.locator('.usage-chart [role="tooltip"]')).toBeVisible();
+  await bars.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(bars.nth(1)).toBeFocused();
+  await expect(usage.locator('.usage-day-detail')).toContainText('2026-09-15');
+  await page.keyboard.press('End');
+  await expect(bars.last()).toBeFocused();
   await page.keyboard.press('ArrowLeft');
+  await expect(bars.nth(28)).toBeFocused();
   await expect(usage.locator('.usage-day-detail')).toContainText('2026-10-12');
   await page.getByRole('radio', { name: '按项目', exact: true }).click();
   await expect(usage.locator('.usage-breakdown')).toContainText('日常（无项目）');
