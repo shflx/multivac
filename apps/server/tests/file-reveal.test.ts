@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { SessionFilesService } from '../src/application/session-files-service.js';
 import { createSessionFilesRequestHandler } from '../src/adapters/http/session-files-routes.js';
-import { markRemoteRequest, remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { markDeviceRequest as markRemoteRequest, allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 import type { RequestAccess } from '../src/adapters/http/remote-access.js';
 
 const local: RequestAccess = { kind: 'local', authenticated: true, loginKey: null };

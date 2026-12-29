@@ -11,7 +11,7 @@ import { McpExecutionService } from '../src/application/mcp-execution-service.js
 import { McpAccountService } from '../src/application/mcp-account-service.js';
 import { McpManagementService, parseMcpConfig } from '../src/application/mcp-management-service.js';
 import { createMcpRequestHandler } from '../src/adapters/http/mcp-routes.js';
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 import { McpConnections } from '../src/modules/mcp/connections.js';
 import { mcpWireFactory } from '../src/runtime/executors/mcp-wire-factory.js';
 import type { McpPrivateCredentials } from '../src/modules/mcp/credentials.js';

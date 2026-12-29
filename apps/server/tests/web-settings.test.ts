@@ -1,4 +1,4 @@
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, stat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

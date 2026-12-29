@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { join } from 'node:path';
 import test from 'node:test';
 import { AnalysisStore } from '../src/modules/analysis/analysis-store.js';
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 
 test('分析本重开后保留独立身份，删除时级联移除子记录和上传文件', () => {
   const root = mkdtempSync(join(process.cwd(), '.analysis-test-'));

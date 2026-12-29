@@ -396,7 +396,7 @@ test('HTTP 附件接口核对归属、来源、真实类型与下载头，默认
     assert.equal(await download.text(), 'actual utf8 text');
     assert.equal((await fetch(`${api}/api/tasks/${other.taskId}/attachments/${id}/content`)).status, 404);
     assert.equal((await fetch(`${api}${path}/content`, { headers: { origin: 'https://evil.example' } })).status, 403);
-    const { remoteRouteAllowed } = await import('../src/adapters/http/remote-policy.js');
+    const { allowsDevice: remoteRouteAllowed } = await import('./fixtures/device-policy.js');
     for (const method of ['GET', 'PUT', 'DELETE']) assert.equal(remoteRouteAllowed(method, `${path}/content`), false);
     assert.equal(remoteRouteAllowed('GET', `/api/tasks/${task.taskId}/input-snapshots/run/attachments/${id}/content`), false);
   } finally { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await f.close(); }

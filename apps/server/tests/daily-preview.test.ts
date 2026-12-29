@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { createDailyRequestHandler } from '../src/adapters/http/daily-routes.js';
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 import { DAILY_ONGOING_MIGRATION, migrateDailyItems } from '../src/modules/daily/migration.js';
 import { DAILY_SESSION_MIGRATION, DAILY_MIGRATION, DailyRepository } from '../src/modules/daily/repository.js';
 import { DailyPreview } from '../src/modules/daily/preview.js';

@@ -1,4 +1,4 @@
-import { markRemoteRequest } from '../src/adapters/http/remote-policy.js';
+import { markDeviceRequest as markRemoteRequest } from './fixtures/device-policy.js';
 import { GLOBAL_ASSISTANT_SESSION_ID, COORDINATOR_PROJECT_PATH } from '@multivac/contracts';
 import assert from 'node:assert/strict';
 import test from 'node:test';

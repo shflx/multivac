@@ -14,7 +14,7 @@ import { DailyPageSchema } from '@multivac/contracts';
 import { TaskService } from '../src/application/task-service.js';
 import { DailyImageService } from '../src/modules/daily/daily-images.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
-import { remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed } from './fixtures/device-policy.js';
 import { createDailyRequestHandler } from '../src/adapters/http/daily-routes.js';
 import { ImageService } from '../src/application/image-service.js';
 
@@ -60,7 +60,7 @@ test('转换与任务创建共同回滚，原命令重放只返回一个未启�
     assert.equal(task.goal, '空行丢失\n\n原话：空行全没了');
     assert.equal(store.daily.list('doing', 'UTC', 0, 50).total, 1);
     assert.equal(store.daily.list('done', 'UTC', 0, 50).total, 0);
-    assert.equal(remoteRouteAllowed('POST', '/api/daily/convert'), false);
+    assert.equal(remoteRouteAllowed('POST', '/api/daily/convert'), true);
     const together = await service.convert(create, tasks);
     assert.deepEqual(await service.convert(create, tasks), together);
     assert.equal(together.items[0]?.revision, 1);

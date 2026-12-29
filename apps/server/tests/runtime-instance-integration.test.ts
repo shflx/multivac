@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { pairDevice, testWebRoot } from './fixtures/device-pair.js';
 import test from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, request, type Server } from 'node:http';
@@ -38,13 +39,14 @@ test('双应用和真实Vite代理：独立会话、模型设置、工作文件�
     ...testApplicationEnvironment(join(root, mode)), MULTIVAC_MODE: mode,
     MULTIVAC_REMOTE_ENABLED: '1',
   }));
-  const prod = createMultivacApplication(environments[0]!);
+  const webRoot = await testWebRoot(root);
+  const prod = createMultivacApplication(environments[0]!, { webRoot });
   let dev: ReturnType<typeof createMultivacApplication> | undefined;
   let vite: Awaited<ReturnType<typeof createViteServer>> | undefined;
   let proxy: Server | undefined;
   const jar = new Map<string, string>();
   async function remote(port: number, path = '/api/access', token?: string) {
-    const host = `instances.example:${port}`;
+    const host = `100.64.0.8:${port}`;
     const result = await http(port, path, path === '/api/access' ? 'GET' : 'POST', token === undefined ? undefined : { token }, {
       host, origin: `http://${host}`, cookie: [...jar].map(([key, value]) => `${key}=${value}`).join('; '),
     });
@@ -71,7 +73,7 @@ test('双应用和真实Vite代理：独立会话、模型设置、工作文件�
     })).status, 200);
     const originalSettings = await readFile(prod.paths.modelSettingsPath, 'utf8');
 
-    dev = createMultivacApplication(environments[1]!); await dev.ready;
+    dev = createMultivacApplication(environments[1]!, { webRoot }); await dev.ready;
     const devPort = await listen(dev.server);
     assert.notEqual(prod.paths.databasePath, dev.paths.databasePath);
     assert.notEqual(prod.remoteAccess.settings().token, dev.remoteAccess.settings().token);
@@ -117,8 +119,13 @@ test('双应用和真实Vite代理：独立会话、模型设置、工作文件�
     const throughDevelopmentEntry = await http(proxyPort, '/api/assistant/page-state', 'GET', undefined, { host: '127.0.0.1:5173', origin: 'http://127.0.0.1:5173' });
     assert.equal(throughDevelopmentEntry.status, 200);
     assert.equal(throughDevelopmentEntry.body.draft, 'development-only');
-    assert.equal((await remote(prodPort, '/api/access/login', prod.remoteAccess.settings().token)).status, 200);
-    assert.equal((await remote(devPort, '/api/access/login', dev.remoteAccess.settings().token)).status, 200);
+    for (const port of [prodPort, devPort]) {
+      assert.equal((await remote(port)).body.kind, 'remote');
+      const { cookie } = await (await pairDevice(port)).session();
+      const [name, value] = cookie.split('=');
+      jar.set(name!, value!);
+      assert.equal((await remote(port)).body.kind, 'device');
+    }
     assert.equal(jar.size, 2);
     await remote(devPort, '/api/access/logout');
     assert.equal((await remote(prodPort)).body.authenticated, true);

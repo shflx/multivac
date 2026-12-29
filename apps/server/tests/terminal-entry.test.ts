@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Readable, type Duplex } from 'node:stream';
+import type { Duplex } from 'node:stream';
 import { LocalEntryPolicy, localEntries } from '../src/adapters/http/local-entry-policy.js';
 import { RemoteAccess } from '../src/adapters/http/remote-access.js';
-import { markRemoteRequest } from '../src/adapters/http/remote-policy.js';
+import { markDeviceRequest } from './fixtures/device-policy.js';
 import { guardTerminalHttp, guardTerminalUpgrade, terminalEntryDenial } from '../src/adapters/http/terminal-entry.js';
 import { createMultivacHttpServer, type MultivacHttpServerOptions } from '../src/bootstrap/server.js';
 
@@ -30,7 +30,7 @@ function rejectedRequests(): IncomingMessage[] {
   const fakeForwarded = local(); Object.assign(fakeForwarded.socket, { remoteAddress: '192.168.1.5' }); fakeForwarded.headers['x-forwarded-for'] = '127.0.0.1';
   const wrongProtocol = local(); wrongProtocol.headers.origin = 'https://localhost:4317';
   const cookie = local(); cookie.headers.cookie = 'multivac_remote=' + 'a'.repeat(43);
-  const marked = local(); markRemoteRequest(marked);
+  const marked = local(); markDeviceRequest(marked);
   const mobile = local(); mobile.headers['user-agent'] = 'iPhone Mobile';
   const hint = local(); hint.headers['sec-ch-ua-mobile'] = '?1';
   return [missing, wrongPort, wrongHost, remotePeer, fakeForwarded, wrongProtocol, cookie, marked, mobile, hint];
@@ -55,20 +55,18 @@ test('终端守卫：HTTP与upgrade在下游读取/创建/附着前拒绝非法�
   } finally { access.close(); }
 });
 
-test('终端守卫：真实RemoteAccess登录状态也不能访问终端', async () => {
+test('终端守卫：真实 RemoteAccess 设备票也不能访问终端', () => {
   const access = new RemoteAccess(config);
   try {
-    const login = Object.assign(Readable.from([Buffer.from(JSON.stringify({ token: config.token }))]), {
-      url: '/api/access/login', method: 'POST', headers: { host: 'remote.example', origin: 'http://remote.example', 'content-type': 'application/json' }, socket: { remoteAddress: '192.168.1.5', localPort: 4317 },
-    }) as unknown as IncomingMessage;
-    const loginResponse = response();
-    const identity = access.identify(login)!;
-    assert.equal(identity.kind, 'remote');
-    await access.handle(login, loginResponse.res, identity);
-    assert.equal(loginResponse.state.status, 200);
-    const cookie = String(loginResponse.state.headers['set-cookie']).split(';')[0]!;
-    const req = local(); Object.assign(req.headers, { host: 'remote.example', origin: 'http://remote.example', cookie });
+    const active = (id: string, generation: number) => id === 'phone' && generation === 1;
+    access.attachDevices({ configure() {}, pause() {}, active, connected: active });
+    const req = local(); Object.assign(req.headers, { host: 'remote.example', origin: 'http://remote.example' });
     Object.assign(req.socket, { remoteAddress: '192.168.1.5' });
+    assert.equal(access.identify(req)?.kind, 'remote');
+    const ticket = access.issueDevice(req, 'phone', 1);
+    assert.ok(ticket);
+    req.headers.cookie = ticket.cookie.split(';')[0]!;
+    assert.equal(access.identify(req)?.kind, 'device');
     assert.equal(access.identify(req)?.authenticated, true);
     assert.match(terminalEntryDenial(req, access)!, /本机桌面来源/u);
   } finally { access.close(); }

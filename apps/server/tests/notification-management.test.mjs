@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { wechatFixture } from './fixtures/notification-channels.mjs';
 import { NotificationChannelManagementService } from '../src/application/notification-channel-management-service.js';
 import { createNotificationChannelRequestHandler } from '../src/adapters/http/notification-channel-routes.js';
-import { remoteRouteAllowed, markRemoteRequest } from '../src/adapters/http/remote-policy.js';
+import { allowsDevice as remoteRouteAllowed, markDeviceRequest as markRemoteRequest } from './fixtures/device-policy.js';
 import { WechatBindingService, WECHAT_CHANNEL_ID } from '../src/application/wechat-binding-service.js';
 import { IlinkClient } from '../src/modules/notifications/wechat/client.js';
 const now='2026-10-28T00:00:00.000Z';

@@ -9,7 +9,7 @@ import { Check } from 'typebox/value';
 import { DailyPageSchema, DailyUnassignedPageSchema, shiftDailyDate, type DailyDraft } from '@multivac/contracts';
 import { createDailyRequestHandler } from '../src/adapters/http/daily-routes.js';
 import { RemoteAccess } from '../src/adapters/http/remote-access.js';
-import { markRemoteRequest, remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
+import { markDeviceRequest, allowsDevice } from './fixtures/device-policy.js';
 import { DailyService } from '../src/application/daily-service.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { DailyQuery } from '../src/application/daily-query.js';
@@ -219,7 +219,7 @@ test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不
   const access = new RemoteAccess({ enabled: false, token: '', origin: '', host: '127.0.0.1' });
   const handler = createDailyRequestHandler(daily, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, access, probes);
   const server = createServer((req, res) => {
-    if (req.headers['x-test-remote']) markRemoteRequest(req);
+    if (req.headers['x-test-remote']) markDeviceRequest(req);
     void handler(req, res);
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -260,7 +260,12 @@ test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不
     db.statements.length = 0;
     assert.equal((await post('', { kind: 'ignore', commandId: 'no', ref: { type: 'task', taskId: 't' }, zone: 'UTC' }, headers)).status, 400);
     for (const path of ['/links', '/unassigned', '/page', '/session', '/convert', '/reference-candidates']) {
-      assert.equal(remoteRouteAllowed('POST', `/api/daily${path}`), false);
+      assert.equal(allowsDevice('POST', `/api/daily${path}`), path === '/convert');
+      if (identity === 'x-test-remote' && path === '/convert') {
+        // 此独立 handler 未装配任务服务；设备通过权限门后应明确报告不可用。
+        assert.equal((await post(path, input, headers)).status, 503);
+        continue;
+      }
       assert.equal((await post(path, input, headers)).status, 403);
     }
   }
