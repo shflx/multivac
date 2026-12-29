@@ -39,14 +39,18 @@ export class FcmRegistrationService implements MobilePushService {
     const id = channel.id.slice(4);
     const device = this.gate.snapshot(id);
     if (!device) return null;
-    if (!device.active) return { state: 'waiting', diagnostic: '远程访问已暂停。' };
-    if (!this.configured()) return { state: 'waiting', diagnostic: '电脑未配置可用的 Firebase 服务账号。' };
-    if (device.state === 'denied') return { state: 'waiting', diagnostic: '请在手机上允许通知。' };
+    if (!device.active) return { state: 'waiting', diagnostic: '远程访问已暂停，请在电脑端重新开启远程访问。' };
+    if (!this.configured()) return { state: 'waiting', diagnostic: '电脑端尚未配置可用的推送服务账号，请按 apps/mobile/README.md 放好配置文件后重启 Multivac。' };
+    // 新配对设备的初始状态也是 unconfigured，只有正版本才是手机上报的结果。
+    if (device.state === 'unconfigured' && device.revision > 0) {
+      return { state: 'waiting', diagnostic: '手机上的 APP 不含推送配置，请安装带推送配置的版本。' };
+    }
+    if (device.state === 'denied') return { state: 'waiting', diagnostic: '请在手机系统设置里允许 Multivac 发送通知。' };
     if (device.state === 'ready') {
       try { if (this.secrets.read(id, device.revision)) return { state: 'ready' }; }
-      catch { return { state: 'waiting', diagnostic: '手机推送私有资料不可用。' }; }
+      catch { return { state: 'waiting', diagnostic: '电脑无法读取手机推送资料，请检查推送文件及其权限。' }; }
     }
-    return { state: 'waiting', diagnostic: '等待手机登记推送。' };
+    return { state: 'waiting', diagnostic: '正在等待手机登记，请在手机上打开 APP 并保持联网。' };
   }
   /** 同一数据目录只有一个服务进程。从去重、落盘到 CAS 均同步执行，期间不能插入另一登记或撤销。 */
   async update(input: Registration, generation: number): Promise<void> {

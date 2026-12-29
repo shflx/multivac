@@ -143,7 +143,8 @@ function ChannelSettings({ channel, active, reload, deviceName }: { channel: Not
   const setupDone = isPush ? confirmed || channel.enabled : initialized && confirmed;
   const steps = [...(isWechat ? [bound, initialized] : []), tested, confirmed];
   const stepState = (n: number): StepState => steps[n] ? 'done' : steps.slice(0, n).every(Boolean) ? 'current' : 'todo';
-  const status = isPush && !initialized ? { tone: 'muted', text: '等待推送就绪' }
+  const pushWaiting = isPush && !initialized;
+  const status = pushWaiting ? { tone: 'muted', text: '等待推送就绪' }
     : isPush && confirmed && !channel.enabled ? { tone: 'muted', text: '待启用' }
     : channel.readiness === 'invalid' ? { tone: 'danger', text: '需要重新绑定' }
     : channel.enabled ? { tone: 'success', text: '已启用' } : setupDone ? { tone: 'muted', text: '已暂停' } : { tone: 'muted', text: '未完成设置' };
@@ -166,6 +167,7 @@ function ChannelSettings({ channel, active, reload, deviceName }: { channel: Not
     <SettingsCard title={isPush ? `手机推送 · ${name}` : isWechat ? '微信通知' : `通知渠道 · ${channel.type}`}
       description={<><span className="notification-status" data-tone={status.tone}>{status.text}</span>{isPush ? '暂停后需重新测试并确认，才能再次启用。' : isWechat ? '微信里的回复不会处理事项，请在 Inbox 操作。' : '提醒到期时，把文本发到此渠道。'}</>}
       info={RULES}>
+      {pushWaiting && diagnostic && <div className="notification-feedback" role="status"><strong>{diagnostic}</strong></div>}
       {setupDone ? <>
         <SettingsRow label="正式通知" hint={enabledHint}>
           <SavedMark saved={saved} target="enabled" />
@@ -210,7 +212,7 @@ function ChannelSettings({ channel, active, reload, deviceName }: { channel: Not
           </div>
         </Step>
       </ol>}
-      {diagnostic && (isPush || !setupDone) && <p className="notification-note">{diagnostic}</p>}
+      {diagnostic && !pushWaiting && (isPush || !setupDone) && <p className="notification-note">{diagnostic}</p>}
       {(error || notice || pending) && <div className="notification-feedback" aria-live="polite">{error && <p role="alert" className="form-error">{error}</p>}{notice && <p>{notice}</p>}
         {pending && <button className="secondary-button" disabled={busy} onClick={() => void checkOperation()}>核对原操作结果</button>}</div>}
     </SettingsCard>

@@ -36,7 +36,7 @@ adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 两端使用同一个 Firebase 项目。开启 Firebase Cloud Messaging HTTP v1 API，确保电脑能访问 Google 身份认证和推送服务，手机具备可用的 Google Play 服务。
 
-- **手机构建端**：在 Firebase 项目中添加包名 `app.multivac.mobile` 的 Android 应用。将下载的非空配置放到仓库 `apps/mobile/android/app/google-services.json`，构建用户可读即可（建议 `chmod 600`）。缺失或空文件会构建无推送版。不要把服务账号私钥放进 APK。
+- **手机构建端**：在 Firebase 项目中添加包名 `app.multivac.mobile` 的 Android 应用。将下载的非空配置放到仓库 `apps/mobile/android/app/google-services.json`，构建用户可读即可（建议 `chmod 600`）。`google-services.json` 不进 Git，在其他工作树构建前需自行复制；文件缺失或为空时，APK 不含推送。不要把服务账号私钥放进 APK。
 - **电脑服务端**：使用有权向该项目发送 FCM 消息的服务账号，下载其 JSON 私钥文件，保存为 `<数据目录>/private/fcm/service-account.json`。生产默认 `~/.multivac/private/fcm/service-account.json`，开发默认 `~/.multivac-dev/private/fcm/service-account.json`；显式 `MULTIVAC_DATA_DIR` 优先。不能用工作文件目录。两个配置文件都不要提交到 Git。
 
 以运行服务的用户操作，以下为生产示例（先替换源路径，开发环境改用 `.multivac-dev`）：

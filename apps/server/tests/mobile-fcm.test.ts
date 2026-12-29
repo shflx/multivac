@@ -72,9 +72,30 @@ function setup(t: TestContext, configured = true) {
   return { ...f, clock, now, gate, registrationGate, options, push, transport, calls, worker, manage, register, sendTest, confirm, enable, activate, message, path };
 }
 
+test('手机推送区分首次等待、手机未配置、权限被拒和登记失效', async t => {
+  const f = setup(t);
+  const inspect = () => f.push.inspect(f.outbox.channel(id));
+  const waiting = { state: 'waiting', diagnostic: '正在等待手机登记，请在手机上打开 APP 并保持联网。' };
+  assert.deepEqual(inspect(), waiting);
+  await f.push.update({ deviceId, revision: 1, state: 'unconfigured' }, 1);
+  assert.deepEqual(inspect(), { state: 'waiting', diagnostic: '手机上的 APP 不含推送配置，请安装带推送配置的版本。' });
+  await f.push.update({ deviceId, revision: 2, state: 'denied' }, 1);
+  assert.deepEqual(inspect(), { state: 'waiting', diagnostic: '请在手机系统设置里允许 Multivac 发送通知。' });
+  await f.push.update({ deviceId, revision: 3, state: 'removed' }, 1);
+  assert.deepEqual(inspect(), waiting);
+  await f.register(4);
+  assert.deepEqual(inspect(), { state: 'ready' });
+  writeFileSync(f.path(4), '');
+  assert.deepEqual(inspect(), { state: 'waiting', diagnostic: '电脑无法读取手机推送资料，请检查推送文件及其权限。' });
+  unlinkSync(f.path(4));
+  assert.deepEqual(inspect(), waiting);
+});
+
 test('未配置服务账号仍能登记；暂停、重启清孤儿、同版幂等、乱序及跨设备冲突', async t => {
   const f = setup(t, false);
   assert.equal(f.push.configured(), false);
+  assert.deepEqual(f.push.inspect(f.outbox.channel(id)), { state: 'waiting',
+    diagnostic: '电脑端尚未配置可用的推送服务账号，请按 apps/mobile/README.md 放好配置文件后重启 Multivac。' });
   await f.register(3);
   await f.register(3);
   await assert.rejects(f.register(2), { code: 'STALE_PUSH' });
@@ -87,6 +108,7 @@ test('未配置服务账号仍能登记；暂停、重启清孤儿、同版幂�
   assert.equal(f.calls.length, 0);
   assert.equal(f.manage.records(id, 0, 1).items[0]!.state, 'waiting');
   f.gate.devices.set(deviceId, { ...f.gate.snapshot(deviceId)!, active: false });
+  assert.deepEqual(f.push.inspect(f.outbox.channel(id)), { state: 'waiting', diagnostic: '远程访问已暂停，请在电脑端重新开启远程访问。' });
   await assert.rejects(f.register(4), { code: 'DEVICE_INVALID' });
   writeFileSync(f.path(5), 'orphan', { mode: 0o600 });
   await f.push.close();
