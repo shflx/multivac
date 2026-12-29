@@ -1,60 +1,269 @@
-.remote-login {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 24px 16px;
-}
-.remote-login form {
+/* 业务界面挂载前的说明页：浏览器入口与手机连接共用。 */
+.access-notice {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: min(100%, 400px);
-}
-.remote-login form > svg { width: 40px; height: 40px; }
-.remote-login h1, .remote-login p { margin: 0; }
-.remote-login input, .remote-login button {
-  min-height: 44px;
-  font: inherit;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: inherit;
-}
-.remote-login input { width: 100%; font-size: 16px; }
-.remote-entry { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
-.remote-header {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex: 0 0 auto;
-  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  justify-content: center;
+  gap: 20px;
+  min-height: 100dvh;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: var(--surface);
+  text-align: center;
+}
+.access-notice > div { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 340px; }
+.access-notice svg { width: 40px; height: 40px; margin-bottom: 6px; }
+.access-notice h1 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
+.access-notice p { margin: 0; color: var(--muted); font-size: var(--t-md); line-height: 1.6; overflow-wrap: anywhere; }
+.access-notice > button { min-width: 120px; min-height: 44px; font-size: var(--t-md); }
+
+/* 设备界面：连接提示、当前页面和底栏自上而下排列。安全区与键盘高度由 mobile-shell 处理。 */
+.remote-entry { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+.device-shell { background: var(--surface); color: var(--ink); }
+.device-page { display: flex; flex: 1; flex-direction: column; width: 100%; min-height: 0; overflow: hidden; }
+.device-page[hidden], .device-tabbar[hidden] { display: none; }
+
+.device-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 8px 0 16px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+.device-strip.checking { background: var(--surface-strong); color: var(--muted); }
+.device-strip > svg { flex: none; width: 16px; height: 16px; }
+.device-strip > span { flex: 1; min-width: 0; }
+.device-strip > button {
+  flex: none;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+
+/* 底栏：三至五栏等分，键盘弹出时收起。 */
+.device-tabbar {
+  display: grid;
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 4px 4px max(6px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+[data-mobile-keyboard] > .device-tabbar { display: none; }
+.device-tabbar > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.device-tabbar > button[aria-current="page"] { color: var(--accent); }
+.device-tab-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 28px;
+  border-radius: 99px;
+  transition: background-color 150ms var(--ease-out);
+}
+.device-tab-icon > svg:first-child { width: 21px; height: 21px; }
+.device-tabbar > button[aria-current="page"] .device-tab-icon { background: var(--accent-soft); }
+.device-tabbar > button:not([aria-current="page"]):active .device-tab-icon { background: var(--surface-strong); }
+.device-tab-label { font-size: 11px; font-weight: 500; line-height: 1.2; }
+.device-tabbar > button[aria-current="page"] .device-tab-label { font-weight: 600; }
+.device-tab-running {
+  position: absolute;
+  top: 0;
+  right: 5px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--info);
+}
+.device-tab-count {
+  position: absolute;
+  top: -2px;
+  left: 28px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--danger-bright);
+  box-shadow: 0 0 0 1.5px var(--surface);
+  color: var(--n-0);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+  text-align: center;
+}
+
+.device-settings { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.device-settings-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 56px;
+  padding: 0 16px 0 6px;
   border-bottom: 1px solid var(--line);
 }
-.remote-header > span { display: flex; align-items: center; gap: 8px; }
-.remote-header svg { width: 24px; height: 24px; }
-/* 复用图标按钮的交互样式，触控区域保持 44px，避免窄屏压缩。 */
-.remote-header .remote-logout-button { width: 44px; height: 44px; }
-.remote-header .remote-logout-button svg { width: 20px; height: 20px; }
-.remote-entry > .remote-conversation { min-height: 0; flex: 1; width: 100%; }
-.remote-entry > .remote-daily { display: flex; flex-direction: column; min-height: 0; flex: 1; width: 100%; overflow: hidden; }
-.remote-entry > .remote-conversation[hidden],
-.remote-entry > .remote-daily[hidden] { display: none; }
-.remote-entry:not(.mobile-shell) .assistant-composer { margin-bottom: max(12px, env(safe-area-inset-bottom)); }
-.remote-entry:not(.mobile-shell) .composer-send-button { width: 44px; height: 44px; }
+.device-settings-header h1 { margin: 0; font-size: var(--t-md); font-weight: 600; }
+.device-settings-header > button,
+.device-sheet header > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+}
+.device-settings-header svg, .device-sheet header svg { width: 21px; height: 21px; }
+.device-settings-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 22px;
+  min-height: 0;
+  padding: 18px 16px max(28px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.device-settings-group { flex: none; }
+.device-settings-group > h2 { margin: 0 4px 8px; color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
+.device-settings-card { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.device-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.device-settings-card > * + * { border-top: 1px solid var(--line); }
+button.device-settings-row:active { background: var(--surface-subtle); }
+.device-settings-row > span:nth-child(2) { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.device-settings-row strong { font-size: var(--t-md); font-weight: 500; }
+.device-settings-row small { color: var(--muted); font-size: var(--t-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.device-settings-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-strong);
+  color: var(--muted);
+}
+.device-settings-icon svg { width: 18px; height: 18px; }
+.device-settings-row.danger strong { color: var(--danger); }
+.device-settings-row.danger .device-settings-icon { background: var(--danger-soft); color: var(--danger); }
+.device-settings-note { margin: 8px 4px 0; color: var(--muted); font-size: var(--t-sm); line-height: 1.6; }
+.device-settings-error { margin: 8px 4px 0; color: var(--danger); font-size: var(--t-sm); }
+
+.device-switch {
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--line-strong);
+  transition: background-color 160ms var(--ease-out);
+}
+.device-switch::before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform 160ms var(--ease-out);
+}
+[aria-checked="true"] > .device-switch { background: var(--accent); }
+[aria-checked="true"] > .device-switch::before { transform: translateX(18px); }
+
+.device-tabbar-preview {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 12px 6px;
+  background: var(--surface-subtle);
+}
+.device-tabbar-preview > span { display: grid; justify-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
+.device-tabbar-preview svg { width: 18px; height: 18px; }
+
+/* 底部弹层贴住屏幕下缘。 */
+.device-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100dvh - 48px);
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+.device-sheet[open] { animation: device-sheet-in 200ms var(--ease-out); }
+.device-sheet::backdrop { background: var(--scrim-overlay); }
+.device-sheet > div { padding: 12px 20px max(20px, env(safe-area-inset-bottom)); }
+.device-sheet header { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
+.device-sheet h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
+.device-sheet p { margin: 4px 0 20px; color: var(--muted); font-size: var(--t-md); line-height: 1.6; }
+.device-sheet footer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.device-sheet footer > button {
+  min-height: 48px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+.device-sheet footer > button.danger { border-color: var(--danger); background: var(--danger); color: var(--n-0); }
+
+@keyframes device-sheet-in { from { transform: translateY(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .device-sheet[open] { animation: none; }
+  .device-switch, .device-switch::before, .device-tab-icon { transition: none; }
+}
+
+/* 设备界面复用会话与 Inbox 组件时的触控尺寸。 */
 .remote-entry .run-status button, .remote-entry .authorization-actions button { min-height: 44px; }
-.remote-error { margin: 8px 16px; }
 @media (max-width: 600px) {
   .remote-entry .proposal-card { min-width: 0; overflow-wrap: anywhere; }
   .remote-entry .proposal-card dl { display: block; }
   .remote-entry .proposal-card .receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .remote-entry .proposal-card .receipt-actions button { min-height: 44px; }
 }
-.remote-header-actions { display: flex; align-items: center; gap: 4px; }
-.remote-header .shell-inbox { width: 44px; height: 44px; }
-.remote-header .shell-inbox > svg { width: 20px; height: 20px; }
-/* 手机端 Inbox 全屏展示：触控区不小于 44px，避开刘海与底部手势区；输入框 16px 避免 iOS 聚焦缩放。 */
 .inbox-drawer.remote { width: 100vw; border-left: 0; }
 .inbox-drawer.remote .inbox-header { padding-top: max(14px, env(safe-area-inset-top)); }
 .inbox-drawer.remote .icon-button { width: 44px; height: 44px; }
