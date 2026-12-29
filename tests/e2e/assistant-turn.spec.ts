@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { AssistantPublicEvent, AssistantSessionPageResponse } from '@multivac/contracts';
 import { escapeFromManagement, expectTurnRunning, expectTurnSettled, fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
@@ -144,7 +144,7 @@ test('已显示首条stream后实际followUp产生第二条正文，身份独立
   await expect(page.locator('article.chat-row p')).toHaveText(final.messages
     .slice(final.messages.findIndex((message) => message.runtimeEntryId === earliestEntry)).map((message) => message.text));
   await expect.poll(() => page.evaluate(() => {
-    const values = (window as Window & { __followUpBodyDeltas: Extract<AssistantPublicEvent, { type: 'assistant.message.delta' }>[] })
+    const values = (window as typeof window & { __followUpBodyDeltas: Extract<AssistantPublicEvent, { type: 'assistant.message.delta' }>[] })
       .__followUpBodyDeltas;
     return [...new Set(values.map((event) => event.data.messageId))];
   })).toEqual(replies.map((message) => message.runtimeMessageId));
@@ -312,7 +312,7 @@ test('迟到 expired 恢复快照不覆盖普通刷新完成正文，也不回�
   })).ok()).toBe(true);
   await expect.poll(() => ordinaryHeld).toBe(true);
   holdState = true;
-  await page.evaluate(() => (window as Window & { __expireAssistantSse: () => void }).__expireAssistantSse());
+  await page.evaluate(() => (window as typeof window & { __expireAssistantSse: () => void }).__expireAssistantSse());
   await expect.poll(() => stateHeld && recoveryCursor !== undefined).toBe(true);
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   await expect.poll(async () => {
@@ -359,7 +359,7 @@ test('40条正文断线 replay 后全部校准且不短暂消失，最早历史�
   await context.setOffline(false);
   await expect(rows.locator('p')).toHaveText(Array.from({ length: 40 }, (_, index) => `长轮正文${index + 1}完整`));
   expect(await page.evaluate(() =>
-    (window as Window & { __minimumLongBodyCount?: number }).__minimumLongBodyCount ?? 40,
+    (window as typeof window & { __minimumLongBodyCount?: number }).__minimumLongBodyCount ?? 40,
   )).toBe(40);
   await expect(rows).toHaveCount(40);
   await expect(page.locator('[data-entry-id="entry-043"]')).toHaveCount(1);
@@ -582,6 +582,7 @@ test('composer 支持 Enter、Shift+Enter、IME 229 且提交中防重复', asyn
 
   await draft.fill('只发送一次');
   await send.evaluate((button) => {
+    if (!(button instanceof HTMLButtonElement)) throw new Error('发送控件不是按钮。');
     button.click();
     button.click();
   });
@@ -1360,7 +1361,7 @@ test('thinking、工具、retry、compaction 使用显式投影且不包含 SDK 
   await draft.fill('重试压缩场景：展示安全状态');
   await draft.press('Enter');
   await expect.poll(() => page.evaluate(() =>
-    (window as Window & { __assistantEventTypes: string[] }).__assistantEventTypes,
+    (window as typeof window & { __assistantEventTypes: string[] }).__assistantEventTypes,
   )).toEqual(expect.arrayContaining([
     'assistant.tool.started',
     'assistant.retry.started',
@@ -1368,7 +1369,7 @@ test('thinking、工具、retry、compaction 使用显式投影且不包含 SDK 
     'assistant.run.succeeded',
   ]));
   const payloads = await page.evaluate(() =>
-    (window as Window & { __assistantEventPayloads: string[] }).__assistantEventPayloads.join('\n'),
+    (window as typeof window & { __assistantEventPayloads: string[] }).__assistantEventPayloads.join('\n'),
   );
   expect(payloads).toContain('assistant.thinking.delta');
   expect(payloads).toContain('正在梳理当前请求需要核对的范围和执行步骤');
@@ -1604,7 +1605,7 @@ test('压缩失败只显示中间状态，后续 terminal 决定命令成功或�
     });
     Object.assign(window, { __failedCompactions: failed });
   }, eventCursor);
-  const failures = () => page.evaluate(() => (window as Window & { __failedCompactions: string[] }).__failedCompactions.length);
+  const failures = () => page.evaluate(() => (window as typeof window & { __failedCompactions: string[] }).__failedCompactions.length);
   await draft.fill('压缩失败后成功场景');
   await control('arm');
   await draft.press('Enter');
@@ -1634,29 +1635,36 @@ test('压缩失败只显示中间状态，后续 terminal 决定命令成功或�
   await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
 });
 
-test('SSE 断线重连会 replay 终态且消息按稳定 ID 去重', async ({ page, context, request }, testInfo) => {
-  const text = 'SSE 断线期间完成的唯一消息';
+// 先截住模拟回复的终态。断网后才允许服务完成原命令，避免短回复在浏览器断线前结束。
+async function completeTurnOffline(page: Page, request: APIRequestContext, text: string, mode: 'reconnect' | 'back') {
   const draft = page.getByLabel('Multivac 草稿');
   const barrier = `${fakeApiRoot}/api/__e2e/assistant/prompt-completion`;
   expect((await request.post(`${barrier}/arm`)).ok()).toBe(true);
-  const sent = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/assistant/turns'));
-  await draft.fill(text);
-  await draft.press('Enter');
-  const { commandId } = (await sent).postDataJSON() as { commandId: string };
-  await expectTurnRunning(page);
-  expect((await request.get(`${barrier}/entered`)).ok()).toBe(true);
-
-  // 浏览器先断网，由独立 API 客户端核对原命令已结束，再恢复浏览器连接。
-  await context.setOffline(true);
+  let released = false;
   try {
+    const sent = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/assistant/turns'));
+    await draft.fill(text);
+    await draft.press('Enter');
+    const { commandId } = (await sent).postDataJSON() as { commandId: string };
+    await expectTurnRunning(page);
+    expect((await request.get(`${barrier}/entered`)).ok()).toBe(true);
+    await page.context().setOffline(true);
+    if (mode === 'back') await page.goto('about:blank');
     expect((await request.post(`${barrier}/release`)).ok()).toBe(true);
+    released = true;
     await expect.poll(async () => {
       const response = await request.get(`${fakeApiRoot}/api/assistant/commands/${encodeURIComponent(commandId)}`);
       return (await response.json()).status;
     }).toBe('terminal');
   } finally {
-    await context.setOffline(false);
+    if (!released) await request.post(`${barrier}/release`);
+    await page.context().setOffline(false);
   }
+}
+
+test('SSE 断线重连会 replay 终态且消息按稳定 ID 去重', async ({ page, request }, testInfo) => {
+  const text = 'SSE 断线期间完成的唯一消息';
+  await completeTurnOffline(page, request, text, 'reconnect');
 
   await expectTurnSettled(page);
   await expect(page.getByText(text, { exact: true })).toHaveCount(1);
@@ -1680,7 +1688,7 @@ test('SSE 断线重连会 replay 终态且消息按稳定 ID 去重', async ({ p
   await page.screenshot({ path: testInfo.outputPath('qa-assistant-turn-desktop.png'), fullPage: true });
 });
 
-test('SSE 断线期间完成且重连 cursor expired 时以 snapshot 和回执恢复终态', async ({ page, context, request }) => {
+test('SSE 断线期间完成且重连 cursor expired 时以 snapshot 和回执恢复终态', async ({ page, request }) => {
   let expireNextConnection = false;
   let expiredResponses = 0;
   let recoveredSseConnections = 0;
@@ -1734,15 +1742,8 @@ test('SSE 断线期间完成且重连 cursor expired 时以 snapshot 和回执�
 
   const text = 'expired cursor 恢复后的唯一消息';
   const draft = page.getByLabel('Multivac 草稿');
-  await draft.fill(text);
-  await draft.press('Enter');
-  await expectTurnRunning(page);
-
-  await context.setOffline(true);
-  await page.waitForTimeout(800);
-  await page.goto('about:blank');
+  await completeTurnOffline(page, request, text, 'back');
   expireNextConnection = true;
-  await context.setOffline(false);
   await page.goBack();
 
   await expectTurnSettled(page);
@@ -1831,7 +1832,7 @@ test('历史回读延迟时，仅靠实时事件仍合并过程说明并保留�
   const openSession = async () => {
     await page.waitForFunction(() => '__setViews' in window);
     await page.evaluate(id => {
-      (window as Window & { __setViews: (views: unknown[]) => void }).__setViews([{ key: 'work', sessionId: id, variant: 'page' }]);
+      (window as typeof window & { __setViews: (views: unknown[]) => void }).__setViews([{ key: 'work', sessionId: id, variant: 'page' }]);
     }, sessionId);
     await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   };
