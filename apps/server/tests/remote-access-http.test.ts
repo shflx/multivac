@@ -150,7 +150,17 @@ test('真实配对：匿名业务、设备管理边界和设备轮次的内部�
     assert.equal((await send(f.remote())).status, /^(mobile|terminals)\//u.test(path!) ? 403 : 401, entry);
     assert.equal((await send(device)).status, routes.includes(entry) ? 403 : 200, entry);
   }
-  assert.equal((await http(f.port, `/api/sessions/${analysis.body.conversationId}/session`, 'GET', undefined, device)).status, 404);
+  const note = await local('notes', { commandId: 'create-note', id: 'private-note', title: '笔记', body: '仅本机可读' });
+  assert.equal(note.status, 200);
+  const book = await local('reading/books', { commandId: 'import', title: '书籍', author: '', format: 'txt', text: '仅本机可读。' });
+  assert.equal(book.status, 200);
+  const noteRoot = await local('notes/private-note/companion', {});
+  const bookRoot = await local(`reading/books/${book.body.id}/companion`, {});
+  for (const id of [analysis.body.conversationId, noteRoot.body.sessionId, bookRoot.body.sessionId]) {
+    assert.ok(id);
+    assert.equal((await http(f.port, `/api/sessions/${id}/session`, 'GET', undefined, device)).status, 404);
+    assert.equal((await http(f.port, `/api/sessions/${id}/events?after=0&until=1`, 'GET', undefined, device)).status, 404);
+  }
   const { task } = f.app.tasks.create({ commandId: 'input', title: '原件', goal: '读取' });
   const file = await f.app.taskAttachments.upload({ taskId: task.taskId }, '00000000-0000-4000-8000-000000000001', 'private.txt', Buffer.from('PRIVATE_INPUT'));
   for (const [tool, args] of [['read_task_attachment', { taskId: task.taskId, attachmentId: file.id }], ['read_terminal_screen', { terminalId: 'terminal' }]] as const) {
