@@ -1,136 +1,213 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Jump, MobileBridge, MobileFailure } from '@multivac/contracts';
+import { MultivacIcon } from '../components/multivac-icon.js';
 import { readyMobilePage } from '../data/mobile-bridge.js';
-import { readAccessIdentity } from '../data/access-api.js';
+import { AccessIdentityError, readAccessIdentity } from '../data/access-api.js';
 import { beginMobileSession, endMobileSession, mobileWritable, recoverMobileSession, setMobileWritable, useMobileStorageError } from '../data/mobile-runtime.js';
 
 declare const __MOBILE_WEB_BUILD__: string;
-const messages: Record<MobileFailure, string> = {
-  network: '未连接，请检查网络和电脑的远程访问开关。',
-  disabled: '未连接，电脑未开启远程访问。',
-  invalid: '配对已失效，请核对电脑并重新配对。',
-  incompatible: '版本不兼容，请更新应用或电脑上的 Multivac。',
+
+type MobileReady = Awaited<ReturnType<MobileBridge['ready']>>;
+export type MobilePush = MobileReady['push'];
+/** unverified：电脑可达，但消息和待处理事项没有核对成功。 */
+export type OfflineReason = MobileFailure | 'unverified';
+export type MobileConnection =
+  | { kind: 'connecting' }
+  | { kind: 'checking' }
+  | { kind: 'online' }
+  | { kind: 'offline'; reason: OfflineReason };
+
+const FAILURES: Record<OfflineReason, { title: string; text: string }> = {
+  network: { title: '连不上电脑', text: '请确认电脑已开机、Multivac 正在运行，两台设备都已连接 Tailscale。' },
+  disabled: { title: '手机访问不可用', text: '电脑未开启手机访问，或访问地址已改变。请在电脑上检查。' },
+  invalid: { title: '配对已失效', text: '请在电脑上生成新的配对码，然后重新配对。' },
+  incompatible: { title: '需要更新', text: 'APP 与电脑上的 Multivac 版本不兼容，请更新后再打开。' },
+  unverified: { title: '尚未核对完成', text: '已连上电脑，但最新状态没有读取成功，正在自动重试。' },
 };
 
-export interface MobileAccessState {
-  busy: boolean;
-  error: string;
-  onLogout: () => void;
-  jump: Jump | null;
-  acknowledge: (jump: Jump) => void;
+/** 换票的最小间隔：换票成功但身份仍无效时，等下一轮核对，不连续请求。 */
+const RECONNECT_INTERVAL = 4000;
+
+/** 需要重新配对或更新，自动重试没有意义。 */
+export function needsRepair(reason: OfflineReason): boolean {
+  return reason === 'invalid' || reason === 'incompatible';
 }
 
-export function MobileAccess({ bridge, children }: { bridge: MobileBridge; children: (state: MobileAccessState) => ReactNode }) {
-  const [ready, setReady] = useState(false);
-  const [jump, setJump] = useState<Jump | null>(null);
-  const [notice, setNotice] = useState('正在连接电脑…');
-  const [busy, setBusy] = useState(false);
-  const [unpairError, setUnpairError] = useState('');
-  const storageError = useMobileStorageError();
-  const check = useRef<() => void>(() => {});
-  useEffect(() => {
-    let disposed = false, initialized = false, checking = false, again = false;
-    let generation = 0;
-    let initialGeneration: number | null = null;
-    let reconnecting = false;
-    let blocked = false;
-    function disconnect(reason: MobileFailure) {
+interface ConnectionHandlers {
+  onReady: (ready: MobileReady) => void;
+  onConnection: (connection: MobileConnection) => void;
+  onJump: (jump: Jump) => void;
+}
+
+/**
+ * 维护设备身份与页面会话：身份失效由原生换票，恢复后先补读，再开放写操作。
+ * check 可随时调用，同一时间只有一次核对。
+ */
+export function startMobileConnection(bridge: MobileBridge, webBuild: string, handlers: ConnectionHandlers) {
+  let disposed = false, initialized = false, checking = false, again = false;
+  let generation = 0;
+  let initialGeneration: number | null = null;
+  let reconnecting = false;
+  let reconnectedAt = -Infinity;
+  let blocked = false;
+
+  function disconnect(reason: OfflineReason) {
+    generation++;
+    blocked = needsRepair(reason);
+    setMobileWritable(false);
+    handlers.onConnection({ kind: 'offline', reason });
+  }
+
+  function reconnect() {
+    if (!initialized || reconnecting || blocked) return;
+    if (performance.now() - reconnectedAt < RECONNECT_INTERVAL) return;
+    reconnecting = true;
+    reconnectedAt = performance.now();
+    void bridge.reconnect().then(check, () => {}).finally(() => { reconnecting = false; });
+  }
+
+  async function probe(): Promise<void> {
+    if (disposed || blocked) return;
+    if (checking) { again = true; return; }
+    checking = true;
+    const ticket = generation;
+    const current = () => !disposed && generation === ticket;
+    let authenticated = false;
+    try {
+      const identity = await readAccessIdentity(AbortSignal.timeout(15_000));
+      if (!current()) return;
+      if (identity.kind !== 'device') {
+        disconnect(identity.kind === 'remote' && !identity.remoteEnabled ? 'disabled' : 'network');
+        reconnect();
+        return;
+      }
+      authenticated = true;
+      if (!initialized) {
+        const ready = await readyMobilePage(bridge, identity, webBuild);
+        if (!current()) return;
+        beginMobileSession(ready.scope);
+        initialized = true;
+        initialGeneration = ticket;
+        handlers.onConnection({ kind: 'checking' });
+        handlers.onReady(ready);
+      } else if (!mobileWritable()) {
+        const initial = initialGeneration === ticket;
+        initialGeneration = null;
+        handlers.onConnection({ kind: 'checking' });
+        await recoverMobileSession(initial ? 'initial' : 'reconnect');
+        if (!current()) return;
+        setMobileWritable(true);
+        handlers.onConnection({ kind: 'online' });
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'INCOMPATIBLE') disconnect('incompatible');
+      else if (error instanceof AccessIdentityError && error.status === 403) disconnect('disabled');
+      else disconnect(authenticated && initialized ? 'unverified' : 'network');
+    } finally {
+      checking = false;
+      if (again) { again = false; void probe(); }
+    }
+  }
+
+  const check = () => { void probe(); };
+  const offline = () => disconnect('network');
+  const unsubscribe = bridge.listen(event => {
+    if (disposed) return;
+    if (event.kind === 'open') handlers.onJump(event.jump);
+    if (event.kind === 'disconnected') disconnect(event.reason);
+    if (event.kind === 'connected') {
+      blocked = false;
       generation++;
-      blocked = reason === 'invalid' || reason === 'incompatible';
       setMobileWritable(false);
-      setNotice(messages[reason]);
+      handlers.onConnection({ kind: 'checking' });
+      check();
     }
-    function reconnect() {
-      if (!initialized || reconnecting || blocked) return;
-      reconnecting = true;
-      void bridge.reconnect().then(() => { if (!disposed) probe(); }, () => {}).finally(() => { reconnecting = false; });
-    }
-    async function probe() {
-      if (disposed || blocked) return;
-      if (checking) { again = true; return; }
-      checking = true;
-      const ticket = generation;
-      const current = () => !disposed && generation === ticket;
-      let authenticated = false;
-      try {
-        const identity = await readAccessIdentity(AbortSignal.timeout(15_000));
-        if (!current()) return;
-        if (identity.kind !== 'remote' || !identity.authenticated) {
-          disconnect(identity.loginEnabled ? 'network' : 'disabled');
-          reconnect();
-          return;
-        }
-        authenticated = true;
-        if (!initialized) {
-          const response = await readyMobilePage(bridge, identity, __MOBILE_WEB_BUILD__);
-          if (!current()) return;
-          beginMobileSession(response.scope);
-          initialized = true;
-          initialGeneration = ticket;
-          setJump(previous => previous ?? response.pending);
-          setNotice('正在核对消息和待处理事项…');
-          setReady(true);
-        } else if (!mobileWritable()) {
-          const initial = initialGeneration === ticket;
-          initialGeneration = null;
-          await recoverMobileSession(initial ? 'initial' : 'reconnect');
-          if (!current()) return;
-          setMobileWritable(true);
-          setNotice('');
-        }
-      } catch (error) {
-        if (!current()) return;
-        disconnect(error && typeof error === 'object' && 'code' in error && error.code === 'INCOMPATIBLE' ? 'incompatible' : 'network');
-        if (authenticated && initialized) setNotice('未连接，消息和待处理事项核对失败，正在自动重试。');
-      } finally {
-        checking = false;
-        if (again) { again = false; void probe(); }
-      }
-    }
-    check.current = probe;
-    const unsubscribe = bridge.listen(event => {
-      if (disposed) return;
-      if (event.kind === 'open') setJump(event.jump);
-      if (event.kind === 'disconnected') disconnect(event.reason);
-      if (event.kind === 'connected') {
-        blocked = false;
-        generation++;
-        setMobileWritable(false);
-        setNotice('正在核对消息和待处理事项…');
-        void probe();
-      }
-    });
-    const offline = () => disconnect('network');
-    const events = ['focus', 'online', 'multivac.access-check'];
-    for (const event of events) window.addEventListener(event, probe);
-    window.addEventListener('offline', offline);
-    const timer = window.setInterval(probe, 5000);
-    void probe();
-    return () => {
+  });
+  const events = ['focus', 'online', 'multivac.access-check'];
+  for (const event of events) window.addEventListener(event, check);
+  window.addEventListener('offline', offline);
+  const timer = window.setInterval(check, 5000);
+  check();
+
+  return {
+    check,
+    stop() {
       disposed = true;
       unsubscribe();
       window.clearInterval(timer);
-      for (const event of events) window.removeEventListener(event, probe);
+      for (const event of events) window.removeEventListener(event, check);
       window.removeEventListener('offline', offline);
       if (initialized) endMobileSession();
-    };
+    },
+  };
+}
+
+/** 业务界面挂载前的说明页，浏览器与手机共用。 */
+export function AccessNotice({ title, text, busy = false, action, onAction }: {
+  title: string;
+  text?: string;
+  busy?: boolean;
+  action?: string;
+  onAction?: () => void;
+}) {
+  return <main className="access-notice">
+    <div role={busy ? 'status' : 'alert'}>
+      <MultivacIcon aria-hidden="true" />
+      <h1>{title}</h1>
+      {text && <p>{text}</p>}
+    </div>
+    {action && <button className="secondary-button" type="button" onClick={onAction}>{action}</button>}
+  </main>;
+}
+
+export interface MobileAccessState {
+  bridge: MobileBridge;
+  connection: MobileConnection;
+  /** 页面就绪时原生报告的通知登记状态。 */
+  push: MobilePush;
+  webBuild: string;
+  storageError: boolean;
+  jump: Jump | null;
+  acknowledge: (jump: Jump) => void;
+  retry: () => void;
+}
+
+/** 设备身份、原生版本和本机存储都就绪后才挂载子树；此前不请求任何业务数据。 */
+export function MobileAccess({ bridge, children }: { bridge: MobileBridge; children: (state: MobileAccessState) => ReactNode }) {
+  const [push, setPush] = useState<MobilePush | null>(null);
+  const [connection, setConnection] = useState<MobileConnection>({ kind: 'connecting' });
+  const [jump, setJump] = useState<Jump | null>(null);
+  const storageError = useMobileStorageError();
+  const check = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    const session = startMobileConnection(bridge, __MOBILE_WEB_BUILD__, {
+      onConnection: setConnection,
+      onJump: setJump,
+      onReady: ready => {
+        setJump(previous => previous ?? ready.pending);
+        setPush(ready.push);
+      },
+    });
+    check.current = session.check;
+    return session.stop;
   }, [bridge]);
+
   // 子树挂载、注册完补读后才开放操作。
-  useEffect(() => { if (ready) check.current(); }, [ready]);
-  if (!ready) return <main className="remote-login"><div><p role="status">{notice}</p><button onClick={() => check.current()}>重试</button></div></main>;
-  return children({
-    error: notice || unpairError || (storageError ? '手机存储不可用，未保存的文字仅在本次打开期间保留。' : ''),
-    busy, jump,
-    acknowledge: target => {
-      setJump(previous => previous?.eventId === target.eventId ? null : previous);
-      void bridge.acknowledgeOpen({ eventId: target.eventId }).catch(() => { /* 原生保留未确认的跳转。 */ });
-    },
-    onLogout: () => {
-      if (busy) return;
-      setBusy(true);
-      setUnpairError('');
-      // 用户在系统确认框点“取消”不算失败。
-      void bridge.unpair().catch(cause => { if (cause?.code !== 'INTERRUPTED') setUnpairError('未解除配对，请重试。'); }).finally(() => setBusy(false));
-    },
-  });
+  useEffect(() => { if (push) check.current(); }, [push]);
+
+  const retry = useCallback(() => check.current(), []);
+  const acknowledge = useCallback((target: Jump) => {
+    setJump(previous => previous?.eventId === target.eventId ? null : previous);
+    void bridge.acknowledgeOpen({ eventId: target.eventId }).catch(() => { /* 原生保留未确认的跳转并再次送达。 */ });
+  }, [bridge]);
+
+  if (!push) {
+    if (connection.kind !== 'offline') return <AccessNotice title="正在连接电脑" busy />;
+    const { title, text } = FAILURES[connection.reason];
+    return <AccessNotice title={title} text={text}
+      {...(needsRepair(connection.reason) ? {} : { action: '重试', onAction: retry })} />;
+  }
+  return children({ bridge, connection, push, webBuild: __MOBILE_WEB_BUILD__, storageError, jump, acknowledge, retry });
 }

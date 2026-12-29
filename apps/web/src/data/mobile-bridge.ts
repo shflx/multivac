@@ -1,9 +1,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import type { Jump, MobileBridge, MobileEvent } from '@multivac/contracts';
-import type { AccessIdentity } from './access-api.js';
+import type { AccessIdentity, Jump, MobileBridge, MobileEvent } from '@multivac/contracts';
 
 export function readyMobilePage(bridge: MobileBridge, identity: AccessIdentity, webBuild: string) {
-  if (identity.kind !== 'remote' || !identity.authenticated) throw new Error('手机尚未连接电脑。');
+  if (identity.kind !== 'device') throw new Error('手机尚未连接电脑。');
   return bridge.ready({ bridge: 2, webBuild });
 }
 

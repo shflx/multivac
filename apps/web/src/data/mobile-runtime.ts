@@ -17,14 +17,14 @@ function subscribe(listener: () => void) {
 export function mobileStorage() { return storage; }
 export function mobileWritable() { return writable; }
 export function useMobileWritable() { return useSyncExternalStore(subscribe, mobileWritable, mobileWritable); }
-export function useMobileStorageError() { return useSyncExternalStore(subscribe, () => storageError); }
+export function useMobileStorageError() { return useSyncExternalStore(subscribe, () => storageError, () => storageError); }
 export function setMobileWritable(value: boolean) {
   if (value === writable) return;
   writable = value;
   publish();
 }
 
-/** 只在原生核对版本、网页确认远程身份后创建。读写失败的键以本次内存值为准。 */
+/** 只在原生核对版本、网页确认设备身份后创建。读写失败的键以本次内存值为准。 */
 export function beginMobileSession(scope: string, getStorage: () => StoragePort = () => localStorage) {
   const prefix = `mv.mobile.v1:${scope}:global-coordinator:`;
   const fallback = new Map<string, string | null>();
