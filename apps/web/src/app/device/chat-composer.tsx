@@ -219,10 +219,10 @@ function ComposerText({ inputRef, active, value, disabled, readOnly, placeholder
   }, [inputRef]);
 
   return (
-    <div className="device-chat-text">
+    <label className="device-chat-text">
       <textarea ref={inputRef} rows={1} value={value} disabled={disabled} readOnly={readOnly}
         placeholder={placeholder} aria-label={placeholder} onChange={event => onChange(event.target.value)} />
-    </div>
+    </label>
   );
 }
 

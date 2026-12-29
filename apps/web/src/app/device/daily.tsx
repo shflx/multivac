@@ -319,7 +319,8 @@ function ConvertSheet({ item, projects, writable, onClose, onOpenTask, onCreated
         {base.projectId && !projects.some(project => project.projectId === base.projectId) && <option value={base.projectId}>事项所属项目</option>}
         {projects.map(project => <option key={project.projectId} value={project.projectId}>{project.name}</option>)}
       </select></label>
-      <label>标题<input type="text" value={title} maxLength={TITLE_LIMIT} disabled={submitting} onChange={event => setTitle(event.target.value)} /></label>
+      <label>标题<textarea className="dt-title-input" rows={2} value={title} maxLength={TITLE_LIMIT} disabled={submitting}
+        onChange={event => setTitle(event.target.value.replace(/\s*\n\s*/gu, ' '))} /></label>
       <label>说明（可选）<textarea rows={4} value={note} maxLength={NOTE_LIMIT} disabled={submitting} placeholder="补充背景、范围和期望的成果" onChange={event => setNote(event.target.value)} /></label>
       {state.kind === 'editing' && state.error && <p className="dt-error" role="alert">{state.error}</p>}
       {!writable && <p className="dt-muted">未连接，连接后可以创建。</p>}

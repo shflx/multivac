@@ -119,7 +119,8 @@
 .device-chat-stream .chat-row.assistant > .chat-content { flex: 1; }
 .device-chat-stream .chat-row.user > .chat-content { max-width: 86%; }
 
-.device-chat-stream .authorization-actions button { min-height: 44px; padding: 0 14px; }
+.device-chat-stream .authorization-actions button { flex: 1; min-height: 44px; padding: 0 14px; }
+.device-chat-stream :is(.run-trace:not(.empty) > summary, .task-system-command > button) { min-height: 44px; }
 
 .device-chat-latest {
   position: absolute;
@@ -210,6 +211,9 @@
   overscroll-behavior: contain;
   resize: none;
 }
+
+/* 聚焦态由外层圆角框表达，不再叠加全局矩形描边。 */
+.device-chat-text textarea:focus-visible { outline: 0; box-shadow: none; }
 
 .device-chat-text textarea::placeholder { overflow: hidden; color: var(--faint); text-overflow: ellipsis; white-space: nowrap; }
 

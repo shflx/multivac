@@ -195,7 +195,7 @@ button.device-settings-row:active { background: var(--surface-subtle); }
   height: 26px;
   padding: 3px;
   border-radius: 99px;
-  background: var(--line-strong);
+  background: var(--faint);
   transition: background-color 160ms var(--ease-out);
 }
 .device-switch::before {

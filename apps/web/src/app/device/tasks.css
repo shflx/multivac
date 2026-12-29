@@ -156,7 +156,11 @@
 .daily-layout.dt-daily-embed .daily-recognition-help { display: none; }
 .daily-layout.dt-daily-embed .daily-fields { --daily-field-height: 44px; }
 .daily-layout.dt-daily-embed :is(.daily-fields, .daily-extract-title-field, .daily-extract-quote) :is(input, select, textarea) { font-size: 16px; }
-.daily-layout.dt-daily-embed .daily-prop-pill { height: 44px; }
+/* 药丸含上下边框，46px 使内部按钮达到 44px。 */
+.daily-layout.dt-daily-embed .daily-prop-pill { height: 46px; }
+.daily-layout.dt-daily-embed .daily-memo-dialog :is(.daily-detail-title, .daily-memo-add-input) { min-height: 44px; }
+.daily-layout.dt-daily-embed .daily-memo-dialog .daily-memo-header { align-items: center; }
+.daily-layout.dt-daily-embed .daily-memo-dialog .daily-detail-check { margin-top: 0; }
 .daily-layout.dt-daily-embed .daily-memo-dialog :is(.daily-detail-check, .daily-memo-item-check, .daily-memo-item-remove, .daily-prop-clear) { position: relative; }
 .daily-layout.dt-daily-embed .daily-memo-dialog :is(.daily-detail-check, .daily-memo-item-check, .daily-memo-item-remove, .daily-prop-clear)::after { position: absolute; inset: -13px; content: ''; }
 .daily-layout.dt-daily-embed .daily-memo-dialog .daily-prop-clear { width: 32px; margin-right: 2px; }
@@ -213,6 +217,8 @@
 .dt-option[aria-checked="true"] { font-weight: 600; }
 .dt-option[aria-checked="true"] svg { color: var(--accent); }
 .dt-form { display: grid; gap: 14px; }
+/* 长标题换行显示，便于提交前核对。 */
+.dt-form .dt-title-input { min-height: 48px; max-height: 120px; field-sizing: content; }
 .dt-form label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
 @keyframes dt-sheet-in { from { transform: translateY(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
