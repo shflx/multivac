@@ -292,6 +292,10 @@ test('普通工作会话按可见任务读取当前附件，全局新增受控�
     assert.ok(call?.method === 'createSession');
     const tools = call.input.internalTools!;
     const invoke = (name: string, args: unknown) => tools.invoke({ assistantSessionId: 'attachment-work', toolName: name, toolCallId: randomUUID(), args }, new AbortController().signal);
+    adapter.armPromptCompletionBarrier();
+    const sending = fetch(`${api}/api/sessions/attachment-work/turns`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ commandId: randomUUID(), assistantSessionId: 'attachment-work', text: '读取材料', contextRefs: [] }) });
+    await Promise.race([adapter.waitForPromptCompletionBarrierEntry(), sending.then(r => assert.fail(`轮次提前结束：${r.status}`))]);
     assert.equal((await invoke('list_task_attachments', {})).ok, false);
     const result = await invoke('read_task_attachment', { taskId: task.taskId, attachmentId: input.id });
     assert.ok(result.ok); assert.equal(JSON.parse(result.content).text, 'work-session-input=821');
@@ -299,6 +303,8 @@ test('普通工作会话按可见任务读取当前附件，全局新增受控�
     assert.equal((await invoke('read_task_attachment', { taskId: task.taskId, attachmentId: input.id })).ok, false);
     const forgedHost = await tools.invoke({ assistantSessionId: 'global:multivac', toolName: 'list_task_attachments', toolCallId: 'forged-host', args: { taskId: task.taskId } }, new AbortController().signal);
     assert.equal(forgedHost.ok, false);
+    adapter.releasePromptCompletionBarrier();
+    assert.equal((await sending).status, 200);
     const global = adapter.calls.find(call => call.method === 'createSession' && call.input.assistantSessionId !== 'attachment-work');
     if (global?.method === 'createSession') assert.ok(global.input.internalTools?.specs.some(tool => tool.name === 'read_task_attachment'));
   } finally { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await f.close(); }
