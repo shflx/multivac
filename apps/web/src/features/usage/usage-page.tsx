@@ -53,7 +53,9 @@ function DailyChart({ daily }: { daily: UsageDaily[] }) {
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                 event.preventDefault();
                 const next = event.key === 'Home' ? 0 : event.key === 'End' ? daily.length - 1 : Math.max(0, Math.min(daily.length - 1, index + (event.key === 'ArrowLeft' ? -1 : 1)));
-                (event.currentTarget.parentElement?.children.item(next) as HTMLButtonElement | null)?.focus();
+                // 提示框展开时也会成为同级元素，按日期移动只计入柱状按钮。
+                const bars = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(':scope > .usage-bar');
+                bars?.[next]?.focus();
               }}>
               {day.total > 0 && <span className="usage-bar-stack" style={{ height: `${day.total / peak * 100}%` }} aria-hidden="true">
                 <i className="input" style={{ flexGrow: day.input }} /><i className="cache" style={{ flexGrow: day.cacheRead }} /><i className="output" style={{ flexGrow: day.output }} />
