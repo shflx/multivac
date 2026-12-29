@@ -99,7 +99,8 @@ function TaskList({ active, nav, pending }: { active: boolean; nav: DeviceNav; p
       {state.list === 'loading' && <Skeleton label="正在读取任务…" />}
       {state.list === 'ready' && empty && (state.filtered
         ? <Empty icon={<SearchX aria-hidden="true" />} title="没有找到" action={<button type="button" className="dt-button" onClick={clear}>清除条件</button>}>换个关键词或项目再试。</Empty>
-        : <Empty icon={<ListChecks aria-hidden="true" />} title="还没有任务">可以在日常里把一件事转为任务，交给 Agent 执行。</Empty>)}
+        : <Empty icon={<ListChecks aria-hidden="true" />} title="还没有任务"
+          action={<button type="button" className="dt-button" onClick={() => nav.showTab('daily')}>去日常</button>}>可以把日常事项转成任务，或让 Multivac 帮你创建。</Empty>)}
       {TASK_GROUPS.map(({ id, label }) => {
         const tasks = groups[id];
         if (!tasks.length) return null;

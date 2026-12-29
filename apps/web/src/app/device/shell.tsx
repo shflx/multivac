@@ -51,6 +51,7 @@ function DeviceSurface({ access, slots }: ShellProps) {
 
   const nav = useMemo<DeviceNav>(() => ({
     open: target => { navigator.dispatch({ type: 'open', target }); },
+    showTab: tab => { navigator.dispatch({ type: 'root', tab }); },
     back: () => { navigator.dispatch({ type: 'back' }); },
     writable,
   }), [navigator, writable]);
@@ -82,6 +83,11 @@ function DeviceSurface({ access, slots }: ShellProps) {
     navigator.dispatch({ type: 'tabs', tabs: visibleTabs(next) });
   }
 
+  // 日常事项以弹层显示在日常首页上，不另建一层，首页的视图和滚动位置保持不变。
+  const dailyTarget = state.stacks.daily[0];
+  const selectedDaily = dailyTarget?.kind === 'daily' ? dailyTarget.id : null;
+  const current = currentTarget(state);
+
   function page(tab: Tab, target: Target | null, active: boolean): ReactNode {
     const props = { active, nav };
     if (!target) {
@@ -89,14 +95,14 @@ function DeviceSurface({ access, slots }: ShellProps) {
         case 'multivac': return <slots.Chat {...props} target={{ kind: 'multivac' }} />;
         case 'sessions': return <slots.Sessions {...props} />;
         case 'tasks': return <slots.Tasks {...props} target={null} />;
-        case 'daily': return <slots.Daily {...props} selected={null} />;
+        case 'daily': return <slots.Daily {...props} selected={selectedDaily} />;
         case 'inbox': return <slots.Inbox {...props} selected={null} />;
       }
     }
     switch (target.kind) {
       case 'work': case 'run': return <slots.Chat {...props} target={target} />;
       case 'task': case 'artifact': return <slots.Tasks {...props} target={target} />;
-      case 'daily': return <slots.Daily {...props} selected={target.id} />;
+      case 'daily': return null;
       case 'inbox': return <slots.Inbox {...props} selected={target.id} />;
       case 'settings': return <DeviceSettings
         {...props}
@@ -117,7 +123,7 @@ function DeviceSurface({ access, slots }: ShellProps) {
 
       {/* 每层页面都是独立实例：下层只隐藏，返回时滚动、筛选和未发送的文字都在。 */}
       {state.tabs.filter(tab => state.visited.includes(tab)).flatMap(tab => {
-        const layers = [null, ...state.stacks[tab]];
+        const layers = [null, ...state.stacks[tab].filter(target => target.kind !== 'daily')];
         return layers.map((target, index) => {
           const active = tab === state.tab && index === layers.length - 1;
           // 关闭当前栏时设置页会换到首页栏，固定的 key 使它不重建、不丢滚动位置。
@@ -133,7 +139,7 @@ function DeviceSurface({ access, slots }: ShellProps) {
         current={state.tab}
         tabs={state.tabs}
         inbox={pendingCount}
-        hidden={currentTarget(state) !== null}
+        hidden={current !== null && current.kind !== 'daily'}
         onSelect={tab => { navigator.dispatch({ type: 'tab', tab }); }}
       />
     </div>

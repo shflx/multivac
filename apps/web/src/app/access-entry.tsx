@@ -9,10 +9,9 @@ import { AccessNotice, MobileAccess } from './mobile-access.js';
  * 身份确定后才初始化 Provider，此前不请求任何业务数据。
  * 本机浏览器进入 children；安卓 APP 经原生桥进入设备界面；其他浏览器只有说明页。
  */
-export function AccessEntry({ children, slots = null }: { children: ReactNode; slots?: DeviceSlots | null }) {
+export function AccessEntry({ children, slots }: { children: ReactNode; slots: DeviceSlots }) {
   const bridge = getMobileBridge();
   if (!bridge) return <BrowserAccess>{children}</BrowserAccess>;
-  if (!slots) return <AccessNotice title="手机界面不可用" text="当前版本没有包含手机界面，请更新电脑上的 Multivac。" />;
   return <MobileAccess bridge={bridge}>{state => <DeviceShell access={state} slots={slots} />}</MobileAccess>;
 }
 

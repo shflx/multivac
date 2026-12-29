@@ -3,6 +3,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/app.js';
 import { AccessEntry } from './app/access-entry.js';
+import { DeviceChat, DeviceSessions, useConversationActivity } from './app/device/chat.js';
+import { DeviceDaily } from './app/device/daily.js';
+import { DeviceInbox } from './app/device/inbox.js';
+import type { DeviceSlots } from './app/device/shell.js';
+import { DeviceTasks, DeviceTasksProvider, useTaskActivity } from './app/device/tasks.js';
 import { ConfirmProvider } from './components/confirm-card.js';
 import { AssistantSessionsProvider } from './features/assistant/assistant-session.js';
 import { AuthorizationGrantsProvider } from './features/authorizations/authorization-grants-provider.js';
@@ -16,9 +21,21 @@ import './styles/remote-access.css';
 import { TaskRequestsProvider } from './features/tasks/task-requests-provider.js';
 import { TasksProvider } from './features/tasks/tasks-provider.js';
 
+/** 手机外壳承载的页面与运行状态；引用固定，外壳更新不会重建页面。 */
+const deviceSlots: DeviceSlots = {
+  Provider: DeviceTasksProvider,
+  Chat: DeviceChat,
+  Sessions: DeviceSessions,
+  Tasks: DeviceTasks,
+  Daily: DeviceDaily,
+  Inbox: DeviceInbox,
+  useConversationActivity,
+  useTaskActivity,
+};
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AccessEntry>
+    <AccessEntry slots={deviceSlots}>
     {/* 每个窗口只有一条全局事件流：所有会话的流式事件与工作台变更都经它送达，按会话分发。 */}
     <GlobalEventsProvider>
       <ConfirmProvider>

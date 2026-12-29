@@ -12,6 +12,8 @@ export type Target =
 
 export interface DeviceNav {
   open(target: Target): void;
+  /** 切到已在底栏的栏目，并回到它的首页。 */
+  showTab(tab: Tab): void;
   back(): void;
   writable: boolean;
 }

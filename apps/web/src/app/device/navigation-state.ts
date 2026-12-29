@@ -14,6 +14,7 @@ export interface NavigationState {
 
 export type NavigationAction =
   | { type: 'tab'; tab: Tab }
+  | { type: 'root'; tab: Tab }
   | { type: 'open'; target: Target }
   | { type: 'jump'; jump: Jump }
   | { type: 'tabs'; tabs: readonly Tab[] }
@@ -85,6 +86,8 @@ export function reduceNavigation(state: NavigationState, action: NavigationActio
       return state.tabs.includes(action.tab) && action.tab !== state.tab
         ? show(state, action.tab, state.stacks[action.tab])
         : state;
+    case 'root':
+      return state.tabs.includes(action.tab) ? show(state, action.tab, []) : state;
     case 'open':
       return open(state, action.target);
     case 'tabs':
