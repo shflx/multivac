@@ -1,6 +1,7 @@
 import type { McpAuthorizationService } from './mcp-authorization-service.js';
 import { checkSchema as Check } from '../modules/validation.js';
 import { compareInboxItems, InboxQuerySchema, InboxDecisionSchema, UpdateInboxStateSchema, UNKNOWN_CHANGE_ORIGIN, type InboxDecision, type McpCallDecision, type InboxItem, type InboxQuery, type InboxList, type InboxViewPage, type FocusCycle, type UpdateInboxState, type WorkbenchChangeOrigin } from '@multivac/contracts';
+import { isPushReminder, type PendingDeliveryKinds } from '../modules/notifications/channel.js';
 import type { InboxStateRepository } from '../modules/tasks/inbox-state.js';
 import type { ReminderRepository } from '../modules/tasks/reminder.js';
 import type { HumanRequestService } from './human-request-service.js';
@@ -149,8 +150,10 @@ export class InboxService {
   }
 
   /** 通知服务始终读取完整待处理身份，不受循环的展示资格影响。 */
-  pendingIds(): Set<string> {
-    return new Set(this.collect(true, false).filter(item => item.status === 'pending').map(item => item.id));
+  pendingDeliveryKinds(): PendingDeliveryKinds {
+    return new Map(this.collect(true, false).filter(item => item.status === 'pending').map(item => [
+      item.id, item.notification && isPushReminder(item.notification) ? 'notification' : 'inbox-count',
+    ]));
   }
 
   deferredPendingIds(): ReadonlySet<string> {

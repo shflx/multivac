@@ -14,7 +14,7 @@ import { InboxService } from '../src/application/inbox-service.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
 import { WechatBindingService, WECHAT_CHANNEL_ID } from '../src/application/wechat-binding-service.js';
 import { WechatNotificationAdapter } from '../src/modules/notifications/wechat/adapter.js';
-import { wechatFixture } from './fixtures/notification-channels.mjs';
+import { fixture, wechatFixture } from './fixtures/notification-channels.mjs';
 
 test('受控10分钟与重启保留上下文观察时间，空轮询不延长有效时间',async()=>{
   const f=wechatFixture();let worker;
@@ -112,7 +112,7 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
     let channel = f.enable(WECHAT_CHANNEL_ID);
     focus.initialize();
     focus.execute({ revision: 1, action: 'enter', phase: 'focus' });
-    worker.start(events, () => inbox.pendingIds());
+    worker.start(events, () => inbox.pendingDeliveryKinds());
     events.publish({ type: 'proposal.changed', origin });
     await worker.tick();
     assert.equal(batches().length, 0);
@@ -161,3 +161,40 @@ test('Inbox 数量只在有新增待处理项时合并入队，沿用暂停和�
     assert.equal(batches()[0].state, 'cancelled');
   } finally { await worker.close(); f.close(); }
 });
+
+for (const [scenario, arrivals, expected] of [
+  ['仅提醒', [['reminder']], ['提醒one']],
+  ['仅澄清', [['request']], [1]],
+  ['提醒与澄清同时新增', [['reminder', 'request']], [2, '提醒one']],
+  ['Agent 结果', [['agent']], [1]],
+  ['数量批次内新增提醒', [['request'], ['reminder']], [2, '提醒one']],
+]) {
+  test(`Inbox 投递：${scenario}`, async () => {
+    const f = fixture();
+    const events = new WorkbenchEvents();
+    const requests = [];
+    const inbox = new InboxService({ list: () => requests }, { all: () => [] }, {}, events, f.reminders);
+    const now = '2026-10-28T00:00:00.000Z';
+    const worker = new NotificationDeliveryService(f.outbox, [], () => now);
+    const changed = () => events.publish({ type: 'inbox.changed', id: 'one', origin: { windowId: null, commandId: null } });
+    try {
+      f.enable();
+      worker.start(events, () => inbox.pendingDeliveryKinds());
+      for (const group of arrivals) {
+        if (group.includes('request')) requests.push({ requestId: 'ask', kind: 'clarification', status: 'pending' });
+        if (group.includes('reminder')) f.notification('one');
+        if (group.includes('agent')) {
+          const agent = { ...f.notification('one'), source: 'agent' };
+          f.db.prepare('UPDATE inbox_notification SET record_json=?').run(JSON.stringify(agent));
+        }
+        changed();
+      }
+      await worker.tick();
+      const deliveries = f.outbox.deliveries('wechat').items.filter(item => item.kind !== 'test');
+      assert.deepEqual(deliveries.map(item => {
+        const content = f.outbox.content(item.id);
+        return item.kind === 'notification' ? content.text : content.pendingCount;
+      }).sort(), expected);
+    } finally { await worker.close(); f.db.close(); }
+  });
+}

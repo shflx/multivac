@@ -39,7 +39,7 @@ test('完整集合先去重排序再分页，查看不减少待处理，草稿�
     assert.equal(tail.pendingCount, 106);
     assert.equal(tail.visible.length, 6);
     assert.equal(tail.pull.hasUnpulled, false);
-    assert.equal(service.pendingIds().size, 106);
+    assert.equal(service.pendingDeliveryKinds().size, 106);
     service.updateState('authorization:a', { revision: 0, seen: true, draft: '原草稿' });
     assert.equal(service.page().pendingCount, 106); assert.equal(service.page().unseenCount, 105);
     assert.throws(() => service.updateState('authorization:a', { revision: 0, draft: '过期覆盖' }), /另一窗口/);

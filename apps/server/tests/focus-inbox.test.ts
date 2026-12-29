@@ -43,7 +43,7 @@ test('拉取按提交身份，不按生成时间；各来源、终态和关闭�
   assert.equal(page.pendingCount, 4);
   assert.equal(page.pull.hasUnpulled, true);
   assert.equal(inbox.page().pendingCount, 8);
-  assert.equal(inbox.pendingIds().size, 8);
+  assert.equal(inbox.pendingDeliveryKinds().size, 8);
   assert.equal(inbox.get('recovery').status, 'pending');
   review.status = 'answered'; inputs[0]!.status = 'invalidated';
   assert.equal(inbox.viewPage({}, snapshot).pendingCount, 3);

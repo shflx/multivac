@@ -1,4 +1,14 @@
-import type { NotificationChannel, NotificationContent, NotificationDelivery } from '@multivac/contracts';
+import type { InboxNotification, NotificationChannel, NotificationContent, NotificationDelivery } from '@multivac/contracts';
+
+export type PendingDeliveryKinds = ReadonlyMap<string, 'notification' | 'inbox-count'>;
+
+/** 只有来源与持久身份相符的提醒才单独推送文字。 */
+export function isPushReminder(notification: InboxNotification): boolean {
+  if (notification.source === 'agent') return false;
+  const legacy = notification.reminderId && notification.id === `notification:${notification.reminderId}:${notification.reminderRevision}`;
+  const scheduled = notification.source === 'reminder' && notification.occurrenceId && notification.id === `notification:${notification.occurrenceId}`;
+  return Boolean(legacy || scheduled);
+}
 
 export type ChannelReadiness = { state: 'ready' } | { state: 'waiting' | 'invalid'; diagnostic: string };
 /** diagnostic 只能使用本地固定说明，不得携带协议正文、token 或任意远端错误。 */

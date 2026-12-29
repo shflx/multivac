@@ -1790,7 +1790,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const notificationDelivery = new NotificationDeliveryService(store.notificationChannels, [new WechatNotificationAdapter(wechatNotifications), push.adapter]);
   const focusCycle = new FocusCycleService(store.focusCycle, () => inbox.deferredPendingIds(), workbenchEvents);
   focusCycle.initialize();
-  notificationDelivery.start(workbenchEvents, () => inbox.pendingIds());
+  notificationDelivery.start(workbenchEvents, () => inbox.pendingDeliveryKinds());
   const scheduleAgent: ScheduleAgentExecution = new ScheduleAgentExecution(store.schedules, {
     async prepare(item, sessionId) {
       const action = item.snapshot.action;

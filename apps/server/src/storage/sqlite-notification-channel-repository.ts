@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { InboxNotification, NotificationChannel, NotificationContent, NotificationDelivery, NotificationChannelOperation } from '@multivac/contracts';
 import { NOTIFICATION_DELIVERY_TTL_MS } from '@multivac/contracts';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
-import type { ChannelSendResult } from '../modules/notifications/channel.js';
+import { isPushReminder, type ChannelSendResult } from '../modules/notifications/channel.js';
 import type { NotificationChannelRepository } from '../modules/notifications/repository.js';
 import { runInTransaction } from './sqlite-transaction.js';
 
@@ -214,11 +214,7 @@ export class SqliteNotificationChannelRepository implements NotificationChannelR
           .all(range.scanned_seq!, range.end_seq ?? this.lastSequence());
         for (const row of rows) {
           const notification = JSON.parse(String(row.record_json)) as InboxNotification;
-          // 来源只能是持久提醒通知；身份同时核对，不能把其他 Inbox 事项转换为通知。
-          if (notification.source === 'agent') continue;
-          const legacy = notification.reminderId && notification.id === `notification:${notification.reminderId}:${notification.reminderRevision}`;
-          const scheduled = notification.source === 'reminder' && notification.occurrenceId && notification.id === `notification:${notification.occurrenceId}`;
-          if (!legacy && !scheduled) continue;
+          if (!isPushReminder(notification)) continue;
           const before = this.db.prepare('SELECT id FROM notification_delivery WHERE notification_id=? AND channel_id=?').get(notification.id, range.channel_id!);
           if (!before) {
             const record = this.insertDelivery(String(range.channel_id), Number(range.config_version), Number(range.binding_generation), {

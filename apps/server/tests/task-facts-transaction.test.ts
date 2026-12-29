@@ -91,7 +91,7 @@ test('旧库发布记录重启后保持原样，不进入 Inbox 或任务门禁�
       await app.ready;
       const { inbox, tasks } = app;
       assert.deepEqual(inbox.page({ status: 'all' }), { items: [], total: 0, pendingCount: 0, unseenCount: 0, nextOffset: null });
-      assert.equal(inbox.pendingIds().size, 0);
+      assert.equal(inbox.pendingDeliveryKinds().size, 0);
       for (const { id } of rows) {
         assert.throws(() => inbox.get(id), { code: 'NOT_FOUND' });
         assert.throws(() => inbox.updateState(id, { revision: 0, seen: true }), { code: 'NOT_FOUND' });

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { NotificationChannelAdapter, ChannelSendResult } from '../modules/notifications/channel.js';
+import type { NotificationChannelAdapter, ChannelSendResult, PendingDeliveryKinds } from '../modules/notifications/channel.js';
 import type { NotificationChannelRepository } from '../modules/notifications/repository.js';
 import type { WorkbenchEvents } from './workbench-events.js';
 
@@ -16,18 +16,19 @@ export class NotificationDeliveryService {
     private readonly timeoutMs = 30_000, private readonly onError: () => void = () => console.warn('通知渠道本地执行失败，请核对投递记录。')) {
     for (const adapter of adapters) this.adapters.set(adapter.type, adapter);
   }
-  start(events: WorkbenchEvents, readPendingIds?: () => ReadonlySet<string>): void {
+  start(events: WorkbenchEvents, readPending?: () => PendingDeliveryKinds): void {
     if (this.timer) return;
     this.stopped = false;
     this.repository.recover(this.now());
-    let pending = readPendingIds?.();
+    let pending = readPending?.();
     this.unsubscribe = events.subscribe(event => {
       if (event.type !== 'inbox.changed' && event.type !== 'request.changed') return;
       const previous = pending;
-      if (previous && readPendingIds) {
+      if (previous && readPending) {
         try {
-          const next = readPendingIds();
-          const arrived = [...next].some(id => !previous.has(id));
+          const next = readPending();
+          // 单独推送文字的提醒只更新已有批次的总数，不触发新批次。
+          const arrived = [...next].some(([id, kind]) => kind === 'inbox-count' && !previous.has(id));
           if (arrived || previous.size !== next.size) this.repository.syncInboxCount(next.size, arrived, this.now());
           pending = next;
         } catch { this.onError(); }
