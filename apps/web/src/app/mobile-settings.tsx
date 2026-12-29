@@ -1,3 +1,4 @@
+import { mobileStorage } from '../data/mobile-runtime.js';
 import { useId } from 'react';
 import { Cpu, LogOut, Zap } from 'lucide-react';
 import { Tooltip } from '../components/tooltip.js';
@@ -21,6 +22,8 @@ interface MobileSettingsViewProps {
  * 远程访问模式下提供「退出远程访问」入口。
  */
 export function MobileSettingsView({ remote = false, logoutBusy = false, error = '', onLogout }: MobileSettingsViewProps) {
+  const paired = !!mobileStorage();
+  const logoutLabel = paired ? '解除配对' : '退出登录';
   const showTaskPrompts = useShowMobileTaskPrompts();
   const entry = useAssistantSession();
   const promptLabelId = useId();
@@ -92,11 +95,11 @@ export function MobileSettingsView({ remote = false, logoutBusy = false, error =
             </div>
 
             {remote && onLogout && (
-              <Tooltip content="退出登录">
+              <Tooltip content={logoutLabel}>
                 <button
                   type="button"
                   className="mobile-settings-row mobile-settings-action danger"
-                  aria-label="退出登录"
+                  aria-label={logoutLabel}
                   disabled={logoutBusy}
                   onClick={onLogout}
                 >
@@ -104,8 +107,8 @@ export function MobileSettingsView({ remote = false, logoutBusy = false, error =
                     <LogOut size={18} strokeWidth={1.8} />
                   </span>
                   <span className="mobile-settings-copy">
-                    <strong>{logoutBusy ? '正在退出…' : '退出远程访问'}</strong>
-                    <small>仅远程访问模式显示</small>
+                    <strong>{logoutBusy ? '正在退出…' : paired ? logoutLabel : '退出远程访问'}</strong>
+                    <small>{paired ? '解除后需要重新扫码连接电脑' : '仅远程访问模式显示'}</small>
                   </span>
                 </button>
               </Tooltip>

@@ -9,7 +9,10 @@ import { AssistantSessionsProvider, useAssistantSession } from '../features/assi
 import { AssistantView } from '../features/assistant/assistant-view.js';
 import { RemoteTaskReferences } from '../features/assistant/object-links.js';
 import { RemoteConversationContext } from '../features/assistant/remote-context.js';
-import { GlobalEventsProvider } from '../features/events/global-events-provider.js';
+import { getMobileBridge, mobileInboxSelection } from '../data/mobile-bridge.js';
+import { mobileStorage, onMobileRecovery } from '../data/mobile-runtime.js';
+import { MobileAccess, type MobileAccessState } from './mobile-access.js';
+import { GlobalEventsProvider, useGlobalEvents } from '../features/events/global-events-provider.js';
 import { ProposalsProvider, useProposalsStore } from '../features/proposals/proposals-provider.js';
 import { InboxButton } from '../features/tasks/inbox-button.js';
 import { InboxDrawer, MobileInboxView } from '../features/tasks/inbox-view.js';
@@ -24,6 +27,12 @@ const DRAFT_KEY = 'multivac.remote.unsent-draft';
 
 /** 身份确定后才初始化 Provider；登录前不请求任何对话或工作台数据。 */
 export function AccessEntry({ children }: { children: ReactNode }) {
+  const bridge = getMobileBridge();
+  if (bridge) return <MobileAccess bridge={bridge}>{state => <AuthenticatedRemote {...state} />}</MobileAccess>;
+  return <BrowserAccess>{children}</BrowserAccess>;
+}
+
+function BrowserAccess({ children }: { children: ReactNode }) {
   const [identity, setIdentity] = useState<AccessIdentity | null>(null);
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState('');
@@ -67,11 +76,7 @@ export function AccessEntry({ children }: { children: ReactNode }) {
     finally { setBusy(false); }
   }
   if (identity?.kind === 'local') return children;
-  if (identity?.authenticated) return <RemoteConversationContext.Provider value={true}>
-    <GlobalEventsProvider><ConfirmProvider><ProposalsProvider><AssistantSessionsProvider><RemoteTaskRequestsProvider>
-      <RemoteSurface busy={busy} error={error || connectionError} onLogout={() => void logout()} />
-    </RemoteTaskRequestsProvider></AssistantSessionsProvider></ProposalsProvider></ConfirmProvider></GlobalEventsProvider>
-  </RemoteConversationContext.Provider>;
+  if (identity?.authenticated) return <AuthenticatedRemote busy={busy} error={error || connectionError} onLogout={() => void logout()} />;
   return <main className="remote-login"><form onSubmit={event => { event.preventDefault(); void login(); }}>
     <MultivacIcon /><h1>连接 Multivac</h1>
     <p>{identity ? identity.loginEnabled ? '输入本机配置的访问 token，继续你的对话。' : '外部访问已关闭或地址不匹配，请在本机检查配置。' : '正在检查访问入口。'}</p>
@@ -86,11 +91,21 @@ export function AccessEntry({ children }: { children: ReactNode }) {
 /** 当前可见的只有全局对话，其中的请求已就地出现，不重复提示。 */
 const REMOTE_VISIBLE_SESSIONS = [GLOBAL_ASSISTANT_SESSION_ID];
 
-function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string; onLogout: () => void }) {
-  const narrow = useNarrowViewport();
+type RemoteProps = Pick<MobileAccessState, 'busy' | 'error' | 'onLogout'> & Partial<Pick<MobileAccessState, 'jump' | 'acknowledge'>>;
+function AuthenticatedRemote(props: RemoteProps) {
+  return <RemoteConversationContext.Provider value={true}>
+    <GlobalEventsProvider><ConfirmProvider><ProposalsProvider><AssistantSessionsProvider><RemoteTaskRequestsProvider>
+      <RemoteSurface {...props} />
+    </RemoteTaskRequestsProvider></AssistantSessionsProvider></ProposalsProvider></ConfirmProvider></GlobalEventsProvider>
+  </RemoteConversationContext.Provider>;
+}
+
+function RemoteSurface({ busy, error, onLogout, jump, acknowledge }: RemoteProps) {
+  const narrow = useNarrowViewport() || !!mobileStorage();
   const root = useRef<HTMLDivElement>(null);
   useMobileKeyboard(root, narrow);
-  const { visiblePending } = useTaskRequests();
+  const { visiblePending, store } = useTaskRequests();
+  const stream = useGlobalEvents();
   const [open, setOpen] = useState(false);
   const [dailyOpen, setDailyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -98,6 +113,19 @@ function RemoteSurface({ busy, error, onLogout }: { busy: boolean; error: string
   const [detailOpen, setDetailOpen] = useState(false);
   const scroll = useRef<Record<string, number>>({});
   const choices = useRef<Record<string, string>>({});
+  useEffect(() => onMobileRecovery(async () => {
+    stream.close(); stream.open();
+    await store?.recoverMobile(detailOpen ? selected : null);
+  }), [store, stream, selected, detailOpen]);
+  useEffect(() => {
+    if (!jump || !store) return;
+    const { selected: id, detailOpen: detail } = mobileInboxSelection(jump);
+    setDailyOpen(false); setSettingsOpen(false); setOpen(true);
+    setSelected(id); setDetailOpen(detail);
+    if (id) void store.readDetail(id).catch(() => undefined);
+    else void store.refreshInbox().catch(() => undefined);
+    acknowledge?.(jump);
+  }, [jump, acknowledge, store]);
   function show(): void {
     // 新一次进入时收起已处理回执；保留仍在列表中的待处理项。
     if (!visiblePending.some(value => value.id === selected)) { setSelected(null); setDetailOpen(false); }
@@ -142,8 +170,9 @@ function RemoteConversation({ active, narrow }: { active: boolean; narrow: boole
   const entry = useAssistantSession();
   const proposals = useProposalsStore();
   const restored = useRef(false);
+  useEffect(() => onMobileRecovery(async () => { await proposals.refresh(); }), [proposals]);
   useLayoutEffect(() => {
-    if (entry?.session.status !== 'ready') return;
+    if (mobileStorage() || entry?.session.status !== 'ready') return;
     try {
       if (!restored.current) {
         restored.current = true;
