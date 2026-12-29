@@ -125,5 +125,6 @@ export function useDailyBoard({ active, desktop, zone, today, withDone, recentOn
     };
   }, [active, desktop, invalidate]);
 
-  return { board, loaded, error, refresh, showEarlier: () => setEarlier(value => value + 1) };
+  // revalidate 用于定时对账：等当前读取结束再补读，慢网络下不会反复中止上一轮。
+  return { board, loaded, error, refresh, revalidate: invalidate, showEarlier: () => setEarlier(value => value + 1) };
 }

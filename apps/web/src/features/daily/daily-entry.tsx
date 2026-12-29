@@ -18,6 +18,8 @@ import type { DailyMutate } from './daily-row.js';
 type EntryProps = {
   /** 记下并同时建任务；返回 false 表示用户取消，此时没有写入，输入原样保留。远程与手机不提供。 */
   onCreateTask?: (draft: DailyDraft) => Promise<boolean>;
+  /** 没有图片时的占位文字；窄屏入口用较短的说法。 */
+  placeholder?: string;
   today: string; date: string | null; zone: string; active: boolean; projects: readonly DailyProject[]; mutate: DailyMutate;
 };
 
@@ -28,7 +30,7 @@ export function DailyEntry(props: EntryProps) {
     baseline={baseline} reset={() => setReset(n => n + 1)} />;
 }
 
-function EntryEditor({ today, date, zone, active, projects, mutate, onCreateTask, baseline, reset }: EntryProps & {
+function EntryEditor({ today, date, zone, active, projects, mutate, onCreateTask, placeholder = '记一件事，或粘贴文字/图片…', baseline, reset }: EntryProps & {
   baseline: string; reset(): void;
 }) {
   const writable = useMobileWritable();
@@ -336,7 +338,7 @@ function EntryEditor({ today, date, zone, active, projects, mutate, onCreateTask
             {tokens.map(({ start, end, kind }, index) => <span key={start}>{renderPlainText(tokens[index - 1]?.end ?? 0, start)}
               <mark className={kind}>{text.slice(start, end)}</mark></span>)}{renderPlainText(tokens.at(-1)?.end ?? 0, text.length)}
           </div>}
-          <textarea ref={entry} aria-label="写下事项" placeholder={images.length ? '填写事项标题，回车添加，Ctrl+回车分析…' : '记一件事，或粘贴文字/图片…'} rows={Math.min(lines, 5)}
+          <textarea ref={entry} aria-label="写下事项" placeholder={images.length ? '填写事项标题，回车添加，Ctrl+回车分析…' : placeholder} rows={Math.min(lines, 5)}
             wrap={multiline ? 'soft' : 'off'} className={multiline ? undefined : 'single-line'}
             aria-controls={suggestions?.options.length ? projectListId : undefined}
             aria-activedescendant={activeOption ? `${projectListId}-${activeOption.projectId}` : undefined}

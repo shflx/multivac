@@ -48,7 +48,8 @@ function DecisionOptions({ legend, choices, value, onChange, disabled }: { legen
   );
 }
 
-function formatDelayedNote(localTime: string, createdAt: string) {
+/** 提醒因服务重启而补发时的说明。 */
+export function formatDelayedNote(localTime: string, createdAt: string) {
   const pad = (n: number) => String(n).padStart(2, '0');
   const delivered = new Date(createdAt);
   const deliveredStr = Number.isNaN(delivered.getTime())
