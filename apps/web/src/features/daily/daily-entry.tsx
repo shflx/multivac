@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Pencil, Plus, Star } from 'lucide-react';
 import { IMAGE_LIMITS, type DailyCommand, type DailyDraft, type DailyImage } from '@multivac/contracts';
+import { mobileStorage, mobileWritable, useMobileWritable } from '../../data/mobile-runtime.js';
+import { entrySchema, openDailyDraft, type PreviewDraft } from '../../data/mobile-daily.js';
 import { newCommandId } from '../../data/command-id.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { ImagePreview } from '../assistant/image-gallery.js';
@@ -13,20 +15,46 @@ import { dayLabel, type DailyProject } from './daily-view.js';
 import { dailyPasteThreshold, parseDaily, parseDailyLines, suggestDailyProjects } from './daily-parser.js';
 import type { DailyMutate } from './daily-row.js';
 
-export function DailyEntry({ today, date, zone, active, projects, mutate, onCreateTask }: {
+type EntryProps = {
   /** 记下并同时建任务；返回 false 表示用户取消，此时没有写入，输入原样保留。远程与手机不提供。 */
   onCreateTask?: (draft: DailyDraft) => Promise<boolean>;
   today: string; date: string | null; zone: string; active: boolean; projects: readonly DailyProject[]; mutate: DailyMutate;
+};
+
+export function DailyEntry(props: EntryProps) {
+  const [reset, setReset] = useState(0);
+  const baseline = JSON.stringify([props.today, props.date, props.zone]);
+  return <EntryEditor key={mobileStorage() ? `${baseline}:${reset}` : 'browser'} {...props}
+    baseline={baseline} reset={() => setReset(n => n + 1)} />;
+}
+
+function EntryEditor({ today, date, zone, active, projects, mutate, onCreateTask, baseline, reset }: EntryProps & {
+  baseline: string; reset(): void;
 }) {
-  const [text, setText] = useState('');
-  const [analysis, setAnalysis] = useState<DailyAnalysisInput | null>(null);
+  const writable = useMobileWritable();
+  const [storage] = useState(mobileStorage);
+  const [slot] = useState(() => openDailyDraft(storage, date ? 'entry:today' : 'entry:undated', baseline, entrySchema));
+  const [text, setText] = useState(slot.value?.text ?? '');
+  const [preview, setPreview] = useState<PreviewDraft | null>(slot.value?.preview ?? null);
+  const [analysis, setAnalysis] = useState<DailyAnalysisInput | null>(() => preview
+    ? { text: text.trim(), zone, fallbackDate: date, files: [] } : null);
   const [images, setImages] = useState<{ id: string; file: File; url: string }[]>([]);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const imagesRef = useRef(images);
   imagesRef.current = images;
   const imagePicker = useRef<HTMLInputElement>(null);
   const [savingAnalysis, setSavingAnalysis] = useState(false);
-  const [patch, setPatch] = useState<Partial<DailyDraft>>({});
+  const [patch, setPatch] = useState<Partial<DailyDraft>>(slot.value?.patch ?? {});
+  useLayoutEffect(() => {
+    slot.save(text || preview ? { text, patch, preview } : null);
+  }, [slot, text, patch, preview]);
+
+  // 部分添加成功时页面可能已切走，仍需把剩余行写回原对象。
+  const updatePreview = useCallback((next: PreviewDraft) => {
+    slot.save({ text, patch, preview: next });
+    setPreview(next);
+  }, [slot, text, patch]);
+
   const [editTags, setEditTags] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpStyle, setHelpStyle] = useState<CSSProperties>();
@@ -170,7 +198,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
       return;
     }
     setImages([...images, ...files.map(file => ({ id: newCommandId(), file, url: URL.createObjectURL(file) }))]);
-    setAnalysis(null);
+    invalidateAnalysis();
     setError('');
     entry.current?.focus();
   }
@@ -182,13 +210,13 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
       return current.filter(image => image.id !== id);
     });
     setPreviewIndex(null);
-    setAnalysis(null);
+    invalidateAnalysis();
     setError('');
     entry.current?.focus();
   }
 
   async function create(items: DailyDraft[], withTask = false) {
-    if (busy || !items.length) return;
+    if (!mobileWritable() || !slot.current() || busy || !items.length) return;
     if (items.some(item => !item.title || item.title.length > 200)) { setError('请填写 1–200 字的事项标题。'); return; }
     setError('');
     setBusy(true);
@@ -202,6 +230,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
         uploaded.current = { key, images: persisted };
         nextItems = items.map(item => ({ ...item, images: persisted }));
       }
+      if (!mobileWritable() || !slot.current()) return;
       if (withTask) {
         if (!onCreateTask || !await onCreateTask(nextItems[0]!)) return;
         clear();
@@ -223,6 +252,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
   }
 
   function clear() {
+    slot.clear();
     pending.current = null;
     uploaded.current = null;
     imagesRef.current.forEach(image => URL.revokeObjectURL(image.url));
@@ -231,7 +261,14 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
     setText(''); setPatch({}); setEditTags(false);
   }
 
+  function invalidateAnalysis() {
+    setPreview(null);
+    setAnalysis(null);
+  }
+
   function analyze(text: string) {
+    if (!mobileWritable()) return;
+    setPreview(null);
     setError('');
     setEditTags(false);
     setHelpOpen(false);
@@ -239,21 +276,22 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
   }
 
   function closeAnalysis(added: boolean) {
-    if (added) {
-      setText('');
-      imagesRef.current.forEach(image => URL.revokeObjectURL(image.url));
-      setImages([]);
-      setPreviewIndex(null);
-      setPatch({});
-    }
-    setAnalysis(null);
+    if (added) clear();
+    invalidateAnalysis();
     entry.current?.focus();
   }
+
+  if (slot.conflict) return <section className="daily-entry-compose" role="alert">
+    <p>日期或时区已变化，旧草稿仅供核对。</p>
+    <textarea aria-label="原录入草稿" readOnly value={text} />
+    {preview?.rows.map(row => <p key={row.id}>{row.item.title} {row.quote ?? row.item.source?.quote}</p>)}
+    <button type="button" onClick={() => { slot.clear(); reset(); }}>丢弃旧草稿</button>
+  </section>;
 
   const canCreateTask = !!onCreateTask && !multiline && !analysis && !!text.trim();
   const showRecognition = !analysis && !multiline && !!text && (tokens.length > 0 || editTags);
   const analyzeButton = <button type="button" className="daily-analyze" aria-label="事项分析"
-    disabled={busy || !!analysis || (!text.trim() && !images.length)} onClick={() => analyze(text)}>
+    disabled={!writable || busy || !!analysis || (!text.trim() && !images.length)} onClick={() => analyze(text)}>
     <span aria-hidden="true">✦</span>
     <span aria-hidden="true"><span className="daily-analyze-prefix">事项</span>分析</span>
   </button>;
@@ -300,7 +338,7 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
             aria-activedescendant={activeOption ? `${projectListId}-${activeOption.projectId}` : undefined}
             value={text} disabled={busy} readOnly={savingAnalysis} onChange={event => {
               setText(event.target.value); setPatch({}); setError('');
-              setAnalysis(null);
+              invalidateAnalysis();
               updateCaret(event.currentTarget); setDismissed(false); setOptionIndex(0);
             }} onFocus={event => updateCaret(event.currentTarget)} onBlur={() => setCaret(null)}
             onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
@@ -348,12 +386,12 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
                 return;
               }
               // 有图片或已在分析时，粘贴文字只更新草稿。
-              if (analysis || images.length) return;
+              if (analysis || images.length || !mobileWritable()) return;
               const original = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
               const paste = original.trim();
               if (paste.length > dailyPasteThreshold || /^[^\n]{1,36}\s\d{1,2}:\d{2}\n/u.test(paste) || paste.split('\n').filter(line => line.trim()).length > 100) {
                 event.preventDefault(); setText(original); setPatch({}); analyze(paste);
-              } else if (paste.includes('\n')) {
+              } else if (!storage && paste.includes('\n')) {
                 event.preventDefault(); void create(parseDailyLines(paste, today, date, projects));
               }
             }} />
@@ -405,7 +443,8 @@ export function DailyEntry({ today, date, zone, active, projects, mutate, onCrea
       </div>}
     </form>
     {error && <p role="alert">{error}</p>}
-    {active && analysis && <DailyPreview input={analysis} today={today} projects={projects} mutate={mutate}
+    {active && analysis && <DailyPreview restored={preview} onDraft={updatePreview} input={analysis} today={today} projects={projects}
+      mutate={command => slot.current() ? mutate(command) : Promise.resolve(false)}
       saving={savingAnalysis} onSavingChange={setSavingAnalysis} onClose={closeAnalysis} />}
     {previewIndex !== null && previewIndex < images.length && <ImagePreview
       sources={images.map(image => ({ url: image.url, alt: image.file.name || '剪贴板图片' }))}

@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronRight, Hourglass } from 'lucide-react';
 import type { DailyItem, DailyUnassignedPage, DailyWork } from '@multivac/contracts';
+import { useMobileWritable } from '../../data/mobile-runtime.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { openWorkLabel, StateBadge, WorkList, WorkRecap, WorkRow, type OpenWork } from './daily-links.js';
 import { parkReason, sortDoing, summarizeWork, workId, workSummary } from './daily-view.js';
@@ -34,24 +35,26 @@ function useReturnFocus(onClose: () => void) {
 
 export function FinishPanel({ running, onCancel, onConfirm }: { running: boolean; onCancel: () => void; onConfirm: () => void }) {
   const { close, onKeyDown } = useReturnFocus(onCancel);
+  const writable = useMobileWritable();
   return <div className="daily-ongoing-panel daily-finish" role="group" aria-label="确认完成" onKeyDown={onKeyDown}>
     {/* 手机不查询工作状态，读不到时也不能断言仍在处理。 */}
     <p><strong>{running ? 'AI 还在处理' : 'AI 可能还在处理'}</strong>标为完成后，它不会停止。</p>
     <button type="button" className="secondary-button compact" autoFocus onClick={close}>取消</button>
-    <button type="button" className="primary-button compact" onClick={onConfirm}>仍标为完成</button>
+    <button type="button" className="primary-button compact" disabled={!writable} onClick={onConfirm}>仍标为完成</button>
   </div>;
 }
 
 function ParkForm({ busy, onPark, onCancel }: { busy: boolean; onPark: (reason: string) => void; onCancel: () => void }) {
   const [reason, setReason] = useState('');
+  const writable = useMobileWritable();
   const { close, onKeyDown } = useReturnFocus(onCancel);
   return <form className="daily-ongoing-panel daily-park" onKeyDown={onKeyDown}
-    onSubmit={event => { event.preventDefault(); if (!busy) onPark(parkReason(reason)); }}>
+    onSubmit={event => { event.preventDefault(); if (!busy && writable) onPark(parkReason(reason)); }}>
     <p><strong>现在推不动，稍后继续</strong>先收到下方，AI 正在处理的工作不会停，有新结果会标出来。</p>
     <input autoFocus aria-label="稍后继续的原因" placeholder="在等什么？选填，例如：后端接口" maxLength={60}
       value={reason} onChange={event => setReason(event.target.value)} />
     <button type="button" className="secondary-button compact" onClick={close}>取消</button>
-    <button type="submit" className="primary-button compact" disabled={busy}>先收起</button>
+    <button type="submit" className="primary-button compact" disabled={busy || !writable}>先收起</button>
   </form>;
 }
 
@@ -97,6 +100,7 @@ export function DailyOngoing({ desktop, items, parked, unassigned, links, busy, 
 }) {
   const [panel, setPanel] = useState<{ id: string; kind: 'park' | 'links' } | null>(null);
   const [showUnassigned, setShowUnassigned] = useState(false);
+  const writable = useMobileWritable();
   const loose = desktop ? unassigned.items : [];
   if (!items.length && !parked.length && !loose.length) return null;
 
@@ -158,7 +162,7 @@ export function DailyOngoing({ desktop, items, parked, unassigned, links, busy, 
             if (only?.openable) actions.open(only);
             else toggle(item, 'links');
           }}><StateBadge state="wait">有新结果</StateBadge></button></Tooltip>}
-          <button type="button" className="secondary-button compact" aria-label={`继续 ${item.title}`} disabled={busy}
+          <button type="button" className="secondary-button compact" aria-label={`继续 ${item.title}`} disabled={busy || !writable}
             onClick={() => void actions.resume(item)}>继续</button>
         </div>
         {reason && <div className="daily-ongoing-line"><span className="daily-recap">在等：{reason}</span></div>}
