@@ -78,7 +78,9 @@ export class NotificationDeliveryService {
         const cancelled = new Promise<ChannelSendResult>(resolve => controller.signal.addEventListener('abort', () => resolve(uncertain), { once: true }));
         timer = setTimeout(() => controller.abort(), this.timeoutMs);
         const result = await Promise.race([
-          adapter.send(text, { channel: this.repository.channel(id)!, localMessageId: sending.localMessageId, signal: controller.signal }).catch(() => uncertain),
+          adapter.send(text, { channel: this.repository.channel(id)!, signal: controller.signal,
+            localMessageId: sending.localMessageId, kind: sending.kind, expiresAt: sending.expiresAt,
+            notificationId: sending.notificationId }).catch(() => uncertain),
           cancelled,
         ]);
         this.repository.finish(sending, owner, result, this.now());

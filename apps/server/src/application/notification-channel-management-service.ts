@@ -1,4 +1,5 @@
-import type { NotificationChannelOperation } from '@multivac/contracts';
+import type { NotificationChannel, NotificationChannelOperation } from '@multivac/contracts';
+import type { FcmRegistrationService } from './fcm-registration-service.js';
 import type { NotificationChannelRepository } from '../modules/notifications/repository.js';
 import { WechatBindingService, WECHAT_CHANNEL_ID } from './wechat-binding-service.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
@@ -7,21 +8,39 @@ import { TaskServiceError } from '../modules/tasks/task-error.js';
 export class NotificationChannelManagementService {
   private readonly active = new Set<Promise<NotificationChannelOperation>>();
   constructor(private readonly repository: NotificationChannelRepository, private readonly wechat: WechatBindingService,
-    private readonly now: () => string = () => new Date().toISOString()) {}
-  list() { return { items: this.repository.channels() }; }
+    private readonly now: () => string = () => new Date().toISOString(),
+    private readonly mobile?: Pick<FcmRegistrationService, 'inspect'>) {}
+  private visible(channel: NotificationChannel): NotificationChannel | null {
+    if (channel.type !== 'fcm') return channel;
+    const status = this.mobile?.inspect(channel);
+    if (!status) return null;
+    return { ...channel, readiness: status.state, diagnostic: status.state === 'ready' ? null : status.diagnostic };
+  }
+  private requireChannel(id: string): NotificationChannel {
+    const stored = this.repository.channel(id);
+    const channel = stored && this.visible(stored);
+    if (!channel) throw new TaskServiceError('NOT_FOUND', '通知渠道不存在。');
+    return channel;
+  }
+  list() { return { items: this.repository.channels().map(channel => this.visible(channel)).filter(channel => channel !== null) }; }
   records(id: string, offset: number, limit: number) {
-    if (!this.repository.channel(id)) throw new TaskServiceError('NOT_FOUND', '通知渠道不存在。');
+    this.requireChannel(id);
     return this.repository.deliveries(id, offset, limit);
   }
   setEnabled(id: string, input: { commandId: string; version: number; enabled: boolean }) {
-    return this.repository.command(input.commandId, JSON.stringify(['enabled', id, input]),
-      () => this.repository.setEnabled(id, input.version, input.enabled, this.now()));
+    const channel = this.requireChannel(id);
+    return this.repository.command(input.commandId, JSON.stringify(['enabled', id, input]), () => {
+      if (channel.type === 'fcm') this.repository.setReadiness(id, channel.readiness, channel.diagnostic);
+      return this.repository.setEnabled(id, input.version, input.enabled, this.now());
+    });
   }
   test(id: string, input: { commandId: string; version: number }) {
+    this.requireChannel(id);
     return this.repository.command(input.commandId, JSON.stringify(['test', id, input]),
       () => this.repository.createTest(id, input.version, this.now()));
   }
   confirm(id: string, input: { commandId: string; version: number; deliveryId: string; received: true }) {
+    this.requireChannel(id);
     return this.repository.command(input.commandId, JSON.stringify(['confirm', id, input]),
       () => this.repository.confirmTest(id, input.version, input.deliveryId, this.now()));
   }

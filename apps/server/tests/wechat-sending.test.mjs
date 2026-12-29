@@ -25,7 +25,8 @@ test('Unicode格式不截断emoji，总长1000，保留原时间、截断和Inbo
 test('本人身份、持久编号和原始上下文请求，兼容省略状态码，拒绝及未知结果独立分类',async()=>{
   const f=wechatFixture();try{
     await initialize(f);const adapter=new WechatNotificationAdapter(f.service);
-    const channel=f.outbox.channel(WECHAT_CHANNEL_ID),ctx={channel,localMessageId:'multivac:fixed',signal:new AbortController().signal};
+    const channel=f.outbox.channel(WECHAT_CHANNEL_ID),ctx={channel,localMessageId:'multivac:fixed',signal:new AbortController().signal,
+      kind:'notification',notificationId:'notification:r:1',expiresAt:'2026-10-29T00:00:00.000Z'};
     const outcomes=[[{ret:0,message_id:'18446744073709551615'},'accepted'],[{},'accepted'],[{ret:1},'rejected'],[{ret:-14},'rejected'],['not-json','unknown']];
     for(const [reply,outcome]of outcomes){f.queue.push(reply);assert.equal((await adapter.send('提醒',ctx)).outcome,outcome);}
     const request=f.calls.find(c=>c.url.pathname.endsWith('sendmessage'));
