@@ -1,4 +1,4 @@
-.management-page[data-page="whiteboard"]:not([hidden]) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.management-page[data-page="whiteboard"]:not([hidden]) { display: flex; flex-direction: column; padding: 0; overflow: hidden; scrollbar-gutter: auto; }
 .management-page[data-page="whiteboard"] > .management-page-body { flex: 1; min-height: 0; padding: 0; max-width: none; }
 .wb-page .excalidraw {
   --color-primary: var(--a-500);
@@ -56,13 +56,3 @@
   .wb-save:not(.failed) .wb-save-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .wb-save.failed { position: absolute; top: 52px; right: 0; }
 }
-
-.wb-page .excalidraw.theme--dark {
-  --color-primary: var(--a-200);
-  --color-primary-light: var(--a-700);
-  --color-surface-primary-container: var(--a-700);
-  --color-on-primary-container: var(--a-50);
-}
-.wb-page .theme--dark .wb-toolbar-button, .wb-page .theme--dark .wb-toolbar-button small,
-.wb-page .theme--dark .wb-save:not(.failed) { color: var(--color-on-surface); }
-.wb-page .theme--dark .wb-toolbar-button:is(:hover, [aria-expanded="true"]) { background: var(--color-surface-primary-container); }

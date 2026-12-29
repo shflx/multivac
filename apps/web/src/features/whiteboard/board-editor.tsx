@@ -16,7 +16,6 @@ import './whiteboard.css';
 
 // Excalidraw 将常驻的颜色、字体工具栏也标为模态；真正的弹层仍优先。
 const modalSelector = '[aria-modal="true"]:not(.wb-page .color-picker-container, .wb-page .FontPicker__container)';
-const dark = matchMedia('(prefers-color-scheme: dark)');
 const privacy = 'whiteboard-privacy:';
 async function initial(board: SaveController) {
   const { draft, view } = board;
@@ -35,7 +34,6 @@ export default function BoardEditor({ board, onShortcut }: {
   const [error, setError] = useState('');
   const [dialog, show] = useState<Dialog | null>(() => localStorage.getItem(privacy + board.scope) ? null : 'privacy');
   const [incoming, setIncoming] = useState<Content>();
-  const [theme, setTheme] = useState<'dark' | 'light'>(dark.matches ? 'dark' : 'light');
   const [frames, setFrames] = useState<Frame[]>([]);
   const [current, setCurrent] = useState<Frame>();
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
@@ -46,11 +44,8 @@ export default function BoardEditor({ board, onShortcut }: {
   const images = useRef(new Map(Object.entries(board.draft.files).map(([id, blob]) => [id, { id, blob }])));
   useEffect(() => {
     initial(board).then(setData, e => setError(String(e)));
-    const update = () => setTheme(dark.matches ? 'dark' : 'light');
-    dark.addEventListener('change', update);
     return () => {
       sequence.current++;
-      dark.removeEventListener('change', update);
     };
   }, [board]);
 
@@ -145,7 +140,7 @@ export default function BoardEditor({ board, onShortcut }: {
     }
   }}>
     <input ref={input} hidden type="file" accept=".excalidraw" onChange={event => { load(event.target.files?.[0]); event.target.value = ''; }}/>
-    {data && <Excalidraw langCode="zh-CN" initialData={data} theme={theme} aiEnabled={false} handleKeyboardGlobally={false}
+    {data && <Excalidraw langCode="zh-CN" initialData={data} theme="light" aiEnabled={false} handleKeyboardGlobally={false}
       viewModeEnabled={board.locked} excalidrawAPI={value => { api.current = value; }} onChange={change}
       onScrollChange={(scrollX, scrollY, zoom) => board.viewport({ scrollX, scrollY, zoom: zoom.value })}
       UIOptions={{ canvasActions: { clearCanvas: false, export: false, saveAsImage: false, loadScene: false, saveToActiveFile: false, toggleTheme: false } }}
