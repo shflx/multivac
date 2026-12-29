@@ -210,14 +210,9 @@ test('任务是否在跑取当前 Run；排队、待核对和待验收分别保�
   assert.equal(query.running(item.id), false);
 });
 
-test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不查终端元数据', async t => {
-  const { db, daily, terminal } = fixture(t);
-  const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
-  terminal('private-terminal', 'codex', 'active');
-  terminal('candidate', 'claude');
-  db.prepare(`INSERT INTO app_daily_link VALUES ('terminal','private-terminal',?,'claimed',?)`).run(item.id, old);
+async function serveDaily(t: TestContext, daily: DailyRepository, terminals?: typeof probes) {
   const access = new RemoteAccess({ enabled: false, token: '', origin: '', host: '127.0.0.1' });
-  const handler = createDailyRequestHandler(daily, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, access, probes);
+  const handler = createDailyRequestHandler(daily, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, access, terminals);
   const server = createServer((req, res) => {
     if (req.headers['x-test-remote']) markRemoteRequest(req);
     void handler(req, res);
@@ -231,6 +226,44 @@ test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不
   const post = (path: string, data: unknown, headers: Record<string, string> = {}) => fetch(url + path, {
     method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(data),
   });
+  return { url, post };
+}
+
+test('本机缺少终端时仍能查询未归入的会话和任务，已有终端归属保留且不可操作', async t => {
+  const { db, daily, session, task, terminal } = fixture(t);
+  session('local-session', today);
+  task('local-task', today);
+  terminal('private-terminal', 'codex', 'active');
+  const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
+  db.prepare(`INSERT INTO app_daily_link VALUES ('terminal','private-terminal',?,'claimed',?)`).run(item.id, old);
+  const { post } = await serveDaily(t, daily);
+  db.statements.length = 0;
+  assert.equal((await post('/unassigned', input, { origin: 'http://localhost:19' })).status, 403);
+  assert.equal(db.statements.length, 0);
+  const result = await post('/unassigned', input);
+  assert.equal(result.status, 200);
+  const page = await result.json();
+  assert.ok(Check(DailyUnassignedPageSchema, page));
+  assert.deepEqual(page.items.map(row => row.title), ['local-session', 'local-task']);
+  assert.equal(page.total, 2);
+  assert.deepEqual(page.targets, [{ id: item.id, title: item.title, revision: 1 }]);
+  const desktop = await (await post('/page?view=later', [])).json();
+  assert.ok(Check(DailyPageSchema, desktop));
+  assert.equal(desktop.links?.[item.id]?.[0]?.openable, false);
+  assert.equal(desktop.links?.[item.id]?.[0]?.running, null);
+  const ref = { type: 'terminal', terminalId: 'private-terminal' } as const;
+  assert.equal((await post('/links', { kind: 'ignore', commandId: 'skip', zone: 'UTC', ref })).status, 403);
+  assert.throws(() => new DailyQuery(daily.work).isUnassigned(ref, 'UTC'), { status: 403 });
+  assert.ok(!db.statements.some(sql => sql.includes('workspace_terminal')));
+});
+
+test('远程和手机只看基础列表、回执和冲突；缺完整 Origin 不查终端元数据', async t => {
+  const { db, daily, terminal } = fixture(t);
+  const item = daily.command({ kind: 'create', commandId: 'add', items: [draft] }).items[0]!;
+  terminal('private-terminal', 'codex', 'active');
+  terminal('candidate', 'claude');
+  db.prepare(`INSERT INTO app_daily_link VALUES ('terminal','private-terminal',?,'claimed',?)`).run(item.id, old);
+  const { url, post } = await serveDaily(t, daily, probes);
   db.statements.length = 0;
   for (const identity of ['x-test-remote', 'sec-ch-ua-mobile']) {
     const headers = { [identity]: '?1' };

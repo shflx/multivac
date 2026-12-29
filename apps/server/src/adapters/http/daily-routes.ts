@@ -21,7 +21,8 @@ import { DailyQuery } from '../../application/daily-query.js';
 import type { TerminalService } from '../../application/terminal-service.js';
 import type { RemoteAccess } from './remote-access.js';
 import { DailyLinkCommandSchema, DailyReadsSchema, DailyUnassignedInputSchema } from '@multivac/contracts';
-import { isMobileRequest, terminalEntryDenial } from './terminal-entry.js';
+import { isMobileRequest, terminalSourceDenial } from './terminal-entry.js';
+import { terminalUnavailable } from '../../host/pty.js';
 import { requestOrigin } from './window-origin.js';
 
 // Base64 编码、每张图的填充，以及 JSON 文本最坏情况下的转义开销。
@@ -56,18 +57,20 @@ export function createDailyRequestHandler(
       if (restricted && ['/api/daily/links', '/api/daily/page', '/api/daily/unassigned', '/api/daily/reference-candidates', '/api/daily/session', '/api/daily/convert'].includes(url.pathname)) {
         throw new DailyError('该操作仅限本机桌面。', 403);
       }
-      const allowedTerminals = !restricted && access && !terminalEntryDenial(request, access) ? terminals : undefined;
-      const query = new DailyQuery(daily.work, allowedTerminals);
+      const desktop = !restricted && access && terminalSourceDenial(request, access) === null;
+      const terminalDenial = desktop ? terminalUnavailable() : '终端仅限本机桌面。';
+      const query = new DailyQuery(daily.work, terminalDenial ? undefined : terminals);
       if (url.pathname === '/api/daily/unassigned') {
         if (request.method !== 'POST') throw new DailyError('不支持的未归入查询。', 405);
         const input = await readJsonBody(request, 2 * 1024 * 1024);
         if (!Check(DailyUnassignedInputSchema, input)) throw new DailyError('未归入查询参数无效。');
+        if (!desktop) throw new DailyError('该操作仅限本机桌面。', 403);
         send(200, query.unassigned(input));
       } else if (url.pathname === '/api/daily/links') {
         if (request.method !== 'POST') throw new DailyError('不支持的关联操作。', 405);
         const input = await readJsonBody(request);
         if (!Check(DailyLinkCommandSchema, input)) throw new DailyError('关联参数无效。');
-        if (input.ref.type === 'terminal' && !allowedTerminals) throw new DailyError('终端仅限本机桌面。', 403);
+        if (input.ref.type === 'terminal' && (terminalDenial || !terminals)) throw new DailyError(terminalDenial ?? '终端组件不可用。', 403);
         send(200, service.command(input, query));
       } else if (imageMatch) {
         if (request.method !== 'GET') throw new DailyError('不支持的图片操作。', 405);
@@ -157,7 +160,7 @@ export function createDailyRequestHandler(
         const input = await readJsonBody(request, 2 * 1024 * 1024);
         if (!Check(DailyCommandSchema, input)) throw new DailyError('事项参数无效，请刷新页面后重试。');
         // 门禁未通过时只按事项阶段决定是否确认，不通过错误或查询泄露是否有关联。
-        send(200, service.command(input, allowedTerminals ? query : undefined));
+        send(200, service.command(input, desktop ? query : undefined));
       } else throw new DailyError('不支持的事项操作。', 405);
     } catch (error) {
       if (error instanceof DailyError) send(error.status, { error: { message: error.message, code: error.code, current: error.current } });

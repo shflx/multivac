@@ -61,7 +61,9 @@ export class DailyQuery {
     catch { throw new DailyError('时区无效。'); }
     const today = format.format(this.source.now());
     try {
-      const projections = ref ? this.project(ref.type, idOf(ref), reads) : types.flatMap(type => this.project(type, undefined, reads));
+      // 批量查询只列出可用来源。显式操作仍做权限校验，已启用的来源读失败仍须报错。
+      const projections = ref ? this.project(ref.type, idOf(ref), reads) :
+        types.flatMap(type => type === 'terminal' && !this.terminals ? [] : this.project(type, undefined, reads));
       return projections.map(row => row.work).filter(work => work.running || work.attention ||
         (work.activityAt && format.format(new Date(work.activityAt)) === today));
     } catch (error) {
