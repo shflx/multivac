@@ -111,6 +111,10 @@ export class MobileAccessService implements DeviceGate {
     } catch { return false; }
   }
 
+  expirePush(id: string, snapshot: Snapshot): void {
+    this.repository.expirePush(id, snapshot, this.timestamp());
+  }
+
   commitPush(input: Registration, generation: number): void {
     const started = this.updating.getStore();
     const device = this.snapshot(input.deviceId);

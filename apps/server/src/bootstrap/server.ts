@@ -50,6 +50,8 @@ import type { McpManagementService } from '../application/mcp-management-service
 import { createMcpRequestHandler } from '../adapters/http/mcp-routes.js';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { GLOBAL_ASSISTANT_SESSION_ID, WINDOW_ID_HEADER } from '@multivac/contracts';
+import type { MobileAccessService } from '../application/mobile-access-service.js';
+import { createMobileRequestHandler } from '../adapters/http/mobile-routes.js';
 import { RemoteAccess, accessError } from '../adapters/http/remote-access.js';
 import { LocalEntryPolicy } from '../adapters/http/local-entry-policy.js';
 import { guardTerminalHttp, isTerminalPath } from '../adapters/http/terminal-entry.js';
@@ -170,6 +172,7 @@ export interface MultivacHttpServerOptions {
   schedules?: ScheduleService;
   notificationChannels?: NotificationChannelManagementService;
   remoteAccess?: RemoteAccess;
+  mobileAccess?: MobileAccessService;
   webRoot?: string;
   skills?: SkillService;
   mcpManagement?: McpManagementService;
@@ -304,6 +307,8 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const modelSettingsRoutes = options.modelSettingsService
     ? createModelSettingsRequestHandler(options.modelSettingsService)
     : undefined;
+  const mobileRoutes = options.mobileAccess && options.remoteAccess
+    ? createMobileRequestHandler(options.mobileAccess, options.remoteAccess) : undefined;
   const webAssets = options.webRoot ? createWebAssetsHandler(options.webRoot) : undefined;
 
   type RouteHandler = (request: IncomingMessage, response: ServerResponse, access: ReturnType<RemoteAccess['identify']>) => Promise<boolean>;
@@ -397,6 +402,10 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
     const origin = request.headers.origin;
     if (!remote && !options.remoteAccess && !fallbackLocalPolicy.allows(request)) {
       reject(response, 'ORIGIN_NOT_ALLOWED');
+      return;
+    }
+    if (mobileRoutes && apiFirstSegment(path) === 'mobile') {
+      void mobileRoutes(request, response, path);
       return;
     }
     if (origin && !remote) {

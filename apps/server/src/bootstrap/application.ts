@@ -108,6 +108,8 @@ import { createAgentKind } from '../application/proposals/agent-proposals.js';
 import { join } from 'node:path';
 import { createE2eControls } from './e2e-control.js';
 import { fileURLToPath } from 'node:url';
+import { MobileAccessService } from '../application/mobile-access-service.js';
+import { FcmRegistrationService } from '../application/fcm-registration-service.js';
 import { RemoteAccess, remoteConfigFromEnvironment } from '../adapters/http/remote-access.js';
 import { loadOrCreateRemoteToken } from '../storage/remote-access-token.js';
 import { TASK_EXECUTION_TOOLS } from '../application/internal-tools/task-execution-tools.js';
@@ -265,6 +267,7 @@ function workRuntimeConfig(base: CoordinatorRuntimeConfig): CoordinatorRuntimeCo
 
 
 export interface MultivacApplicationOptions {
+  webRoot?: string;
   coordinatorAdapter?: CoordinatorAdapter;
   modelAccessBackend?: ModelAccessBackend;
   modelSettingsCatalogFactory?: ModelSettingsCatalogFactory;
@@ -288,6 +291,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     ? new DirectoryTrash(trashDirectory)
     : systemTrash({ platform: process.platform, homeDir: homedir(), xdgDataHome: environment.XDG_DATA_HOME });
   const store = new SqliteAssistantStore(paths.databasePath);
+  const webRoot = options.webRoot ?? fileURLToPath(new URL('../../../web/dist/', import.meta.url));
+  const mobileAccess = new MobileAccessService(store.mobile(instance.instanceId), remoteAccess, { dataDir: paths.dataDir, webRoot });
+  const push = new FcmRegistrationService(paths.dataDir, mobileAccess, store.notificationChannels);
+  mobileAccess.attachPush(push);
   const analysis = new AnalysisStore(join(paths.dataDir, 'analysis'));
   const noteSecurity = new NoteSecurityService(store.noteSecurity);
   store.noteCodec.bind(noteSecurity);
@@ -1779,7 +1786,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const wechatNotifications = new WechatBindingService(store.notificationChannels, store.wechatBindings,
     new PrivateWechatStore(join(paths.dataDir, 'notification-secrets', 'wechat')));
   wechatNotifications.initialize();
-  const notificationDelivery = new NotificationDeliveryService(store.notificationChannels, [new WechatNotificationAdapter(wechatNotifications)]);
+  const notificationChannels = new NotificationChannelManagementService(store.notificationChannels, wechatNotifications, undefined, push);
+  const notificationDelivery = new NotificationDeliveryService(store.notificationChannels, [new WechatNotificationAdapter(wechatNotifications), push.adapter]);
   const focusCycle = new FocusCycleService(store.focusCycle, () => inbox.deferredPendingIds(), workbenchEvents);
   focusCycle.initialize();
   notificationDelivery.start(workbenchEvents, () => inbox.pendingIds());
@@ -1878,7 +1886,6 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         restartProcess: () => process.exit(E2E_RESTART_EXIT_CODE),
       })
     : undefined;
-  const notificationChannels = new NotificationChannelManagementService(store.notificationChannels, wechatNotifications);
   const subagentQueries = new SubagentQueries(
     store.subagents,
     store.bindings,
@@ -1925,7 +1932,8 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     usage: usageStatistics,
     subagentQueries,
     remoteAccess,
-    webRoot: fileURLToPath(new URL('../../../web/dist/', import.meta.url)),
+    mobileAccess,
+    webRoot,
     reading: readingService,
     daily: store.daily,
     dailySessions,
@@ -2018,9 +2026,9 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       for (const id of sessionRuntimes.sessionIds()) sessionRuntimes.get(id)?.commands.workBudget?.close();
       const subagentsStopped = Promise.all(store.subagents.unsettled().map(record => subagents.stop(record.run.id, '应用正在退出。')));
       const schedulesStopped = scheduleScheduler.close();
-      const hadNotifications = notificationDelivery.hasActivity || wechatNotifications.hasActivity || notificationChannels.hasActivity;
-      const notificationsStopped = Promise.allSettled([notificationDelivery.close(), wechatNotifications.close(), notificationChannels.close()]);
       remoteAccess.close();
+      const notificationsStopped = Promise.allSettled([notificationDelivery.close(), wechatNotifications.close(), notificationChannels.close()])
+        .then(() => push.close());
       images.dispose();
       noteImages.dispose();
       clearInterval(processObservation);
@@ -2032,13 +2040,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
       unsubscribeMcp();
       humanRequests.dispose();
       taskScheduler.stopScheduling();
-      const hadTerminals = terminals.hasActivity;
       const terminalsStopped = terminals.close();
-      const hadWeb = webAccess?.hasActivity ?? false;
       const analysisStopped = analysisConversation.close();
       const webStopped = webAccess?.close() ?? Promise.resolve();
       const gitStopped = taskGit.dispose();
-      const hadMcp = mcp.hasActivity();
       const mcpStopped = mcp.close();
       taskExecution.beginClose();
       unsubscribeModelChanges();
@@ -2064,17 +2069,14 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
         unsubscribeExecutionEvents(); unsubscribeTaskDiagnostics(); executionDiagnostics.close(); analysis.close(); store.close();
       };
       // 先收敛进程，再释放 Pi 和数据库；后台任务的原生工具也能提交真实退出与额度。
-      if (store.subagents.unsettled().length || pendingAttachmentCleanup || schedulesStopped || hadTerminals || managedProcesses.activeCount || taskGit.channel.hasOperations || hadMcp || hadWeb || hadNotifications || analysisStopped) {
-        const processesStopped = managedProcesses.activeCount ? managedProcesses.close() : Promise.resolve();
-        return Promise.allSettled([terminalsStopped, gitStopped, processesStopped, mcpStopped, webStopped, analysisStopped, notificationsStopped, schedulesStopped, pendingAttachmentCleanup, subagentsStopped]).then(results => {
-          // 无法核对终端停止时仍保留数据库和运行时，让迟到退出能够写回真实状态。
-          if (results[0]?.status === 'rejected') throw results[0].reason;
-          finish();
-          const failed = results.find(result => result.status === 'rejected');
-          if (failed?.status === 'rejected') throw failed.reason;
-        });
-      }
-      finish();
+      const processesStopped = managedProcesses.activeCount ? managedProcesses.close() : Promise.resolve();
+      return Promise.allSettled([terminalsStopped, gitStopped, processesStopped, mcpStopped, webStopped, analysisStopped, notificationsStopped, schedulesStopped, pendingAttachmentCleanup, subagentsStopped]).then(results => {
+        // 无法核对终端停止时仍保留数据库和运行时，让迟到退出能够写回真实状态。
+        if (results[0]?.status === 'rejected') throw results[0].reason;
+        finish();
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed?.status === 'rejected') throw failed.reason;
+      });
     },
   };
 }

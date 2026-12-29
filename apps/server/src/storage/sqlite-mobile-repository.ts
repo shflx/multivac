@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { MobileDevice, type MobileStart } from '@multivac/contracts';
-import type { Registration } from '../modules/mobile/ports.js';
+import type { Registration, Snapshot } from '../modules/mobile/ports.js';
 import { checkSchema } from '../modules/validation.js';
 import type { SqliteNotificationChannelRepository } from './sqlite-notification-channel-repository.js';
 
@@ -108,6 +108,15 @@ export class SqliteMobileRepository {
         WHERE instance_id=? AND id=? AND revoked_at IS NULL`).run(now, this.instanceId, id);
       if (result.changes) this.reset(id, now);
       return !!result.changes || this.known(id);
+    });
+  }
+
+  expirePush(id: string, snapshot: Snapshot, now: string): void {
+    this.channels.transaction(() => {
+      const result = this.db.prepare(`UPDATE mobile_device SET push_state='removed'
+        WHERE instance_id=? AND id=? AND revoked_at IS NULL AND generation=? AND push_revision=? AND push_state='ready'`)
+        .run(this.instanceId, id, snapshot.generation, snapshot.revision);
+      if (result.changes) this.reset(id, now);
     });
   }
 
