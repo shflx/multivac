@@ -44,13 +44,8 @@ async function harness(options: {
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'multivac-assistant-turn-http-'));
   const store = new SqliteAssistantStore(join(root, 'data.sqlite'));
-  const adapter = new FakeCoordinatorAdapter({
-    promptDelayMs: options.promptDelayMs ?? 0,
-    promptBarrier: options.promptBarrier,
-    promptCompletionBarrier: options.promptCompletionBarrier,
-    promptReturnBarrier: options.promptReturnBarrier,
-    abortBarrier: options.abortBarrier,
-  });
+  const { maxQueuedBytes, ...adapterOptions } = options;
+  const adapter = new FakeCoordinatorAdapter({ promptDelayMs: 0, ...adapterOptions });
   const commandRepository = store.commands;
   const eventRepository = store.events;
   const eventStream = new AssistantEventStream();
@@ -83,7 +78,7 @@ async function harness(options: {
     eventRepository,
     eventStream,
     heartbeatMs: 25,
-    maxQueuedBytes: options.maxQueuedBytes,
+    maxQueuedBytes,
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();

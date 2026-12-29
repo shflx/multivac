@@ -134,16 +134,16 @@ test('三个新建入口只记录位置，字号变化后仍可返回，无引�
     ['记下第一条笔记', '这里的论证和前面有些矛盾，读完这一章后再比较。'],
     ['为当前页写笔记', '阅读过程中想到的另一个观点。'],
     ['新建阅读笔记', '侧栏中新建的独立想法。'],
-  ]) {
+  ] as const) {
     await page.getByRole('button', { name: entry, exact: true }).click();
     const card = page.getByRole('dialog', { name: '阅读笔记草稿' });
     await expect(card.locator('blockquote')).toHaveCount(0);
     await expect(card).toContainText('第三章');
-    await page.getByLabel('笔记内容').fill(body!);
+    await page.getByLabel('笔记内容').fill(body);
     await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: '保存笔记', exact: true }).click();
     await expect(page.getByLabel('笔记内容')).toHaveCount(0);
-    const note = panel.locator('article').filter({ hasText: body! });
+    const note = panel.locator('article').filter({ hasText: body });
     await expect(note).toContainText('阅读时记下');
     await expect(note.locator('blockquote')).toHaveCount(0);
     await expect(note.getByRole('button', { name: '定位原文' })).toBeEnabled();
