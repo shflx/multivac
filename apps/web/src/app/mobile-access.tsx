@@ -201,9 +201,15 @@ export function MobileAccess({ bridge, children }: { bridge: MobileBridge; child
   useEffect(() => { if (push) check.current(); }, [push]);
 
   const retry = useCallback(() => check.current(), []);
+  // 已成功和在途的确认都不重复发送；失败时原生可重投。与导航历史一样只保留最近 50 条。
+  const acknowledged = useRef(new Set<string>());
   const acknowledge = useCallback((target: Jump) => {
     setJump(previous => previous?.eventId === target.eventId ? null : previous);
-    void bridge.acknowledgeOpen({ eventId: target.eventId }).catch(() => { /* 原生保留未确认的跳转并再次送达。 */ });
+    const ids = acknowledged.current;
+    if (ids.has(target.eventId)) return;
+    ids.add(target.eventId);
+    if (ids.size > 50) ids.delete(ids.values().next().value!);
+    void bridge.acknowledgeOpen({ eventId: target.eventId }).catch(() => ids.delete(target.eventId));
   }, [bridge]);
 
   if (!push) {
