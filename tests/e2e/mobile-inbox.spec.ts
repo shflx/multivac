@@ -4,8 +4,10 @@ import { openCreationDialog, openPanel } from './test-state.js';
 
 async function pullInbox(request: APIRequestContext, local: string) {
   await expect.poll(async () => (await (await request.get(`${local}/api/inbox`)).json()).pendingCount).toBe(1);
-  const { cycle } = await (await request.get(`${local}/api/focus-cycle`)).json();
-  expect((await request.post(`${local}/api/inbox/pull`, { headers: { origin: local }, data: { revision: cycle.revision } })).ok()).toBe(true);
+  const { pull, pendingCount } = await (await request.get(`${local}/api/inbox?view=cycle&status=all`)).json();
+  // 即时可见的授权无需拉取，重复拉取会被拒绝。
+  if (!pull.hasUnpulled) { expect(pendingCount).toBe(1); return; }
+  expect((await request.post(`${local}/api/inbox/pull`, { headers: { origin: local }, data: { revision: pull.revision } })).ok()).toBe(true);
 }
 const drawer = (page: Page) => page.locator('.device-page:visible .dt-page:visible');
 const tabs = (page: Page) => page.getByRole('navigation', { name: '主导航' });
@@ -132,7 +134,8 @@ test('手机决定响应丢失时只读核对，核对前禁用再次决定', as
   await pending(page, 1).click({ timeout: 10000 });
   await drawer(page).getByRole('button', { name: /是否允许 read 访问/ }).click();
   let decisions = 0;
-  // 让真实决定先落库，只丢失回包。
+  // 真实决定落库后丢失回包，连带阻断自动补读，直到用户主动核对。
+  await page.route('**/api/inbox**', route => route.request().method() === 'GET' ? route.abort('connectionreset') : route.continue());
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/inbox/*/decision', requestStage: 'Response' }] });
   let status: number | undefined;
@@ -144,6 +147,7 @@ test('手机决定响应丢失时只读核对，核对前禁用再次决定', as
   await expect(drawer(page).getByText('没有收到处理结果，请先核对，避免重复提交。')).toBeVisible();
   await page.screenshot({ path: '.local/reports/mobile-app-redesign/i-uncertain.png' });
   await expect(drawer(page).getByRole('button', { name: '拒绝', exact: true })).toHaveCount(0);
+  await page.unroute('**/api/inbox**');
   const reading = page.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/inbox/') && response.request().method() === 'GET');
   await drawer(page).getByRole('button', { name: '核对结果' }).click();
   expect((await reading).ok()).toBe(true);
