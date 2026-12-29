@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { Arch, build, Platform } from 'electron-builder';
 import { desktop, electronDir, run, sha256, source, stageBundle, verifiedArchive } from './bundle.mjs';
 import { debian } from './debian.mjs';
-import { desktopPackageTarget } from './package-target.mjs';
+import { desktopPackageTarget, windowsInstallerOptions } from './package-target.mjs';
 
 const { platform, win, local, cross, installer } = desktopPackageTarget(process.argv.slice(2));
 const output = join(source, 'dist');
@@ -46,11 +46,7 @@ await build({ projectDir: source, targets: target.createTarget([installer ? 'nsi
       // 本地试装仍写入产品名称和图标，不使用构建机的签名凭据。
       win: { icon, signExecutable: !local },
       ...(cross && installer ? { toolsets: { nsis: '1.2.1' } } : {}),
-      nsis: { oneClick: false, perMachine: false, artifactName: `${base}.exe`,
-        deleteAppDataOnUninstall: false,
-        // 本地交叉试装不支持自动更新。使安装版与 ZIP 使用相同的应用文件。
-        ...(cross ? { differentialPackage: false, packElevateHelper: false } : {}),
-      },
+      nsis: windowsInstallerOptions(base, cross),
     } : { linux: { icon, executableName: 'multivac', category: 'Development' } }),
   } });
 

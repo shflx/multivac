@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { desktopPackageTarget } from './scripts/package-target.mjs';
+import { desktopPackageTarget, windowsInstallerOptions } from './scripts/package-target.mjs';
 
 const linux = { platform: 'linux', arch: 'x64', env: {} };
 const windows = { ...linux, platform: 'win32' };
@@ -12,6 +12,18 @@ test('Windows 原生包默认构建安装程序，正式构建必须有签名来
     assert.deepEqual(release, { platform: 'win32', win: true, local: false, cross: false, installer: true });
   }
   assert.equal(desktopPackageTarget(['win32', '--local'], windows).installer, true);
+});
+
+test('Windows 原生安装和交叉试装均允许用户选目录并保留应用数据', () => {
+  for (const cross of [false, true]) {
+    const options = windowsInstallerOptions('Multivac', cross);
+    assert.equal(options.oneClick, false);
+    assert.equal(options.perMachine, false);
+    assert.equal(options.allowToChangeInstallationDirectory, true);
+    assert.equal(options.deleteAppDataOnUninstall, false);
+    assert.equal(options.artifactName, 'Multivac.exe');
+    assert.equal(options.packElevateHelper, cross ? false : undefined);
+  }
 });
 
 test('Linux 交叉构建默认只产出 ZIP，可显式同时构建 NSIS 试装包', () => {
