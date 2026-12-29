@@ -463,6 +463,13 @@ export class AssistantSessionService {
           '发现未绑定的 Pi session，但缺少可验证的模型选择恢复记录。',
         );
       }
+      if (initialized.error.code === 'MODEL_AUTH_UNAVAILABLE' || initialized.error.code === 'MODEL_NOT_FOUND') {
+        const reason = initialized.error.code === 'MODEL_AUTH_UNAVAILABLE' ? '当前模型缺少可用认证。' : '找不到当前会话的模型。';
+        throw new AssistantSessionServiceError(
+          'ASSISTANT_SESSION_UNAVAILABLE',
+          reason + '请到「模型」检查配置和认证。要让新会话使用已添加的模型，请点击「设为默认」后重试。',
+        );
+      }
       throw new AssistantSessionServiceError(
         'ASSISTANT_SESSION_UNAVAILABLE',
         'Multivac 会话初始化失败。',
