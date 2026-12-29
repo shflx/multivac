@@ -103,6 +103,11 @@ interface FakeStreamingMessage {
   followUps: string[] | null;
 }
 
+interface FakeSteer {
+  text: string;
+  imageIds: string[];
+}
+
 interface FakeSessionState {
   turnBaseModel?: CoordinatorModelConfig;
   readingContext?: Extract<CoordinatorSessionContext, { kind: 'reading' }>;
@@ -125,8 +130,8 @@ interface FakeSessionState {
   workingDirectory: WorkingDirectory;
   /** 本轮授权等待的中止信号来源；abort 与测试重置时中止，等价于 Pi 本轮的 signal。 */
   authorizationAbort: AbortController | undefined;
-  /** 调整场景运行中收到、尚未交付的 steer 消息；只有该场景运行时存在。 */
-  queuedSteers?: string[] | undefined;
+  /** 有工具交付点的场景运行中收到、尚未交付的调整。 */
+  queuedSteers?: FakeSteer[] | undefined;
   /** 创建或恢复时注入的内部工具（只有全局 Multivac 有）。 */
   internalTools: CoordinatorInternalTools | undefined;
 }
@@ -499,6 +504,17 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     return this.sessions.get(sessionId)?.streaming === false;
   }
 
+  private async waitForPromptCompletionControl(): Promise<void> {
+    const promptCompletionControl = this.promptCompletionControl;
+    if (promptCompletionControl) {
+      promptCompletionControl.markEntered();
+      await promptCompletionControl.release;
+      if (this.promptCompletionControl === promptCompletionControl) {
+        this.promptCompletionControl = null;
+      }
+    }
+  }
+
   waitForPromptCompletionBarrierEntry(): Promise<void> {
     if (!this.promptCompletionControl) {
       return Promise.reject(new Error('Fake prompt completion barrier 尚未武装。'));
@@ -698,15 +714,10 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
       }]);
     }
 
+    const toolSteers: FakeSteer[] | undefined = scenario === 'toolFailureThenSuccess' || scenario === 'toolFailureThenFailure' ? [] : undefined;
+    session.queuedSteers = toolSteers;
     await this.promptCompletionBarrier;
-    const promptCompletionControl = this.promptCompletionControl;
-    if (promptCompletionControl) {
-      promptCompletionControl.markEntered();
-      await promptCompletionControl.release;
-      if (this.promptCompletionControl === promptCompletionControl) {
-        this.promptCompletionControl = null;
-      }
-    }
+    await this.waitForPromptCompletionControl();
     if (session.generation !== generation || session.promptNumber !== promptNumber) return ok({ status: 'cancelled' });
     if (this.promptDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.promptDelayMs));
@@ -714,9 +725,11 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     // 取消后可以开始新 Turn；旧延迟任务不得借用新 Turn 重置的 aborted 状态。
     if (session.generation !== generation || session.promptNumber !== promptNumber) return ok({ status: 'cancelled' });
 
+    session.queuedSteers = undefined;
     if (session.aborted) {
       return ok({ status: 'cancelled' });
     }
+    if (toolSteers) this.deliverSteers(session, promptNumber, toolSteers);
 
     if (streamResponse && !failed && scenario !== 'cancelled') {
       this.emitEvents(session, [{
@@ -801,10 +814,12 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     this.calls.push({
       method: 'steer', assistantSessionId, text, ...(quote ? { quote } : {}), ...(context ? { context } : {}),
     });
-    this.sessions.get(assistantSessionId)?.queuedSteers?.push(text);
-    if (images?.length) {
-      const session = this.sessions.get(assistantSessionId);
-      if (session) { this.appendHistory(session, 'user', text, `steer-${session.history.length}`); session.history[session.history.length - 1]!.imageIds = images.map(image => image.id); }
+    const session = this.sessions.get(assistantSessionId);
+    if (session?.queuedSteers) {
+      session.queuedSteers.push({ text, imageIds: images?.map(image => image.id) ?? [] });
+    } else if (session && images?.length) {
+      this.appendHistory(session, 'user', text, `steer-${session.history.length}`);
+      session.history.at(-1)!.imageIds = images.map(image => image.id);
     }
     return this.acceptIfActive(assistantSessionId);
   }
@@ -1090,6 +1105,21 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
     return this.completeWithReply(session, promptNumber, answer);
   }
 
+  /** 工具结束后交付已接收的插入消息，历史与实时消息共用同一身份。 */
+  private deliverSteers(session: FakeSessionState, promptNumber: number, delivered: FakeSteer[]): void {
+    const base = COORDINATOR_EVENT_FIXTURES.success;
+    for (const [index, { text, imageIds }] of delivered.entries()) {
+      const messageId = `user:steer-${promptNumber}-${index + 1}:fixture-${this.generation}`;
+      this.appendHistory(session, 'user', text, `prompt-${promptNumber}-steer-${index + 1}`);
+      if (imageIds.length) session.history.at(-1)!.imageIds = imageIds;
+      session.history.at(-1)!.runtimeMessageId = messageId;
+      this.emitEvents(session, [
+        { ...base[0]!, type: 'coordinator.message.started', role: 'user', messageId },
+        { ...base[0]!, type: 'coordinator.message.ended', role: 'user', messageId },
+      ]);
+    }
+  }
+
   /**
    * 运行中调整：第一个工具一直执行到收到 steer 为止；与 Pi 一致，调整消息在当前工具结束后才交付，
    * 交付时落入历史并发出用户消息事件，之后的工具属于调整后的这一段。停止本轮或测试重置时结束等待。
@@ -1110,7 +1140,7 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
       { ...base[0]!, type: 'coordinator.message.started', role: 'user', messageId: promptMessageId },
       { ...base[0]!, type: 'coordinator.message.ended', role: 'user', messageId: promptMessageId },
     ]);
-    const queued: string[] = [];
+    const queued: FakeSteer[] = [];
     session.queuedSteers = queued;
     try {
       const firstToolCallId = `steer-first-${randomUUID()}`;
@@ -1125,28 +1155,21 @@ export class FakeCoordinatorAdapter implements CoordinatorAdapter {
       }]);
 
       const delivered = queued.splice(0);
-      for (const [index, text] of delivered.entries()) {
-        const messageId = userMessageId(`steer-${promptNumber}-${index + 1}`);
-        this.appendHistory(session, 'user', text, `prompt-${promptNumber}-steer-${index + 1}`);
-        session.history.at(-1)!.runtimeMessageId = messageId;
-        this.emitEvents(session, [
-          { ...base[0]!, type: 'coordinator.message.started', role: 'user', messageId },
-          { ...base[0]!, type: 'coordinator.message.ended', role: 'user', messageId },
-        ]);
-      }
+      this.deliverSteers(session, promptNumber, delivered);
 
       const secondToolCallId = `steer-second-${randomUUID()}`;
       this.emitEvents(session, [{
         ...base[0]!, type: 'coordinator.tool.started', toolCallId: secondToolCallId, toolName: 'read',
         argumentKeys: ['path'], inputText: 'path: 按调整继续的第二步', inputTruncated: false,
       }]);
-      // 留出可观察的执行时间，界面能看到调整后的工具在调整消息之下执行。
-      await pause(1200);
+      // 自动化场景在第二个工具可见时核对消息归属，手动体验沿用短暂停顿。
+      if (this.promptCompletionControl) await this.waitForPromptCompletionControl();
+      else await pause(1200);
       if (interrupted()) return ok({ status: 'cancelled' });
       this.emitEvents(session, [{
         ...base[0]!, type: 'coordinator.tool.ended', toolCallId: secondToolCallId, toolName: 'read', isError: false,
       }]);
-      return this.completeWithReply(session, promptNumber, `已按调整处理：${delivered.join('；')}`);
+      return this.completeWithReply(session, promptNumber, `已按调整处理：${delivered.map(item => item.text).join('；')}`);
     } finally {
       session.queuedSteers = undefined;
     }
