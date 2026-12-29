@@ -110,13 +110,18 @@ test('Windows 不对自定义数据目录执行默认空目录的权限初始化
     privateDirectory(parent);
     const icacls = join(process.env.SystemRoot!, 'System32', 'icacls.exe');
     // 仅为临时空目录添加一条可继承的合成 SID 规则，不接触用户配置。
-    execFileSync(icacls, [parent, '/grant', '*S-1-5-21-0-0-0-4242:(OI)(CI)(RX)'], { windowsHide: true });
+    const sid = 'S-1-5-21-0-0-0-4242';
+    execFileSync(icacls, [parent, '/grant', `*${sid}:(OI)(CI)(RX)`], { windowsHide: true });
     const dir = join(parent, '.multivac');
     mkdirSync(dir);
     const rules = () => execFileSync(icacls, [dir], { windowsHide: true });
     const before = rules();
+    // 部分兼容层的 icacls 返回成功却不执行授权，先核实子目录确实继承了测试规则。
+    assert.ok(before.includes(sid) || before.includes(Buffer.from(sid, 'utf16le')),
+      'icacls 未在临时子目录中读到测试 SID，无法验证 Windows 权限保护。');
     for (const initialize of [false, true]) {
-      assert.throws(() => lockDataDirectory(dir, initialize),
+      // 意外取得锁时仍要立即关闭，避免清理目录时报文件占用而掩盖断言失败。
+      assert.throws(() => lockDataDirectory(dir, initialize)(),
         error => error instanceof WindowsDataDirectoryError && !error.canInitialize);
       assert.deepEqual(rules(), before);
       assert.deepEqual(readdirSync(dir), []);
