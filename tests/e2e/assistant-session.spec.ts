@@ -325,13 +325,15 @@ test('在途 PUT 响应延迟时退出 flush 仍按最新 revision 串行保存'
   const finalState = await finalStateResponse.json() as { anchorEntryId: string | null };
 
   expect(putBodies).toHaveLength(2);
-  expect(putBodies[1]).toMatchObject({
+  const first = putBodies[0]!;
+  const last = putBodies[1]!;
+  expect(last).toMatchObject({
     draft: '退出时必须最终保存的草稿',
-    revision: putBodies[0].revision + 1,
+    revision: first.revision + 1,
   });
-  expect(putBodies[1].anchorEntryId).toBeTruthy();
-  expect(putBodies[1].anchorEntryId).not.toBe(putBodies[0].anchorEntryId);
-  expect(finalState.anchorEntryId).toBe(putBodies[1].anchorEntryId);
+  expect(last.anchorEntryId).toBeTruthy();
+  expect(last.anchorEntryId).not.toBe(first.anchorEntryId);
+  expect(finalState.anchorEntryId).toBe(last.anchorEntryId);
 });
 
 test('revision 冲突补读成功后滚动和隐藏页面不会自动覆盖，显式重试保存最新锚点', async ({ page, request }) => {
@@ -501,7 +503,9 @@ for (const refreshResult of ['成功', '失败'] as const) {
     expect(pagePutBodies).toHaveLength(1);
 
     await page.evaluate(() => {
-      (window as Window & { unmountAssistant: () => void }).unmountAssistant();
+      const app = window as Window & { unmountAssistant?: () => void };
+      if (!app.unmountAssistant) throw new Error('测试页面未提供卸载入口。');
+      app.unmountAssistant();
     });
     await page.waitForTimeout(600);
     expect(pagePutBodies).toHaveLength(1);
@@ -596,21 +600,27 @@ test('debounce 到期前卸载会尽力 flush 草稿和阅读现场', async ({ p
 });
 
 test('展示 loading、empty、error 并可重试', async ({ page, request }) => {
-  await page.route('**/api/assistant/session?*', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await route.continue();
+  // 首次恢复先等加载态可见，后续刷新复用同一条路由，避免旧请求与注销、重注册交错。
+  let release!: () => void;
+  const loading = new Promise<void>(resolve => { release = resolve; });
+  let response: { status: number; json: object } | undefined;
+  await page.route('**/api/assistant/session?*', async route => {
+    await loading;
+    return response ? route.fulfill(response) : route.continue();
   });
-  await page.goto('/');
-  await expect(page.getByText('正在恢复会话')).toBeVisible();
+  try {
+    await page.goto('/');
+    await expect(page.getByText('正在恢复会话')).toBeVisible();
+  } finally {
+    release();
+  }
   await expect(page.locator('[data-entry-id="entry-072"]')).toBeVisible();
 
-  await page.unroute('**/api/assistant/session?*');
   // 空快照仍须使用当前事件水位，不能重放其它用例已经注入的正文事件。
   const { eventCursor } = await (await request.get(`${fakeApiRoot}/api/assistant/session`)).json() as { eventCursor: string };
-  await page.route('**/api/assistant/session?*', (route) => route.fulfill({
+  response = {
     status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
+    json: {
       assistantSessionId: 'global-coordinator',
       runtimeSessionId: 'pi-empty',
       messages: [],
@@ -618,27 +628,19 @@ test('展示 loading、empty、error 并可重试', async ({ page, request }) =>
       nextBefore: null,
       cursor: 'pi-empty:empty',
       eventCursor,
-    }),
-  }));
+    },
+  };
   await page.reload();
   await expect(page.getByText('会话还没有消息')).toBeVisible();
 
-  await page.unroute('**/api/assistant/session?*');
-  let failing = true;
-  await page.route('**/api/assistant/session?*', (route) => {
-    if (!failing) return route.continue();
-    return route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        error: { code: 'ASSISTANT_SESSION_RECOVERY_FAILED', message: '测试恢复失败。' },
-      }),
-    });
-  });
+  response = {
+    status: 503,
+    json: { error: { code: 'ASSISTANT_SESSION_RECOVERY_FAILED', message: '测试恢复失败。' } },
+  };
   await page.reload();
   await expect(page.getByText('会话暂时不可用')).toBeVisible();
   await expect(page.getByText('测试恢复失败。')).toBeVisible();
-  failing = false;
+  response = undefined;
   await page.getByRole('button', { name: '重试' }).click();
   await expect(page.locator('[data-entry-id="entry-072"]')).toBeVisible();
 });
