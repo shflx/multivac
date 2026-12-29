@@ -49,6 +49,10 @@ function EntryEditor({ today, date, zone, active, projects, mutate, onCreateTask
     slot.save(text || preview ? { text, patch, preview } : null);
   }, [slot, text, patch, preview]);
 
+  useEffect(() => {
+    if (!active && !storage && preview) setPreview(null);
+  }, [active, storage, preview]);
+
   // 部分添加成功时页面可能已切走，仍需把剩余行写回原对象。
   const updatePreview = useCallback((next: PreviewDraft) => {
     slot.save({ text, patch, preview: next });
