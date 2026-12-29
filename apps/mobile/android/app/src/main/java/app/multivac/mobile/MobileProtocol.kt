@@ -1,5 +1,6 @@
 package app.multivac.mobile
 
+import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -122,8 +123,10 @@ internal fun ticket(reply: Reply, instance: String): Ticket {
     return Ticket(cookie, data.text("webBuild"), ttl - 300000, data.get("pushConfigured") as Boolean)
 }
 
+// 不保留空闲连接：电脑端会先关闭它们，而请求不自动重发，复用时会误报网络不通。
 private val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).cookieJar(CookieJar.NO_COOKIES)
     .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+    .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
     .callTimeout(12, TimeUnit.SECONDS).build()
 
 private fun request(origin: String, route: String, data: JSONObject): Reply {
