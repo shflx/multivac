@@ -55,10 +55,10 @@ internal class GateScreen(private val host: MainActivity, private val retry: () 
         check.setOnClickListener { retry() }
     }
 
-    fun render(state: Gate, lockout: Boolean, pending: Boolean) {
+    fun render(state: Gate, lockout: Boolean, pending: Boolean, exposed: Boolean) {
         val visible = state == Gate.Visible
         root.visibility = if (visible || state is Gate.Covered) View.GONE else View.VISIBLE
-        host.findViewById<View>(R.id.recents).visibility = if (state is Gate.Covered) View.VISIBLE else View.GONE
+        host.findViewById<View>(R.id.recents).visibility = if (state is Gate.Covered || visible && !exposed) View.VISIBLE else View.GONE
         if (visible || state is Gate.Covered) return
         val settings = state == Gate.NoCredential
         title.text = when {

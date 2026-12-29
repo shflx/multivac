@@ -163,7 +163,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
         progressSince = 0L
         cover.visibility = View.GONE
         findViewById<TextView>(R.id.status).text = ""
-        if (foreground) bridge.webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        if (foreground && hasWindowFocus()) bridge.webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }
 
     internal fun localFinished() {
@@ -451,19 +451,26 @@ class MainActivity : BridgeActivity(), Bootstrap {
         }
     }
 
+    // 手势概览可能只让窗口失焦，Activity 仍处于 RESUMED，系统展示的是实时画面而非截图。
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (::gateScreen.isInitialized && foreground) renderGate()
+    }
+
     private fun renderGate() {
         val view = bridge.webView
+        val exposed = foreground && hasWindowFocus()
         view.visibility = if (foreground) View.VISIBLE else View.INVISIBLE
-        view.importantForAccessibility = if (foreground && cover.visibility != View.VISIBLE)
+        view.importantForAccessibility = if (exposed && cover.visibility != View.VISIBLE)
             View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        cover.importantForAccessibility = if (foreground) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        cover.importantForAccessibility = if (exposed) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
             else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         if (!foreground) {
             view.clearFocus()
             ViewCompat.getWindowInsetsController(view)?.hide(WindowInsetsCompat.Type.ime())
         }
         val pending = !foreground && gate.state !is Gate.Covered && runCatching { Push.pending(this) != null }.getOrDefault(false)
-        gateScreen.render(gate.state, lockout, pending)
+        gateScreen.render(gate.state, lockout, pending, exposed)
     }
 
     private fun resumeGate(retry: Boolean = false) {
