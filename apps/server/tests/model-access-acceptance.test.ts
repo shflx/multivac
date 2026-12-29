@@ -152,7 +152,7 @@ test('真实 Pi 本地 HTTP：service 自主 deadline 关闭流并安全 timeout
   let sse: ReturnType<typeof request> | undefined;
   try {
     target = await harness(root, nativeProfile, {
-      modelAccessBackend: new PiModelAccessBackend({ authPath }), modelAccessTimeoutMs: deadlineMs,
+      modelAccessBackend: new PiModelAccessBackend({ authPath }),
       modelSettingsCatalogFactory: new PiModelSettingsCatalogFactory({ authPath, candidateRoot: join(root, 'candidates') }),
     });
     let sseText = ''; let sseReady!: () => void; let terminalEvent!: () => void;
@@ -174,9 +174,12 @@ test('真实 Pi 本地 HTTP：service 自主 deadline 关闭流并安全 timeout
     assert.equal(failedStart.status, 202); responses.push(failedStart.text);
     const failed = await settled(target.port, 'malicious-upstream');
     assert.equal(failed.check.status, 'failed'); assert.equal(failed.check.errorCode, 'CHECK_FAILED'); responses.push(failed.response.text);
+    // 短时限仅用于挂起的连接检查，认证存储和前置请求沿用正常时限。
     hang = true;
+    const timeoutCommand = await cmd(target.port, 'autonomous-timeout');
+    target.app.modelAccessService.setCheckTimeoutForTest(deadlineMs);
     const began = Date.now();
-    const timeoutStart = await raw(target.port, '/api/model-access/check', JSON.stringify(await cmd(target.port, 'autonomous-timeout')));
+    const timeoutStart = await raw(target.port, '/api/model-access/check', JSON.stringify(timeoutCommand));
     assert.equal(timeoutStart.status, 202); responses.push(timeoutStart.text);
     await bounded(arrival);
     const timed = await settled(target.port, 'autonomous-timeout');

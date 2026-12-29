@@ -318,9 +318,10 @@ test('Pi 同锁凭据冲突作为明确失败对账，不写秘密或宣称结�
   } finally { await target.close(); }
 });
 
+const settlementTimeoutMs = 100;
 for (const stage of ['cleanup', 'settlement', 'persistence'] as const) {
   for (const abort of ['cancel', 'timeout', 'invalidated'] as const) {
-    test(`${stage} 等待期间 ${abort} 不得提交 passed，提交后的终态不因取消改变`, async () => {
+    test(`${stage} 等待期间 ${abort} 不得提交 passed，提交后的终态不因取消改变`, async t => {
       let saved: ModelAccessState = { version: 1, accessRevision: 0, credentialRevision: 0, commands: [], checks: [] };
       let release!: () => void;
       let entered!: () => void;
@@ -337,7 +338,7 @@ for (const stage of ['cleanup', 'settlement', 'persistence'] as const) {
           saved = structuredClone(next);
         },
       };
-      const target = await fixture({ store, timeoutMs: 100 });
+      const target = await fixture({ store, timeoutMs: settlementTimeoutMs });
       target.backend.authenticated = true;
       try {
         const cmd = await command(target.service, `late-${stage}-${abort}`);
@@ -351,15 +352,19 @@ for (const stage of ['cleanup', 'settlement', 'persistence'] as const) {
           return version();
         };
         armed = stage === 'persistence';
+        // 只在超时场景推进检查计时器，避免真实配置落盘耗时抢先触发另一个终态。
+        t.mock.timers.enable({ apis: ['setTimeout'] });
         await target.service.startCheck(cmd);
         await entry;
         const cancellation = abort === 'cancel' ? target.service.cancelCheck(cmd.commandId) : undefined;
-        if (abort === 'timeout') await new Promise((resolve) => setTimeout(resolve, 120));
+        if (abort === 'timeout') t.mock.timers.tick(settlementTimeoutMs);
         if (abort === 'invalidated') await target.settings.save({ commandId: `invalidate-${stage}`, revision: 0,
           profile: { ...profile, displayName: 'Changed' } });
         release();
         await cancellation;
         if (abort === 'invalidated') await target.service.cancelCheck(cmd.commandId);
+        // 检查已经收到终止信号，恢复真实计时供终态轮询使用。
+        t.mock.timers.reset();
         const result = await terminal(target.service, cmd.commandId);
         assert.equal(result.status, abort === 'cancel' ? 'cancelled' : abort === 'timeout' ? 'timed-out' : 'invalidated');
         assert.equal(saved.checks[0]?.status, result.status);
@@ -369,7 +374,7 @@ for (const stage of ['cleanup', 'settlement', 'persistence'] as const) {
   }
 }
 
-test('终态已提交但持久化收尾等待时取消/超时不改已提交 passed', async () => {
+test('终态已提交但持久化收尾等待时取消/超时不改已提交 passed', async t => {
   let saved: ModelAccessState = { version: 1, accessRevision: 0, credentialRevision: 0, commands: [], checks: [] };
   let release!: () => void;
   let entered!: () => void;
@@ -382,13 +387,14 @@ test('终态已提交但持久化收尾等待时取消/超时不改已提交 pas
       if (next.checks.some((check) => check.status === 'passed')) { entered(); await gate; }
     },
   };
-  const target = await fixture({ store, timeoutMs: 100 });
+  const target = await fixture({ store, timeoutMs: settlementTimeoutMs });
   target.backend.authenticated = true;
   try {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     await target.service.startCheck(await command(target.service, 'committed'));
     await entry;
     const cancellation = target.service.cancelCheck('committed');
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    t.mock.timers.tick(settlementTimeoutMs);
     assert.equal(saved.checks[0]?.status, 'passed');
     release();
     assert.equal((await cancellation).checks[0]?.status, 'passed');

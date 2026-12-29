@@ -1993,6 +1993,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     taskAttachments, terminals, managedProcesses, tasks, agents, taskExecution, taskScheduler, humanRequests, artifacts, inbox, reminders, schedules, mcp, mcpAccounts, mcpManagement, mcpResources,
     server,
     subagentQueries,
+    modelAccessService,
     remoteAccess,
     paths,
     workPaths,
