@@ -13,7 +13,7 @@ export class DailyImageService {
     private readonly now = () => new Date(),
   ) {}
 
-  async upload(name: string, base64: string): Promise<DailyImage> {
+  async upload(name: string, base64: string, assertCurrent?: () => void): Promise<DailyImage> {
     const cleanName = name.trim().replace(/[\x00-\x1f\x7f]/gu, '').slice(0, 200) || '图片.png';
     const data = Buffer.from(base64, 'base64');
     if (!data.length || data.length > IMAGE_LIMITS.bytes) {
@@ -32,9 +32,12 @@ export class DailyImageService {
     if (existing) {
       return { ...existing, name: cleanName };
     }
+    assertCurrent?.();
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    assertCurrent?.();
     await writeFile(join(this.directory, id), data, { mode: 0o600 });
     const image: DailyImage = { id, name: cleanName, mimeType, bytes: data.length };
+    assertCurrent?.();
     this.repo.saveImage(image, this.now().toISOString());
     return image;
   }

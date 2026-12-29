@@ -1,3 +1,6 @@
+import { assertDeviceAccess, DeviceBusinessError } from './device-business.js';
+import { assertDeviceDecision } from './device-decisions.js';
+import { deviceScope } from './remote-policy.js';
 import { sendList } from './text-response.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
@@ -77,7 +80,8 @@ function recordRoute(pathname: string):
 }
 
 function writeServiceError(response: ServerResponse, error: unknown): void {
-  if (error instanceof RequestBodyTooLargeError) {
+  if (error instanceof DeviceBusinessError) error.send(response);
+  else if (error instanceof RequestBodyTooLargeError) {
     writeError(response, 413, 'BODY_TOO_LARGE', '请求体超过大小限制。');
   } else if (error instanceof SyntaxError) {
     writeError(response, 400, 'INVALID_REQUEST', '请求体不是有效 JSON。');
@@ -158,6 +162,7 @@ export function createToolAuthorizationRequestHandler(options: ToolAuthorization
     const record = recordRoute(url.pathname);
     if (record) {
       try {
+        assertDeviceAccess(request, url);
         handleRecordRoute(record, request, response, url, options.service);
       } catch (error) {
         writeServiceError(response, error);
@@ -168,6 +173,7 @@ export function createToolAuthorizationRequestHandler(options: ToolAuthorization
     if (!route) return false;
 
     try {
+      assertDeviceAccess(request, url);
       if (route.requestId === null) {
         if (request.method !== 'GET') {
           writeError(response, 404, 'NOT_FOUND', '接口不存在。');
@@ -182,7 +188,8 @@ export function createToolAuthorizationRequestHandler(options: ToolAuthorization
           sessionId: route.sessionId,
           requests: options.service.list(route.sessionId),
         };
-        await sendList(request, response, body);
+        if (deviceScope(request)) writeJson(response, 200, body);
+        else await sendList(request, response, body);
         return true;
       }
 
@@ -199,6 +206,9 @@ export function createToolAuthorizationRequestHandler(options: ToolAuthorization
         writeError(response, 400, 'INVALID_REQUEST', '授权决定无效。');
         return true;
       }
+      assertDeviceAccess(request, url);
+      if (deviceScope(request) && options.service.get(route.requestId)?.sessionId !== route.sessionId) throw new DeviceBusinessError(404);
+      assertDeviceDecision(request, 'authorization', body);
       options.requireSession(route.sessionId);
       const result: ToolAuthorizationDecisionResponse = {
         request: options.service.decide(route.sessionId, route.requestId, body.decision, requestOrigin(request)),

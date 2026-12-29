@@ -1,3 +1,6 @@
+import type { DailyRepository } from '../../modules/daily/repository.js';
+import { assertDeviceAccess, DeviceBusinessError, deviceTask, deviceTaskDetail, deviceTaskList } from './device-business.js';
+import { deviceScope } from './remote-policy.js';
 import type { RunsService } from '../../application/runs-service.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { checkSchema as Check } from '../../modules/validation.js';
@@ -18,12 +21,14 @@ function json(response: ServerResponse, status: number, value: unknown): void {
 }
 
 /** 本地用户与内部工具复用 TaskService；HTTP 不直接写状态或调度执行。 */
-export function createTaskRequestHandler(service: TaskService, execution?: TaskExecutionService, requests?: HumanRequestService, runs?: RunsService) {
+export function createTaskRequestHandler(service: TaskService, execution?: TaskExecutionService, requests?: HumanRequestService, runs?: RunsService, daily?: Pick<DailyRepository, 'taskLinks'>) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const match = /^\/api\/(tasks|task-groups|task-session|runs)(?:\/([A-Za-z0-9._:-]+))?(?:\/(control|force-cancel|requests|relations|confirm-completion))?$/.exec(url.pathname);
     if (!match) return false;
     try {
+      assertDeviceAccess(request, url);
+      const device = deviceScope(request);
       if (match[1] === 'runs') {
         if (!runs || request.method !== 'GET' || match[2]) throw new TaskServiceError('NOT_FOUND', '接口不存在。');
         const query: Record<string, number | boolean> = {};
@@ -80,7 +85,14 @@ export function createTaskRequestHandler(service: TaskService, execution?: TaskE
           return true;
         }
         if (!Check(TaskControlSchema, input)) throw new TaskServiceError('INVALID_REQUEST', '控制参数无效。');
-        json(response, 200, await execution.control(id, input, requestOrigin(request)));
+        assertDeviceAccess(request, url);
+        if (device) {
+          if (!['start', 'pause', 'resume'].includes(input.action)) throw new DeviceBusinessError(403);
+          service.get(id);
+        }
+        const result = await execution.control(id, input, requestOrigin(request));
+        assertDeviceAccess(request, url);
+        json(response, 200, device ? { commandId: result.commandId, task: deviceTask(result.task) } : result);
         return true;
       }
       if (request.method === 'GET') {
@@ -92,7 +104,8 @@ export function createTaskRequestHandler(service: TaskService, execution?: TaskE
           if ([...url.searchParams.keys()].some((key) => key !== 'before') || url.searchParams.getAll('before').length > 1) throw new TaskServiceError('INVALID_REQUEST', '详情查询条件无效。');
           const before = url.searchParams.get('before');
           if (before !== null && !/^[1-9][0-9]*$/.test(before)) throw new TaskServiceError('INVALID_REQUEST', '进展游标无效。');
-          json(response, 200, service.detail(id, before === null ? undefined : Number(before)));
+          const detail = service.detail(id, before === null ? undefined : Number(before));
+          json(response, 200, device ? deviceTaskDetail(detail, service.deliveredArtifacts(id), daily?.taskLinks({ taskId: id })[0]?.itemId ?? null) : detail);
         } else {
           const query: Record<string, string | number | boolean> = {};
           for (const [key, value] of url.searchParams) {
@@ -106,7 +119,8 @@ export function createTaskRequestHandler(service: TaskService, execution?: TaskE
             } else Object.defineProperty(query, key, { value: key === 'statuses' || key === 'excludeIds' || key === 'ids' ? value.split(',') : value, enumerable: true });
           }
           if (!Check(TaskQuerySchema, query)) throw new TaskServiceError('INVALID_REQUEST', '任务查询条件无效。');
-          json(response, 200, service.list(query as TaskQuery));
+          const page = service.list(query as TaskQuery);
+          json(response, 200, device ? deviceTaskList(page) : page);
         }
         return true;
       }
@@ -135,6 +149,7 @@ export function createTaskRequestHandler(service: TaskService, execution?: TaskE
         json(response, 200, service.create(input, origin));
       }
     } catch (error) {
+      if (error instanceof DeviceBusinessError) { error.send(response); return true; }
       const known = error instanceof TaskServiceError || error instanceof ProjectServiceError;
       const code = known ? error.code : error instanceof RequestBodyTooLargeError ? 'BODY_TOO_LARGE' : error instanceof SyntaxError ? 'INVALID_REQUEST' : 'INTERNAL_ERROR';
       const status = code === 'NOT_FOUND' ? 404 : code === 'INVALID_REQUEST' ? 400 : code === 'BODY_TOO_LARGE' ? 413 : code === 'INTERNAL_ERROR' ? 500 : 409;
