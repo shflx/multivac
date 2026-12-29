@@ -130,6 +130,17 @@ async function fixture(t: TestContext) {
     async restart(value = token, offline?: () => void) { await close(); offline?.(); env.MULTIVAC_REMOTE_TOKEN = value; await open(); } };
 }
 
+test('本机手机渠道接受转义冒号，拒绝非法路径段', async t => {
+  const f = await fixture(t), phone = await f.pair();
+  const records = (id: string) => f.http(`/api/notification-channels/${id}/deliveries`, f.local);
+  const id = `fcm:${phone.deviceId}`;
+  assert.equal((await records(id)).status, 200);
+  assert.equal((await records(encodeURIComponent(id))).status, 200);
+  for (const invalid of ['%ZZ', 'fcm%2Fbad', 'fcm%253Abad']) {
+    assert.ok([400, 404].includes((await records(invalid)).status));
+  }
+});
+
 test('未配置 Firebase：配对后重启、超过 12 小时仍可换票，停机轮换访问 token 后拒绝', async t => {
   const f = await fixture(t), phone = await f.pair();
   const first = await phone.session();

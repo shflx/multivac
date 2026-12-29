@@ -7,6 +7,13 @@ import { TaskServiceError } from '../../modules/tasks/task-error.js';
 import { readJsonBody, RequestBodyTooLargeError } from './json-body.js';
 import { isRemoteRequest } from './remote-policy.js';
 
+function decodeId(segment: string) {
+  try {
+    const id = decodeURIComponent(segment);
+    return /^[A-Za-z0-9._:-]{1,128}$/.test(id) ? id : null;
+  } catch { return null; }
+}
+
 /** 即使单独装配handler也核对本机边界；不依赖前端隐藏按钮。 */
 export function createNotificationChannelRequestHandler(service: NotificationChannelManagementService) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
@@ -19,11 +26,13 @@ export function createNotificationChannelRequestHandler(service: NotificationCha
     }
     try {
       if (url.pathname === '/api/notification-channels' && request.method === 'GET') { send(200, service.list()); return true; }
-      const operation = /^\/api\/notification-channels\/commands\/([A-Za-z0-9._:-]{1,128})$/.exec(url.pathname);
-      if (operation && request.method === 'GET') { send(200, service.operation(operation[1]!)); return true; }
-      const route = /^\/api\/notification-channels\/([A-Za-z0-9._:-]{1,128})\/(deliveries|enabled|test|confirm-test|wechat(?:\/(?:qr|bind|unbind|verify))?)$/.exec(url.pathname);
-      if (!route) { send(404, { error: { code: 'NOT_FOUND', message: '通知渠道接口不存在。' } }); return true; }
-      const id = route[1]!, action = route[2]!;
+      const operation = /^\/api\/notification-channels\/commands\/([^/]+)$/.exec(url.pathname);
+      const commandId = operation && decodeId(operation[1]!);
+      if (commandId && request.method === 'GET') { send(200, service.operation(commandId)); return true; }
+      const route = /^\/api\/notification-channels\/([^/]+)\/(deliveries|enabled|test|confirm-test|wechat(?:\/(?:qr|bind|unbind|verify))?)$/.exec(url.pathname);
+      const id = route && decodeId(route[1]!);
+      if (!route || !id) { send(404, { error: { code: 'NOT_FOUND', message: '通知渠道接口不存在。' } }); return true; }
+      const action = route[2]!;
       if (request.method === 'GET') {
         if (action === 'deliveries') {
           const query = Object.fromEntries([...url.searchParams].map(([key,value]) => [key, Number(value)]));

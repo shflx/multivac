@@ -96,7 +96,7 @@ test('同一设备通过通用命令测试、确认、启用、暂停，暂停�
   ];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const [action, body, result] = commands.shift()!;
-    assert.equal(url, `/api/notification-channels/${channel.id}/${action}`);
+    assert.equal(url, `/api/notification-channels/fcm%3A${deviceId}/${action}`);
     assert.equal(init.method, 'POST');
     assert.deepEqual(JSON.parse(String(init.body)), body);
     return Response.json(result);
