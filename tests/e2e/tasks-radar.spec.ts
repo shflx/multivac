@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { HOST_CAPABILITIES } from '@multivac/contracts';
 import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 async function openTasks(page: Page) {
@@ -22,9 +23,19 @@ test('四组按行动排序，完成组默认收起，筛选项目并展开子�
   await create(request, '子事项', { projectId, parentTaskId: parent.taskId });
   const done = await create(request, '已核对', { humanOnly: true });
   expect((await request.post(`${fakeApiRoot}/api/tasks/${done.taskId}/confirm-completion`, { data: { commandId: crypto.randomUUID(), revision: done.revision } })).ok()).toBeTruthy();
-  await openTasks(page);
-  await expect(page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: /^(运行|定时安排)$/ })).toHaveCount(0);
-  await expect(page.locator('.task-group-heading')).toContainText(['需要你处理', '执行中', '待开始', '已完成']);
+  // 空分组不占位置。分别创建需确认的请求和正在执行的任务，验证四组同时出现时的顺序。
+  const waiting = await create(request, '等待确认');
+  expect((await request.post(`${fakeApiRoot}/api/tasks/${waiting.taskId}/requests`, { data: { commandId: crypto.randomUUID(), question: '采用哪份资料？' } })).ok()).toBeTruthy();
+  const running = await create(request, '正在核对');
+  await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`);
+  try {
+    expect((await request.post(`${fakeApiRoot}/api/tasks/${running.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: running.revision, action: 'start' } })).ok()).toBeTruthy();
+    await openTasks(page);
+    await expect(page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: /^(运行|定时安排)$/ })).toHaveCount(0);
+    await expect(page.locator('.task-group-heading')).toContainText(['需要你处理', '执行中', '待开始', '已完成']);
+  } finally {
+    await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
+  }
   const toggle = page.getByRole('button', { name: /^已完成/ });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   const completed = page.getByRole('button', { name: '查看任务：已核对' });
@@ -148,9 +159,17 @@ test('列表失败独立重试，空进程仅一行，窄屏堆叠不溢出', as
   await page.route('**/api/schedules?**', route => route.fulfill({ json: { items: [], total: 0, nextOffset: null } }));
   await retry.click(); await page.getByRole('button', { name: '刷新安排' }).click();
   await expect(page.getByText('还没有定时安排')).toBeVisible();
-  for (const text of ['没有需要你处理的任务', '没有执行中的任务', '没有待开始的任务']) await expect(page.getByText(text)).toBeVisible();
+  await expect(page.getByText('还没有任务', { exact: true })).toBeVisible();
+  await expect(page.locator('.task-group-heading')).toHaveCount(0);
   const processes = page.locator('.process-rail');
   await expect(processes).toContainText('暂无');
+  expect(await processes.evaluate(node => node.clientHeight)).toBeLessThan(75);
+  const host = processes.locator('summary').filter({ hasText: '本机运行环境' });
+  await host.click();
+  await expect(processes.locator('.host-check li')).toHaveCount(HOST_CAPABILITIES.length);
+  await expect(processes.getByRole('button', { name: '重新检测' })).toBeEnabled();
+  await host.click();
+  await expect(processes.locator('.host-check')).toBeHidden();
   expect(await processes.evaluate(node => node.clientHeight)).toBeLessThan(75);
   for (const width of [1120, 900]) {
     await page.setViewportSize({ width, height: 800 });
