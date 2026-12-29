@@ -47,7 +47,7 @@ const environment = { HOME: root, LANG: 'zh_CN.UTF-8', PI_OFFLINE: '1',
     USERPROFILE: root, APPDATA: join(root, 'Roaming'), LOCALAPPDATA: join(root, 'Local'),
     TEMP: root, TMP: root, PATH: join(process.env.SystemRoot, 'System32'),
   } : { SHELL: '/bin/sh', PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-    ...inherit(['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR']) }),
+    ...inherit(['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE']) }),
   MULTIVAC_DATA_DIR: data, MULTIVAC_WORK_ROOT: join(root, '中文 工作目录'), MULTIVAC_TRASH_DIR: join(root, 'trash'),
   MULTIVAC_REMOTE_HOST: '127.0.0.1',
   PI_CODING_AGENT_DIR: join(root, 'pi'), MULTIVAC_PORT: String(port), MULTIVAC_REMOTE_TOKEN: token, MULTIVAC_FAKE_ASSISTANT: '1' };
@@ -106,6 +106,9 @@ try {
   let page = await electron.firstWindow({ timeout: 25_000 });
   page.setDefaultTimeout(12_000);
   await expect(page).toHaveURL(new RegExp(`^${origin}/`));
+  // 页面可被调试器访问时，原生窗口仍可能是隐藏的。
+  await expect.poll(() => electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible()),
+    { timeout: 25_000, message: '首次启动应显示桌面窗口' }).toBe(true);
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
   const { platform, capabilities } = await (await fetch(`${origin}/api/host/capabilities`)).json();
   const missing = capabilities.filter(item => !item.available);
