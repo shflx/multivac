@@ -21,7 +21,8 @@ function openWindow() {
       nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
   window = view;
   view.webContents.on('input-event', (_, event) => {
-    if (event.type === 'gestureScrollEnd') view.webContents.send('history-scroll-end');
+    if (event.type === 'gestureScrollBegin') view.webContents.send('history-scroll-phase', 'begin');
+    if (event.type === 'gestureScrollEnd') view.webContents.send('history-scroll-phase', 'end');
   });
   view.once('closed', () => { if (window === view) window = undefined; });
   view.once('ready-to-show', () => { if (service.running && !stopRequested) view.show(); });

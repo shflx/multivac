@@ -13,13 +13,13 @@ const BROWSER_IDLE = 180; // 仅无原生结束信号时，以静默毫秒数判
 
 declare global {
   interface Window {
-    onHistoryScrollEnd?: (listener: () => void) => () => void;
+    onHistoryScrollPhase?: (listener: (phase: 'begin' | 'end') => void) => () => void;
   }
 }
 
 /** 一次触摸只判轴一次；手指位移可回退，惯性只标记松手，不贡献位移。 */
 export class HorizontalGesture {
-  private pendingEnds = 0;
+  private open = false;
   private axis: 'idle' | 'undecided' | 'horizontal' | 'blocked' = 'idle';
   private x = 0;
   private y = 0;
@@ -33,9 +33,8 @@ export class HorizontalGesture {
     // 无阶段信息时无法区分新手势与惯性尾段，交还浏览器。
     if (momentum === undefined) return null;
     if (momentum) {
-      // 惯性可能先于原生结束信号到达；空闲时的惯性尾帧不再计数。
+      // 惯性可能先于原生结束信号到达；空闲时的尾帧不能关闭下一笔。
       if (this.axis === 'idle') return null;
-      if (this.nativeEnd) this.pendingEnds++;
       return this.finish();
     }
     if (this.axis === 'idle') this.axis = reserved() ? 'blocked' : 'undecided';
@@ -48,19 +47,26 @@ export class HorizontalGesture {
     return null;
   }
 
+  begin() {
+    // Begin 可能晚于首个 wheel，不能清空已累计的位移。
+    this.open = true;
+  }
+
   end(): Direction | null {
-    // 上一笔的结束信号可能迟至下一笔中途，不能截断当前手势。
-    if (this.pendingEnds) {
-      this.pendingEnds--;
-      return null;
-    }
+    // 上一笔的 End 可能晚于下一笔的 wheel，但一定早于下一笔的 Begin。
+    if (this.nativeEnd && !this.open) return null;
     return this.finish();
+  }
+
+  cancel() {
+    this.open = false;
+    this.axis = 'idle';
+    this.x = this.y = 0;
   }
 
   private finish(): Direction | null {
     const step = this.progress === 1 ? this.step : null;
-    this.axis = 'idle';
-    this.x = this.y = 0;
+    this.cancel();
     return step;
   }
 }
@@ -97,7 +103,7 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
   actions.current = { available, move };
   useEffect(() => {
     if (!enabled) return;
-    const subscribe = mac && window.onHistoryScrollEnd;
+    const subscribe = mac && window.onHistoryScrollPhase;
     const gesture = new HorizontalGesture(!!subscribe);
     let timer = 0;
     let frame = 0;
@@ -138,12 +144,17 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
       if (released && actions.current.available(released)) void swipe(released);
     }
     const end = () => update(gesture.end());
-    const unsubscribe = subscribe && subscribe(end);
+    const unsubscribe = subscribe && subscribe(phase => phase === 'begin' ? gesture.begin() : end());
     function wheel(event: WheelEvent) {
       const momentum = 'momentum' in event && typeof event.momentum === 'boolean' ? event.momentum : undefined;
       clearTimeout(timer);
+      if (event.defaultPrevented) {
+        gesture.cancel();
+        show('idle');
+        return;
+      }
       if (!unsubscribe && momentum === false) timer = window.setTimeout(end, BROWSER_IDLE);
-      update(gesture.feed(event.deltaX, event.deltaY, momentum, () => event.defaultPrevented || event.deltaMode !== 0
+      update(gesture.feed(event.deltaX, event.deltaY, momentum, () => event.deltaMode !== 0
         || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey || modal() || scrollOwnsGesture(event.target)));
     }
     window.addEventListener('keydown', key, true);

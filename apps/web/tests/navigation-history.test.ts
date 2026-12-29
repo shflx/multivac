@@ -92,6 +92,7 @@ const open = () => false;
 test('手势：过线后保持确认，停住不提交，抬手只提交一次', () => {
   const gesture = new HorizontalGesture();
   assert.equal(gesture.feed(-100, 0, false, open), null);
+  gesture.begin();
   assert.equal(gesture.progress, 1);
   assert.equal(gesture.end(), -1);
   assert.equal(gesture.progress, 0);
@@ -102,6 +103,7 @@ test('手势：过线后保持确认，停住不提交，抬手只提交一次',
 test('手势：划回降低进度，抬手取消，也可以重新过线', () => {
   for (const resume of [true, false]) {
     const gesture = new HorizontalGesture();
+    gesture.begin();
     gesture.feed(110, 1, false, open);
     gesture.feed(-62, 0, false, open);
     assert.equal(gesture.progress, 0.5);
@@ -114,6 +116,7 @@ test('手势：划回降低进度，抬手取消，也可以重新过线', () =>
 test('手势：实机连划的两段手指位移，惯性与结束信号不重复提交', () => {
   const gesture = new HorizontalGesture();
   for (const deltas of [[-3, -10, -21, -29, -34, -35, -23, -23], [-2, -8, -20, -36, -40, -40, -33]]) {
+    gesture.begin();
     for (const x of deltas) assert.equal(gesture.feed(x, 1, false, open), null);
     assert.equal(gesture.feed(-60, 0, true, open), -1);
     assert.equal(gesture.feed(-200, 0, true, open), null);
@@ -125,10 +128,12 @@ test('手势：实机连划的两段手指位移，惯性与结束信号不重�
 
 test('手势：斜起手允许纠正，纵向与保留区整串让行', () => {
   const gesture = new HorizontalGesture();
+  gesture.begin();
   gesture.feed(0, 4, false, open);
   gesture.feed(-96, 0, false, open);
   assert.equal(gesture.end(), -1);
   for (const reserved of [true, false]) {
+    gesture.begin();
     gesture.feed(1, reserved ? 0 : 32, false, () => reserved);
     gesture.feed(130, 0, false, open);
     assert.equal(gesture.end(), null);
@@ -162,13 +167,16 @@ test('手势：等待前次回放到达后再退一页，前次取消时放弃�
 test('手势：上一笔迟到的结束信号不截断下一笔，惯性尾事件不再欠账', () => {
   for (const x of [120, 4, 0]) {
     const gesture = new HorizontalGesture();
+    gesture.begin();
     gesture.feed(x, 0, false, () => x === 0);
     assert.equal(gesture.feed(100, 0, true, open), x === 120 ? 1 : null);
     gesture.feed(-100, 0, false, open);
     assert.equal(gesture.end(), null);
-    gesture.feed(-100, 0, false, open);
+    gesture.begin();
     assert.equal(gesture.end(), -1);
-    gesture.feed(-26, 0, true, open);
+    assert.equal(gesture.feed(-26, 0, true, open), null);
+    gesture.begin();
+    assert.equal(gesture.feed(-26, 0, true, open), null);
     gesture.feed(100, 0, false, open);
     assert.equal(gesture.end(), 1);
   }
@@ -180,4 +188,20 @@ test('手势：没有原生结束信号时，上一笔惯性不吞掉下一笔�
   assert.equal(gesture.feed(-40, 0, true, open), -1);
   gesture.feed(100, 0, false, open);
   assert.equal(gesture.end(), 1);
+});
+
+test('手势：多次 preventDefault 后，无论有无惯性都不影响下一次慢划', () => {
+  for (const momentum of [true, false]) {
+    const gesture = new HorizontalGesture();
+    for (let i = 0; i < 3; i++) {
+      gesture.feed(-100, 0, false, open);
+      gesture.cancel();
+      assert.equal(gesture.progress, 0);
+      if (momentum) assert.equal(gesture.feed(120, 0, true, open), null);
+    }
+    gesture.feed(100, 0, false, open);
+    gesture.begin();
+    assert.equal(gesture.end(), 1);
+    assert.equal(gesture.end(), null);
+  }
 });
