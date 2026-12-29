@@ -218,7 +218,7 @@ test('本机折叠刷新保持，光标、首行编辑、查找进入时展开�
 
 test('触屏通过菜单排序，禁编辑仍阻止块命令', async ({ browser, request }, testInfo) => {
   const a = await create(request, '甲\n\n---\n\n乙');
-  const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL, hasTouch: true, viewport: { width: 820, height: 1000 } }); const page = await context.newPage();
+  const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL!, hasTouch: true, viewport: { width: 820, height: 1000 } }); const page = await context.newPage();
   await openNotes(page); await choose(page, a.title); await current(page).getByRole('button', { name: '分块模式' }).click();
   await expect(current(page).locator('.note-block-drag').first()).toBeHidden();
   await menu(page, 1, '上移'); await expect(current(page).locator('.note-block-first').first()).toHaveText('乙');

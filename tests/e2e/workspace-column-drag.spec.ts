@@ -170,21 +170,21 @@ for (const count of [2, 3]) {
       await expect.poll(() => top(view)).toBeGreaterThan(800);
       await expect.poll(() => gap(view)).toBeLessThan(2);
     }
-    const readers = [views[0], views[count - 1]];
+    const readers = [views[0]!, views[count - 1]!] as const;
     for (const [i, view] of readers.entries()) {
       await view.hover();
       await page.mouse.wheel(0, i ? -640 : -320);
       await expect.poll(() => gap(view)).toBeGreaterThan(i ? 600 : 300);
     }
-    const before = await Promise.all(readers.map(top));
+    const before = await Promise.all([top(readers[0]), top(readers[1])]);
     expect(Math.min(...before)).toBeGreaterThan(0);
     expect(Math.abs(before[0] - before[1])).toBeGreaterThan(100);
 
     async function checkPositions() {
       for (const [i, view] of readers.entries()) {
-        expect(Math.abs(await top(view) - before[i])).toBeLessThan(3);
+        expect(Math.abs(await top(view) - before[i]!)).toBeLessThan(3);
       }
-      if (count === 3) await expect.poll(() => gap(views[1])).toBeLessThan(2);
+      if (count === 3) await expect.poll(() => gap(views[1]!)).toBeLessThan(2);
     }
     await drag(page, titles(page).first(), count - 1);
     await page.mouse.up();

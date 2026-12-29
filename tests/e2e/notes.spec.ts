@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page, type APIRequestContext } from '@
 import { fakeApiRoot, openPanel, restartE2eServer } from './test-state.js';
 import { chooseOption } from './select-helpers.js';
 import type { Editor } from '@tiptap/core';
+import type {} from '@tiptap/markdown';
 import { MODEL_SELECTION_FALLBACK_MS } from '../../apps/web/src/features/assistant/model-selection-refresh.js';
 
 const document = (page: Page) => page.locator('.notes-open-document:visible');

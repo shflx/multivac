@@ -112,7 +112,7 @@ test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且�
 test('远程 Inbox 空状态在桌面两种视口保持可关闭', async ({ page }, info) => {
   await remoteLogin(page, 1440);
   const desktopDrawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
-  for (const [width, height] of [[1440, 900], [1280, 720]]) {
+  for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
     await page.setViewportSize({ width, height });
     const trigger = page.getByRole('button', { name: 'Inbox，0 项待处理', exact: true });
     // 从键盘打开时核对焦点返回。WebKit 的鼠标点击不会聚焦按钮。

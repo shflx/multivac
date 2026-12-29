@@ -57,41 +57,39 @@ async function measureAgentDetail(page: Page): Promise<Gaps & { stacked: boolean
 }
 
 /** 依次打开受影响的页面，返回各自限宽内容的左右空白。 */
-async function measurePages(page: Page): Promise<Record<string, Gaps>> {
+async function measurePages(page: Page) {
   const nav = page.getByRole('complementary', { name: '管理导航' });
   const open = (label: string) => nav.getByRole('button', { name: label, exact: true }).click();
-  const result: Record<string, Gaps> = {};
 
   await open('偏好');
   const preferences = page.locator('.management-page[data-page="preferences"]');
   await expect(preferences.getByText('显示每日一句')).toBeVisible();
-  result.preferences = await gaps(preferences.locator('.management-page-body'), preferences, false);
+  const preferencesGaps = await gaps(preferences.locator('.management-page-body'), preferences, false);
   await expectNoHorizontalOverflow(page);
 
   const agents = await measureAgentDetail(page);
   expect(agents.stacked).toBe(false);
-  result.agents = agents;
 
   await open('能力');
   await page.getByRole('button', { name: '添加 MCP', exact: true }).first().click();
   const mcpImport = page.getByRole('region', { name: '导入 MCP 配置' });
   await expect(mcpImport).toBeVisible();
-  result.mcp = await gaps(mcpImport, mcpImport, true);
+  const mcpGaps = await gaps(mcpImport, mcpImport, true);
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole('navigation', { name: '能力类型' }).first().getByRole('button', { name: 'Skill', exact: true }).click();
   const skill = page.locator('.skills-detail-pane:visible');
   await expect(skill.getByText('笔记方法').first()).toBeVisible();
-  result.skill = await gaps(skill, skill, true);
+  const skillGaps = await gaps(skill, skill, true);
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole('navigation', { name: '能力类型' }).first().getByRole('button', { name: '内置', exact: true }).click();
   const web = page.locator('.capabilities-page .web-settings-panel:visible');
   await expect(web).toBeVisible();
-  result.web = await gaps(web, web, true);
+  const webGaps = await gaps(web, web, true);
   await expectNoHorizontalOverflow(page);
 
-  return result;
+  return { preferences: preferencesGaps, agents, mcp: mcpGaps, skill: skillGaps, web: webGaps };
 }
 
 let skillRoot = '';
