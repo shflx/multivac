@@ -1,3 +1,4 @@
+import { mobileWritable } from './mobile-runtime.js';
 import { noteFetch } from './note-access.js';
 import { Check } from 'typebox/value';
 import type { Static, TSchema } from 'typebox';
@@ -29,6 +30,9 @@ function withWindowId(init: RequestInit | undefined): RequestInit | undefined {
  * 访问失效（登录过期等）统一通知；失败按 errors 映射为领域错误。
  */
 export async function requestJson<S extends TSchema>(url: string, schema: S, init: RequestInit | undefined, errors: JsonRequestErrors): Promise<Static<S>> {
+  if (!mobileWritable() && init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) {
+    throw new Error('未连接，请连接后重试。');
+  }
   const response = await noteFetch(url, withWindowId(init));
   notifyAccessFailure(response);
   let body: unknown;

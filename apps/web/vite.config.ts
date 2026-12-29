@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { MobileManifest } from '@multivac/contracts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,9 +61,17 @@ function developmentServer(): ServerOptions {
   };
 }
 
+const manifest: MobileManifest = { protocol: 1, minBridge: 1, maxBridge: 1, webBuild: randomUUID() };
+
 // 构建静态页面不解析运行实例配置；生产构建环境无需改成开发模式。
 export default defineConfig(({ command }) => ({
-  plugins: [react(), whiteboardFonts()],
+  define: { __MOBILE_WEB_BUILD__: JSON.stringify(manifest.webBuild) },
+  plugins: [react(), whiteboardFonts(), {
+    name: 'mobile-manifest',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'mobile-manifest.json', source: JSON.stringify(manifest) });
+    },
+  }],
   resolve: { dedupe: ['react', 'react-dom'] },
   build: { rollupOptions: { output: {
     // 静态资源路由要求文件主名不含点号。
