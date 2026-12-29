@@ -40,15 +40,16 @@
   border-bottom: 1px solid var(--line-subtle);
 }
 
-.device-chat-header h1,
-.device-chat-list-header h1 {
+.device-chat-header h1 {
   margin: 0;
   font-size: var(--t-lg);
   font-weight: 600;
   line-height: 24px;
 }
 
-.device-chat-header.root { padding-left: 16px; }
+/* 一级页标题与任务、日常和 Inbox 一致。 */
+.device-chat-header.root { min-height: 60px; padding: 8px 6px 4px 16px; border-bottom: 0; }
+.device-chat-header.root h1 { flex: none; font-size: 26px; font-weight: 700; line-height: 1.35; }
 .device-chat-header.root > .device-chat-icon { margin-left: auto; }
 
 .device-chat-heading { flex: 1; min-width: 0; }
@@ -101,10 +102,7 @@
   min-height: 0;
 }
 
-.device-chat-scroll,
-.device-chat-list { min-width: 0; min-height: 0; }
-
-.device-chat-list { flex: 1 1 0; }
+.device-chat-scroll { min-width: 0; min-height: 0; }
 
 .device-chat-stream {
   flex: 1 1 100%;
@@ -163,14 +161,11 @@
 .device-chat-empty button { margin-top: 8px; }
 
 .device-chat-skeleton,
-.device-chat-list-skeleton { display: grid; gap: 14px; padding: 20px 16px; }
 
-.device-chat-skeleton i,
-.device-chat-list-skeleton i { height: 14px; border-radius: var(--r-sm); background: var(--surface-strong); }
+.device-chat-skeleton i { height: 14px; border-radius: var(--r-sm); background: var(--surface-strong); }
 
 .device-chat-skeleton i:nth-of-type(2) { width: 82%; }
 .device-chat-skeleton i:nth-of-type(3) { width: 56%; }
-.device-chat-list-skeleton i { height: 44px; }
 
 /* 输入区 */
 .device-chat-composer {
@@ -291,7 +286,6 @@
 
 .device-chat-notice > button,
 .device-chat-link,
-.device-chat-list-error button,
 .device-chat-sheet-error button {
   flex: none;
   min-width: 44px;
@@ -305,124 +299,11 @@
 }
 
 .device-chat-notice > button:disabled,
-.device-chat-link:disabled,
-.device-chat-list-error button:disabled { color: var(--faint); }
+.device-chat-link:disabled { color: var(--faint); }
 
 .device-chat-run-footer { flex: none; padding: 8px 16px; border-top: 1px solid var(--line-subtle); }
 .device-chat-run-footer > div:last-child { display: flex; align-items: center; gap: 12px; }
 .device-chat-run-footer p { flex: 1; margin: 0; color: var(--muted); font-size: var(--t-sm); line-height: 1.5; }
-
-/* 会话列表 */
-.device-chat-list-header { flex: none; padding: 14px 16px 10px; }
-.device-chat-filters { display: flex; gap: 8px; margin-top: 10px; }
-
-.device-chat-search {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  min-width: 0;
-  min-height: 44px;
-  padding-left: 12px;
-  border-radius: var(--r-lg);
-  background: var(--surface-strong);
-}
-
-.device-chat-search:focus-within { box-shadow: var(--focus-halo); }
-.device-chat-search > svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
-
-.device-chat-search input {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
-  padding: 0 8px;
-  border: 0;
-  outline: 0;
-  background: none;
-  box-shadow: none;
-  color: var(--ink);
-  font-size: 16px;
-}
-
-.device-chat-search input::-webkit-search-cancel-button { display: none; }
-
-.device-chat-filter {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  max-width: 40%;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--t-sm);
-}
-
-.device-chat-filter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.device-chat-filter svg { flex: none; width: 14px; height: 14px; }
-
-.device-chat-list .scroll-area-content { display: block; }
-
-.device-chat-list-error,
-.device-chat-sheet-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 16px 8px;
-  padding-left: 12px;
-  border-radius: var(--r-md);
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: var(--t-sm);
-}
-
-.device-chat-list-error span,
-.device-chat-sheet-error span { flex: 1; min-width: 0; }
-
-.device-chat-group { padding-bottom: 12px; }
-
-.device-chat-group h2 {
-  display: flex;
-  gap: 6px;
-  margin: 0;
-  padding: 8px 16px 4px;
-  color: var(--muted);
-  font-size: var(--t-xs);
-  font-weight: 600;
-}
-
-.device-chat-group h2 span { color: var(--faint); font-weight: 400; }
-.device-chat-group ul { margin: 0; padding: 0; list-style: none; }
-
-.device-chat-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 60px;
-  padding: 8px 16px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  text-align: left;
-}
-
-.device-chat-row:active { background: var(--surface-strong); }
-.device-chat-row:focus-visible { outline-offset: -2px; }
-.device-chat-row-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
-
-.device-chat-row-text strong,
-.device-chat-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.device-chat-row-text strong { font-size: var(--t-md); font-weight: 500; }
-.device-chat-row-text small,
-.device-chat-row time { color: var(--muted); font-size: var(--t-xs); }
-
-.device-chat-row time { flex: none; font-variant-numeric: tabular-nums; }
-.device-chat-row > svg { flex: none; width: 18px; height: 18px; color: var(--accent); }
-.device-chat-row > svg.attention { color: var(--warn); }
 
 /* 底部弹层挂在 body 下，需要自行避开安全区。 */
 .device-chat-sheet-layer {
@@ -453,6 +334,20 @@
 .device-chat-sheet > header { display: flex; flex: none; align-items: center; padding: 6px 6px 2px 20px; }
 .device-chat-sheet h2 { flex: 1; margin: 0; font-size: var(--t-md); font-weight: 600; }
 .device-chat-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+.device-chat-sheet-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding-left: 12px;
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--t-sm);
+}
+
+.device-chat-sheet-error span { flex: 1; min-width: 0; }
 
 .device-chat-option {
   display: flex;

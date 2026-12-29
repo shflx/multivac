@@ -59,7 +59,9 @@
 .dt-row-text strong { display: -webkit-box; overflow: hidden; font-size: 15px; font-weight: 580; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .dt-row-text small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .dt-row time { flex: none; align-self: flex-start; color: var(--faint); font-size: 12px; line-height: 21px; }
-.dt-running { flex: none; width: 17px; height: 17px; color: var(--info); }
+.dt-running, .dt-waiting { flex: none; width: 17px; height: 17px; }
+.dt-running { color: var(--info); }
+.dt-waiting { color: var(--warn); }
 .dt-tone.warn { color: var(--warn); }
 .dt-tone.danger { color: var(--danger); }
 .dt-row-icon { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface-strong); color: var(--muted); }
