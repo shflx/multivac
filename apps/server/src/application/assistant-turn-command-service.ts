@@ -59,6 +59,7 @@ export interface AssistantTurnCommandServiceOptions {
   images?: ImageService;
   dailyImages?: DailyImageService;
   attachments?: Pick<TaskAttachmentService, 'messageDraft' | 'sendMessageDraft'>;
+  canSendMessageFiles?(sessionId: string): boolean;
   authorizeSend?: (command: SendAssistantMessageCommand) => void;
   /** 仅普通工作会话注入；在会话互斥区内解析并冻结服务端执行配置。 */
   resolveAgentExecution?: (agentId: string) => Promise<AssistantAgentExecution>;
@@ -184,7 +185,7 @@ export class AssistantTurnCommandService {
    */
   send(
     command: SendAssistantMessageCommand,
-    delivery: { directUser?: boolean; windowId?: string | null; signal?: AbortSignal; localPrompt?: boolean; terminalAccessAllowed?: boolean } = {},
+    delivery: { assertCurrent?: () => void; directUser?: boolean; windowId?: string | null; signal?: AbortSignal; localPrompt?: boolean; terminalAccessAllowed?: boolean } = {},
   ): Promise<AssistantCommandReceipt> {
     const fingerprint = sendFingerprint(command);
     return this.singleFlight(command.commandId, 'send', fingerprint, async () => {
@@ -193,7 +194,7 @@ export class AssistantTurnCommandService {
       this.options.authorizeSend?.(command);
       this.validateSend(command);
       return this.executeSend(command, fingerprint, delivery.windowId ?? null, command.view ?? null,
-        { directUser: delivery.directUser === true, localPrompt: delivery.localPrompt === true, terminalAccessAllowed: delivery.terminalAccessAllowed === true }, delivery.signal);
+        { directUser: delivery.directUser === true, localPrompt: delivery.localPrompt === true, terminalAccessAllowed: delivery.terminalAccessAllowed === true }, delivery.signal, delivery.assertCurrent);
     });
   }
 
@@ -310,6 +311,7 @@ export class AssistantTurnCommandService {
     view: CurrentViewSnapshot | null,
     { directUser, localPrompt, terminalAccessAllowed }: { directUser: boolean; localPrompt: boolean; terminalAccessAllowed: boolean },
     signal?: AbortSignal,
+    assertCurrent?: () => void,
   ): Promise<AssistantCommandReceipt> {
     const binding = await this.options.sessionService.initialize();
     const existing = this.options.commandRepository.get(command.commandId);
@@ -330,9 +332,13 @@ export class AssistantTurnCommandService {
       }
     };
 
+    const requireMessageFiles = () => {
+      const allowed = this.options.canSendMessageFiles?.(command.assistantSessionId) ?? (command.assistantSessionId === GLOBAL_ASSISTANT_SESSION_ID);
+      if (!allowed || !this.options.attachments) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '当前会话不能发送文件附件。');
+      return this.options.attachments;
+    };
     if (command.attachmentDraftId) {
-      if (command.assistantSessionId !== GLOBAL_ASSISTANT_SESSION_ID || !this.options.attachments) throw new AssistantTurnCommandServiceError('INVALID_REQUEST', '文件附件仅支持全局 Multivac 对话。');
-      const attachments = this.options.attachments.messageDraft(command.assistantSessionId, command.attachmentDraftId, command.commandId);
+      const attachments = requireMessageFiles().messageDraft(command.assistantSessionId, command.attachmentDraftId, command.commandId);
       context = { ...(context ?? { kind: 'attachments' as const, title: '用户附加的文件' }), attachments };
     }
 
@@ -385,10 +391,11 @@ export class AssistantTurnCommandService {
       let acceptedHere = false;
       const accept = (prompt = false): AssistantCommandReceipt | undefined => {
         if (acceptedHere) return;
+        assertCurrent?.();
         const accepted = this.options.commandRepository.createAccepted({
           ...(prompt && this.options.workBudget ? { workTurnLimits: this.options.workBudget.limits() } : {}),
           ...(command.attachmentDraftId ? { onAccept: repository => {
-            const attachments = this.options.attachments!.sendMessageDraft(command.assistantSessionId, command.attachmentDraftId!, command.commandId, repository);
+            const attachments = requireMessageFiles().sendMessageDraft(command.assistantSessionId, command.attachmentDraftId!, command.commandId, repository);
             context = { ...(context ?? { kind: 'attachments' as const, title: '用户附加的文件' }), attachments };
           } } : {}),
           ...(agentExecution ? { agentExecution } : {}),

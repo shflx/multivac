@@ -5,7 +5,8 @@ import type { TaskAttachmentService } from './task-attachment-service.js';
 import { TaskServiceError } from '../modules/tasks/task-error.js';
 
 export interface AttachmentReaderHost {
-  /** null 仅代表已核实的普通工作会话，其他宿主必须拒绝。 */
+  canSendMessageFiles?(sessionId: string): boolean;
+  /** null 仅代表已核实的全局或普通工作会话，其他宿主必须拒绝。 */
   context(sessionId: string): TaskRun | null;
   supportsImages(sessionId: string): boolean;
   lease(sessionId: string, phase: 'starting' | 'check' | 'settled', marker: string, bytes: number): number;
@@ -20,7 +21,8 @@ export class TaskAttachmentReader {
   private scope(sessionId: string, taskId?: string, attachmentDraftId?: string): { run: TaskRun | null; items: TaskAttachment[] } {
     const run = this.host.context(sessionId);
     if (attachmentDraftId) {
-      if (run || sessionId !== GLOBAL_ASSISTANT_SESSION_ID || taskId) invalid('仅全局 Multivac 可读取本会话已发送、未领用草稿，不能同时指定 taskId。');
+      const allowed = this.host.canSendMessageFiles?.(sessionId) ?? (sessionId === GLOBAL_ASSISTANT_SESSION_ID);
+      if (run || !allowed || taskId !== undefined) invalid('仅可读取本会话已发送、未领用的消息附件，不能同时指定 taskId。');
       return { run: null, items: this.inputs.sentDraft(sessionId, attachmentDraftId).attachments };
     }
     if (run) {

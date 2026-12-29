@@ -50,12 +50,13 @@ export class TaskAttachmentService {
     return item;
   }
   /** 请求正文尚在接收时也占用输入，防止另一个窗口提前固定不完整清单。 */
-  receive(owner: AttachmentOwner, id: string, name: string, read: () => Promise<Buffer>): Promise<TaskAttachment> {
-    return this.pendingUpload(owner, async () => this.upload(owner, id, name, await read()));
+  receive(owner: AttachmentOwner, id: string, name: string, read: () => Promise<Buffer>, assertCurrent?: () => void): Promise<TaskAttachment> {
+    return this.pendingUpload(owner, async () => this.upload(owner, id, name, await read(), assertCurrent));
   }
-  upload(owner: AttachmentOwner, id: string, name: string, data: Buffer): Promise<TaskAttachment> {
+  upload(owner: AttachmentOwner, id: string, name: string, data: Buffer, assertCurrent?: () => void): Promise<TaskAttachment> {
+    assertCurrent?.();
     return this.pendingUpload(owner, () => {
-      const result = this.tail.then(() => this.save(owner, id, name, data));
+      const result = this.tail.then(() => this.save(owner, id, name, data, assertCurrent));
       this.tail = result.catch(() => {});
       return result;
     });
@@ -74,8 +75,10 @@ export class TaskAttachmentService {
       if (remaining) this.pending.set(key, remaining); else this.pending.delete(key);
     }
   }
-  private async save(owner: AttachmentOwner, id: string, name: string, data: Buffer): Promise<TaskAttachment> {
-    this.check(owner, true);
+  private async save(owner: AttachmentOwner, id: string, name: string, data: Buffer, assertCurrent?: () => void): Promise<TaskAttachment> {
+    const check = () => { assertCurrent?.(); this.check(owner, true); };
+    check();
+    if ('draftId' in owner && owner.sessionId && /[/\\]/u.test(name)) invalid('消息附件只能提供文件名，不能提供路径。');
     if (!/^[a-f0-9-]{36}$/.test(id) || !name.trim() || name.length > 200 || /[\x00-\x1f\x7f]/.test(name)) invalid('附件身份或文件名无效。');
     if (!data.length || data.length > LIMITS.bytes) invalid('附件不能为空，单文件上限 10 MiB。');
     const existing = this.repository.get(id);
@@ -100,16 +103,18 @@ export class TaskAttachmentService {
         if (!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text) && !/^%PDF-/.test(text)) { capability = 'text'; mimeType = 'text/plain; charset=utf-8'; }
       } catch { /* 其他格式仅保存与下载，不尝试通用解析。 */ }
     }
-    this.check(owner, true);
+    check();
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    this.check(owner, true);
+    check();
     const storageKey = randomUUID();
     const path = join(this.directory, storageKey);
     const file = await open(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
-    try { await file.writeFile(data); } finally { await file.close(); }
     const item: TaskAttachment = { id, taskId: 'taskId' in owner ? owner.taskId : null, name, mimeType, capability, bytes: data.length, sha256: digest(data), createdAt: new Date().toISOString(), removedAt: null };
-    try { this.check(owner, true); this.repository.insert(item, 'draftId' in owner ? owner.draftId : null, storageKey); }
-    catch (error) { await unlink(path); throw error; }
+    try {
+      try { check(); await file.writeFile(data); } finally { await file.close(); }
+      check();
+      this.repository.insert(item, 'draftId' in owner ? owner.draftId : null, storageKey);
+    } catch (error) { await unlink(path); throw error; }
     if ('taskId' in owner) this.changed?.(owner.taskId);
     return item;
   }
@@ -144,8 +149,8 @@ export class TaskAttachmentService {
     if (!draft || draft.sessionId !== sessionId) invalid('附件草稿不属于当前会话或已过期。');
     const taskId = this.repository.draftOwner(draftId);
     if (!taskId) return this.read({ draftId, sessionId }, id);
-    if (!this.repository.draft(draftId).some(item => item.id === id)) invalid('附件不属于该消息。');
-    const attachment = this.repository.get(id)!;
+    const attachment = this.repository.draft(draftId).find(item => item.id === id && item.taskId === taskId && !item.removedAt);
+    if (!attachment) return invalid('附件不属于该消息。');
     return { attachment, data: await this.readFixed(attachment) };
   }
   /** 在创建任务的同一 SQLite 事务内调用；失败不消费暂存身份。 */
