@@ -1,4 +1,4 @@
-import type { NotificationChannel, NotificationContent } from '@multivac/contracts';
+import type { NotificationChannel, NotificationContent, NotificationDelivery } from '@multivac/contracts';
 
 export type ChannelReadiness = { state: 'ready' } | { state: 'waiting' | 'invalid'; diagnostic: string };
 /** diagnostic 只能使用本地固定说明，不得携带协议正文、token 或任意远端错误。 */
@@ -10,6 +10,9 @@ export type ChannelSendResult =
 export interface ChannelSendContext {
   channel: NotificationChannel;
   localMessageId: string;
+  kind: NotificationDelivery['kind'];
+  expiresAt: string;
+  notificationId: string | null;
   signal: AbortSignal;
 }
 /** 通用层负责互斥、期限与恢复。适配器不接收 Inbox 仓储或业务决定接口。 */
