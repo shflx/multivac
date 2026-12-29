@@ -75,11 +75,19 @@ for (const width of [360, 390]) {
     await draft.fill('排队但不自动重发'); await button(page, '排队发送').click();
     await expect(page.locator('.device-chat-queue').filter({ hasText: '排队但不自动重发' })).toBeVisible();
     await draft.fill('一\n二\n三\n四\n五');
-    await page.setViewportSize({ width, height: 490 });
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: 490 });
+      window.visualViewport!.dispatchEvent(new Event('resize'));
+    });
+    await expect(nav(page)).toBeHidden();
     await shot(page, 'in-run');
     const body = await page.locator('.device-page:visible .device-chat-body').boundingBox();
     expect(body!.height, `${width}px 下正文高度`).toBeGreaterThanOrEqual(130);
-    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(() => {
+      Reflect.deleteProperty(window.visualViewport!, 'height');
+      window.visualViewport!.dispatchEvent(new Event('resize'));
+    });
+    await expect(page.locator('.device-shell')).not.toHaveAttribute('data-mobile-keyboard');
     await draft.fill(''); await button(page, '停止运行').click();
     await expect(button(page, /停止运行|正在停止/)).toHaveCount(0);
     await expect(page.locator('.device-chat-queue').filter({ hasText: '排队但不自动重发' })).toBeVisible();
@@ -178,9 +186,23 @@ for (const width of [360, 390]) {
     const count = await page.getByRole('listitem').count(); await earlier.click();
     await expect.poll(() => page.getByRole('listitem').count()).toBeGreaterThan(count);
     for (const [name, action] of [['启动任务', 'start'], ['暂停', 'pause'], ['继续', 'resume']]) {
-      const control = page.waitForResponse(r => r.url().endsWith(`/api/${path}/control`) && r.request().method() === 'POST');
-      await button(page, name).click({ timeout: 15000 }); const reply = await control;
-      expect(reply.ok()).toBe(true); expect(reply.request().postDataJSON()).toMatchObject({ action, revision: expect.any(Number) });
+      // 等详情显示执行中的新版本，不以排队时的旧版本暂停。
+      if (action === 'pause') await expect(page.locator('.dt-meta .dt-tag:visible')).toHaveText('执行中', { timeout: 15000 });
+      const submit = async () => {
+        const control = page.waitForResponse(r => r.url().endsWith(`/api/${path}/control`) && r.request().method() === 'POST');
+        await button(page, name).click({ timeout: 15000 }); return control;
+      };
+      let reply = await submit();
+      if (action === 'pause' && reply.status() === 409) {
+        // 运行初始化更新版本后，确认界面已重读，再由用户明确点击一次。
+        const stale = reply.request().postDataJSON();
+        expect(stale.action).toBe(action);
+        await expect(page.getByText('任务状态已变化，请核对后再操作。')).toBeVisible();
+        await expect.poll(async () => (await api(path)).task.revision).toBeGreaterThan(stale.revision);
+        reply = await submit();
+        expect(reply.request().postDataJSON().revision).toBeGreaterThan(stale.revision);
+      }
+      expect(reply.ok(), `${action}: ${reply.status()}`).toBe(true); expect(reply.request().postDataJSON()).toMatchObject({ action, revision: expect.any(Number) });
     }
     await expect.poll(async () => (await api(path)).runs[0]?.status, { timeout: 20000 }).toBe('settled');
     const settled = (await api(path)).task;
