@@ -3,19 +3,19 @@ package app.multivac.mobile
 import android.Manifest
 import android.animation.ValueAnimator
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock.elapsedRealtime
 import android.view.View
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
-import android.widget.ImageView
-import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.Insets
@@ -32,6 +32,17 @@ import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : BridgeActivity(), Bootstrap {
     private class Launch(val page: RemotePage?, val deadline: Long, val failure: MobileError?)
+    private class Retained(val launch: Launch, val gate: GateController)
+    private var gate = GateController()
+    private val authentication: DeviceAuthentication = SystemAuthentication(this)
+    private lateinit var gateScreen: GateScreen
+    private var verification: CancellationSignal? = null
+    private var lockout = false
+    private var dialog: AlertDialog? = null
+    @Volatile internal var document = 0L
+        private set
+    private var pendingReady: PluginCall? = null
+    private var startLocal: (() -> Unit)? = null
     internal var page: RemotePage? = null
         private set
     private var next: Launch? = null
@@ -44,7 +55,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
     private var localLoaded = false
     private var paired: Boolean? = null
     private var ready = false
-    private var foreground = false
+    private val foreground get() = gate.visible
     private var enabled = false
     private val waiters = mutableListOf<PluginCall>()
     private val handler = Handler(Looper.getMainLooper())
@@ -60,31 +71,57 @@ class MainActivity : BridgeActivity(), Bootstrap {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val launch = lastCustomNonConfigurationInstance as? Launch
+        val retained = lastCustomNonConfigurationInstance as? Retained
+        val launch = retained?.launch
+        gate = retained?.gate ?: GateController()
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         page = launch?.page
         failure = launch?.failure
         deadline = launch?.deadline ?: Long.MAX_VALUE
         config = CapConfig.Builder(this).setLoggingEnabled(false).setWebContentsDebuggingEnabled(false)
             .setResolveServiceWorkerRequests(false).apply { page?.let { setServerUrl(it.origin) } }.create()
         super.onCreate(null)
-        // 遮罩与启动画面的图标位置相同，直接移除启动画面，避免默认淡出时短暂空白。
+        runCatching { Push.click(this, intent) }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val verifying = gate.state as? Gate.Verifying
+                val view = bridge.webView
+                when {
+                    verifying != null -> {
+                        gate.authenticated(verifying.attempt, false)
+                        verification?.cancel()
+                        renderGate()
+                    }
+                    !foreground -> moveTaskToBack(true)
+                    ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true ->
+                        ViewCompat.getWindowInsetsController(view)?.hide(WindowInsetsCompat.Type.ime())
+                    available(true) -> emit("back")
+                    else -> moveTaskToBack(true)
+                }
+            }
+        })
         if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { it.remove() }
     }
 
     // 只在此次重建传递一次；进程被回收后必须从内置页重新证明身份。
-    override fun onRetainCustomNonConfigurationInstance(): Any? = next
+    override fun onRetainCustomNonConfigurationInstance(): Any {
+        verification?.cancel()
+        gate.invalidateAttempt()
+        return Retained(next ?: Launch(page, deadline, failure), gate)
+    }
 
     override fun load() {
         val listener = listenerSupported()
         registerPlugins(blocked.values.toList() + MultivacPlugin::class.java)
         super.load()
+        gateScreen = GateScreen(this) { resumeGate(retry = true) }
         val view = bridge.webView as GuardedWebView
         ViewCompat.setOnApplyWindowInsetsListener(cover) { _, insets ->
             safeArea = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             if (localLoaded) applySafeArea()
             insets
         }
-        // 首次启动先只显示品牌图标，确认已有配对后才显示连接进度。
         if (page != null) showProgress("正在连接电脑…")
         if (blocked.any { (name, type) -> bridge.getPlugin(name)?.instance?.javaClass != type } ||
             !view.release(bridge, page?.origin, listener)) {
@@ -92,12 +129,12 @@ class MainActivity : BridgeActivity(), Bootstrap {
             return
         }
         enabled = true
-        if (page != null) {
-            handler.postDelayed({ if (current() && !ready) fail(MobileError("TIMEOUT")) }, 30000)
-        } else {
-            CookieManager.getInstance().removeAllCookies {
-                if (current()) {
-                    if (failure != null) showLocal() else connect()
+        if (page == null) {
+            startLocal = {
+                CookieManager.getInstance().removeAllCookies {
+                    if (current()) {
+                        if (failure != null) showLocal() else connect()
+                    }
                 }
             }
         }
@@ -105,11 +142,13 @@ class MainActivity : BridgeActivity(), Bootstrap {
 
     private fun current() = enabled && !isDestroyed && !isFinishing && next == null &&
         (page == null || page?.generation == liveGeneration)
-    internal fun available(remote: Boolean, requireReady: Boolean = true): Boolean {
+    private fun trusted(remote: Boolean): Boolean {
         val origin = page?.origin ?: "https://localhost"
-        return current() && foreground && operation != Operation.UNPAIR && remote == (page != null) && (!requireReady || ready) &&
+        return current() && operation != Operation.UNPAIR && remote == (page != null) &&
             bridge.webView.url in setOf(origin, "$origin/")
     }
+    internal fun available(remote: Boolean, requireReady: Boolean = true) =
+        foreground && (!requireReady || ready) && trusted(remote)
 
     private fun showProgress(message: String, running: Boolean = true) {
         progressSince = elapsedRealtime()
@@ -124,15 +163,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
         progressSince = 0L
         cover.visibility = View.GONE
         findViewById<TextView>(R.id.status).text = ""
-        bridge.webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-    }
-    // 深浅色切换不重建页面，遮罩的颜色需要手动更新。
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        cover.setBackgroundColor(getColor(R.color.page))
-        findViewById<ImageView>(R.id.mark).setImageResource(R.drawable.ic_multivac)
-        findViewById<TextView>(R.id.status).setTextColor(getColor(R.color.ink))
-        findViewById<ProgressBar>(R.id.progress).indeterminateTintList = getColorStateList(R.color.accent)
+        if (foreground) bridge.webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }
 
     internal fun localFinished() {
@@ -160,7 +191,6 @@ class MainActivity : BridgeActivity(), Bootstrap {
         val reason = failure?.let { JSONObject().put("reason", it.reason).put("code", it.code) }
         val state = JSONObject().put("paired", paired).put("failure", reason ?: JSONObject.NULL)
         val view = bridge.webView
-        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         view.evaluateJavascript("window.dispatchEvent(new CustomEvent('local-state',{detail:$state}))") {
             // 等新状态绘制后再揭开遮罩；进度至少停留片刻，避免快速失败时一闪而过。
             view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
@@ -174,7 +204,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
 
     internal fun scan(call: PluginCall) {
         if (busy || paired != false) return call.reject("当前无法扫码", "BUSY")
-        inputs.scan(call, Binding::scan) { connect(it) }
+        inputs.scan(call) { connect(it) }
     }
 
     internal fun reconnect(call: PluginCall) {
@@ -225,6 +255,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
                     throw e
                 }
                 Vault.activate(this, device.id, ticket.pushConfigured)
+                runCatching { Push.schedule(this) }
                 handler.post {
                     if (!current()) return@post
                     deadline = start + ticket.renewAfter
@@ -233,7 +264,16 @@ class MainActivity : BridgeActivity(), Bootstrap {
                 }
             } catch (e: Exception) {
                 val error = e as? MobileError ?: MobileError("NETWORK")
-                handler.post { if (current()) fail(error) }
+                handler.post {
+                    if (!current()) return@post
+                    if (qr != null && error.code in setOf("PAIR_EXPIRED", "PAIR_USED") && inputs.rescan(qr.id)) {
+                        operation = Operation.IDLE
+                        hideCover()
+                    } else {
+                        if (qr != null) inputs.finishScan()
+                        fail(error)
+                    }
+                }
             }
         }
     }
@@ -288,18 +328,23 @@ class MainActivity : BridgeActivity(), Bootstrap {
     }
 
     internal fun markReady(call: PluginCall) {
-        val target = requireNotNull(page)
-        if (call.data.opt("bridge") != 1 || call.data.opt("webBuild") != target.webBuild) {
+        val target = page ?: return call.reject("页面已失效", "DENIED")
+        if (!trusted(true)) return call.reject("页面已失效", "DENIED")
+        if (!foreground) {
+            if (pendingReady == null) pendingReady = call else call.reject("正在等待解锁", "BUSY")
+            return
+        }
+        if (call.data.opt("bridge") != BRIDGE_VERSION || call.data.opt("webBuild") != target.webBuild) {
             call.reject("网页版本不匹配", "INCOMPATIBLE")
             fail(MobileError("BUILD"))
             return
         }
+        ready = true
         val response = JSObject().apply {
             put("scope", target.deviceId)
-            put("pending", Push.pending(this@MainActivity) ?: JSONObject.NULL)
+            put("pending", pendingJump() ?: JSONObject.NULL)
             put("push", Push.status(this@MainActivity))
         }
-        ready = true
         hideCover()
         schedule()
         call.resolve(response)
@@ -311,7 +356,7 @@ class MainActivity : BridgeActivity(), Bootstrap {
         if (Messaging.configured && Build.VERSION.SDK_INT >= 33 && !Push.allowed(this) && !prefs.getBoolean("asked", false)) {
             prefs.edit().putBoolean("asked", true).apply()
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else Push.schedule(this)
+        }
     }
     private fun emit(kind: String, key: String? = null, value: Any? = null) {
         if (ready && current()) plugin.emit(JSObject().apply { put("kind", kind); if (key != null) put(key, value) })
@@ -319,19 +364,24 @@ class MainActivity : BridgeActivity(), Bootstrap {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         runCatching { Push.click(this, intent) }
-        if (foreground) dispatchOpen()
+        if (foreground) dispatchOpen() else if (::gateScreen.isInitialized) renderGate()
+    }
+    private fun pendingJump(): JSONObject? {
+        val target = page ?: return null
+        if (!available(true) || !Vault.active(this, target.deviceId)) return null
+        return Push.pending(this)
     }
     private fun dispatchOpen() {
-        if (ready && current() && foreground) Push.pending(this)?.let { emit("open", "jump", it) }
+        pendingJump()?.let { emit("open", "jump", it) }
     }
     internal fun acknowledge(id: String) {
-        if (Push.acknowledge(this, id)) dispatchOpen()
+        if (pendingJump()?.getString("eventId") == id && Push.acknowledge(this, id)) dispatchOpen()
     }
 
     internal fun unpair(call: PluginCall) {
         if (busy) return call.reject("请稍后重试", "BUSY")
         operation = Operation.UNPAIR
-        inputs.close()
+        inputs.close(pageEnded = false)
         handler.removeCallbacks(refresh)
         fun cancel() {
             operation = Operation.IDLE
@@ -358,14 +408,16 @@ class MainActivity : BridgeActivity(), Bootstrap {
             }
         }
         fun confirmLocal() {
-            AlertDialog.Builder(this).setTitle("未能确认电脑已撤销")
+            if (!foreground) return cancel()
+            dialog = AlertDialog.Builder(this).setTitle("未能确认电脑已撤销")
                 .setMessage("只清除此机后，仍须去旧电脑撤销这台设备。")
                 .setNegativeButton("取消") { _, _ -> cancel() }.setOnCancelListener { cancel() }
-                .setPositiveButton("只清除此机") { _, _ -> clear() }.show()
+                .setPositiveButton("只清除此机") { _, _ -> if (foreground && current()) clear() else cancel() }.show()
         }
-        AlertDialog.Builder(this).setTitle("解除配对？").setMessage("将撤销此设备，并清除本机的登录、草稿和通知。之后可以扫描新的配对码重新连接。")
+        dialog = AlertDialog.Builder(this).setTitle("解除配对？").setMessage("将撤销此设备，并清除本机的登录、草稿和通知。电脑上的会话与任务不受影响，重新使用需要再次扫码。")
             .setNegativeButton("取消") { _, _ -> cancel() }.setOnCancelListener { cancel() }
             .setPositiveButton("解除配对") { _, _ ->
+                if (!foreground || !current()) return@setPositiveButton cancel()
                 audio.interrupt()
                 if (page == null) showProgress("正在解除配对…")
                 io.execute {
@@ -375,16 +427,92 @@ class MainActivity : BridgeActivity(), Bootstrap {
             }.show()
     }
 
-    override fun onResume() {
-        super.onResume()
-        foreground = true
+    private val timeout = Runnable { if (current() && !ready && foreground) fail(MobileError("TIMEOUT")) }
+
+    internal fun pageStarted() {
+        if (document != 0L && gate.state is Gate.Verifying) {
+            gate.invalidateAttempt()
+            verification?.cancel()
+            renderGate()
+        }
+        document++
+        pendingReady = null
+        ready = false
+        localLoaded = false
+        inputs.close()
+        audio.interrupt()
+        handler.removeCallbacks(refresh)
+        if (page != null) {
+            showProgress("正在连接电脑…")
+            handler.removeCallbacks(timeout)
+            if (foreground) handler.postDelayed(timeout, 30000)
+        }
+    }
+
+    private fun renderGate() {
+        val view = bridge.webView
+        view.visibility = if (foreground) View.VISIBLE else View.INVISIBLE
+        view.importantForAccessibility = if (foreground && cover.visibility != View.VISIBLE)
+            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        cover.importantForAccessibility = if (foreground) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (!foreground) {
+            view.clearFocus()
+            ViewCompat.getWindowInsetsController(view)?.hide(WindowInsetsCompat.Type.ime())
+        }
+        val pending = !foreground && gate.state !is Gate.Covered && runCatching { Push.pending(this) != null }.getOrDefault(false)
+        gateScreen.render(gate.state, lockout, pending)
+    }
+
+    private fun resumeGate(retry: Boolean = false) {
+        if (isDestroyed || isFinishing || next != null) return
+        if (retry && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        val attempt = gate.resume(elapsedRealtime(), authentication.secure) ?: if (retry) gate.retry() else null
+        renderGate()
+        if (foreground) return reveal()
+        inputs.close(pageEnded = false)
+        if (attempt == null && gate.state is Gate.Verifying) return
+        verification?.cancel()
+        if (attempt == null) return
+        val signal = CancellationSignal()
+        val generation = page?.generation
+        verification = signal
+        fun complete(success: Boolean, blocked: Boolean) {
+            if (signal !== verification || signal.isCanceled || isDestroyed || isFinishing || next != null ||
+                (generation != null && generation != liveGeneration)) return
+            if (!gate.authenticated(attempt, success && authentication.secure)) return
+            verification = null
+            lockout = blocked
+            renderGate()
+            if (foreground) reveal()
+        }
+        runCatching { authentication.verify(signal, lockout, ::complete) }.onFailure { complete(false, false) }
+    }
+
+    private fun reveal() {
+        if (!current()) return
+        startLocal?.let { startLocal = null; it() }
         inputs.resume()
+        if (page != null && !ready) {
+            handler.removeCallbacks(timeout)
+            handler.postDelayed(timeout, 30000)
+        }
+        pendingReady?.let { pendingReady = null; markReady(it); return }
         schedule()
         syncPush()
         dispatchOpen()
     }
+
+    override fun onResume() {
+        super.onResume()
+        runCatching { if (Vault.prefs(this).getBoolean("active", false)) Push.schedule(this) }
+        resumeGate()
+    }
     override fun onPause() {
-        foreground = false
+        gate.pause(elapsedRealtime())
+        renderGate()
+        dialog?.takeIf { it.isShowing }?.cancel()
+        handler.removeCallbacks(timeout)
         handler.removeCallbacks(refresh)
         inputs.pause()
         audio.interrupt()
@@ -392,6 +520,8 @@ class MainActivity : BridgeActivity(), Bootstrap {
     }
     override fun onDestroy() {
         enabled = false
+        verification?.cancel()
+        dialog?.dismiss()
         handler.removeCallbacksAndMessages(null)
         inputs.close()
         audio.interrupt()

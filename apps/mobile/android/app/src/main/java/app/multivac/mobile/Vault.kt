@@ -15,7 +15,14 @@ internal object Vault {
         val master = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         return EncryptedSharedPreferences.create(app, "mobile_device", master,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).also { store = it }
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).also { prefs ->
+            // 旧版跳转队列与配对中的布尔标记共用 pending，换票会误删未确认通知。
+            val previous = prefs.all["pending"]
+            if (previous is String) {
+                check(prefs.edit().putString("pendingOpens", previous).remove("pending").commit())
+            }
+            store = prefs
+        }
     }
 
     fun read(context: Context): Binding? = prefs(context).getString("identity", null)?.let { Binding.parse(JSONObject(it)) }
@@ -46,7 +53,10 @@ internal object Vault {
     fun active(context: Context, id: String) = prefs(context).getBoolean("active", false) && read(context)?.id == id
 
     @Synchronized fun pause(context: Context) {
-        prefs(context).edit().putBoolean("active", false).commit()
+        val prefs = prefs(context)
+        val edit = prefs.edit().putBoolean("active", false).remove("pendingOpens")
+        prefs.all.keys.filter { it.startsWith("ref:") }.forEach { edit.remove(it) }
+        check(edit.commit())
         Push.cancel(context)
     }
 

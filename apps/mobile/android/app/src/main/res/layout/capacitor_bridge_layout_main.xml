@@ -1,7 +1,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <app.multivac.mobile.GuardedWebView
-        android:id="@+id/webview"
+        android:id="@+id/webview" android:visibility="invisible" android:importantForAccessibility="noHideDescendants"
         android:layout_width="match_parent" android:layout_height="match_parent" />
 
     <!-- 图标保持在正中，与系统启动画面的位置和大小一致，进度出现时不跳动。 -->
@@ -23,5 +23,14 @@
                 android:layout_marginTop="20dp"
                 android:layout_width="28dp" android:layout_height="28dp" />
         </LinearLayout>
+    </LinearLayout>
+    <include layout="@layout/gate" />
+    <LinearLayout android:id="@+id/recents" android:background="@color/page" android:clickable="true"
+        android:visibility="gone" android:orientation="vertical" android:gravity="center"
+        android:layout_width="match_parent" android:layout_height="match_parent">
+        <ImageView android:src="@drawable/ic_multivac" android:importantForAccessibility="no"
+            android:layout_width="64dp" android:layout_height="64dp" android:alpha="0.65" />
+        <TextView android:text="内容已隐藏" android:textColor="#69747B" android:textSize="15sp"
+            android:layout_marginTop="12dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
     </LinearLayout>
 </FrameLayout>

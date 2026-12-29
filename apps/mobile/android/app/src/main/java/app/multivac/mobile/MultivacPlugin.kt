@@ -12,13 +12,19 @@ class MultivacPlugin : Plugin() {
 
     private fun invoke(call: PluginCall, vararg keys: String, action: MainActivity.() -> Unit) {
         val host = activity as MainActivity
+        val document = host.document
         host.runOnUiThread {
+            if (document != host.document) {
+                call.reject("页面已失效", "DENIED")
+                return@runOnUiThread
+            }
             val remote = when (call.methodName) {
                 "scan" -> false
                 "reconnect", "unpair" -> host.page != null
                 else -> true
             }
-            if (!host.available(remote, remote && call.methodName != "ready")) {
+            val handshake = call.methodName == "ready" && host.page != null
+            if (!handshake && !host.available(remote, remote)) {
                 call.reject("此页面或状态不可用", "DENIED")
                 return@runOnUiThread
             }
@@ -35,6 +41,9 @@ class MultivacPlugin : Plugin() {
     private fun PluginCall.number(name: String, min: Int) = (data.get(name) as Int).also { require(it >= min) }
 
     @PluginMethod fun ready(call: PluginCall) = invoke(call, "bridge", "webBuild") { markReady(call) }
+    @PluginMethod fun background(call: PluginCall) = invoke(call) {
+        if (moveTaskToBack(true)) call.resolve() else call.reject("无法退到后台", "DENIED")
+    }
     @PluginMethod fun scan(call: PluginCall) = invoke(call) { this.scan(call) }
     @PluginMethod fun reconnect(call: PluginCall) = invoke(call) { this.reconnect(call) }
     @PluginMethod fun unpair(call: PluginCall) = invoke(call) { this.unpair(call) }

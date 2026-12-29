@@ -1,0 +1,25 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/gate" android:background="@color/page" android:fillViewport="true"
+    android:clickable="true" android:focusableInTouchMode="true"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:orientation="vertical" android:paddingHorizontal="20dp"
+        android:paddingTop="16dp" android:paddingBottom="8dp"
+        android:layout_width="match_parent" android:layout_height="wrap_content">
+        <ImageView android:src="@drawable/ic_multivac" android:importantForAccessibility="no"
+            android:layout_marginStart="-6dp" android:layout_width="44dp" android:layout_height="44dp" />
+        <TextView android:id="@+id/gate_title" android:text="已锁定" android:accessibilityHeading="true"
+            android:textColor="@color/ink" android:textSize="26sp" android:textStyle="bold"
+            android:layout_marginTop="20dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:id="@+id/gate_hint" android:textColor="#5B6469" android:textSize="15sp"
+            android:lineHeight="24sp" android:layout_marginTop="8dp" android:accessibilityLiveRegion="polite"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <Space android:layout_weight="1" android:layout_width="match_parent" android:layout_height="24dp" />
+        <Button android:id="@+id/unlock" android:textColor="@android:color/white" android:textSize="15sp"
+            android:background="@drawable/gate_button" android:textStyle="bold" android:minHeight="48dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <Button android:id="@+id/recheck" android:text="已设置，重新检查" android:textColor="@color/ink"
+            android:background="?android:attr/selectableItemBackground" android:textSize="15sp" android:minHeight="48dp"
+            android:visibility="gone" android:layout_marginTop="4dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+    </LinearLayout>
+</ScrollView>

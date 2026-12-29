@@ -13,13 +13,13 @@ interface Action { label: string; run: () => Promise<void> }
 const native = registerPlugin<LocalMobileBridge>('Multivac');
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const CODE_STEP: Copy['steps'][number] = ['在电脑上生成配对码', '在电脑本机打开「管理 → 通知渠道 → 手机设备」'];
-const SCAN_STEP: Copy['steps'][number] = ['扫描配对码', '两分钟内有效，只能用一次'];
+const CODE_STEP: Copy['steps'][number] = ['在电脑上打开配对码', '管理 → 通知渠道 → 手机设备'];
+const SCAN_STEP: Copy['steps'][number] = ['用这台手机扫码', '配对码 2 分钟内有效'];
 
 const setupCopy: Copy = {
-  title: '连接电脑',
-  lead: '扫描电脑上的配对码，在手机上继续使用 Multivac。',
-  steps: [['连接 Tailscale', '手机和电脑都要保持连接'], CODE_STEP, SCAN_STEP],
+  title: '连接你的电脑',
+  lead: '配对一次，之后打开 APP 就能继续。',
+  steps: [['在两台设备上连接 Tailscale', '登录同一个账号'], CODE_STEP, SCAN_STEP],
 };
 
 function networkCopy(code: string, paired: boolean): Copy {
@@ -30,36 +30,25 @@ function networkCopy(code: string, paired: boolean): Copy {
     steps: [],
   };
   return {
-    title: '网络不通',
-    lead: `手机暂时连不上电脑，${paired ? '配对仍然保留' : '配对没有完成'}。请依次检查：`,
-    steps: [
-      ['Tailscale', '手机和电脑都已连接'],
-      ['电脑', '没有休眠，Multivac 正在运行'],
-      ['远程访问', '已在电脑上开启'],
-    ],
+    title: '连不上电脑',
+    lead: `请确认电脑已开机、Multivac 正在运行，两台设备都已连接 Tailscale。${paired ? '' : '配对尚未完成。'}`,
+    steps: [],
   };
 }
 
 function disabledCopy(paired: boolean): Copy {
   return {
-    title: '远程访问未开启',
-    lead: `已找到电脑，但它没有开启远程访问，${paired ? '配对仍然保留' : '配对没有完成'}。`,
-    steps: [
-      ['在电脑上开启远程访问', '开启后重新启动 Multivac'],
-      paired ? ['回到这里重试', '不需要重新配对'] : SCAN_STEP,
-    ],
+    title: '这台手机的访问已停用',
+    lead: `请在电脑上重新开启远程访问并重启 Multivac。${paired ? '已有配对仍然保留。' : '再生成配对码重新扫描。'}`,
+    steps: [],
   };
 }
 
 function invalidCopy(code: string, paired: boolean): Copy {
   if (paired) return {
     title: '配对已失效',
-    lead: '电脑不再接受这台手机。可能是配对被撤销、访问 token 已更换，或连到了另一台电脑。',
-    steps: [
-      ['核对电脑', '确认连接的是原来配对的那一台'],
-      ['重新配对', '确认后会清除本机的登录、草稿和通知'],
-      ['扫描新的配对码', CODE_STEP[1]],
-    ],
+    lead: '请先确认连接的是原来的电脑，再在电脑上打开新的配对码，重新扫码。',
+    steps: [],
   };
   const steps = [CODE_STEP, SCAN_STEP];
   if (code === 'PAIR_USED') return { title: '配对码已使用', lead: '每个配对码只能用一次，请重新生成后再扫。', steps };
@@ -68,16 +57,12 @@ function invalidCopy(code: string, paired: boolean): Copy {
 }
 
 function incompatibleCopy(code: string, paired: boolean): Copy {
-  const next: Copy['steps'][number] = paired ? ['回到这里重试', '更新不影响已有配对'] : SCAN_STEP;
-  if (code === 'UPDATE_APP') return {
-    title: '版本不兼容',
-    lead: '手机应用的版本较旧，无法连接这台电脑。',
-    steps: [['更新手机应用', '直接安装新版本，不要先卸载'], next],
-  };
+  const app = code === 'UPDATE_APP';
   return {
-    title: '版本不兼容',
-    lead: '电脑上的 Multivac 版本较旧，或网页没有更新。',
-    steps: [['更新电脑上的 Multivac', '更新后重新启动'], next],
+    title: app ? '需要更新 APP' : '需要更新电脑上的 Multivac',
+    lead: app ? '当前 APP 不再兼容。请在电脑上获取新版安装包，直接更新，不要先卸载。'
+      : '电脑上的版本较旧或网页不可用。请更新并重新启动 Multivac。',
+    steps: paired ? [] : [SCAN_STEP],
   };
 }
 
@@ -93,12 +78,12 @@ function describe({ paired, failure }: LocalState): Copy {
 
 /** 解除配对始终由原生端再次确认，本页只发起请求。 */
 function actions({ paired, failure }: LocalState): [primary: Action, secondary?: Action] {
-  if (!paired) return [{ label: failure ? '重新扫码' : '扫码配对', run: () => native.scan() }];
+  if (!paired) return [{ label: failure ? '重新扫码' : '扫描配对码', run: () => native.scan() }];
 
   const retry: Action = { label: '重试', run: () => native.reconnect() };
-  return failure?.reason === 'invalid'
-    ? [{ label: '重新配对', run: () => native.unpair() }, retry]
-    : [retry, { label: '解除配对', run: () => native.unpair() }];
+  if (failure?.reason === 'incompatible') return [{ ...retry, label: '更新后重试' }];
+  const rescan: Action = { label: '重新扫码', run: () => native.unpair() };
+  return failure?.reason === 'invalid' ? [rescan] : [retry, rescan];
 }
 
 function bind(button: HTMLButtonElement, action?: Action) {
@@ -114,6 +99,7 @@ function bind(button: HTMLButtonElement, action?: Action) {
 function render(state: LocalState) {
   const copy = describe(state);
   element('badge').hidden = !state.failure;
+  element('primary').classList.toggle('scan', !state.paired && !state.failure);
   element('title').textContent = copy.title;
   element('lead').textContent = copy.lead;
   element('notice').textContent = '';
