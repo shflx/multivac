@@ -70,6 +70,25 @@ open --env MULTIVAC_DATA_DIR=/absolute/path/to/data \
 
 仅能通过 shell 注入的模型凭据不会由 Finder 自动导入。请优先使用 Multivac 原有的模型设置和已保存凭据。更多配置见 [运行配置](../../docs/runtime-configuration.md)。
 
+## 用安装包验收本机能力
+
+准备与安装包对应的源码快照，在解压后的源码根目录下用普通账号执行。这个入口直接使用安装包中的 Node.js、服务和原生依赖，无需运行 `npm ci`。建议使用独立测试账号和本地临时目录，保留系统安全策略。终端会启动登录 Shell，请检查测试账号的启动脚本。
+
+Linux 使用固定安装路径。
+
+```bash
+/opt/Multivac/resources/runtime/bin/node --test apps/server/tests/native/installed.mjs
+```
+
+Windows 在 PowerShell 中将 `$app` 指向包含 `Multivac.exe` 的已安装目录或完整解压目录。
+
+```powershell
+$app = 'C:\Apps\Multivac'
+& "$app\resources\runtime\bin\node.exe" --test apps/server/tests/native/installed.mjs
+```
+
+检查范围包括终端输入、前台进程读到的窗口尺寸、退出与回收、Bash 和 MCP 进程监护、受限脚本、临时 Git 工作树和选择性提交。Windows 还会验证文件权限与路径别名。用例在临时目录中创建合成数据。图形入口、CLI 数据接管和窗口退出仍需单独运行下方的桌面冒烟测试。
+
 ## 构建与验证
 
 所有命令从仓库根目录执行。先安装 Node.js 22.19 以上版本，运行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。打包脚本在临时目录重建 Web 与服务、按锁文件安装生产依赖，产物在 `apps/desktop/dist/` 下的独立目录。可通过 `MULTIVAC_NODE_ARCHIVE` 指向匹配目标平台的官方 Node 22.23.5 归档，脚本核对内置 SHA-256。
