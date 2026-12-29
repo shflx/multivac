@@ -142,6 +142,12 @@ test('360px 模拟键盘缩小可视视口，回到前台续流并重读 Inbox',
   await page.setViewportSize({ width: 360, height: 800 });
   const composer = draft(page);
   await draft(page).focus();
+  // Android 原生 Insets 直接缩小 WebView；此时布局与可视视口同时变矮。
+  await page.setViewportSize({ width: 360, height: 490 });
+  await expect(navigation(page)).toBeHidden();
+  await expect(composer).toBeInViewport();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(navigation(page)).toBeVisible();
   await page.evaluate(() => {
     const viewport = window.visualViewport!;
     Object.defineProperty(viewport, 'height', { configurable: true, value: 490 });

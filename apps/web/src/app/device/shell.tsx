@@ -47,7 +47,7 @@ function DeviceSurface({ access, slots }: ShellProps) {
   const stream = useGlobalEvents();
 
   const root = useRef<HTMLDivElement>(null);
-  useMobileKeyboard(root, true);
+  useMobileKeyboard(root, true, true);
 
   const nav = useMemo<DeviceNav>(() => ({
     open: target => { navigator.dispatch({ type: 'open', target }); },

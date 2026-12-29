@@ -61,27 +61,41 @@ export function MobileNavigation({
 }
 
 /** 软键盘缩小可视视口时，收起底栏，只让当前内容适配键盘上方的空间。 */
-export function useMobileKeyboard(root: RefObject<HTMLDivElement | null>, enabled: boolean): void {
+export function useMobileKeyboard(root: RefObject<HTMLDivElement | null>, enabled: boolean, resizeWebView = false): void {
   useLayoutEffect(() => {
     const element = root.current;
     const viewport = window.visualViewport;
     if (!enabled || !element || !viewport) return;
+    let width = window.innerWidth;
+    let fullHeight = window.innerHeight;
     function fit() {
       if (!element || !viewport) return;
-      const keyboard = viewport.scale === 1 && document.documentElement.clientHeight - viewport.height > 100;
+      // 安卓原生 Insets 可能同时缩小两个视口。只在设备输入时保留同宽的键盘前高度，旋转后重新测量。
+      const editing = resizeWebView && document.activeElement?.matches('textarea, input, [contenteditable="true"]');
+      if (!editing || width !== window.innerWidth) fullHeight = window.innerHeight;
+      width = window.innerWidth;
+      fullHeight = Math.max(fullHeight, window.innerHeight);
+      const height = editing ? fullHeight : document.documentElement.clientHeight;
+      const keyboard = viewport.scale === 1 && height - viewport.height > 100;
       element.toggleAttribute('data-mobile-keyboard', keyboard);
       element.style.setProperty('--mobile-height', keyboard ? `${viewport.height}px` : '100dvh');
       element.style.setProperty('--mobile-top', keyboard ? `${viewport.offsetTop}px` : '0px');
     }
     fit();
+    if (resizeWebView) {
+      window.addEventListener('resize', fit);
+      element.addEventListener('focusout', fit);
+    }
     viewport.addEventListener('resize', fit);
     viewport.addEventListener('scroll', fit);
     return () => {
+      window.removeEventListener('resize', fit);
+      element.removeEventListener('focusout', fit);
       viewport.removeEventListener('resize', fit);
       viewport.removeEventListener('scroll', fit);
       element.removeAttribute('data-mobile-keyboard');
       element.style.removeProperty('--mobile-height');
       element.style.removeProperty('--mobile-top');
     };
-  }, [root, enabled]);
+  }, [root, enabled, resizeWebView]);
 }
