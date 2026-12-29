@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { CircleAlert, Download, Eye, EyeOff, File, FileText, Image, LoaderCircle, RotateCcw, X } from 'lucide-react';
 import { Tooltip } from '../../components/tooltip.js';
 import type { MessageAttachments } from '@multivac/contracts';
+import { mobileStorage } from '../../data/mobile-runtime.js';
 import { TaskAttachmentPreview } from '../tasks/task-attachment-preview.js';
 import { sessionAttachmentBase, type useFileDraft } from './file-draft.js';
 import { formatBytes } from '../workspace/temp-retention.js';
@@ -46,6 +47,8 @@ export function FileDraftPreview({ draft, disabled }: { draft: ReturnType<typeof
 export function MessageFiles({ files, sessionId }: { files: MessageAttachments; sessionId: string }) {
   const [preview, setPreview] = useState<string | null>(null);
   const base = sessionAttachmentBase(sessionId, files.draftId);
+  // 手机设备没有会话附件原件的读取权限，只展示文件与状态。
+  const readable = !files.expired && mobileStorage() === null;
   return <div className="conversation-files conversation-message-files" aria-label="消息附件">
     <div className="conversation-file-status">
       {files.expired ? <span>已过期清理</span> : files.taskId ? <><span className="attached">已附到任务</span><ObjectLink target={{ kind: 'task', id: files.taskId }}>查看任务</ObjectLink></> : <span>未使用</span>}
@@ -57,7 +60,7 @@ export function MessageFiles({ files, sessionId }: { files: MessageAttachments; 
         return <div className={`conversation-file task-attachment-row ${open ? 'previewing' : ''} ${files.expired ? 'expired' : ''}`} key={item.id}>
           <span className={`conversation-file-icon ${item.capability}`}><Icon aria-hidden="true" /></span>
           <span className="conversation-file-copy"><strong title={item.name}>{item.name}</strong><small>{formatBytes(item.bytes)}</small></span>
-          {!files.expired && <>
+          {readable && <>
             {item.capability !== 'download' && <Tooltip content={open ? '收起预览' : '预览'}><button type="button" className="conversation-file-action" aria-expanded={open} onClick={() => setPreview(open ? null : item.id)} aria-label={open ? '收起预览' : '读取'}>{open ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}</button></Tooltip>}
             <Tooltip content="下载"><a className="conversation-file-action" href={`${base}/${item.id}/content`} download={item.name} aria-label="下载"><Download aria-hidden="true" /></a></Tooltip>
           </>}

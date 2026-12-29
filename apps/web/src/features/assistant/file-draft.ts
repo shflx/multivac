@@ -22,7 +22,8 @@ async function request(url: string, upload?: { file: File; active: () => boolean
 
 /** 与会话控制器共用一份草稿；浏览器只存身份及清单，不存文件正文。 */
 export function useFileDraft(sessionId: string, changed: () => void) {
-  const enabled = sessionId === GLOBAL_ASSISTANT_SESSION_ID;
+  // 桌面只有全局会话使用文件草稿；手机的工作会话同样从草稿上传文件。
+  const enabled = sessionId === GLOBAL_ASSISTANT_SESSION_ID || mobileStorage() !== null;
   const key = `multivac.file-draft:${sessionId}`;
   const [state, setState] = useState<FileDraftState>(() => {
     try {

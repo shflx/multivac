@@ -1,0 +1,496 @@
+/* 手机会话页：全局对话、工作会话列表与对话、任务过程。安全区、底栏与键盘视口由设备壳处理。 */
+
+.device-chat-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+/* 触达区统一 44px，图标保持 20px。 */
+.device-chat-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  color: var(--ink);
+}
+
+.device-chat-icon svg { width: 20px; height: 20px; }
+.device-chat-icon:active:not(:disabled) { background: var(--surface-strong); }
+.device-chat-icon:disabled { color: var(--faint); }
+
+/* 页头 */
+.device-chat-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 52px;
+  padding: 4px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.device-chat-header h1,
+.device-chat-list-header h1 {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.device-chat-header.root { padding-left: 16px; }
+.device-chat-header.root > .device-chat-icon { margin-left: auto; }
+
+.device-chat-heading { flex: 1; min-width: 0; }
+
+.device-chat-heading h1,
+.device-chat-heading p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-chat-heading h1 { font-size: var(--t-md); line-height: 20px; }
+
+.device-chat-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+
+.device-chat-heading p.running { color: var(--accent); }
+.device-chat-heading p.attention { color: var(--warn); }
+.device-chat-heading p.failed { color: var(--danger); }
+
+.device-chat-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+.device-chat-model span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-chat-model svg { flex: none; width: 14px; height: 14px; }
+.device-chat-model:active { background: var(--surface-strong); }
+
+/* 正文 */
+.device-chat-body {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.device-chat-scroll,
+.device-chat-list { min-width: 0; min-height: 0; }
+
+.device-chat-list { flex: 1 1 0; }
+
+.device-chat-stream {
+  flex: 1 1 100%;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 16px 16px 20px;
+  overflow-wrap: anywhere;
+}
+
+/* 手机正文占满宽度：助手不留头像列，用户气泡最多占八成多。 */
+.device-chat-stream .chat-row.assistant > .avatar { display: none; }
+.device-chat-stream .chat-row > .chat-content { min-width: 0; max-width: 100%; }
+.device-chat-stream .chat-row.assistant > .chat-content { flex: 1; }
+.device-chat-stream .chat-row.user > .chat-content { max-width: 86%; }
+
+.device-chat-stream .authorization-actions button { min-height: 44px; padding: 0 14px; }
+
+.device-chat-latest {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  transform: translateX(-50%);
+}
+
+.device-chat-latest svg { width: 16px; height: 16px; }
+
+.device-chat-earlier { display: grid; justify-items: center; gap: 6px; margin-bottom: 16px; }
+.device-chat-earlier p { margin: 0; color: var(--danger); font-size: var(--t-sm); }
+
+.device-chat-earlier button,
+.device-chat-empty button,
+.device-chat-run-footer .secondary-button { min-height: 44px; }
+
+.device-chat-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 72px 24px;
+  text-align: center;
+}
+
+.device-chat-empty strong { font-size: var(--t-lg); font-weight: 600; }
+.device-chat-empty p { max-width: 280px; margin: 0; color: var(--muted); font-size: var(--t-sm); line-height: 1.6; }
+.device-chat-empty button { margin-top: 8px; }
+
+.device-chat-skeleton,
+.device-chat-list-skeleton { display: grid; gap: 14px; padding: 20px 16px; }
+
+.device-chat-skeleton i,
+.device-chat-list-skeleton i { height: 14px; border-radius: var(--r-sm); background: var(--surface-strong); }
+
+.device-chat-skeleton i:nth-of-type(2) { width: 82%; }
+.device-chat-skeleton i:nth-of-type(3) { width: 56%; }
+.device-chat-list-skeleton i { height: 44px; }
+
+/* 输入区 */
+.device-chat-composer {
+  flex: none;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--bg);
+}
+
+.device-chat-input {
+  display: flex;
+  align-items: flex-end;
+  border: 1px solid var(--line);
+  border-radius: 23px;
+  background: var(--surface);
+}
+
+.device-chat-input:focus-within { border-color: var(--accent); }
+.device-chat-input > .device-chat-icon { border-radius: 22px; }
+
+/* 上下留白放在外层，文字滚动时不会在留白处露出半行。 */
+.device-chat-text { display: flex; flex: 1; min-width: 0; padding: 10px 2px; }
+
+.device-chat-text textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: hidden;
+  border: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font: inherit;
+  /* 小于 16px 时部分 WebView 会在聚焦后放大页面。 */
+  font-size: 16px;
+  line-height: 24px;
+  overscroll-behavior: contain;
+  resize: none;
+}
+
+.device-chat-text textarea::placeholder { overflow: hidden; color: var(--faint); text-overflow: ellipsis; white-space: nowrap; }
+
+.device-chat-icon.stop svg:not(.spin) { width: 16px; height: 16px; fill: currentcolor; }
+.device-chat-icon.send { position: relative; color: var(--on-accent); }
+
+.device-chat-icon.send::before {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: '';
+}
+
+.device-chat-icon.send:active:not(:disabled) { background: none; }
+.device-chat-icon.send:disabled::before { background: var(--line-strong); }
+.device-chat-icon.send svg { position: relative; }
+
+.device-chat-voice { display: flex; flex: none; align-items: center; min-height: 44px; }
+.device-chat-voice .speech-input-action { min-width: 44px; min-height: 44px; }
+.device-chat-voice .speech-input-action svg { width: 20px; height: 20px; }
+
+/* 语音错误统一在输入框上方说明。 */
+.device-chat-voice .speech-input-error { display: none; }
+
+.device-chat-attachments {
+  min-width: 0;
+  max-height: 96px;
+  margin: 0 0 6px;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+}
+
+.device-chat-notice,
+.device-chat-queue,
+.device-chat-draft-quote {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0 0 6px;
+  padding: 0 4px 0 12px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: var(--t-sm);
+  line-height: 18px;
+  text-align: left;
+}
+
+.device-chat-notice > svg,
+.device-chat-queue > svg,
+.device-chat-draft-quote > svg { flex: none; width: 16px; height: 16px; }
+
+.device-chat-notice > span,
+.device-chat-queue > span,
+.device-chat-draft-quote > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.device-chat-queue > span,
+.device-chat-draft-quote > span { color: var(--ink); white-space: nowrap; }
+
+/* 较长的失败原因最多显示两行。 */
+.device-chat-notice > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+.device-chat-queue > small { flex: none; padding-right: 8px; font-size: var(--t-xs); }
+
+.device-chat-notice.error { background: var(--danger-soft); color: var(--danger); }
+.device-chat-notice.attention { background: var(--warn-soft); color: var(--warn); }
+.device-chat-notice.attention b { flex: none; padding-right: 8px; font-weight: 600; }
+
+.device-chat-notice > button,
+.device-chat-link,
+.device-chat-list-error button,
+.device-chat-sheet-error button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+
+.device-chat-notice > button:disabled,
+.device-chat-link:disabled,
+.device-chat-list-error button:disabled { color: var(--faint); }
+
+.device-chat-run-footer { flex: none; padding: 8px 16px; border-top: 1px solid var(--line-subtle); }
+.device-chat-run-footer > div:last-child { display: flex; align-items: center; gap: 12px; }
+.device-chat-run-footer p { flex: 1; margin: 0; color: var(--muted); font-size: var(--t-sm); line-height: 1.5; }
+
+/* 会话列表 */
+.device-chat-list-header { flex: none; padding: 14px 16px 10px; }
+.device-chat-filters { display: flex; gap: 8px; margin-top: 10px; }
+
+.device-chat-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  padding-left: 12px;
+  border-radius: var(--r-lg);
+  background: var(--surface-strong);
+}
+
+.device-chat-search:focus-within { box-shadow: var(--focus-halo); }
+.device-chat-search > svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+
+.device-chat-search input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.device-chat-search input::-webkit-search-cancel-button { display: none; }
+
+.device-chat-filter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 40%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+
+.device-chat-filter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-chat-filter svg { flex: none; width: 14px; height: 14px; }
+
+.device-chat-list .scroll-area-content { display: block; }
+
+.device-chat-list-error,
+.device-chat-sheet-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding-left: 12px;
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--t-sm);
+}
+
+.device-chat-list-error span,
+.device-chat-sheet-error span { flex: 1; min-width: 0; }
+
+.device-chat-group { padding-bottom: 12px; }
+
+.device-chat-group h2 {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 16px 4px;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 600;
+}
+
+.device-chat-group h2 span { color: var(--faint); font-weight: 400; }
+.device-chat-group ul { margin: 0; padding: 0; list-style: none; }
+
+.device-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.device-chat-row:active { background: var(--surface-strong); }
+.device-chat-row:focus-visible { outline-offset: -2px; }
+.device-chat-row-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+
+.device-chat-row-text strong,
+.device-chat-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.device-chat-row-text strong { font-size: var(--t-md); font-weight: 500; }
+.device-chat-row-text small,
+.device-chat-row time { color: var(--muted); font-size: var(--t-xs); }
+
+.device-chat-row time { flex: none; font-variant-numeric: tabular-nums; }
+.device-chat-row > svg { flex: none; width: 18px; height: 18px; color: var(--accent); }
+.device-chat-row > svg.attention { color: var(--warn); }
+
+/* 底部弹层挂在 body 下，需要自行避开安全区。 */
+.device-chat-sheet-layer {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  background: var(--scrim-overlay);
+  animation: device-chat-fade 160ms var(--ease-out);
+}
+
+.device-chat-sheet {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 80%;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  outline: 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+  color: var(--ink);
+  animation: device-chat-rise 200ms var(--ease-out);
+}
+
+.device-chat-sheet > header { display: flex; flex: none; align-items: center; padding: 6px 6px 2px 20px; }
+.device-chat-sheet h2 { flex: 1; margin: 0; font-size: var(--t-md); font-weight: 600; }
+.device-chat-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+.device-chat-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 20px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--t-md);
+  text-align: left;
+}
+
+.device-chat-option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.device-chat-option small { display: block; color: var(--muted); font-size: var(--t-xs); }
+.device-chat-option svg { flex: none; width: 20px; height: 20px; }
+.device-chat-option[aria-pressed='true'] { color: var(--accent); font-weight: 500; }
+.device-chat-option:active:not(:disabled) { background: var(--surface-subtle); }
+.device-chat-option:disabled:not([aria-pressed='true']) { color: var(--faint); }
+
+.device-chat-hint { margin: 0; padding: 4px 20px 10px; color: var(--muted); font-size: var(--t-sm); line-height: 1.5; }
+
+.device-chat-info { margin: 0; padding: 0 20px; }
+.device-chat-info div { display: flex; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line-subtle); }
+.device-chat-info div:last-child { border-bottom: 0; }
+.device-chat-info dt { flex: none; width: 64px; color: var(--muted); font-size: var(--t-sm); }
+.device-chat-info dd { flex: 1; min-width: 0; margin: 0; font-size: var(--t-sm); overflow-wrap: anywhere; }
+
+.device-chat-queue-list { margin: 0; padding: 0 8px 0 20px; list-style: none; }
+.device-chat-queue-list li { display: flex; align-items: center; gap: 4px; min-height: 52px; }
+.device-chat-queue-list span { flex: 1; min-width: 0; overflow: hidden; font-size: var(--t-sm); text-overflow: ellipsis; white-space: nowrap; }
+
+@keyframes device-chat-fade { from { opacity: 0; } }
+@keyframes device-chat-rise { from { transform: translateY(24px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .device-chat-sheet-layer,
+  .device-chat-sheet { animation: none; }
+}

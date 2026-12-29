@@ -26,6 +26,8 @@ export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'
  */
 export class SessionPersistence {
   readonly mobile: KeyValueStorage | null;
+  /** 手机离线草稿的键：全局会话沿用原键，工作会话按 id 隔离。 */
+  private readonly mobileDraftKey: string;
   private readonly keys: {
     readingQuote: string;
     failedSubmissions: string;
@@ -41,7 +43,8 @@ export class SessionPersistence {
     private readonly ordinarySession: KeyValueStorage = mobileStorage() ?? sessionStorage,
     private readonly ordinaryLocal: KeyValueStorage = mobileStorage() ?? localStorage,
   ) {
-    this.mobile = sessionId === GLOBAL_ASSISTANT_SESSION_ID && ordinarySession === mobileStorage() ? ordinarySession : null;
+    this.mobile = ordinarySession === mobileStorage() ? ordinarySession : null;
+    this.mobileDraftKey = sessionId === GLOBAL_ASSISTANT_SESSION_ID ? 'draft' : `draft:${sessionId}`;
     // 全局会话沿用原有键名，已有的浏览器现场无需迁移；其他会话在键名后追加会话 id。
     const suffix = sessionId === GLOBAL_ASSISTANT_SESSION_ID ? '' : `:${sessionId}`;
     this.keys = {
@@ -59,7 +62,7 @@ export class SessionPersistence {
   private get local(): KeyValueStorage { const owner = sessionNoteOwner(this.sessionId); return owner && protectedNote(owner) ? noteVaultStorage(owner, 'local') : this.ordinaryLocal; }
 
   readMobileDraft() {
-    const raw = this.mobile?.getItem('draft');
+    const raw = this.mobile?.getItem(this.mobileDraftKey);
     if (!raw) return null;
     try {
       const draft: unknown = JSON.parse(raw);
@@ -69,11 +72,11 @@ export class SessionPersistence {
 
   writeMobileDraft(page: AssistantPageState, revision: number, pending: PendingCommand | null, saved = false) {
     if (!this.mobile) return;
-    if (saved && !pending) { this.mobile.removeItem('draft'); return; }
+    if (saved && !pending) { this.mobile.removeItem(this.mobileDraftKey); return; }
     const draft: Type.Static<typeof MobileDraft> = {
       revision, text: page.draft, pendingCommandId: pending?.commandId ?? null, base: page.revision,
     };
-    this.mobile.setItem('draft', JSON.stringify(draft));
+    this.mobile.setItem(this.mobileDraftKey, JSON.stringify(draft));
   }
 
   readProtectedPage(): AssistantPageState | null {
