@@ -61,7 +61,9 @@ test('远程 HTTP：匿名拒绝、token 不签票、设备越界与正文替换
     const state = (await http(f.port, '/api/assistant/page-state')).body;
     const foreignQuote = { sourceKind: 'file', sourceSessionId: 'other', sourceFile: { root: '/fixture/foreign', path: 'sensitive.md' }, text: '本机文件引用' };
     assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', { draft: '', quote: foreignQuote, revision: state.revision, anchorEntryId: null, anchorOffsetPx: 0 })).status, 200);
-    assert.equal((await http(f.port, '/api/assistant/page-state', 'GET', undefined, headers)).body.quote, null);
+    const blocked = await http(f.port, '/api/assistant/page-state', 'GET', undefined, headers);
+    assert.equal(blocked.status, 409);
+    assert.doesNotMatch(JSON.stringify(blocked.body), /本机文件引用|sensitive.md|fixture\/foreign/u);
     assert.deepEqual((await http(f.port, '/api/assistant/page-state')).body.quote, foreignQuote);
     assert.equal((await http(f.port, '/api/tasks', 'GET', undefined, headers)).status, 200);
     for (const path of ['/api/artifacts/version', '/api/sessions/other/session', `/api/sessions/other/images/${'a'.repeat(64)}/content`]) {
@@ -86,11 +88,11 @@ test('远程 HTTP：匿名拒绝、token 不签票、设备越界与正文替换
       // 决定先按持久请求判定，不根据伪造的 authorization: 前缀推测种类。
       assert.equal(remembered.status, 404, decision); assert.equal(remembered.body.error.code, 'NOT_FOUND');
     }
-    assert.equal((await http(f.port, '/api/assistant/turns', 'POST', { assistantSessionId: 'other' }, headers)).status, 403);
+    assert.equal((await http(f.port, '/api/assistant/turns', 'POST', { commandId: 'other', assistantSessionId: 'other', text: '跨会话', contextRefs: [] }, headers)).status, 403);
     assert.equal((await http(f.port, '/api/assistant/turns/current/cancel', 'POST', { assistantSessionId: 'other' }, headers)).status, 403);
-    assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', { quote: { sourceKind: 'file' } }, headers)).status, 403);
-    assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', { quote: { sourceSessionId: 'other' } }, headers)).status, 403);
-    assert.equal((await http(f.port, '/api/assistant/turns', 'POST', { currentView: { panel: 'workspace' } }, headers)).status, 403);
+    assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', { draft: '', quote: foreignQuote, revision: state.revision, anchorEntryId: null, anchorOffsetPx: 0 }, headers)).status, 403);
+    assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', { draft: '', quote: { ...foreignQuote, sourceSessionId: 'other', sourceKind: 'message', sourceFile: undefined, sourceRuntimeEntryId: 'entry', sourceRuntimeSessionId: 'other', sourceRole: 'assistant' }, revision: state.revision, anchorEntryId: null, anchorOffsetPx: 0 }, headers)).status, 403);
+    assert.equal((await http(f.port, '/api/assistant/turns', 'POST', { currentView: { panel: 'workspace' } }, headers)).status, 400);
     // 实际契约字段是 view；远程不能伪造本机快照与窗口身份取得终端读取能力。
     for (const panel of ['home', 'workspace']) {
       const forgedView = await http(f.port, '/api/assistant/turns', 'POST', {
@@ -114,8 +116,10 @@ test('远程 HTTP：匿名拒绝、token 不签票、设备越界与正文替换
     }, headers);
     assert.equal(daily.body.terminalOutcome, 'succeeded', JSON.stringify(daily.body));
     const session = (await http(f.port, '/api/assistant/session', 'GET', undefined, headers)).body;
-    assert.equal(session.toolExecutions.find((tool: { commandId: string }) => tool.commandId === 'remote-daily-query').status, 'failed');
-    assert.match(session.messages.at(-1).text, /日常事项查询仅限本机发起的对话/u);
+    const desktop = (await http(f.port, '/api/assistant/session')).body;
+    assert.equal(desktop.toolExecutions.find((tool: { commandId: string }) => tool.commandId === 'remote-daily-query').status, 'failed');
+    assert.equal(session.toolExecutions.some((tool: { commandId: string }) => tool.commandId === 'remote-daily-query'), false);
+    assert.match(session.messages.at(-1).text, /设备对话不支持此操作/u);
     // 默认local入口仍由真实回环对端和原本地Host/Origin判断，范围外接口本机可用。
     assert.equal((await http(f.port, '/api/tasks')).status, 200);
     assert.equal((await http(f.port, '/api/inbox')).status, 200);
