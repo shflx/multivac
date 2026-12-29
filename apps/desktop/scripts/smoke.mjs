@@ -111,10 +111,17 @@ try {
   await expect(page.getByRole('dialog', { name: '面板跳转' })).toBeVisible();
   await page.keyboard.press('2');
   const rail = page.getByRole('complementary', { name: '工作区会话导航' });
+  // 面板切换未完成时不能按快捷键，否则会把刚展开的侧栏收起。
+  await expect(rail.or(page.locator('.workspace-rail-edge'))).toBeVisible();
   if (!await rail.isVisible()) await page.keyboard.press('ControlOrMeta+B');
   const create = page.getByRole('button', { name: '在「默认工作区」新建会话或终端' });
   await create.click();
   await page.getByRole('menuitem', { name: /^空白终端/ }).click();
+  const dialog = page.getByRole('dialog', { name: '新建终端' });
+  await expect(dialog.getByLabel('终端名称')).toBeFocused();
+  await dialog.getByLabel('终端名称').fill('终端');
+  await dialog.getByRole('button', { name: '启动', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   const terminal = page.locator('.terminal-view');
   await expect(terminal).toHaveAttribute('data-connection', 'connected');
   if (codex) {
