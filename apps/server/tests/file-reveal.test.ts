@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SessionFilesService } from '../src/application/session-files-service.js';
+import { runRevealCommand } from '../src/application/system-file-reveal.js';
 import { createSessionFilesRequestHandler } from '../src/adapters/http/session-files-routes.js';
 import { markRemoteRequest, remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
 import type { RequestAccess } from '../src/adapters/http/remote-access.js';
@@ -33,6 +34,21 @@ async function fixture(platform: NodeJS.Platform = 'darwin') {
   const url = (path = file, kind = 'file', expectedRoot = root) => `/api/sessions/work/files/reveal?${new URLSearchParams({ path, root: expectedRoot, kind })}`;
   return { root, file, session, service, handler, calls, url, close: () => rm(root, { recursive: true, force: true }) };
 }
+
+test('桌面启动器不向图形程序传递输出管道，仍检查启动错误与退出码', async () => {
+  // 直接检查描述符，避免依赖图形程序启动耗时或等待它关闭窗口。
+  await runRevealCommand(process.execPath, ['-e', `
+    const { fstatSync } = require('node:fs');
+    if (process.platform !== 'win32') {
+      for (const fd of [1, 2]) {
+        const stat = fstatSync(fd);
+        if (stat.isSocket() || stat.isFIFO()) process.exit(9);
+      }
+    }
+  `]);
+  await assert.rejects(runRevealCommand(process.execPath, ['-e', 'process.exit(7)']), { code: 7 });
+  await assert.rejects(runRevealCommand(join(process.execPath, 'missing'), []));
+});
 
 test('Finder定位只用固定open与独立参数，文件选中、目录指定Finder且不读取正文', async () => {
   const f = await fixture();
