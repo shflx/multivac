@@ -227,7 +227,8 @@ export function DeviceDaily({ active, nav, selected }: LinkedPageProps) {
       onResume={() => thenClose(change(item, { kind: 'resume' }, '已继续处理'))}
       onMove={date => thenClose(change(item, { kind: 'sort', date, beforeId: null }, date ? '已移到今天' : '已移到之后'))} />}
     {active && item && panel === 'convert' && <ConvertSheet key={item.id} item={item} projects={projects} writable={nav.writable} onClose={close}
-      onOpenTask={id => nav.open({ kind: 'task', id })}
+      // 事项页仍留在任务下层，先收起表单，返回时不再出现已提交的转换。
+      onOpenTask={id => { setPanel('menu'); nav.open({ kind: 'task', id }); }}
       onCreated={taskId => { link(item.id, taskId); refresh(); }}
       onFinished={started => { setNotice(started ? '任务已创建并启动' : '任务已创建'); close(); }} />}
     {active && item && panel === 'edit' && <div className="daily-layout mobile dt-daily-embed">
