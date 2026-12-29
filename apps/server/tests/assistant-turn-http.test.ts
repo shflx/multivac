@@ -599,6 +599,38 @@ test('SSE 慢客户端超过字节上限会主动关闭并释放 listener', asyn
   }
 });
 
+test('SSE 连续事件尾部只补一条独立注释，背压时等 drain，关闭后不再写入', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const response = new ControlledResponse([true, true, false]);
+  let send!: (chunk: string) => void;
+  const connection = createSseConnection({
+    request: new ControlledRequest() as unknown as IncomingMessage,
+    response: response as unknown as ServerResponse,
+    heartbeatMs: 15_000, maxQueuedEvents: 4, maxQueuedBytes: 1024,
+    onClose: () => {},
+    open: sink => { send = sink.send; return () => {}; },
+  });
+  connection.start();
+  send('data: 1\n\n');
+  send('data: 2\n\n');
+  t.mock.timers.tick(1500);
+  assert.deepEqual(response.writes, [': connected\n\n', 'data: 1\n\n', 'data: 2\n\n']);
+  response.emit('drain');
+  t.mock.timers.tick(1000);
+  assert.equal(response.writes.at(-1), ': flush\n\n');
+  send('data: 3\n\n');
+  t.mock.timers.tick(600);
+  send('data: 4\n\n');
+  t.mock.timers.tick(600);
+  assert.equal(response.writes.at(-1), 'data: 4\n\n');
+  t.mock.timers.tick(400);
+  assert.deepEqual(response.writes.slice(3), [': flush\n\n', 'data: 3\n\n', 'data: 4\n\n', ': flush\n\n']);
+  send('data: 5\n\n');
+  connection.close();
+  t.mock.timers.tick(20_000);
+  assert.equal(response.writes.at(-1), 'data: 5\n\n');
+});
+
 test('SSE heartbeat 在 write(false) 后停止写入，drain 恢复且 close 清理全部引用', async () => {
   const target = await harness();
   try {

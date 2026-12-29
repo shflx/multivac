@@ -79,6 +79,8 @@ export function createSseConnection(options: SseConnectionOptions): SseConnectio
   let draining = false;
   let blocked = false;
   let heartbeat: NodeJS.Timeout | undefined;
+  let flushTimer: NodeJS.Timeout | undefined;
+  let needsFlush = false;
   let cleanup: (() => void) | undefined;
   const onDrain = () => {
     blocked = false;
@@ -89,6 +91,7 @@ export function createSseConnection(options: SseConnectionOptions): SseConnectio
     if (closed) return;
     closed = true;
     if (heartbeat) clearInterval(heartbeat);
+    clearTimeout(flushTimer);
     cleanup?.();
     heartbeat = undefined;
     cleanup = undefined;
@@ -103,9 +106,17 @@ export function createSseConnection(options: SseConnectionOptions): SseConnectio
   };
 
   const writeEphemeral = (chunk: string) => {
-    // heartbeat 可丢弃；连接背压时不继续向 Node 输出缓冲追加无界 comment。
+    // 注释可丢弃，连接背压时不继续向 Node 输出缓冲追加数据。
     if (closed || blocked || queue.length > 0) return;
+    needsFlush = false;
     if (!options.response.write(chunk)) blocked = true;
+  };
+
+  // WebKitGTK 的流式读取有时会等下一次网络写入才交出末尾字节。
+  // 空闲一秒后单独发一条注释，避免和最后一条回复被合并读取后还要等到常规心跳。
+  const flush = () => {
+    flushTimer = undefined;
+    if (needsFlush) writeEphemeral(': flush\n\n');
   };
 
   const drain = () => {
@@ -115,10 +126,16 @@ export function createSseConnection(options: SseConnectionOptions): SseConnectio
       while (queue.length > 0) {
         const chunk = queue.shift()!;
         queuedBytes -= Buffer.byteLength(chunk);
+        needsFlush = true;
         if (!options.response.write(chunk)) {
           blocked = true;
           return;
         }
+      }
+      if (needsFlush && !closed) {
+        clearTimeout(flushTimer);
+        flushTimer = setTimeout(flush, 1000);
+        flushTimer.unref();
       }
     } finally {
       draining = false;
