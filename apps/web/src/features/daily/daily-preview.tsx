@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Star } from 'lucide-react';
 import { validDailyDate, type DailyCommand, type DailyDraft, type DailyPreviewResult } from '@multivac/contracts';
+import { mobileWritable, useMobileWritable } from '../../data/mobile-runtime.js';
+import type { PreviewDraft } from '../../data/mobile-daily.js';
 import { newCommandId } from '../../data/command-id.js';
 import { dailyPreview, type DailyAnalysisInput } from './daily-api.js';
 import type { DailyMutate } from './daily-row.js';
@@ -8,36 +10,43 @@ import { DailyFields } from './daily-tags.js';
 import { dayLabel, type DailyProject } from './daily-view.js';
 
 type Review = DailyPreviewResult['items'][number]['review'][number];
-type Row = { id: number; item: DailyDraft; review: Review[]; selected: boolean; editing: boolean; projectEdited?: boolean; quote?: string; deadlineDate?: string; deadlineTime: string };
+type Row = PreviewDraft['rows'][number];
 const reviewLabels: Record<Review, string> = { quote: '原话需核对', date: '日期需核对', deadline: '截止日期需核对' };
 
 function revealEditor(editor: HTMLFieldSetElement | null) {
   editor?.scrollIntoView({ block: 'nearest' });
 }
 
-export function DailyPreview({ input, today, projects, mutate, saving, onSavingChange, onClose }: {
+export function DailyPreview({ input, today, projects, mutate, saving, onSavingChange, onClose, restored, onDraft }: {
+  restored: PreviewDraft | null; onDraft: (value: PreviewDraft) => void;
   input: DailyAnalysisInput; today: string; projects: readonly DailyProject[]; mutate: DailyMutate;
   saving: boolean; onSavingChange: (saving: boolean) => void; onClose(added: boolean): void;
 }) {
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [rows, setRows] = useState<Row[]>([]);
+  const writable = useMobileWritable();
+  const rows = restored?.rows ?? [];
+  const skipped = restored?.skipped ?? 0;
   const [attempt, setAttempt] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!restored);
   const [error, setError] = useState('');
-  const [skipped, setSkipped] = useState(0);
   const pending = useRef<Extract<DailyCommand, { kind: 'create' }> | null>(null);
 
   useEffect(() => { heading.current?.focus(); }, []);
   useEffect(() => {
+    // 已恢复的预览包含人工编辑，不能再发分析请求覆盖它。
+    if (restored) return;
     const controller = new AbortController();
     setLoading(true); setError('');
     // 等开发模式的 StrictMode 完成首次模拟卸载后，再发起单次模型请求。
     const start = window.setTimeout(() => {
+      if (!mobileWritable()) {
+        setLoading(false); setError('未连接，请连接后重试分析。'); return;
+      }
       void dailyPreview(input, controller.signal).then(({ items, skipped }) => {
         if (controller.signal.aborted) return;
-        setRows(items.map(({ draft, review, deadlineTime }, id) => ({ id, item: draft, review, deadlineTime: deadlineTime ?? '', selected: !review.length, editing: false })));
-        setSkipped(skipped);
+        const rows = items.map(({ draft, review, deadlineTime }, id) => ({ id, item: draft, review, deadlineTime: deadlineTime ?? '', selected: !review.length, editing: false }));
+        onDraft({ rows, skipped });
         setLoading(false);
       }, error => {
         if (controller.signal.aborted) return;
@@ -45,16 +54,18 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
       });
     }, 0);
     return () => { window.clearTimeout(start); controller.abort(); };
-  }, [input, attempt]);
+  }, [input, attempt, restored, onDraft]);
 
   const selected = rows.filter(row => row.selected);
   const invalid = selected.some(({ item }) => !item.title.trim() || item.title.length > 200 || (item.source?.quote.length ?? 0) > 12000);
-  function patch(id: number, changes: Partial<Row>) { setRows(values => values.map(row => row.id === id ? { ...row, ...changes } : row)); }
+  function patch(id: number, changes: Partial<Row>) {
+    onDraft({ skipped, rows: rows.map(row => row.id === id ? { ...row, ...changes } : row) });
+  }
   function resolve(row: Row, field: Review, changes: Partial<DailyDraft>) {
     patch(row.id, { item: { ...row.item, ...changes }, review: row.review.filter(reason => reason !== field) });
   }
   async function add() {
-    if (!selected.length || invalid || saving) return;
+    if (!mobileWritable() || !selected.length || invalid || saving) return;
     const items = selected.map(({ item }) => item);
     const command = pending.current && JSON.stringify(pending.current.items) === JSON.stringify(items) ? pending.current
       : { kind: 'create' as const, commandId: newCommandId(), items };
@@ -64,7 +75,7 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
       if (await mutate(command)) {
         pending.current = null;
         const remaining = rows.filter(row => !row.selected);
-        if (remaining.length) setRows(remaining);
+        if (remaining.length) onDraft({ rows: remaining, skipped });
         else onClose(true);
       } else setError('添加未确认，请使用相同内容重试。');
     } finally { onSavingChange(false); }
@@ -151,9 +162,9 @@ export function DailyPreview({ input, today, projects, mutate, saving, onSavingC
       })}
     </div>
     <footer>
-      {error && !rows.length && <button type="button" onClick={() => setAttempt(value => value + 1)}>重试分析</button>}
+      {error && !rows.length && <button type="button" disabled={!writable} onClick={() => setAttempt(value => value + 1)}>重试分析</button>}
       <button type="button" disabled={saving} onClick={() => onClose(false)}>取消</button>
-      <button type="button" className="daily-primary" disabled={loading || saving || !selected.length || invalid} onClick={() => void add()}>添加 {selected.length} 条</button>
+      <button type="button" className="daily-primary" disabled={!writable || loading || saving || !selected.length || invalid} onClick={() => void add()}>添加 {selected.length} 条</button>
     </footer>
   </section>;
 }

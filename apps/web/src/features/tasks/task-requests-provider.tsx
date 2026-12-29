@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Type } from 'typebox';
+import { Check } from 'typebox/value';
+import { mobileStorage, mobileWritable } from '../../data/mobile-runtime.js';
 import { compareInboxItems, DesktopClockSchema, FocusWriteResultSchema, InboxItemSchema, InboxStateSchema, InboxViewPageSchema, type FocusControl, type InboxItem, type InboxViewPage, type PullMeta, type InboxDecision, HumanRequestSchema, HumanRequestListSchema, type HumanRequestList, type HumanRequest, type DecideHumanRequest } from '@multivac/contracts';
 import { AssistantApiError, fetchJson } from '../../data/assistant-api.js';
 import { newCommandId } from '../../data/command-id.js';
@@ -7,6 +9,7 @@ import type { ClockSample } from '../focus-cycle/focus-clock.js';
 import { FocusTimeStore } from '../focus-cycle/focus-time-store.js';
 import { useWorkbenchEvents } from '../workbench/workbench-sync-provider.js';
 
+const PendingChecks = Type.Array(Type.Object({ id: Type.String(), revision: Type.Integer() }, { additionalProperties: false }));
 const ResponseSchema = Type.Object({ request: HumanRequestSchema }, { additionalProperties: false });
 /** 本页面首次读到之后新出现的实时待处理条目；seq 每次有新增时递增，一次刷新内的多条合并为一次。 */
 export interface InboxArrival { seq: number; items: readonly InboxItem[] }
@@ -48,6 +51,8 @@ export class TaskRequestsStore {
   private read = 0;
   private inboxRefresh: Promise<void> | null = null;
   private inboxRefreshAgain = false;
+  private readonly mobile = mobileStorage();
+  private readonly checks = new Map<string, number>();
   private dirty = new Set<string>();
   private draftBases = new Map<string, number>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -80,6 +85,47 @@ export class TaskRequestsStore {
       drafts: this.dirty.has(item.id) ? next.drafts : { ...next.drafts, [item.id]: state.draft } };
   }
   applyInbox = (item: InboxItem) => { this.replace(this.mergeInbox(this.state, item)); };
+
+  private persistChecks() {
+    this.mobile?.setItem('inbox-checks', JSON.stringify([...this.checks].map(([id, revision]) => ({ id, revision }))));
+  }
+
+  readDetail = async (id: string) => {
+    const revision = this.checks.get(id);
+    const { item } = await fetchJson(`/api/inbox/${encodeURIComponent(id)}`, undefined, Type.Object({ item: InboxItemSchema }));
+    if (item.id !== id || (revision !== undefined && item.revision < revision)) throw new Error('事项仍待核对。');
+    this.applyInbox(item);
+    if (revision === undefined || this.checks.get(id) !== revision || this.state.pending.has(id)) return;
+    this.checks.delete(id);
+    this.persistChecks();
+    const uncertainDecisions = new Set(this.state.uncertainDecisions);
+    uncertainDecisions.delete(id);
+    this.replace({ ...this.state, uncertainDecisions, errors: { ...this.state.errors,
+      [id]: item.status === 'pending' ? '核对后仍待处理，请重新决定。' : '',
+    } });
+  };
+
+  recoverMobile = async (selected: string | null) => {
+    await this.refreshInbox();
+    const ids = new Set(this.checks.keys());
+    if (selected) ids.add(selected);
+    await Promise.all([...ids].map(async id => {
+      try { await this.readDetail(id); }
+      catch (error) {
+        // 事项已不存在时无从对账，不能因此一直禁止其他操作。
+        if (!(error instanceof AssistantApiError && error.status === 404)) throw error;
+        this.checks.delete(id);
+        this.persistChecks();
+        this.replace({ ...this.state, uncertainDecisions: new Set([...this.state.uncertainDecisions].filter(value => value !== id)) });
+      }
+    }));
+    for (const id of this.dirty) {
+      const item = this.state.items.find(value => value.id === id);
+      if (item?.status === 'pending' && item.state.revision !== this.draftBases.get(id)) {
+        this.replace({ ...this.state, errors: { ...this.state.errors, [id]: '其他页面已更新草稿，请核对后再保存。' } });
+      }
+    }
+  };
   refreshInbox = (): Promise<void> => {
     this.inboxRefreshAgain = true;
     if (this.inboxRefresh) return this.inboxRefresh;
@@ -228,7 +274,7 @@ export class TaskRequestsStore {
   };
   saveDraft = (id: string): Promise<void> => {
     clearTimeout(this.timers.get(id)); this.timers.delete(id);
-    if (!this.dirty.has(id) || !this.state.items.some((item) => item.id === id)) return Promise.resolve();
+    if (!mobileWritable() || !this.dirty.has(id) || !this.state.items.some((item) => item.id === id)) return Promise.resolve();
     if (this.saving.has(id)) return this.saving.get(id)!;
     const save = async () => {
       try {
@@ -251,45 +297,68 @@ export class TaskRequestsStore {
     await this.saveDraft(id);
   };
   seen = async (id: string) => {
-    if (this.state.items.find((item) => item.id === id)?.state.seen) return;
+    if (!mobileWritable() || this.state.items.find((item) => item.id === id)?.state.seen) return;
     await this.saveDraft(id);
     if (this.dirty.has(id)) return;
     try { await this.stateWrite(id, { seen: true }); await this.refreshInbox(); }
     catch { /* 查看写入失败仍保留未查看点，下次打开详情重试。 */ }
   };
   decideItem = async (item: InboxItem, decision: InboxDecision['decision'], mobile = false) => {
+    if (!mobileWritable() || item.status !== 'pending') return;
+    if (this.mobile) {
+      const current = this.state.items.find(value => value.id === item.id);
+      if (!current || current.status !== 'pending' || current.revision !== item.revision || this.checks.has(item.id)) return;
+      mobile = true;
+    }
     if (item.human && !item.authorization && !this.inboxOnly && !mobile) {
       if (decision === 'acknowledge' || decision === 'always-tool' || decision === 'always-service') return;
       await this.decide(item.human, decision); return;
     }
     if (this.state.pending.has(item.id) || mobile && this.state.uncertainDecisions.has(item.id)) return;
+    if (this.mobile) {
+      this.checks.set(item.id, item.revision);
+      this.persistChecks();
+    }
     const input = { revision: item.revision, decision, answer: item.mcp || decision === 'acknowledge' ? '' : this.state.drafts[item.id] ?? '' };
     this.replace({ ...this.state, pending: new Set([...this.state.pending, item.id]), errors: { ...this.state.errors, [item.id]: '' } });
     try {
       const result = await fetchJson(`/api/inbox/${encodeURIComponent(item.id)}/decision`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, commandId: this.command(item.id, input) }) }, Type.Object({ item: InboxItemSchema }));
       this.applyInbox(result.item);
     } catch (error) {
-      const uncertain = mobile && (!(error instanceof AssistantApiError) || error.status < 400 || error.status >= 500);
+      const uncertain = !!this.mobile || mobile && (!(error instanceof AssistantApiError) || error.status < 400 || error.status >= 500);
       this.replace({ ...this.state,
         uncertainDecisions: uncertain ? new Set([...this.state.uncertainDecisions, item.id]) : this.state.uncertainDecisions,
         errors: { ...this.state.errors, [item.id]: uncertain ? '结果待核对' : error instanceof Error ? error.message : '决定结果未知，请核对。' },
       });
     } finally {
       this.replace({ ...this.state, pending: new Set([...this.state.pending].filter((id) => id !== item.id)) });
+      if (this.mobile) {
+        try { await this.readDetail(item.id); }
+        catch {
+          this.replace({ ...this.state, uncertainDecisions: new Set([...this.state.uncertainDecisions, item.id]),
+            errors: { ...this.state.errors, [item.id]: '结果待核对' } });
+        }
+      }
       void this.refreshInbox().catch(() => undefined);
     }
   };
   /** inboxOnly：只经 Inbox 接口读取与决定，用于读不到任务请求列表的远程入口；决定仍由服务端委托原业务服务。readsClock：仅本机桌面读取循环时钟。 */
   constructor(private readonly inboxOnly = false, readonly readsClock = false) {
     try {
-      const saved: unknown = typeof sessionStorage === 'undefined' ? null : JSON.parse(sessionStorage.getItem('inbox-drafts') ?? 'null');
+      if (this.mobile) {
+        const checks: unknown = JSON.parse(this.mobile.getItem('inbox-checks') ?? '[]');
+        if (Check(PendingChecks, checks)) for (const { id, revision } of checks) this.checks.set(id, revision);
+        this.state = { ...this.state, uncertainDecisions: new Set(this.checks.keys()) };
+      }
+      const storage = this.mobile ?? (typeof sessionStorage === 'undefined' ? null : sessionStorage);
+      const saved: unknown = JSON.parse(storage?.getItem('inbox-drafts') ?? 'null');
       if (saved && typeof saved === 'object') for (const [id, entry] of Object.entries(saved)) {
         if (entry && typeof entry === 'object' && typeof entry.draft === 'string' && entry.draft.length <= 4000 && Number.isInteger(entry.revision)) { this.dirty.add(id); this.draftBases.set(id, entry.revision); this.state = { ...this.state, drafts: { ...this.state.drafts, [id]: entry.draft } }; }
       }
     } catch { /* 本地恢复不可用时仍从服务端恢复已保存草稿。 */ }
   }
   private backup() {
-    try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('inbox-drafts', JSON.stringify(Object.fromEntries([...this.dirty].map((id) => [id, { draft: this.state.drafts[id], revision: this.draftBases.get(id) ?? 0 }])))); }
+    try { (this.mobile ?? sessionStorage).setItem('inbox-drafts', JSON.stringify(Object.fromEntries([...this.dirty].map((id) => [id, { draft: this.state.drafts[id], revision: this.draftBases.get(id) ?? 0 }])))); }
     catch { /* 服务端保存失败会在请求卡明确提示。 */ }
   }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -342,7 +411,7 @@ export class TaskRequestsStore {
     this.timers.set(id, setTimeout(() => { void this.saveDraft(id); }, 300));
   };
   decide = async (request: HumanRequest, decision: DecideHumanRequest['decision']) => {
-    if (this.state.pending.has(request.requestId)) return;
+    if (!mobileWritable() || this.state.pending.has(request.requestId)) return;
     this.replace({ ...this.state, pending: new Set([...this.state.pending, request.requestId]), errors: { ...this.state.errors, [request.requestId]: '' } });
     try {
       const result = await fetchJson(`/api/task-requests/${encodeURIComponent(request.requestId)}/decision`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId: this.command(request.requestId, { revision: request.revision, decision, answer: this.state.drafts[request.requestId] ?? '' }), revision: request.revision, decision, answer: this.state.drafts[request.requestId] ?? '' }) }, ResponseSchema);

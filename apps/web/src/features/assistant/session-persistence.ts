@@ -1,3 +1,5 @@
+import { mobileStorage } from '../../data/mobile-runtime.js';
+import { Type } from 'typebox';
 import { protectedNote, sessionNoteOwner } from '../../data/note-access.js';
 import { noteVaultStorage } from '../notes/note-vault.js';
 import { Check } from 'typebox/value';
@@ -11,6 +13,11 @@ import {
   type FailedSubmission, type ReadingDraftQuote,
 } from './submission-recovery.js';
 
+const MobileDraft = Type.Object({
+  revision: Type.Integer({ minimum: 0 }), text: Type.String(),
+  pendingCommandId: Type.Union([Type.String(), Type.Null()]), base: Type.Integer({ minimum: 0 }),
+});
+
 export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /**
@@ -18,6 +25,7 @@ export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'
  * 阅读引用保存在本地存储（跨标签页）。各会话分键保存。
  */
 export class SessionPersistence {
+  readonly mobile: KeyValueStorage | null;
   private readonly keys: {
     readingQuote: string;
     failedSubmissions: string;
@@ -30,9 +38,10 @@ export class SessionPersistence {
 
   constructor(
     private readonly sessionId: string,
-    private readonly ordinarySession: KeyValueStorage = sessionStorage,
-    private readonly ordinaryLocal: KeyValueStorage = localStorage,
+    private readonly ordinarySession: KeyValueStorage = mobileStorage() ?? sessionStorage,
+    private readonly ordinaryLocal: KeyValueStorage = mobileStorage() ?? localStorage,
   ) {
+    this.mobile = sessionId === GLOBAL_ASSISTANT_SESSION_ID && ordinarySession === mobileStorage() ? ordinarySession : null;
     // 全局会话沿用原有键名，已有的浏览器现场无需迁移；其他会话在键名后追加会话 id。
     const suffix = sessionId === GLOBAL_ASSISTANT_SESSION_ID ? '' : `:${sessionId}`;
     this.keys = {
@@ -48,6 +57,24 @@ export class SessionPersistence {
 
   private get session(): KeyValueStorage { const owner = sessionNoteOwner(this.sessionId); return owner && protectedNote(owner) ? noteVaultStorage(owner, 'session') : this.ordinarySession; }
   private get local(): KeyValueStorage { const owner = sessionNoteOwner(this.sessionId); return owner && protectedNote(owner) ? noteVaultStorage(owner, 'local') : this.ordinaryLocal; }
+
+  readMobileDraft() {
+    const raw = this.mobile?.getItem('draft');
+    if (!raw) return null;
+    try {
+      const draft: unknown = JSON.parse(raw);
+      return Check(MobileDraft, draft) ? draft : null;
+    } catch { return null; }
+  }
+
+  writeMobileDraft(page: AssistantPageState, revision: number, pending: PendingCommand | null, saved = false) {
+    if (!this.mobile) return;
+    if (saved && !pending) { this.mobile.removeItem('draft'); return; }
+    const draft: Type.Static<typeof MobileDraft> = {
+      revision, text: page.draft, pendingCommandId: pending?.commandId ?? null, base: page.revision,
+    };
+    this.mobile.setItem('draft', JSON.stringify(draft));
+  }
 
   readProtectedPage(): AssistantPageState | null {
     const owner = sessionNoteOwner(this.sessionId); if (!owner || !protectedNote(owner)) return null;

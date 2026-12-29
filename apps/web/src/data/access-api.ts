@@ -3,8 +3,8 @@ export interface AccessIdentity { kind: 'local' | 'remote'; authenticated: boole
 export class AccessIdentityError extends Error {
   constructor(readonly status: number) { super('远程入口不可用，请检查外部访问配置和访问地址。'); }
 }
-export async function readAccessIdentity(): Promise<AccessIdentity> {
-  const response = await fetch('/api/access', { cache: 'no-store' });
+export async function readAccessIdentity(signal?: AbortSignal): Promise<AccessIdentity> {
+  const response = await fetch('/api/access', { cache: 'no-store', ...(signal ? { signal } : {}) });
   if (!response.ok) throw new AccessIdentityError(response.status);
   const value: unknown = await response.json();
   if (typeof value !== 'object' || value === null || !('kind' in value) || !['local', 'remote'].includes(String(value.kind)) ||

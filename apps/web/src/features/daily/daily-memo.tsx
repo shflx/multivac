@@ -1,6 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Plus, Star, X } from 'lucide-react';
 import type { DailyCommand, DailyDraft, DailyItem } from '@multivac/contracts';
+import { mobileStorage, mobileWritable, useMobileWritable } from '../../data/mobile-runtime.js';
+import { memoSchema, openDailyDraft } from '../../data/mobile-daily.js';
 import { newCommandId } from '../../data/command-id.js';
 import { dailyCommand, DailyConfirmationRequired, DailyConflict } from './daily-api.js';
 import { DailyDetailProps } from './daily-detail-props.js';
@@ -28,7 +30,7 @@ function sameDraft(a: DailyDraft, b: DailyDraft): boolean {
 }
 
 /** 统一的事项详情弹窗：合并标题/属性编辑、子项清单、自由笔记与删除确认。 */
-export function DailyMemo({ item, today, projects, projectNames, saving, onSaving, onClose, onChange }: {
+export function DailyMemo({ item, today, projects, projectNames, saving: submitting, onSaving, onClose, onChange }: {
   item: DailyItem;
   today: string;
   projects: readonly DailyProject[];
@@ -40,15 +42,23 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
 }) {
   // 列表刷新不能推进草稿的基准版本，否则可能覆盖尚未看到的修改。
   const [base, setBase] = useState(item);
-  const [draft, setDraft] = useState<DailyDraft>(() => dailyDraft(item));
+  const writable = useMobileWritable();
+  const [storage] = useState(mobileStorage);
+  const [slot] = useState(() => openDailyDraft(storage, `memo:${item.id}`, String(item.revision), memoSchema));
+  const [draft, setDraft] = useState<DailyDraft>(() => slot.value?.draft ?? dailyDraft(item));
   const [initialMemo] = useState(() => parseMemoContent(item.memo));
-  const [checklist, setChecklist] = useState<MemoChecklistItem[]>(initialMemo.checklist);
-  const [newItemText, setNewItemText] = useState('');
-  const [note, setNote] = useState(initialMemo.note);
+  // 子项 ID 只在本次挂载内有效，不能和重启后新分配的 ID 冲突。
+  const [checklist, setChecklist] = useState<MemoChecklistItem[]>(() => slot.value?.checklist.map(entry => ({ ...entry, id: newChecklistItemId() })) ?? initialMemo.checklist);
+  const [newItemText, setNewItemText] = useState(slot.value?.newItemText ?? '');
+  const [note, setNote] = useState(slot.value?.note ?? initialMemo.note);
   const [openPopover, setOpenPopover] = useState<'date' | 'time' | 'project' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmRunningComplete, setConfirmRunningComplete] = useState(false);
-  const [conflict, setConflict] = useState<DailyItem | null>(null);
+  const [serverConflict, setConflict] = useState<DailyItem | null>(null);
+  const changed = storage && (slot.conflict || item.revision > base.revision);
+  const conflict = changed && (!serverConflict || serverConflict.revision < item.revision) ? item : serverConflict;
+  const comparing = !!storage && !!conflict;
+  const saving = submitting || comparing;
   const [error, setError] = useState('');
 
   const dialog = useRef<HTMLDialogElement>(null);
@@ -81,7 +91,13 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
   const totalCount = checklist.length;
   const progress = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
+  useLayoutEffect(() => {
+    if (!storage || comparing || submitting) return;
+    slot.save(dirty ? { draft, checklist: checklist.map(({ text, done }) => ({ text, done })), newItemText, note } : null, String(base.revision));
+  }, [storage, slot, comparing, submitting, dirty, base.revision, draft, checklist, newItemText, note]);
+
   function finish() {
+    slot.clear();
     onClose();
     onChange();
   }
@@ -123,7 +139,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
   }
 
   async function toggleComplete(confirmRunning = false) {
-    if (saving || inFlight.current) return;
+    if (!mobileWritable() || !slot.current() || saving || inFlight.current) return;
     const target = conflict ?? base;
     inFlight.current = true;
     onSaving(true);
@@ -145,7 +161,9 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
       }
       onChange();
     } catch (failure) {
-      if (failure instanceof DailyConfirmationRequired) {
+      if (storage && failure instanceof DailyConflict) {
+        setConflict(failure.current);
+      } else if (failure instanceof DailyConfirmationRequired) {
         setConfirmRunningComplete(true);
       } else {
         setError(failure instanceof Error ? failure.message : '更新完成状态失败');
@@ -157,7 +175,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
   }
 
   async function handleDelete() {
-    if (saving || inFlight.current) return;
+    if (!mobileWritable() || !slot.current() || saving || inFlight.current) return;
     if (!confirmingDelete) {
       setConfirmingDelete(true);
       return;
@@ -171,7 +189,8 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
       finish();
     } catch (failure) {
       setConfirmingDelete(false);
-      setError(failure instanceof Error ? failure.message : '删除失败，请重试。');
+      if (storage && failure instanceof DailyConflict) setConflict(failure.current);
+      else setError(failure instanceof Error ? failure.message : '删除失败，请重试。');
       onSaving(false);
     } finally {
       inFlight.current = false;
@@ -179,6 +198,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
   }
 
   function closeDetail() {
+    if (storage) { onClose(); return; }
     if (conflict) {
       setError('请选择「采用最新」或「用我的覆盖」，也可点「取消」放弃修改。');
       return;
@@ -189,7 +209,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
   }
 
   async function save() {
-    if (saving || inFlight.current) return;
+    if (!mobileWritable() || !slot.current() || saving || inFlight.current) return;
     if (!normalizedDraft.title) {
       setError('事项标题不能为空。');
       return;
@@ -250,6 +270,11 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
         return;
       } catch (failure) {
         if (failure instanceof DailyConflict) {
+          if (storage) {
+            setConflict(failure.current);
+            onSaving(false);
+            return;
+          }
           if (command!.kind === 'memo') {
             const action = memoConflictAction(target, failure.current, retried);
             if (action === 'retry') {
@@ -267,7 +292,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
             return;
           }
         }
-        const retry = conflict ? '可再次点击「用我的覆盖」重试。' : '可再次点击关闭或保存重试。';
+        const retry = storage ? '请核对后再保存。' : conflict ? '可再次点击「用我的覆盖」重试。' : '可再次点击关闭或保存重试。';
         setError(`${failure instanceof Error ? failure.message : '保存失败'} ${retry}`);
         onSaving(false);
         return;
@@ -278,7 +303,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
   return <dialog ref={dialog} className="daily-dialog daily-memo-dialog" aria-modal="true" aria-labelledby={titleId}
     onCancel={event => {
       event.preventDefault();
-      if (saving) return;
+      if (submitting) return;
       if (openPopover) setOpenPopover(null);
       else if (confirmingDelete) setConfirmingDelete(false);
       else onClose();
@@ -302,7 +327,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
         if (event.key === 'Escape') {
           event.stopPropagation();
           event.preventDefault();
-          if (saving) return;
+          if (submitting) return;
           if (openPopover) setOpenPopover(null);
           else if (confirmingDelete) setConfirmingDelete(false);
           else onClose();
@@ -319,7 +344,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
           role="checkbox"
           aria-checked={!!base.completedAt}
           aria-label={base.completedAt ? `取消完成 ${base.title}` : `完成 ${base.title}`}
-          disabled={saving}
+          disabled={saving || !writable}
           onClick={() => void toggleComplete()}
         >
           {base.completedAt && <Check size={10} strokeWidth={2.5} aria-hidden="true" />}
@@ -350,7 +375,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
           >
             <Star size={15} strokeWidth={1.8} aria-hidden="true" />
           </button>
-          <button type="button" className="daily-memo-close" aria-label="关闭详情" disabled={saving} onClick={closeDetail}>
+          <button type="button" className="daily-memo-close" aria-label="关闭详情" disabled={submitting} onClick={closeDetail}>
             <X size={15} strokeWidth={1.9} aria-hidden="true" />
           </button>
         </div>
@@ -367,11 +392,11 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
         onChange={patchDraft}
       />
 
-      {confirmRunningComplete && <div className="daily-detail-confirm-bar" role="alert">
+      {confirmRunningComplete && !comparing && <div className="daily-detail-confirm-bar" role="alert">
         <span>AI 还在处理，标为完成后它不会停止。</span>
         <div className="daily-detail-confirm-actions">
           <button type="button" className="secondary-button compact" onClick={() => setConfirmRunningComplete(false)}>取消</button>
-          <button type="button" className="primary-button compact" onClick={() => void toggleComplete(true)}>仍标为完成</button>
+          <button type="button" className="primary-button compact" disabled={!writable} onClick={() => void toggleComplete(true)}>仍标为完成</button>
         </div>
       </div>}
 
@@ -459,6 +484,7 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
 
         {conflict && <div className="daily-memo-conflict" role="alert">
           <strong>{metaDirty ? '事项已在别处更新' : '便签已在别处更新'}</strong>
+          {comparing && <p>旧草稿仅供核对，不会覆盖最新内容。最新事项：{conflict.title} {conflict.date} {conflict.time}</p>}
           <div>{conflict.memo ?? '（已清空）'}</div>
         </div>}
         {error && <div className="daily-memo-error" role="alert">{error}</div>}
@@ -470,19 +496,20 @@ export function DailyMemo({ item, today, projects, projectNames, saving, onSavin
             ref={deleteButton}
             type="button"
             className={`daily-detail-delete${confirmingDelete ? ' confirming' : ''}`}
-            disabled={saving}
+            disabled={saving || !writable}
             onClick={() => void handleDelete()}
           >
             {confirmingDelete ? '确认删除？' : '删除'}
           </button>
-          <span className="daily-memo-shortcut">⌘ / Ctrl + Enter 保存</span>
+          {!comparing && <span className="daily-memo-shortcut">⌘ / Ctrl + Enter 保存</span>}
         </div>
         <div className="daily-memo-actions">
-          <button type="button" className="secondary-button compact" disabled={saving} onClick={onClose}>取消</button>
-          {conflict && <button type="button" className="secondary-button compact" disabled={saving} onClick={finish}>采用最新</button>}
-          <button type="submit" className="primary-button compact" disabled={saving || !normalizedDraft.title}>
+          <button type="button" className="secondary-button compact" disabled={submitting} onClick={onClose}>{storage ? '关闭' : '取消'}</button>
+          {storage && (dirty || comparing) && <button type="button" className="secondary-button compact" disabled={submitting} onClick={finish}>丢弃草稿</button>}
+          {conflict && !storage && <button type="button" className="secondary-button compact" disabled={saving} onClick={finish}>采用最新</button>}
+          {!comparing && <button type="submit" className="primary-button compact" disabled={!writable || saving || !normalizedDraft.title}>
             {conflict ? '用我的覆盖' : '保存'}
-          </button>
+          </button>}
         </div>
       </footer>
     </form>

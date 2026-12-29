@@ -4,6 +4,7 @@ import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js'
 import { PageSkeleton } from '../../components/page-skeleton.js';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
+import { mobileStorage, useMobileWritable } from '../../data/mobile-runtime.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Maximize2, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { InboxItem } from '@multivac/contracts';
@@ -102,6 +103,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
   const state = useTaskRequests();
   // 列表、筛选、翻页与下一项只取已纳入的条目；直接打开的请求仍从完整事实中查找。
   const { visiblePending } = state;
+  const writable = useMobileWritable();
   const [filter, setFilter] = useState<'all' | 'blocking' | 'notification'>('all');
   const blockingCount = visiblePending.filter(item => item.blocksWork).length;
   const notificationCount = visiblePending.filter(item => item.kind === 'notification').length;
@@ -142,8 +144,8 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
     if (!visible || !item) return;
     // 固定实际展示的首项；后来到达的高优先级请求不抢走当前详情。
     if (selected !== item.id) onSelect(item.id);
-    if (!item.state.seen) void state.store?.seen(item.id);
-  }, [visible, item?.id, item?.state.seen, selected, onSelect, state.store]);
+    if (writable && !item.state.seen) void state.store?.seen(item.id);
+  }, [visible, item?.id, item?.state.seen, selected, onSelect, state.store, writable]);
   useLayoutEffect(() => {
     if (!active) return;
     if (listRef.current) listRef.current.scrollTop = scroll.current.list ?? 0;
@@ -157,6 +159,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
       prevListIds.current = list.map(value => value.id);
       return;
     }
+    if (mobile && mobileStorage()) return;
     setReceipt(inboxReceipt(selectedItem));
     if (mobile) {
       onDetail(false);
@@ -308,7 +311,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
             </div></header>
           )}
           <InboxRequestDetail key={item.id} item={item} titleId={titleId} active={visible} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
-        </> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
+        </> : mobile && selected && mobileStorage() ? <div className="inbox-empty-detail"><p>{state.loaded ? '未找到这条事项，请返回列表核对。' : '正在读取事项…'}</p></div> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
         {!mobile && <div role="status" className="sr-only">{receipt}</div>}
       </section>
     </div>

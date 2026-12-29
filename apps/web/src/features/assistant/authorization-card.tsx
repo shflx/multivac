@@ -32,6 +32,8 @@ import { WORKING_DIRECTORY_KINDS } from '../workspace/working-directory.js';
 import { ReviewOpinion, hasReviewOpinion } from '../authorizations/review-opinion.js';
 import { useWorkspaces } from '../workspace/workspace-sessions-provider.js';
 
+import { mobileStorage, useMobileWritable } from '../../data/mobile-runtime.js';
+
 interface AuthorizationCardProps {
   request: ToolAuthorizationRequest;
   decision?: AuthorizationDecisionState | undefined;
@@ -80,7 +82,18 @@ function decisionOptions(request: ToolAuthorizationRequest): DecisionOption[] {
  */
 export function AuthorizationCard(props: AuthorizationCardProps) {
   const remote = useRemoteConversation();
+  if (remote && mobileStorage()) return <MobileAuthorizationCard {...props} />;
   return remote ? <AuthorizationContent {...props} /> : <LocalAuthorizationCard {...props} />;
+}
+
+function MobileAuthorizationCard(props: AuthorizationCardProps) {
+  const shared = useTaskRequests();
+  const id = `authorization:${props.request.requestId}`;
+  const item = shared.items.find(value => value.id === id);
+  return <AuthorizationContent {...props} request={item?.authorization ?? props.request}
+    unavailable={!item || shared.pending.has(id) || shared.uncertainDecisions.has(id)}
+    decision={{ submitting: null, error: shared.errors[id] ?? '' }}
+    onDecide={value => { if (item) void shared.store?.decideItem(item, value, true); }} />;
 }
 
 function LocalAuthorizationCard({ request: original, decision: originalDecision, onDecide: originalDecide }: AuthorizationCardProps) {
@@ -100,7 +113,8 @@ function LocalAuthorizationCard({ request: original, decision: originalDecision,
   return <AuthorizationContent request={request} decision={decision} onDecide={onDecide} projectName={projectName} />;
 }
 
-function AuthorizationContent({ request, decision, onDecide, projectName }: AuthorizationCardProps & { projectName?: string | undefined }) {
+function AuthorizationContent({ request, decision, onDecide, projectName, unavailable }: AuthorizationCardProps & { projectName?: string | undefined; unavailable?: boolean }) {
+  const writable = useMobileWritable();
   const remote = useRemoteConversation();
   const action = AUTHORIZATION_TOOL_ACTIONS[request.toolName];
   const directory = WORKING_DIRECTORY_KINDS[request.workingDirectory.kind];
@@ -258,7 +272,7 @@ function AuthorizationContent({ request, decision, onDecide, projectName }: Auth
             key={option.decision}
             type="button"
             className={option.className}
-            disabled={submitting !== null}
+            disabled={!writable || unavailable || submitting !== null}
             onClick={() => onDecide(option.decision)}
           >
             {submitting === option.decision && <LoaderCircle className="spin" aria-hidden="true" />}

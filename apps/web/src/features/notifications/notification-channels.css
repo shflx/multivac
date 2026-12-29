@@ -2,6 +2,10 @@
 .notification-channels-page > p { color: var(--muted); line-height: 1.6; }
 .notification-channel { display: grid; gap: 16px; margin-top: 16px; }
 .notification-channel .settings-row-control { flex-wrap: wrap; gap: 8px; }
+.notification-channel .settings-row-control input { width: 230px; height: 32px; padding: 0 10px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm); font: inherit; font-size: var(--t-sm); }
+.notification-channel .settings-row-control input::placeholder { color: var(--faint); }
+.notification-channel .settings-row-control input:focus-visible { border-color: var(--accent-focus); outline: 0; box-shadow: var(--focus-halo); }
+.settings-row + .notification-note { margin-top: 16px; }
 
 /* 卡片说明前的状态标签。 */
 .notification-status { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-size: var(--t-xs); font-weight: 500; }

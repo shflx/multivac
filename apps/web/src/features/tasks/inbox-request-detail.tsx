@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { ArrowRight, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
 import type { InboxDecision, InboxItem } from '@multivac/contracts';
+import { mobileStorage, useMobileWritable } from '../../data/mobile-runtime.js';
 import { useRemoteConversation } from '../assistant/remote-context.js';
 import { approvedDetail, authorizationDeadline, AUTHORIZATION_OUTCOMES, AUTHORIZATION_TOOL_ACTIONS, GRANT_REVOKE_PLACES } from '../assistant/tool-authorizations.js';
 import { TaskReviewItems } from './task-review-items.js';
@@ -91,7 +92,8 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
   const mcp = item.mcp;
   const notification = item.notification;
   const draft = drafts[item.id] ?? '';
-  const busy = pending.has(item.id) || checking;
+  const writable = useMobileWritable();
+  const busy = !writable || pending.has(item.id) || checking;
   const resolved = item.status !== 'pending';
   const uncertain = mobile && item.status === 'pending' && uncertainDecisions.has(item.id);
   const remember = remote ? undefined : authorization?.remember;
@@ -111,7 +113,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
     if (!store || checking) return;
     setChecking(true);
     setCheckError('');
-    try { await store.refreshInbox(); }
+    try { if (mobileStorage()) await store.readDetail(item.id); else await store.refreshInbox(); }
     catch { setCheckError('暂时无法读取结果，请稍后再试。'); }
     finally { setChecking(false); }
   }
@@ -223,7 +225,7 @@ export function InboxRequestDetail({ item, titleId, active, onRetainSelection, n
       </div>
     </ScrollArea>
     <footer className={`inbox-action-bar${replyInput ? ' with-reply' : ''}`}>
-      {replyInput && <textarea ref={answer} className="inbox-reply-input" aria-label={replyInput.label} maxLength={4000} rows={3} value={draft} placeholder={replyInput.placeholder} disabled={busy} onChange={event => store?.draft(item.id, event.target.value)} />}
+      {replyInput && <textarea ref={answer} className="inbox-reply-input" aria-label={replyInput.label} maxLength={4000} rows={3} value={draft} placeholder={replyInput.placeholder} disabled={pending.has(item.id) || checking} onChange={event => store?.draft(item.id, event.target.value)} />}
       {replyInput ? <div className="inbox-action-buttons">{actions}</div> : actions}
     </footer>
   </>;
