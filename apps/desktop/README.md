@@ -102,8 +102,10 @@ $app = 'C:\Apps\Multivac'
 ```bash
 npm run package:linux -w @multivac/desktop -- --local
 npm run test:native
-npm run smoke -w @multivac/desktop -- /opt/Multivac/multivac --takeover --strict
+npm run smoke -w @multivac/desktop -- /opt/Multivac/multivac --takeover --strict --native
 ```
+
+`--strict` 要求所有桌面能力均可用。`--native` 只适用于已打包的应用。它让桌面主进程从安装目录启动 Node，在合成环境中执行同一组 `installed.mjs` 用例，验证桌面服务实际使用的系统权限。命令行入口的结果单独记录。
 
 Linux 构建机可另装 Mono 的 `mcs` 和 `System.Web.Extensions`、zip 及 unzip，再执行 `npm run package:windows -w @multivac/desktop -- --local --cross` 生成 Windows 试装 ZIP。`MULTIVAC_ELECTRON_ARCHIVE` 可指向同版本官方 Windows x64 归档。需要同时生成未签名的 NSIS 试装安装程序时，使用支持运行 32 位 Windows 程序的 Wine，并提供图形会话或 Xvfb。
 
@@ -120,7 +122,7 @@ npm run package:windows -w @multivac/desktop -- --local --cross --with-installer
 ```powershell
 npm.cmd run test:native
 npm.cmd run package:windows -w @multivac/desktop -- --local
-npm.cmd run smoke -w @multivac/desktop -- "C:\Apps\Multivac\Multivac.exe" --takeover --strict
+npm.cmd run smoke -w @multivac/desktop -- "C:\Apps\Multivac\Multivac.exe" --takeover --strict --native
 ```
 
 构建正式 NSIS 安装程序时移除 `--local`，通过受保护的构建环境配置 `WIN_CSC_LINK` 或 `CSC_LINK` 及对应的签名凭据。构建不发布到外部。试装与签名包分别验证首次打开、重复启动、中文目录、升级保留数据、退出清理和卸载。

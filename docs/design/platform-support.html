@@ -98,8 +98,8 @@ node node_modules/electron/install.js
 npm run build
 npm run test:native
 npm run package:linux -w @multivac/desktop -- --local</code></pre><p>安装 DEB 后，在普通用户的图形会话中从源码根目录执行。第一条命令使用随包服务与原生依赖，第二条检查桌面入口与数据接管。</p><pre><code>/opt/Multivac/resources/runtime/bin/node --test apps/server/tests/native/installed.mjs
-npm run smoke -w @multivac/desktop -- /opt/Multivac/multivac --takeover --strict</code></pre>
-<p>Ubuntu 的 AppArmor 授权针对固定桌面入口。直接从 Shell 启动 Node 时适用的策略可能不同。若 Git 或 Skill 的隔离探测失败，分别记录两个入口的结果和系统审计日志，保留用户命名空间限制与 Chromium 沙箱。</p>
+npm run smoke -w @multivac/desktop -- /opt/Multivac/multivac --takeover --strict --native</code></pre>
+<p><code>--native</code> 让已打包的桌面主进程启动同一组随包验收。Ubuntu 的 AppArmor 授权针对固定桌面入口。直接从 Shell 启动 Node 时适用的策略可能不同。分别记录两个入口的结果与系统审计日志，保留用户命名空间限制与 Chromium 沙箱。</p>
 </section>
 <section id="windows"><h2><span>05</span>Windows 如何直接运行同一套业务</h2>
 <p>本地服务运行于 Windows 版 Node.js。Git Bash 为已有 Bash 命令提供语法环境。文件身份、进程归属、端口、终端与回收站都基于 Windows 本机服务和系统接口，路径使用盘符，不维护 Linux 和 Windows 两套目录映射。</p>
@@ -118,7 +118,7 @@ npm.cmd run test:native
 npm.cmd run package:windows -w @multivac/desktop -- --local</code></pre>
 <p>安装 Git for Windows，使用自定义位置时设置 <code>MULTIVAC_GIT_ROOT</code>。系统的 .NET Framework x64 编译器生成 <code>multivac-host.exe</code>。将 <code>$app</code> 指向已安装或解压的应用目录，分别检查随包服务和桌面入口。</p><pre><code>$app = 'C:\Apps\Multivac'
 &amp; "$app\resources\runtime\bin\node.exe" --test apps/server/tests/native/installed.mjs
-npm.cmd run smoke -w @multivac/desktop -- "$app\Multivac.exe" --takeover --strict</code></pre>
+npm.cmd run smoke -w @multivac/desktop -- "$app\Multivac.exe" --takeover --strict --native</code></pre>
 <div class="note"><strong>发布之前</strong><p>Windows 正式安装包必须在原生环境配置代码签名。交叉构建可检查安装包、程序架构与依赖完整性。Windows 权限、图形桌面、AppContainer 和安装卸载行为需要在原生 Windows 11 验收。</p></div>
 </section>
 <section id="phases"><h2><span>06</span>按依赖分阶段交付</h2>
