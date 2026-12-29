@@ -23,6 +23,7 @@ import {
   putAssistantPageState,
   sendAssistantMessage,
 } from '../../data/assistant-api.js';
+import { mobileWritable, onMobileRecovery } from '../../data/mobile-runtime.js';
 import { newCommandId } from '../../data/command-id.js';
 import type { GlobalEventRouter, SessionEventFeed } from '../events/event-router.js';
 import {
@@ -276,7 +277,13 @@ export class AssistantSessionController {
       lifecycle: () => this.lifecycle,
       isActive: (lifecycle) => this.isActive(lifecycle),
       persistDraftVersion: (version) => this.persistence.writeDraftVersion(version),
-      changed: () => { this.persistence.writeProtectedPage(this.saver.page); this.update({ page: this.saver.page, saveFeedback: this.saver.feedback }); },
+      changed: () => {
+        this.persistence.writeProtectedPage(this.saver.page);
+        if (!this.saver.blocked) {
+          this.persistence.writeMobileDraft(this.saver.page, this.saver.draftVersion, this.state.pendingCommand, this.saver.feedback.phase === 'saved');
+        }
+        this.update({ page: this.saver.page, saveFeedback: this.saver.feedback });
+      },
     }, this.persistence.readDraftVersion());
 
     this.state = {
@@ -318,16 +325,27 @@ export class AssistantSessionController {
   };
 
   getState = (): SessionState => this.state;
+  private removeRecovery?: () => void;
 
   /** 呈现层挂载：开始读取并接入事件流。卸载后可以再次 start（开发模式下的重复挂载）。 */
   start(): void {
     const lifecycle = ++this.lifecycle;
     this.mounted = true;
-    void this.load(lifecycle);
+    const initial = this.load(lifecycle);
+    if (this.persistence.mobile) {
+      this.removeRecovery = onMobileRecovery(async () => {
+        await initial;
+        if (!this.isActive(lifecycle)) return;
+        if (this.state.status === 'error') await this.load(lifecycle);
+        if (this.state.status !== 'ready' || this.eventRecovering) throw new Error('正在读取对话。');
+        await this.recoverExpiredEventCursor(lifecycle, 0, true);
+      });
+    }
   }
 
   /** 呈现层卸载：退出前保存草稿，作废在途请求的结果并断开事件流。 */
   dispose(): void {
+    this.removeRecovery?.();
     this.saver.flushOnExit();
     this.mounted = false;
     this.lifecycle += 1;
@@ -389,6 +407,7 @@ export class AssistantSessionController {
 
   private setPendingCommand(command: PendingCommand | null): void {
     this.persistence.writePendingCommand(command);
+    this.persistence.writeMobileDraft(this.saver.page, this.saver.draftVersion, command);
     this.update({ pendingCommand: command });
   }
 
@@ -492,7 +511,10 @@ export class AssistantSessionController {
       if (!isCurrent()) return;
 
       const localPage = this.persistence.readProtectedPage();
-      let { pending, restoredState, restoredPendingDraft, legacyPendingError } = this.restoreDraft(state);
+      const draft = this.persistence.readMobileDraft();
+      if (draft) this.saver.adoptDraftVersion(draft.revision);
+      const local = draft && draft.text !== state.draft ? { ...state, draft: draft.text, revision: draft.base } : state;
+      let { pending, restoredState, restoredPendingDraft, legacyPendingError } = this.restoreDraft(local);
       if (!pending && localPage && (localPage.draft !== state.draft || JSON.stringify(localPage.quote) !== JSON.stringify(state.quote))) {
         // 保留原 revision；远端有新输入时由既有冲突流程核对，不能自动覆盖。
         restoredState = localPage; restoredPendingDraft = true;
@@ -500,7 +522,8 @@ export class AssistantSessionController {
 
       this.historySnapshotCursor = Number(page.eventCursor);
       this.lastEventCursor = Number(page.eventCursor);
-      this.saver.reset(restoredState, restoredPendingDraft);
+      this.saver.reset(restoredState, restoredPendingDraft || local !== state);
+      if (local !== state && local.revision !== state.revision) this.saver.reconcileRemote(state, lifecycle);
       this.update({
         history: historyFromPage(this.state.history, page),
         localEcho: pending?.clearOnSubmit ? {
@@ -830,7 +853,8 @@ export class AssistantSessionController {
     this.setPendingCommand(null);
     // 附件按独立草稿身份结算；输入新正文不应保留已经发送的旧附件。
     this.fileDraft.clear(submitted.attachmentDraftId);
-    const cleanup = settledDraftCleanup(currentPending, submitted, { ...this.draftContext(), conflictBlocked: this.saver.blocked });
+    const cleanup = this.persistence.mobile && this.saver.draftVersion !== currentPending.draftVersion
+      ? null : settledDraftCleanup(currentPending, submitted, { ...this.draftContext(), conflictBlocked: this.saver.blocked });
     if (cleanup?.imageIds.length) this.imageDraft.clear(cleanup.imageIds);
     if (cleanup?.page) {
       const page = this.saver.page;
@@ -947,7 +971,7 @@ export class AssistantSessionController {
 
   // ── 事件 ────────────────────────────────────────────────────────
 
-  private async recoverExpiredEventCursor(lifecycle: number, attempt = 0): Promise<void> {
+  private async recoverExpiredEventCursor(lifecycle: number, attempt = 0, mobileRecovery = false): Promise<void> {
     if (this.eventRecovering) {
       this.eventRecoveryAgain = true;
       return;
@@ -966,7 +990,7 @@ export class AssistantSessionController {
       ]);
       if (!this.isActive(lifecycle)) return;
 
-      this.saver.reconcileRemote(state, lifecycle);
+      if (!mobileRecovery || this.saver.page.revision !== state.revision) this.saver.reconcileRemote(state, lifecycle);
       this.applyHistorySnapshot(latest);
       // 缺失的授权事件无法重放：在新快照之后重新读取全部请求。
       const authorizationList = await this.api.listAuthorizations(this.sessionId);
@@ -987,6 +1011,7 @@ export class AssistantSessionController {
     } catch (error) {
       if (this.isActive(lifecycle)) {
         this.update({ sendError: `事件恢复失败：${readErrorMessage(error)}` });
+        if (mobileRecovery) throw error;
         // 稍后整体重试，期间的过期通知由这次重试一并处理。
         this.eventRecoveryAgain = false;
         const delay = EVENT_RECOVERY_DELAYS_MS[Math.min(attempt, EVENT_RECOVERY_DELAYS_MS.length - 1)]!;
@@ -1121,6 +1146,7 @@ export class AssistantSessionController {
   }
 
   async submitDraft(hooks: SubmitHooks = {}, recovery?: FailedSubmission, resendUnknown = false): Promise<void> {
+    if (!mobileWritable()) return;
     const lifecycle = this.lifecycle;
     const page = this.saver.page;
     const active = this.state.activePrompt;
@@ -1138,7 +1164,7 @@ export class AssistantSessionController {
       ? currentBehaviorSelection
       : null;
     // 普通发送入口只核对智能体的未知命令；显式重试才允许按原快照和幂等身份再次提交。
-    if (reusable?.unknown && (reusable.confirmed || reusable.agentId && !resendUnknown)) {
+    if (reusable?.unknown && (reusable.confirmed || (this.persistence.mobile || reusable.agentId) && !resendUnknown)) {
       await this.reconcilePendingCommand(reusable, lifecycle);
       return;
     }
@@ -1209,7 +1235,7 @@ export class AssistantSessionController {
     this.setPendingCommand(submitted);
     this.submissionCommand = submitted;
     if (submitted.clearOnSubmit) {
-      this.clearRunningCommandDraft(submitted, true);
+      if (!this.persistence.mobile) this.clearRunningCommandDraft(submitted, true);
       this.updateFailedSubmissions((current) => current.filter((item) =>
         item.commandId !== recovery?.commandId && !(item.restoredDraftVersion === submitted.draftVersion &&
           item.text === submitted.text && sameDailyItems(item.dailyItems, submitted.dailyItems) && sameQuote(item.quote, submitted.quote) &&
@@ -1267,6 +1293,7 @@ export class AssistantSessionController {
    * 已上传的图片与附件保留在服务端，发送时按快照引用；本窗口的当前视图只在内存里随这条消息保存。
    */
   queueDraft(hooks: Pick<SubmitHooks, 'contextRefs' | 'view'> = {}): string | null {
+    if (!mobileWritable()) return null;
     const page = this.saver.page;
     const imageIds = this.imageDraft.ids();
     const attachmentDraftId = this.fileDraft.id();
@@ -1359,7 +1386,7 @@ export class AssistantSessionController {
 
   private queueReady(): boolean {
     const state = this.state;
-    return this.mounted && state.status === 'ready' && state.queuedSubmissions.length > 0 && !state.queueHeld &&
+    return mobileWritable() && this.mounted && state.status === 'ready' && state.queuedSubmissions.length > 0 && !state.queueHeld &&
       !state.activePrompt && !state.submitting && !state.pendingCommand && !this.model.busy &&
       !QUEUE_WAIT_PHASES.has(state.runFeedback.phase);
   }
@@ -1418,7 +1445,7 @@ export class AssistantSessionController {
 
   /** 对待授权请求作出决定（仅这一次 / 拒绝）；结果以服务端返回的请求为准。 */
   async decideAuthorization(requestId: string, decision: ToolAuthorizationDecision): Promise<void> {
-    if (this.deciding.has(requestId)) return;
+    if (!mobileWritable() || this.deciding.has(requestId)) return;
     const lifecycle = this.lifecycle;
     this.deciding.add(requestId);
     this.update({ authorizationDecisions: { ...this.state.authorizationDecisions, [requestId]: { submitting: decision, error: '' } } });

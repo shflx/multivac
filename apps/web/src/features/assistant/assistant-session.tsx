@@ -1,3 +1,4 @@
+import { mobileStorage, useMobileWritable } from '../../data/mobile-runtime.js';
 import { useCoordinatorProject, type CoordinatorProject } from './coordinator-project.js';
 import { useFileDraft } from './file-draft.js';
 import { onNoteAccessChange, protectedNote, unlockedNote, sessionNoteOwner } from '../../data/note-access.js';
@@ -175,9 +176,18 @@ function useAssistantSessionController(sessionId: string, modelState: SessionMod
     };
   }, [controller]);
 
+  const writable = useMobileWritable();
+  // 手机核对完成后才允许写入，晚于浏览器的 online 事件，需在此补一次同步。
+  useEffect(() => {
+    if (writable && mobileStorage()) controller.online();
+  }, [controller, writable]);
+
   const view = deriveSessionView(state, modelState, imageDraft, fileDraft);
   return {
     ...view,
+    canSubmit: writable && view.canSubmit,
+    canQueue: writable && view.canQueue,
+    canRetryUnknown: writable && view.canRetryUnknown,
     sessionId,
     status: state.status,
     loadGeneration: state.loadGeneration,

@@ -1,5 +1,6 @@
 import { ASSISTANT_DRAFT_MAX_UTF8_BYTES, type AssistantPageState, type AssistantQuote, type DailyReferenceLabel } from '@multivac/contracts';
 import { AssistantApiError } from '../../data/assistant-api.js';
+import { mobileWritable } from '../../data/mobile-runtime.js';
 import { sameQuote } from './message-quote.js';
 
 /**
@@ -265,7 +266,8 @@ export class PageStateSaver {
   }
 
   private pendingSave(): boolean {
-    return this.initialized && this.dirty && !this.conflictBlocked;
+    // 手机未连接时文字已存在本机，等恢复后再同步，不反复报保存失败。
+    return mobileWritable() && this.initialized && this.dirty && !this.conflictBlocked;
   }
 
   private schedule(): void {
