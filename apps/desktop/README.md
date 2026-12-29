@@ -25,9 +25,13 @@ sudo apt install ./Multivac-0.1.0-linux-x64-local.deb
 
 ## Windows 11 · x64
 
-安装 Git for Windows。默认搜索 `Program Files\Git` 和用户的 `AppData\Local\Programs\Git`，也可在启动前把 `MULTIVAC_GIT_ROOT` 设为安装根。Windows 直接运行 Node、.NET Framework 本机助手和 ConPTY，开发命令调用 Git Bash，无需安装 WSL 或 Linux 发行版。数据、工作目录与临时文件使用本地 NTFS。
+项目终端和开发命令需要 Git for Windows。默认搜索 `Program Files\Git` 和用户的 `AppData\Local\Programs\Git`，也可在启动前把 `MULTIVAC_GIT_ROOT` 设为安装根。Windows 直接运行 Node、.NET Framework 本机助手和 ConPTY，开发命令调用 Git Bash，无需安装 WSL 或 Linux 发行版。终端不可用时，日常页仍可查看会话和任务，已有终端归属会保留并标记为状态未知。数据、工作目录与临时文件使用本地 NTFS。
 
-Windows 安装程序使用 NSIS，按向导选择当前用户安装。试装 ZIP 请完整解压到本地短路径，保留 `resources` 等同级目录，从解压后的 `Multivac\Multivac.exe` 启动。文件名带 `-local` 的 EXE 和 ZIP 均未签名，仅供受信任的测试环境使用。确认关闭窗口会请求本地服务退出。卸载后用户数据独立保留，切换前核对目录和版本。
+Windows 安装程序使用 NSIS。选择“仅为我安装”后，在目录页点击“浏览”或直接输入安装路径，例如 `D:\应用\Multivac`。安装目录由卸载程序管理，请使用本地专用空目录，覆盖安装沿用原目录。程序位置与数据目录、工作根彼此独立。卸载前先正常退出，勿将自己的文件放入程序目录。
+
+默认数据目录为 `%USERPROFILE%\.multivac`。如果空目录属于当前用户，且权限问题仅由继承的其他账号只读授权引起，桌面版会询问是否收紧权限。确认后会再次检查目录，停止继承并保留本人、系统和管理员已有的权限。取消会退出。已有文件、自定义目录、所有者不符或权限不安全时不会自动修改，请先备份并检查“属性 → 安全 → 高级”。需要独立试用时可指定新的 `MULTIVAC_DATA_DIR` 和 `MULTIVAC_WORK_ROOT`。仅在 PowerShell 会话中设置的变量不会自动传给下次从快捷方式启动的应用。
+
+试装 ZIP 请完整解压到本地短路径，保留 `resources` 等同级目录，从解压后的 `Multivac\Multivac.exe` 启动。文件名带 `-local` 的 EXE 和 ZIP 均未签名，仅供受信任的测试环境使用。确认关闭窗口会请求本地服务退出。卸载后用户数据独立保留，切换前核对目录和版本。
 
 ## macOS · Apple Silicon
 

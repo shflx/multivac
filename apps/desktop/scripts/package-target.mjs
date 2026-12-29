@@ -17,3 +17,13 @@ export function desktopPackageTarget([platform, ...flags], host = process) {
   }
   return { platform, win, local, cross, installer: win && (!cross || withInstaller) };
 }
+
+/** 原生构建与交叉试装共用目录向导。升级沿用安装记录，卸载保留独立的用户数据。 */
+export function windowsInstallerOptions(base, cross) {
+  return {
+    oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true,
+    include: 'scripts/installer.nsh', artifactName: `${base}.exe`, deleteAppDataOnUninstall: false,
+    // 本地交叉试装不支持自动更新。使安装版与 ZIP 使用相同的应用文件。
+    ...(cross ? { differentialPackage: false, packElevateHelper: false } : {}),
+  };
+}
