@@ -271,7 +271,7 @@ test('任务详情和任务会话时间线展示两个委派及独立只读过�
   await expect(view).toContainText('的委派'); await expect(view).toContainText('子智能体会话只读');
   const childClose = view.getByRole('button', { name: '关闭子智能体会话' });
   await expect(childClose).toBeFocused();
-  for (const [key, name] of [['G', '面板跳转'], ['K', '快速跳转']]) {
+  for (const [key, name] of [['G', '面板跳转'], ['K', '快速跳转']] as const) {
     const palette = page.getByRole('dialog', { name, exact: true });
     await page.keyboard.press(`ControlOrMeta+${key}`);
     await expect.soft(palette.getByRole('combobox')).toBeFocused({ timeout: 1200 });

@@ -685,7 +685,7 @@ test('图片输入独立保存，刷新保留手动来源并可恢复自动', as
   await openModels(page);
   const image = page.getByRole('radiogroup', { name: '图片输入' });
   const metadata = page.locator('.model-metadata');
-  for (const [label, expected] of [['不支持', '不支持（手动设置）'], ['支持', '支持（手动设置）'], ['自动（按内置目录）', '支持（内置目录）']]) {
+  for (const [label, expected] of [['不支持', '不支持（手动设置）'], ['支持', '支持（手动设置）'], ['自动（按内置目录）', '支持（内置目录）']] as const) {
     await page.getByRole('button', { name: '编辑', exact: true }).click();
     await image.getByRole('radio', { name: label, exact: true }).click();
     await page.getByRole('button', { name: '保存', exact: true }).click();

@@ -84,9 +84,9 @@ async function measuredPages(page: Page, book: Book) {
     const block = index.chapters.find((c: any) => c.id === scene.position.chapterId).paragraphs.find((p: any) => p.id === scene.position.paragraphId).block;
     const window = await (await fetch(`/api/reading/books/${id}/content?block=${block}`)).json();
     const path = '/src/features/reading/reading-layout.ts';
-    const { measureReadingPages } = await import(path);
+    const { measureReadingPages }: typeof import('../../apps/web/src/features/reading/reading-layout.js') = await import(path);
     const viewport = document.querySelector('.reading-page-viewport') as HTMLElement;
-    return measureReadingPages(window.book, document.querySelector('.reading-flow'), viewport.clientWidth);
+    return measureReadingPages(window.book, document.querySelector<HTMLElement>('.reading-flow')!, viewport.clientWidth);
   }, book.id);
 }
 

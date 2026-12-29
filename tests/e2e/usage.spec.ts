@@ -12,7 +12,7 @@ function fixture(days: UsageDays, empty = false): UsageStatistics {
     return { date: day.toISOString().slice(0, 10), ...(index === days - 1 ? summary : zero()) };
   });
   const group = (key: string, label: string) => ({ ...summary, key, label, share: 1 });
-  return { days, timeZone: 'Asia/Shanghai', generatedAt: '2026-10-13T12:00:00.000Z', startDate: daily[0].date, endDate: '2026-10-13',
+  return { days, timeZone: 'Asia/Shanghai', generatedAt: '2026-10-13T12:00:00.000Z', startDate: daily[0]!.date, endDate: '2026-10-13',
     summary, previous: zero(), delta: null, dailyAverage: empty ? 0 : 240, statisticsDays: 1, daily,
     distributions: empty ? { model: [], project: [], source: [] } : { model: [group('m', 'provider / model')], project: [group('none', '日常（无项目）')], source: [group('task', '任务执行')] },
     topSessions: empty ? [] : [{ ...group('s', '真实用量会话'), description: '日常（无项目） · 任务执行' }],
@@ -39,8 +39,8 @@ test('真实接口接入、默认范围、维度切换、当天明细与侧栏�
   await expect(page.getByRole('radio', { name: '近 1 天', exact: true })).toBeChecked();
   await expect(usage.locator('.usage-metric strong').first()).toHaveText('240');
   await expect(usage.locator('.usage-metric').first().locator('small')).toHaveCount(0);
-  expect(queries[0].searchParams.get('days')).toBe('1');
-  expect(queries[0].searchParams.has('timeZone')).toBeTruthy();
+  expect(queries[0]?.searchParams.get('days')).toBe('1');
+  expect(queries[0]?.searchParams.has('timeZone')).toBeTruthy();
   expect(queries.every(url => !url.searchParams.has('projectId'))).toBeTruthy();
   await expect(usage.locator('select')).toHaveCount(0);
   await expect(usage.getByText(/费用|原型示例|预算管理|历史|覆盖|自.+开始统计|已记录用量 ·|Asia\/Shanghai/)).toHaveCount(0);

@@ -207,7 +207,7 @@ test('Inbox 长正文独立滚动，展开保留草稿，处理后自动顺延',
 
 test('Inbox 重新进入管理页只显示剩余待处理事项，全部处理后显示空状态', async ({ page, request }) => {
   await resetE2eState(request);
-  const questions = ['重新进入前已处理的问题', '重新进入后剩余的问题'];
+  const questions = ['重新进入前已处理的问题', '重新进入后剩余的问题'] as const;
   for (const [index, question] of questions.entries()) {
     const created = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: `reenter-task-${index}`, title: `重新进入来源 ${index}`, goal: '核对资料' } });
     expect(created.ok()).toBeTruthy();
