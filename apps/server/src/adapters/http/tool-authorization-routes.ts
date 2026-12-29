@@ -1,3 +1,4 @@
+import { sendList } from './text-response.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   DecideToolAuthorizationSchema,
@@ -181,7 +182,7 @@ export function createToolAuthorizationRequestHandler(options: ToolAuthorization
           sessionId: route.sessionId,
           requests: options.service.list(route.sessionId),
         };
-        writeJson(response, 200, body);
+        await sendList(request, response, body);
         return true;
       }
 

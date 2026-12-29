@@ -1,3 +1,4 @@
+import { sendList } from './text-response.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   DecideProposalSchema,
@@ -63,7 +64,7 @@ export function createProposalRequestHandler(service: ProposalService) {
           return true;
         }
         const body: ProposalListResponse = { proposals: service.list(GLOBAL_ASSISTANT_SESSION_ID) };
-        writeJson(response, 200, body);
+        await sendList(request, response, body);
         return true;
       }
 

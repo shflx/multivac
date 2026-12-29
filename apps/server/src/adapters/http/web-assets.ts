@@ -1,3 +1,4 @@
+import { sendText } from './text-response.js';
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -32,12 +33,20 @@ export function createWebAssetsHandler(root: string) {
       handle = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
       const info = await handle.stat();
       if (!info.isFile() || info.size > 10 * 1024 * 1024) return false;
-      const data = request.method === 'HEAD' ? null : await handle.readFile();
       const extension = path.slice(path.lastIndexOf('.'));
-      response.writeHead(200, { 'content-type': TYPES[extension] ?? 'application/octet-stream', 'cache-control': 'no-store',
+      const hashed = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[^.]+$/u.test(path);
+      const headers = { 'content-type': TYPES[extension] ?? 'application/octet-stream',
+        'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-store',
         'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
-        'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
-      response.end(data); return true;
+        'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" };
+      if (headers['content-type'].startsWith('text/')) {
+        await sendText(request, response, await handle.readFile(), headers);
+      } else {
+        const data = request.method === 'HEAD' ? undefined : await handle.readFile();
+        response.writeHead(200, { ...headers, 'content-length': info.size });
+        response.end(data);
+      }
+      return true;
     } catch { return false; }
     finally { await handle?.close(); }
   };

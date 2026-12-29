@@ -1,3 +1,4 @@
+import { sendList } from './text-response.js';
 import { NotesError } from '../../modules/notes/note.js';
 import type { SessionContextManagementService } from '../../application/session-context-management-service.js';
 import type { CoordinatorProjectService } from '../../application/coordinator-project-service.js';
@@ -280,7 +281,7 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
         const query = parseSessionQuery(url);
         if (!query) return writeError(response, 400, 'INVALID_REQUEST', '会话分页参数无效。');
         const reader = options.archivedSession?.(route.sessionId) ?? resolveSession(route.sessionId).service;
-        return writeJson(response, 200, await reader.getSessionPage(query));
+        return sendList(request, response, await reader.getSessionPage(query));
       }
 
       const session = resolveSession(route.sessionId);

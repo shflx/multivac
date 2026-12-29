@@ -1,3 +1,4 @@
+import { sendList } from './text-response.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { checkSchema as Check } from '../../modules/validation.js';
 import { InboxDecisionSchema, UpdateInboxStateSchema, InboxQuerySchema, InboxViewQuerySchema } from '@multivac/contracts';
@@ -28,7 +29,7 @@ export function createInboxHandler(service: InboxService, artifacts?: ArtifactSe
           if (key in query) throw new TaskServiceError('INVALID_REQUEST', '不接受重复筛选参数。');
           query[key] = ['offset', 'limit'].includes(key) ? Number(value) : value;
         }
-        if (focus && Check(InboxViewQuerySchema, query)) json(200, service.viewPage(query, focus.current()));
+        if (focus && Check(InboxViewQuerySchema, query)) await sendList(request, response, service.viewPage(query, focus.current()));
         else if (Check(InboxQuerySchema, query)) json(200, service.page(query));
         else throw new TaskServiceError('INVALID_REQUEST', 'Inbox 查询无效。');
       } else if (url.searchParams.size && !(id && match[2] === 'artifact' && request.method === 'GET')) throw new TaskServiceError('INVALID_REQUEST', '详情接口不接受查询参数。');

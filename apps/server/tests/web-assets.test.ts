@@ -78,3 +78,37 @@ test('静态处理器不处理非白名单的原始路径和方法', async t => 
   }
   assert.equal((await send('/assets/index-test.js', 'POST')).status, 404);
 });
+
+test('哈希脚本协商 gzip，入口不缓存，HEAD 和拒绝压缩仍保持正确长度', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-encoding-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'assets'));
+  const script = 'let value = 123;\n'.repeat(300);
+  await writeFile(join(root, 'assets/index-CulGl7yJ.js'), script);
+  await writeFile(join(root, 'index.html'), '入口');
+  const handle = createWebAssetsHandler(root);
+  const server = createServer((req, res) => void handle(req, res));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}`;
+  const url = `${base}/assets/index-CulGl7yJ.js`;
+  const res = await fetch(url);
+  assert.equal(res.headers.get('content-encoding'), 'gzip');
+  assert.equal(res.headers.get('vary'), 'Accept-Encoding');
+  assert.match(res.headers.get('cache-control')!, /immutable/);
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.ok(res.headers.get('content-security-policy'));
+  assert.ok(Number(res.headers.get('content-length')) < script.length);
+  assert.equal(await res.text(), script);
+  const head = await fetch(url, { method: 'HEAD' });
+  assert.equal(head.headers.get('content-length'), res.headers.get('content-length'));
+  assert.equal(await head.text(), '');
+  const plain = await fetch(url, { headers: { 'accept-encoding': 'gzip;q=0, *' } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.equal(Number(plain.headers.get('content-length')), script.length);
+  assert.equal(await plain.text(), script);
+  assert.equal((await fetch(base)).headers.get('cache-control'), 'no-store');
+});
