@@ -4,11 +4,10 @@ import { focusableWithin, wrapFocusIndex } from '../../components/focus-trap.js'
 import { PageSkeleton } from '../../components/page-skeleton.js';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip } from '../../components/tooltip.js';
-import { mobileStorage, useMobileWritable } from '../../data/mobile-runtime.js';
+import { useMobileWritable } from '../../data/mobile-runtime.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Maximize2, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { InboxItem } from '@multivac/contracts';
-import { useRemoteConversation } from '../assistant/remote-context.js';
 import { InboxPullButton } from './inbox-pull-button.js';
 import { useTaskRequests } from './task-requests-provider.js';
 import { useTasks } from './tasks-provider.js';
@@ -95,9 +94,6 @@ export function InboxView({ onSource, ...props }: InboxViewProps) {
   return <InboxPanel {...props} source={{ name, open: onSource, available }} />;
 }
 
-/** 远程入口：不读取本机列表，来源只显示名称，不提供跳转。 */
-const REMOTE_SOURCE: InboxSource = { name: item => ({ title: item.sourceLabel ?? '来源会话' }), available: () => false };
-
 /** 抽屉与管理页共用请求事实与决定，只有证据正文滚动，操作栏保持可见。 */
 function InboxPanel({ active, compact = false, mobile = false, selected, onSelect, detailOpen, onDetail, scroll, choices, onClose, onExpand, source }: Omit<InboxViewProps, 'onSource'> & { source: InboxSource }) {
   const state = useTaskRequests();
@@ -159,7 +155,6 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
       prevListIds.current = list.map(value => value.id);
       return;
     }
-    if (mobile && mobileStorage()) return;
     setReceipt(inboxReceipt(selectedItem));
     if (mobile) {
       onDetail(false);
@@ -311,7 +306,7 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
             </div></header>
           )}
           <InboxRequestDetail key={item.id} item={item} titleId={titleId} active={visible} onRetainSelection={() => onSelect(item.id)} next={next} onNext={select} onReturn={returnToList} onFinish={onClose} compact={compact} mobile={mobile} scroll={scroll} choices={choices} />
-        </> : mobile && selected && mobileStorage() ? <div className="inbox-empty-detail"><p>{state.loaded ? '未找到这条事项，请返回列表核对。' : '正在读取事项…'}</p></div> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
+        </> : state.loaded && !list.length && !state.inboxError ? <div className="inbox-empty-detail"><Completion />{!compact && <button className="secondary-button" onClick={onClose}>返回任务面板</button>}</div> : <div className="inbox-empty-detail"><p>选择需要处理的事项</p></div>}
         {!mobile && <div role="status" className="sr-only">{receipt}</div>}
       </section>
     </div>
@@ -320,14 +315,12 @@ function InboxPanel({ active, compact = false, mobile = false, selected, onSelec
 }
 
 export function MobileInboxView(props: InboxViewProps) {
-  const remote = useRemoteConversation();
   return <section className="mobile-inbox-surface" aria-label="Inbox">
-    {remote ? <InboxPanel {...props} compact mobile source={REMOTE_SOURCE} /> : <InboxView {...props} compact mobile />}
+    <InboxView {...props} compact mobile />
   </section>;
 }
 
 export function InboxDrawer({ open, ...props }: InboxViewProps & { open: boolean }) {
-  const remote = useRemoteConversation();
   const dialog = useRef<HTMLDialogElement>(null);
   // 打开前记下焦点及其来源：用鼠标点开、按 Esc 关闭时，回到 Inbox 按钮不显示键盘焦点描边。
   const focusReturn = useRef<FocusReturn | null>(null);
@@ -339,18 +332,7 @@ export function InboxDrawer({ open, ...props }: InboxViewProps & { open: boolean
     if (!open) { if (element.open) element.close(); if (focusReturn.current) { restoreFocusReturn(focusReturn.current); focusReturn.current = null; } }
     return () => { if (element.open) element.close(); };
   }, [open]);
-  useEffect(() => {
-    const element = dialog.current;
-    const viewport = window.visualViewport;
-    if (!remote || !open || !element || !viewport) return;
-    // 手机软键盘只缩小可视区域；抽屉跟随可视区域，输入时底部决定栏仍可点击。
-    const fit = () => { element.style.top = `${viewport.offsetTop}px`; element.style.height = `${viewport.height}px`; };
-    fit();
-    viewport.addEventListener('resize', fit);
-    viewport.addEventListener('scroll', fit);
-    return () => { viewport.removeEventListener('resize', fit); viewport.removeEventListener('scroll', fit); element.style.top = ''; element.style.height = ''; };
-  }, [remote, open]);
-  return <dialog ref={dialog} className={remote ? 'inbox-drawer remote' : 'inbox-drawer'} aria-modal={open ? true : undefined} aria-label="Inbox"
+  return <dialog ref={dialog} className="inbox-drawer" aria-modal={open ? true : undefined} aria-label="Inbox"
     onClick={event => { if (event.target !== event.currentTarget) return; const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) props.onClose(); }}
     onCancel={event => { event.preventDefault(); props.onClose(); }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); props.onClose(); }
@@ -359,6 +341,6 @@ export function InboxDrawer({ open, ...props }: InboxViewProps & { open: boolean
         const next = wrapFocusIndex(elements.length, elements.indexOf(document.activeElement as HTMLElement), event.shiftKey);
         if (next !== null) { event.preventDefault(); elements[next]?.focus(); }
       } }}>
-    {remote ? <InboxPanel {...props} compact active={open} source={REMOTE_SOURCE} /> : <InboxView {...props} compact active={open} />}
+    <InboxView {...props} compact active={open} />
   </dialog>;
 }

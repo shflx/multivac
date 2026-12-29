@@ -4,18 +4,17 @@ import { dailyDate, type DailyCommand, type DailyDraft, type DailyItem, type Dai
 import { newCommandId } from '../../data/command-id.js';
 import { useMediaQuery, useNarrowViewport } from '../../app/narrow-viewport.js';
 import { PageSkeleton } from '../../components/page-skeleton.js';
-import { useRemoteConversation } from '../assistant/remote-context.js';
 import { sessionReadSnapshot } from '../assistant/session-read.js';
 import { projectsOf } from '../projects/project-directories.js';
 import { useNamedWorkspaces, useOptionalWorkspaces } from '../workspace/workspace-sessions-provider.js';
-import { convertDailyItem, DailyConflict, DailyConfirmationRequired, dailyCommand, dailyLinkCommand, dailyProjects, openDailySession, type ConvertInput } from './daily-api.js';
+import { convertDailyItem, DailyConflict, DailyConfirmationRequired, dailyCommand, dailyLinkCommand, openDailySession, type ConvertInput } from './daily-api.js';
 import { seedImageDraft } from '../assistant/image-draft.js';
 import { ConvertPanel } from './daily-convert.js';
 import { DoneColumn, DoneDays, DoneResult } from './daily-done.js';
 import { DailyEntry } from './daily-entry.js';
 import { DailyOngoing, FinishPanel, type OngoingActions } from './daily-ongoing.js';
 import { DailyRow, type DailyMutate } from './daily-row.js';
-import { dayLabel, groupDaily, sortDaily, workRef, type DailyProject } from './daily-view.js';
+import { dayLabel, groupDaily, sortDaily, workRef } from './daily-view.js';
 import { useDailyBoard } from './use-daily-board.js';
 import './daily.css';
 
@@ -48,9 +47,8 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
   onOpenTerminal?: (id: string) => void;
 }) {
   const narrow = useNarrowViewport();
-  const remote = useRemoteConversation();
   const wide = useMediaQuery(WIDE_QUERY) && !narrow;
-  const desktop = !remote && !narrow;
+  const desktop = !narrow;
   const [view, setView] = useState<DailyTabId>('today');
   const [clock, setClock] = useState(clockNow);
   const [converting, setConverting] = useState<Converting | null>(null);
@@ -62,11 +60,9 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
   useLayoutEffect(() => () => { navigationVersion.current++; }, [active]);
   const drag = useRef<DailyItem | null>(null);
   const { workspaces, ensureLoaded } = useOptionalWorkspaces();
-  const [remoteProjects, setRemoteProjects] = useState<readonly DailyProject[]>([]);
-  const projects = remote ? remoteProjects : projectsOf(workspaces);
+  const projects = projectsOf(workspaces);
   // 只用于显示名称：已删除项目的事项仍写原项目名，选择与分组只用现有项目。
-  const namedProjects = projectsOf(useNamedWorkspaces());
-  const projectNames = remote ? remoteProjects : namedProjects;
+  const projectNames = projectsOf(useNamedWorkspaces());
   const { now, zone } = clock;
   const today = dailyDate(now, zone);
   const [, month, day] = today.split('-');
@@ -81,22 +77,12 @@ export function DailyApp({ active, onOpenTask, onOpenSession, onOpenLinkedSessio
     window.addEventListener('focus', tick);
     document.addEventListener('visibilitychange', tick);
     void ensureLoaded().catch(() => {});
-    if (!remote) return () => {
-      window.clearInterval(interval);
-      window.removeEventListener('focus', tick);
-      document.removeEventListener('visibilitychange', tick);
-    };
-    const controller = new AbortController();
-    void dailyProjects(controller.signal).then(items => {
-      if (!controller.signal.aborted) setRemoteProjects(items);
-    }, () => {});
     return () => {
-      controller.abort();
       window.clearInterval(interval);
       window.removeEventListener('focus', tick);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [active, ensureLoaded, remote]);
+  }, [active, ensureLoaded]);
 
   const { board, loaded, error: loadError, refresh, showEarlier } = useDailyBoard({
     active, desktop, zone, today, withDone: wide || view === 'done', recentOnly: wide,

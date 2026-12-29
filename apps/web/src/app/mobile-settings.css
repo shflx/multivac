@@ -33,17 +33,6 @@
   gap: 20px;
 }
 
-.mobile-settings-error {
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--danger-line);
-  border-radius: 12px;
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: var(--t-sm);
-  line-height: 1.5;
-}
-
 .mobile-settings-group {
   display: flex;
   flex-direction: column;

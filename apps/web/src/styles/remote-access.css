@@ -264,10 +264,3 @@ button.device-settings-row:active { background: var(--surface-subtle); }
   .remote-entry .proposal-card .receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .remote-entry .proposal-card .receipt-actions button { min-height: 44px; }
 }
-.inbox-drawer.remote { width: 100vw; border-left: 0; }
-.inbox-drawer.remote .inbox-header { padding-top: max(14px, env(safe-area-inset-top)); }
-.inbox-drawer.remote .icon-button { width: 44px; height: 44px; }
-.inbox-drawer.remote .inbox-action-bar > button, .inbox-drawer.remote .inbox-list-footer button { min-height: 44px; }
-.inbox-drawer.remote .inbox-action-bar, .inbox-drawer.remote .inbox-list-footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-.inbox-drawer.remote .inbox-decision-option { min-height: 44px; }
-.inbox-drawer.remote .inbox-answer textarea { font-size: 16px; }
