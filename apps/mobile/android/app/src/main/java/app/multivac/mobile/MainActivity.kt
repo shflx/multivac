@@ -336,6 +336,12 @@ class MainActivity : BridgeActivity(), Bootstrap {
         inputs.close()
         audio.interrupt()
         super.onDestroy()
+        // recreate 可能复用窗口，不会触发 Capacitor 在窗口分离时的销毁逻辑。
+        if (isChangingConfigurations) {
+            val view = bridge.webView
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            view.destroy()
+        }
     }
 
     companion object {
