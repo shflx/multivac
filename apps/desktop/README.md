@@ -15,6 +15,14 @@ sudo apt install ./Multivac-0.1.0-linux-x64-local.deb
 
 从应用菜单启动 Multivac，或用日常账号启动 `/opt/Multivac/multivac`。退出时确认关闭窗口，等待本地服务收尾。软件包声明 Git、Bash、procps、lsof、bubblewrap、xdg-utils 和图形库等依赖。Ubuntu 的 AppArmor 配置只给固定安装入口声明用户命名空间权限。若桌面或受控 Git 无法启动，请检查系统策略、安装路径和配置是否已加载。保留 Chromium 沙箱与系统安全开关。
 
+### 从回收站找回项目资料
+
+移除项目目录里的引用时，原文件留在项目中。移除在“项目资料”中新建或上传的文件时，Multivac 会把文件放进带项目名的文件夹，再移入系统回收站。
+
+1. 在文件管理器的回收站中找到对应文件夹，选择“恢复”。Ubuntu 24.04 上的 GLib 2.80.0 在执行 `gio trash --restore` 时可能把中文路径恢复到带转义字符的目录，建议使用“文件”（Nautilus）的图形操作。
+2. 在工作根的 `project-resources/<项目 ID>/.removing/` 下找到恢复的文件夹。在 Nautilus 中按 `Ctrl+H` 显示隐藏目录。
+3. 核对内容并将文件复制到便于保管的位置。需要重新列入项目资料时，再从界面添加。系统恢复文件后不会自动重建资料记录。
+
 ## Windows 11 · x64
 
 安装 Git for Windows。默认搜索 `Program Files\Git` 和用户的 `AppData\Local\Programs\Git`，也可在启动前把 `MULTIVAC_GIT_ROOT` 设为安装根。Windows 直接运行 Node、.NET Framework 本机助手和 ConPTY，开发命令调用 Git Bash，无需安装 WSL 或 Linux 发行版。数据、工作目录与临时文件使用本地 NTFS。
