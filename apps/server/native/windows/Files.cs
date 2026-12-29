@@ -11,7 +11,7 @@ namespace Multivac.Host {
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern bool MoveFileExW(string from, string to, uint flags);
         // 只发布已同步并关闭的同目录临时文件。禁止跨卷复制，独占模式由系统裁定并发冲突。
-        static int Publish(string from, string to, bool replace) {
+        public static int Publish(string from, string to, bool replace) {
             const uint WriteThrough = 8, ReplaceExisting = 1;
             if (!String.Equals(Path.GetDirectoryName(from), Path.GetDirectoryName(to), StringComparison.Ordinal)
                 || String.Equals(from, to, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();

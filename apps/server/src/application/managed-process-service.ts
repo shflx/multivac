@@ -1,11 +1,10 @@
 import { BashProcessService, type BashRunControl } from './bash-process-service.js';
-import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { join, relative, isAbsolute, resolve } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { isPathWithin } from '../modules/sessions/working-directory.js';
-import { promisify } from 'node:util';
 import { ProcessStopSchema, type ProcessStop, type ManagedProcess } from '@multivac/contracts';
 import { checkSchema as Check } from '../modules/validation.js';
 import type { ProcessSupervisors, TaskIsolation } from '../modules/processes/process-runtime.js';
@@ -21,7 +20,6 @@ export interface ManagedBoundary {
   taskId: string; runId: string; sessionId: string; directory: string; maxMillis: number; maxBytes: number;
 }
 interface Live { child: ChildProcessWithoutNullStreams; closed: Promise<void> }
-const exec = promisify(execFile);
 
 /** 统一管理自身启动的会话/任务 bash 进程与历史受限进程，不接管已有系统进程。 */
 export class ManagedProcessService {
@@ -78,9 +76,7 @@ export class ManagedProcessService {
         if (!this.live.has(id)) { await this.reconcile(id); continue; }
         if (!record.pid || record.public.state !== 'running') continue;
         try {
-          const { stdout } = await exec('/usr/sbin/lsof', ['-nP', '-a', '-p', String(record.pid), '-iTCP', '-sTCP:LISTEN', '-Fn'], { timeout: 1000 });
-          const line = stdout.split('\n').find((line) => /^n127\.0\.0\.1:\d+$/.test(line));
-          const port = line ? Number(line.split(':').at(-1)) : null;
+          const port = (await this.runtime.supervisors.ports?.('pid', record.pid))?.[0] ?? null;
           const latest = this.repository.get(id)!;
           if (this.live.has(id) && latest.public.state === 'running' && latest.public.port !== port) this.save(latest, { port });
         } catch {
@@ -241,9 +237,9 @@ export class ManagedProcessService {
       if (input.port !== null && record.pid && this.live.has(id)) {
         // lsof 只核对自己登记的精确 PID；声明的端口从不直接进入公开事实。
         try {
-          const { stdout } = await exec('/usr/sbin/lsof', ['-nP', '-a', '-p', String(record.pid), '-iTCP', '-sTCP:LISTEN', '-Fn'], { timeout: 1000 });
+          const ports = await this.runtime.supervisors.ports?.('pid', record.pid);
           const latest = this.repository.get(id)!;
-          if (latest.public.state === 'running' && this.live.has(id) && stdout.split('\n').includes(`n127.0.0.1:${input.port}`)) this.save(latest, { port: input.port, reason: '已观测到指定回环端口监听。' });
+          if (latest.public.state === 'running' && this.live.has(id) && ports?.includes(input.port)) this.save(latest, { port: input.port, reason: '已观测到指定回环端口监听。' });
         } catch { /* 尚未监听或已经退出时端口保持未知。 */ }
       }
       return this.repository.get(id)!.public;

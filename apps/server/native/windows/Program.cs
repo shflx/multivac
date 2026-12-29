@@ -6,6 +6,17 @@ using System.Web.Script.Serialization;
 
 namespace Multivac.Host {
     internal sealed class Request {
+        public string program { get; set; }
+        public string[] args { get; set; }
+        public string directory { get; set; }
+        public Dictionary<string,string> env { get; set; }
+        public string command { get; set; }
+        public int graceMillis { get; set; }
+        public string log { get; set; }
+        public string receipt { get; set; }
+        public string token { get; set; }
+        public long? maxBytes { get; set; }
+        public long? timeoutMillis { get; set; }
         public string path { get; set; }
         public string target { get; set; }
         public string[] read { get; set; }
@@ -32,6 +43,8 @@ namespace Multivac.Host {
             if (mode == "terminal" || mode == "terminal-stop") return Terminal.Run(mode, args);
             if (mode == "open-file" || mode == "reveal-file" || mode == "reveal-directory")
                 return Files.Show(mode, args[1]);
+            if (mode == "stdio") return Stdio(ReadRequest());
+            if (mode == "bash") return Bash(ReadRequest());
             return Files.Handle(mode, ReadRequest());
         }
         [STAThread]

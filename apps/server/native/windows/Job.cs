@@ -118,13 +118,31 @@ namespace Multivac.Host {
             foreach (var entry in entries) data.Append(entry.Key).Append('=').Append(entry.Value).Append('\0');
             return data.Append('\0').ToString();
         }
+        // 保留管道父端的所有权。部分运行时关闭 FileStream 后仍保留原句柄，
+        // 导致子进程读不到 EOF。SafeFileHandle 可重复释放，不直接二次关闭原始句柄。
+        sealed class PipeStream : FileStream {
+            readonly SafeFileHandle pipe;
+            public PipeStream(SafeFileHandle pipe, FileAccess access) : base(pipe, access, 4096, false) {
+                this.pipe = pipe;
+            }
+            protected override void Dispose(bool disposing) {
+                try { base.Dispose(disposing); }
+                finally { if (disposing && pipe != null) pipe.Dispose(); }
+            }
+        }
         static FileStream Pipe(bool parentWrites, List<SafeFileHandle> handles) {
             SafeFileHandle read, write;
             Check(CreatePipe(out read, out write, IntPtr.Zero, 0));
             var child = parentWrites ? read : write;
+            var parent = parentWrites ? write : read;
             handles.Add(child);
-            Check(SetHandleInformation(child, 1, 1));
-            return new FileStream(parentWrites ? write : read, parentWrites ? FileAccess.Write : FileAccess.Read, 4096, false);
+            try {
+                Check(SetHandleInformation(child, 1, 1));
+                return new PipeStream(parent, parentWrites ? FileAccess.Write : FileAccess.Read);
+            } catch {
+                parent.Dispose();
+                throw;
+            }
         }
 
         public void Launch(string file, string[] args, string cwd, Dictionary<string,string> env, bool console,

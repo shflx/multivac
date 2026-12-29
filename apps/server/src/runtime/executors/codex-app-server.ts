@@ -1,3 +1,5 @@
+import { requireWorkspaceShell } from '../../host/commands.js';
+import { stopStdio, windowsStdio } from '../../host/processes.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
@@ -75,7 +77,7 @@ export class CodexAppServer implements CodexThreads {
     const connection = await this.connection?.catch(() => null);
     connection?.socket.close();
     this.connection = null;
-    this.daemon?.child.kill('SIGTERM');
+    if (this.daemon) stopStdio(this.daemon.child);
   }
 
   private connect(): Promise<Connection> {
@@ -101,10 +103,13 @@ export class CodexAppServer implements CodexThreads {
       `while kill -0 ${process.pid} 2>/dev/null && kill -0 "$server" 2>/dev/null; do sleep 1; done`,
       'stop',
     ].join('\n');
-    const child = spawn(process.env.SHELL || '/bin/sh', ['-l', '-c', script], {
+    const child = process.platform === 'win32'
+      ? windowsStdio(requireWorkspaceShell(), ['-l', '-c', `exec codex app-server --listen ${shellQuote(endpoint)}`], homedir(), terminalEnvironment(process.env))
+      : spawn(process.env.SHELL || '/bin/sh', ['-l', '-c', script], {
       detached: true,
       cwd: homedir(), env: terminalEnvironment(process.env), stdio: ['ignore', 'ignore', 'ignore'],
     });
+    child.stdout?.resume(); child.stderr?.resume();
     const daemon = { child, endpoint };
     this.daemon = daemon;
     const reset = () => { if (this.daemon === daemon) this.daemon = null; };
@@ -122,7 +127,7 @@ export class CodexAppServer implements CodexThreads {
     while (!socket) {
       if (this.daemon !== daemon) throw new Error('Codex app-server 已退出。');
       if (Date.now() > deadline) {
-        if (starting) child.kill('SIGTERM');
+        if (starting) stopStdio(child);
         throw new Error('Codex app-server 连接超时。');
       }
       socket = await new Promise<WebSocket | null>(resolve => {
@@ -156,7 +161,7 @@ export class CodexAppServer implements CodexThreads {
       socket.send(JSON.stringify({ method: 'initialized', params: {} }));
     } catch (error) {
       socket.terminate();
-      if (starting) child.kill('SIGTERM');
+      if (starting) stopStdio(child);
       throw error;
     }
     return connection;
