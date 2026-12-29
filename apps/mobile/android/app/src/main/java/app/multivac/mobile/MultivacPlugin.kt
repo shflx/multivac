@@ -1,6 +1,5 @@
 package app.multivac.mobile
 
-import android.view.View
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -9,22 +8,49 @@ import com.getcapacitor.annotation.CapacitorPlugin
 
 @CapacitorPlugin(name = "Multivac")
 class MultivacPlugin : Plugin() {
-    @PluginMethod
-    fun ready(call: PluginCall) {
+    internal fun emit(data: JSObject) = notifyListeners("mobile", data)
+
+    private fun invoke(call: PluginCall, vararg keys: String, action: MainActivity.() -> Unit) {
         val host = activity as MainActivity
         host.runOnUiThread {
-            val page = host.page
-            if (host.isDestroyed || !host.hasWindowFocus() || page == null || call.data.length() != 2 ||
-                call.data.opt("bridge") != 1 || call.data.opt("webBuild") != page.webBuild) {
-                call.reject("网页版本或状态不匹配", "INCOMPATIBLE")
+            val remote = when (call.methodName) {
+                "scan" -> false
+                "reconnect", "unpair" -> host.page != null
+                else -> true
+            }
+            if (!host.available(remote, remote && call.methodName != "ready")) {
+                call.reject("此页面或状态不可用", "DENIED")
                 return@runOnUiThread
             }
-            host.findViewById<View>(R.id.cover).visibility = View.GONE
-            call.resolve(JSObject().apply {
-                put("scope", page.deviceId)
-                put("pending", JSObject.NULL)
-                put("push", "unconfigured")
-            })
+            try {
+                call.data.exact(*keys)
+                host.action()
+            } catch (_: Exception) {
+                call.reject("参数或状态无效", "INVALID")
+            }
         }
+    }
+
+    private fun PluginCall.runId() = data.text("run").also { require(mobileId.matches(it)) }
+    private fun PluginCall.number(name: String, min: Int) = (data.get(name) as Int).also { require(it >= min) }
+
+    @PluginMethod fun ready(call: PluginCall) = invoke(call, "bridge", "webBuild") { markReady(call) }
+    @PluginMethod fun scan(call: PluginCall) = invoke(call) { this.scan(call) }
+    @PluginMethod fun reconnect(call: PluginCall) = invoke(call) { this.reconnect(call) }
+    @PluginMethod fun unpair(call: PluginCall) = invoke(call) { this.unpair(call) }
+    @PluginMethod fun acknowledgeOpen(call: PluginCall) = invoke(call, "eventId") {
+        acknowledge(call.data.text("eventId"))
+        call.resolve()
+    }
+    @PluginMethod fun start(call: PluginCall) = invoke(call, "run", "maxSeconds") {
+        audio.start(call.runId(), call.number("maxSeconds", 1), call)
+    }
+    @PluginMethod fun stop(call: PluginCall) = invoke(call, "run") { audio.stop(call.runId(), call) }
+    @PluginMethod fun read(call: PluginCall) = invoke(call, "run", "offset") {
+        audio.read(call.runId(), call.number("offset", 0), call)
+    }
+    @PluginMethod fun discard(call: PluginCall) = invoke(call, "run") {
+        audio.discard(call.runId())
+        call.resolve()
     }
 }

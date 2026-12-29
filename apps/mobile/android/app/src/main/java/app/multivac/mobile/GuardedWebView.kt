@@ -37,8 +37,15 @@ class GuardedWebView(context: Context, attrs: AttributeSet) : CapacitorWebView(c
         }
         ServiceWorkerController.getInstance().serviceWorkerWebSettings.blockNetworkLoads = true
         setDownloadListener { _, _, _, _, _ -> }
-        webChromeClient = WebChromeClient()
-        bridge.setWebViewClient(OriginClient(bridge, origin, remote == null))
+        val host = bridge.activity as MainActivity
+        webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+                if (remote == null || !view.hasWindowFocus()) return false
+                val multiple = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+                return host.inputs.choose(callback, Selection(params.acceptTypes, multiple))
+            }
+        }
+        bridge.setWebViewClient(OriginClient(bridge, origin, remote == null, host))
         ProxyController.getInstance().setProxyOverride(
             ProxyConfig.Builder().addDirect().build(), context.mainExecutor
         ) {
@@ -48,7 +55,18 @@ class GuardedWebView(context: Context, attrs: AttributeSet) : CapacitorWebView(c
     }
 }
 
-private class OriginClient(bridge: Bridge, val origin: String, val local: Boolean) : BridgeWebViewClient(bridge) {
+private class OriginClient(bridge: Bridge, val origin: String, val local: Boolean, val host: MainActivity) : BridgeWebViewClient(bridge) {
+    override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+        host.inputs.close()
+        host.audio.interrupt()
+        super.onPageStarted(view, url, favicon)
+    }
+
+    override fun onPageFinished(view: WebView, url: String) {
+        super.onPageFinished(view, url)
+        if (local && root(Uri.parse(url))) host.localFinished()
+    }
+
     private fun root(url: Uri) = url.toString() == "$origin/" || url.toString() == origin
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =

@@ -1,1 +1,19 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Multivac</title><body>Multivac</body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>Multivac</title>
+  <script type="module" src="/src/local.ts"></script>
+</head>
+<body>
+  <main>
+    <small>Multivac</small>
+    <h1>连接电脑</h1>
+    <p role="status"></p>
+    <button id="connect">扫码配对</button>
+    <button id="remove" hidden>解除配对</button>
+  </main>
+</body>
+</html>

@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; font: 16px/1.65 system-ui, sans-serif; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; }
+main { width: min(82%, 24rem); padding: 2rem 0; }
+small { font-weight: 600; letter-spacing: .06em; }
+h1 { margin: .35rem 0; font-size: 1.7rem; }
+p { margin: 0 0 2rem; opacity: .8; }
+button { width: 100%; min-height: 3rem; border: 0; border-radius: .8rem; color: white; background: #27614d; font: inherit; }
+#remove { color: inherit; background: transparent; margin-top: .6rem; }
