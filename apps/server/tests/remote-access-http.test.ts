@@ -127,6 +127,43 @@ test('远程 HTTP：匿名拒绝、token 不签票、设备越界与正文替换
   } finally { await f.close(); }
 });
 
+test('真实配对：匿名业务、设备管理边界和设备轮次的内部工具', async t => {
+  const f = await fixture();
+  t.after(() => f.close());
+  const local = (path: string, body: unknown) => http(f.port, `/api/${path}`, 'POST', body);
+  assert.equal((await local('sessions', { sessionId: 'ordinary', title: '工作' })).status, 201);
+  const analysis = await local('analysis', { name: '分析' });
+  assert.equal(analysis.status, 201);
+  assert.ok(analysis.body.conversationId);
+  const device = await f.session();
+  const routes = [
+    'GET preferences', 'GET model-access', 'POST model-access/api-key', 'GET sessions/ordinary/files',
+    'GET sessions/ordinary/git/status', 'PATCH projects/p', 'GET projects/p/directory-files', 'GET workspaces',
+    'GET mobile/devices', 'POST mobile/pairing-qr', 'POST mobile/devices/id/revoke', 'POST sessions',
+    'POST sessions/ordinary/reset', 'POST sessions/ordinary/archive', 'POST sessions/ordinary/model-selection/model',
+    'GET reading/discussions', 'GET notes', 'GET analysis', 'POST terminals/list', 'GET authorization-grants',
+  ];
+  for (const entry of [...routes, 'GET assistant/session', 'GET inbox', 'GET daily', 'GET tasks', 'GET sessions/ordinary/session']) {
+    const [method, path] = entry.split(' ');
+    const send = (headers: Record<string, string>) => http(f.port, `/api/${path}`, method, method === 'GET' ? undefined : {}, headers);
+    // 配对管理与终端先核对本机来源，不进入业务鉴权。
+    assert.equal((await send(f.remote())).status, /^(mobile|terminals)\//u.test(path!) ? 403 : 401, entry);
+    assert.equal((await send(device)).status, routes.includes(entry) ? 403 : 200, entry);
+  }
+  assert.equal((await http(f.port, `/api/sessions/${analysis.body.conversationId}/session`, 'GET', undefined, device)).status, 404);
+  const { task } = f.app.tasks.create({ commandId: 'input', title: '原件', goal: '读取' });
+  const file = await f.app.taskAttachments.upload({ taskId: task.taskId }, '00000000-0000-4000-8000-000000000001', 'private.txt', Buffer.from('PRIVATE_INPUT'));
+  for (const [tool, args] of [['read_task_attachment', { taskId: task.taskId, attachmentId: file.id }], ['read_terminal_screen', { terminalId: 'terminal' }]] as const) {
+    const commandId = `device-${tool}`;
+    const result = await http(f.port, '/api/sessions/ordinary/turns', 'POST', { commandId, assistantSessionId: 'ordinary',
+      text: `内部工具：${tool} ${JSON.stringify(args)}`, contextRefs: [] }, device);
+    assert.equal(result.status, 200);
+    const session = (await http(f.port, '/api/sessions/ordinary/session', 'GET', undefined, device)).body;
+    assert.match(session.messages.at(-1).text, /设备对话不支持此操作/u);
+    assert.doesNotMatch(JSON.stringify(session), /PRIVATE_INPUT/u);
+  }
+});
+
 test('只有本机桌面能读写循环；手机和已登录同源远程只可拉取', async () => {
   const f = await fixture();
   try {

@@ -120,6 +120,10 @@ for (const width of [360, 390]) {
     for (const scope of ['session', 'project']) {
       expect((await device.post(instance.local + decision, { headers, data: { commandId: randomUUID(), revision: item.revision, decision: scope } })).status()).toBe(403);
     }
+    for (const patch of [{ answer: 'session' }, { effects: ['read'] }, { options: { remember: true } }]) {
+      const response = await device.post(instance.local + decision, { headers, data: { commandId: randomUUID(), revision: item.revision, decision: 'once', ...patch } });
+      expect(response.status()).toBe('options' in patch ? 400 : 403);
+    }
     const resolved = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/decision'));
     const [mobile, computer] = await Promise.all([resolved,
       request.post(instance.local + decision, { headers: { origin: instance.local }, data: { commandId: randomUUID(), revision: item.revision, decision: 'deny' } }), once.click()]);
