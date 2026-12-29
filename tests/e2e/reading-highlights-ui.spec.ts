@@ -61,7 +61,8 @@ for (const mobile of [false, true]) {
       const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
       const style = getComputedStyle(node);
       const ink = getComputedStyle(document.querySelector('.reading-flow')!).color;
-      return { text: selection.toString(), insideButton: Boolean(node.closest('button')), selectable: style.userSelect, normalColor: style.color === ink };
+      const selectable = style.getPropertyValue('user-select') || style.getPropertyValue('-webkit-user-select');
+      return { text: selection.toString(), insideButton: Boolean(node.closest('button')), selectable, normalColor: style.color === ink };
     });
     expect(selected).toEqual({ text: refs.short.text, insideButton: false, selectable: 'text', normalColor: true });
     const previewHeight = await long.locator('.reading-highlight-excerpt').evaluate(node => node.clientHeight);

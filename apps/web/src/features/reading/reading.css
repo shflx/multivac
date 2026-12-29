@@ -131,7 +131,7 @@
 .reading-highlight-meta { justify-content: space-between; flex-wrap: nowrap; }
 .reading-highlight-location { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .reading-highlight-location > span { min-width: 0; overflow-wrap: anywhere; }
-.reading-record .reading-highlight-excerpt { color: var(--ink); font-size: 14px; user-select: text; }
+.reading-record .reading-highlight-excerpt { color: var(--ink); font-size: 14px; -webkit-user-select: text; user-select: text; }
 .reading-highlight-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .reading-record .reading-highlight-remove { flex: none; width: 28px; height: 28px; padding: 6px; opacity: .65; }
 .reading-record .reading-highlight-remove:hover, .reading-record .reading-highlight-remove:focus-visible { opacity: 1; color: var(--danger); background: var(--surface-subtle); }
