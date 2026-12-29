@@ -90,7 +90,7 @@ export function createTaskRequestHandler(service: TaskService, execution?: TaskE
           if (!['start', 'pause', 'resume'].includes(input.action)) throw new DeviceBusinessError(403);
           service.get(id);
         }
-        const result = await execution.control(id, input, requestOrigin(request));
+        const result = await execution.control(id, input, requestOrigin(request), 'user', device ? () => assertDeviceAccess(request, url) : undefined);
         assertDeviceAccess(request, url);
         json(response, 200, device ? { commandId: result.commandId, task: deviceTask(result.task) } : result);
         return true;

@@ -49,7 +49,7 @@ import type { SkillService } from '../application/skill-service.js';
 import type { McpManagementService } from '../application/mcp-management-service.js';
 import { createMcpRequestHandler } from '../adapters/http/mcp-routes.js';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { GLOBAL_ASSISTANT_SESSION_ID, WINDOW_ID_HEADER } from '@multivac/contracts';
+import { WINDOW_ID_HEADER } from '@multivac/contracts';
 import type { MobileAccessService } from '../application/mobile-access-service.js';
 import { createMobileRequestHandler } from '../adapters/http/mobile-routes.js';
 import { RemoteAccess, accessError } from '../adapters/http/remote-access.js';
@@ -174,6 +174,7 @@ export interface MultivacHttpServerOptions {
   notificationChannels?: NotificationChannelManagementService;
   remoteAccess?: RemoteAccess;
   deviceSessions?: DeviceSessionPolicy;
+  isRunMessageImage?: Parameters<typeof createImageRequestHandler>[1];
   mobileAccess?: MobileAccessService;
   webRoot?: string;
   skills?: SkillService;
@@ -275,8 +276,8 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const subagentRoutes = options.subagentQueries ? createSubagentRequestHandler(options.subagentQueries) : undefined;
   const processRoutes = options.managedProcesses && options.tasks ? createProcessRequestHandler(options.managedProcesses, options.tasks, options.workspaceSessionService, options.stopSessionProcesses) : undefined;
   const agentRoutes = options.agents ? createAgentRequestHandler(options.agents) : undefined;
-  const taskAttachmentRoutes = options.taskAttachments ? createTaskAttachmentHandler(options.taskAttachments) : undefined;
-  const taskRoutes = options.tasks ? createTaskRequestHandler(options.tasks, options.taskExecution, options.humanRequests, options.runs) : undefined;
+  const taskAttachmentRoutes = options.taskAttachments ? createTaskAttachmentHandler(options.taskAttachments, options.deviceSessions?.canSendMessageFiles) : undefined;
+  const taskRoutes = options.tasks ? createTaskRequestHandler(options.tasks, options.taskExecution, options.humanRequests, options.runs, options.daily) : undefined;
   const focusRoutes = options.focusCycle ? createFocusCycleHandler(options.focusCycle, terminalAccess) : undefined;
   const inboxRoutes = options.inbox ? createInboxHandler(options.inbox, options.artifacts, options.focusCycle) : undefined;
   const humanRequestRoutes = options.humanRequests ? createHumanRequestHandler(options.humanRequests) : undefined;
@@ -284,7 +285,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
   const assistantRoutes = createAssistantRequestHandler({ ...options, remoteAccess: terminalAccess });
   const sessionFilesRoutes = options.sessionFiles ? createSessionFilesRequestHandler(options.sessionFiles) : undefined;
   const projectResourceRoutes = options.projectResources ? createProjectResourceRequestHandler(options.projectResources) : undefined;
-  const imageRoutes = options.images ? createImageRequestHandler(options.images) : undefined;
+  const imageRoutes = options.images ? createImageRequestHandler(options.images, options.isRunMessageImage) : undefined;
   const eventStreamRoutes = createEventStreamRequestHandler({
     ...(options.noteAccess ? { noteAccess: options.noteAccess } : {}),
     eventRepository: options.eventRepository,
@@ -430,8 +431,6 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
       if (segment === 'access' && access && options.remoteAccess?.handle(request, response, access)) return;
       if (segment === null && webAssets && await webAssets(request, response)) return;
       if (access?.kind === 'remote') { accessError(response, 401, 'LOGIN_REQUIRED', '请使用已配对的安卓 APP。'); return; }
-      // 集成时删除此闸门：会话投影、动作复核与全局事件流必须同时就绪。
-      if (remote && segment !== 'access') { accessError(response, 403, 'ACCESS_DENIED', '设备业务入口尚未开放。'); return; }
       if (remote) {
         const { deviceSessions, remoteAccess } = options;
         if (access?.kind !== 'device' || !deviceSessions || !remoteAccess) {
@@ -447,6 +446,10 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
         if (status !== 200) { accessError(response, 403, 'ACCESS_DENIED', '设备不允许此操作。'); return; }
         markRemoteRequest(request, scope);
         delete request.headers[WINDOW_ID_HEADER];
+        if (segment === 'events') {
+          await eventStreamRoutes.handle(request, response, { scope, bind: close => remoteAccess.bind(access, close) });
+          return;
+        }
         if (path === '/api/sessions') {
           const result = deviceSessions.list();
           if (!scope.current()) { accessError(response, 401, 'LOGIN_REQUIRED', '设备登录已失效。'); return; }
@@ -455,10 +458,7 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
         }
       }
       if (!remote && options.testRequestHandler && await options.testRequestHandler(request, response, testControls)) return;
-      if (segment === 'events' && await eventStreamRoutes.handle(request, response, access?.kind === 'device' && options.remoteAccess ? {
-        sessionId: GLOBAL_ASSISTANT_SESSION_ID,
-        bind: close => options.remoteAccess!.bind(access, close),
-      } : undefined)) return;
+      if (segment === 'events' && await eventStreamRoutes.handle(request, response)) return;
       if (segment !== null) {
         const handlers = routesBySegment.get(segment);
         if (handlers) {

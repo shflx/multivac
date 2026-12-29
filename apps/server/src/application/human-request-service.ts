@@ -228,7 +228,7 @@ export class HumanRequestService {
     return this.decide(id, input, origin);
   }
 
-  async decide(id: string, input: DecideHumanRequest, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): Promise<HumanRequest> {
+  async decide(id: string, input: DecideHumanRequest, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN, assertCurrent?: () => void): Promise<HumanRequest> {
     if (!Check(DecideHumanRequestSchema, input)) throw new TaskServiceError('INVALID_REQUEST', '人工决定参数无效。');
     this.options.tasks.checkCommand(input.commandId, fingerprint({ id, ...input }));
     const request = this.get(id);
@@ -257,6 +257,7 @@ export class HumanRequestService {
     }
     const review = request.kind === 'review' ? request.completionReportId
       ? this.reviewSessionCompletion(request, input) : await this.options.reviewArtifact(request, input) : undefined;
+    assertCurrent?.();
     this.options.tasks.transition(task.taskId, { commandId: input.commandId, key: fingerprint({ id, ...input }), kind: 'decision', summary: '用户已回应人工请求。' }, (current, facts, related) => {
       const fresh = this.get(id);
       if (fresh.runId && fresh.runId !== current.currentRunId) throw new TaskServiceError('TASK_CONFLICT', '请求所属运行已变化。');

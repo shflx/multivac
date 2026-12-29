@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,8 @@ import { GLOBAL_ASSISTANT_SESSION_ID as globalId, IMAGE_LIMITS, TASK_ATTACHMENT_
 import { createImageRequestHandler } from '../src/adapters/http/image-routes.js';
 import { markRemoteRequest, type DeviceScope } from '../src/adapters/http/remote-policy.js';
 import { createTaskAttachmentHandler } from '../src/adapters/http/task-attachment-routes.js';
+import { SessionTranscriptReader } from '../src/application/session-transcripts.js';
+import { PiCoordinatorAdapter } from '../src/runtime/executors/pi-coordinator-adapter.js';
 import { ImageService } from '../src/application/image-service.js';
 import { TaskAttachmentReader } from '../src/application/task-attachment-reader.js';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
@@ -73,7 +75,20 @@ test('工作会话：设备上传、真实消息受理与工具读取使用同�
     const { id } = await image.json() as { id: string };
     const message = { commandId: randomUUID(), assistantSessionId: work, text: '读取附件', attachmentDraftId, imageIds: [id], contextRefs: [] };
     const send = (command = message) => post(`/api/sessions/${work}/turns`, command);
-    const sent = await send();
+    const task = app.tasks.create({ commandId: 'create', title: '本机任务', goal: '核对' }).task;
+    const file = await app.taskAttachments.upload({ taskId: task.taskId }, randomUUID(), 'task.txt', Buffer.from('任务原件'));
+    adapter.armPromptCompletionBarrier();
+    const sending = send();
+    try {
+      await Promise.race([adapter.waitForPromptCompletionBarrierEntry(), sending.then(response => assert.fail(`消息提前结束：${response.status}`))]);
+      const call = adapter.calls.find(call => call.method === 'createSession' && call.input.assistantSessionId === work);
+      assert.ok(call?.method === 'createSession' && call.input.internalTools);
+      const tools = call.input.internalTools;
+      const read = (args: unknown) => tools.invoke({ assistantSessionId: work, toolName: 'read_task_attachment', toolCallId: randomUUID(), args }, signal);
+      assert.match(JSON.stringify(await read(input)), /原件哨兵/u);
+      assert.match(JSON.stringify(await read({ taskId: task.taskId, attachmentId: file.id })), /任务原件/u);
+    } finally { adapter.releasePromptCompletionBarrier(); }
+    const sent = await sending;
     assert.equal(sent.status, 200, await sent.text());
     assert.equal((await send()).status, 200);
     const prompt = adapter.calls.findLast(call => call.method === 'prompt');
@@ -147,4 +162,30 @@ test('设备图片：仅全局和工作可上传；Run 只读绑定的消息图�
     images.dispose(); store.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('未启动的 Run 只认持久分支上的正文图片，保留标记、工具结果和其他会话不能作为证明', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'device-run-image-'));
+  const store = new SqliteAssistantStore(':memory:');
+  const adapter = new PiCoordinatorAdapter({ agentDir: join(root, 'agent'), sessionDir: join(root, 'sessions') });
+  const images = new ImageService(store.images, join(root, 'images'), () => {});
+  t.after(async () => { images.dispose(); adapter.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
+  const timestamp = new Date().toISOString(), runtimeSessionRef = join(root, 'run.jsonl');
+  store.sessions.insertIfAbsent({ sessionId: 'run', kind: 'work', title: '运行', workspaceId: 'default', createdAt: timestamp,
+    workingDirectory: { kind: 'session-temp', path: root } });
+  store.bindings.insertIfAbsent({ assistantSessionId: 'run', harness: 'pi', runtimeSessionId: 'runtime', runtimeSessionRef, updatedAt: timestamp });
+  const reader = new SessionTranscriptReader({ registry: store.sessions, bindings: store.bindings, adapter });
+  const data = await png(), image = await images.upload('run', data, true);
+  const content = [{ type: 'image', data: data.toString('base64'), mimeType: 'image/png' }];
+  const history = async (message: object) => writeFile(runtimeSessionRef, [
+    { type: 'session', version: 3, id: 'runtime', timestamp, cwd: root },
+    { type: 'message', id: 'one', parentId: null, timestamp, message: { ...message, timestamp: 1 } },
+  ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+  await history({ role: 'user', content: '普通文字' });
+  assert.equal(reader.hasMessageImage('run', image.id), false);
+  await history({ role: 'toolResult', toolName: 'read', toolCallId: 'call', isError: false, content });
+  assert.equal(reader.hasMessageImage('run', image.id), false);
+  await history({ role: 'user', content });
+  assert.equal(reader.hasMessageImage('run', image.id), true);
+  assert.equal(reader.hasMessageImage('run', (await images.upload('other', data, true)).id), false);
 });

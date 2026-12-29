@@ -267,7 +267,7 @@ export class InboxService {
     if (input.decision === 'always-tool' || input.decision === 'always-service') throw new TaskServiceError('INVALID_REQUEST', 'MCP 策略只能由用户在界面中处理。');
     await this.humans.respond(item.human.requestId, input, origin); return this.get(id);
   }
-  async decide(id: string, input: InboxDecision, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN): Promise<InboxItem> {
+  async decide(id: string, input: InboxDecision, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN, assertCurrent?: () => void): Promise<InboxItem> {
     const item = this.get(id);
     if (!Check(InboxDecisionSchema, input)) throw new TaskServiceError('INVALID_REQUEST', 'Inbox 决定参数无效。');
     if (item.scheduleInput) { this.scheduleInputs!.decide(id, input); this.events.publish({ type: 'inbox.changed', id, origin }); return this.get(id); }
@@ -281,7 +281,7 @@ export class InboxService {
     this.states.claimCommand(input.commandId, fingerprint({ id, ...input }));
     if (item.mcp) {
       if (!['once', 'deny', 'always-tool', 'always-service'].includes(input.decision)) throw new TaskServiceError('INVALID_REQUEST', 'MCP 调用决定无效。');
-      const request = await this.mcp!.decide(item.mcp.requestId, input.revision, input.decision as McpCallDecision, input.commandId);
+      const request = await this.mcp!.decide(item.mcp.requestId, input.revision, input.decision as McpCallDecision, input.commandId, assertCurrent);
       if (request.status === 'allowed' && (input.decision === 'always-tool' || input.decision === 'always-service'))
         this.events.publish({ type: 'mcp.changed', serviceId: request.identity.serviceId });
     } else if (input.decision === 'always-tool' || input.decision === 'always-service') {
@@ -290,7 +290,7 @@ export class InboxService {
       if (!['once', 'session', 'project', 'deny'].includes(input.decision)) throw new TaskServiceError('INVALID_REQUEST', '工具授权决定无效。');
       if (item.status === 'pending' && item.revision !== input.revision) throw new TaskServiceError('TASK_CONFLICT', '请求版本已变化。');
       this.authorization.decide(item.authorization.sessionId, item.authorization.requestId, input.decision as 'once' | 'session' | 'project' | 'deny', origin);
-    } else if (item.human) await this.humans.decide(item.human.requestId, input, origin);
+    } else if (item.human) await this.humans.decide(item.human.requestId, input, origin, assertCurrent);
     this.events.publish({ type: 'inbox.changed', id, origin });
     return this.get(id);
   }

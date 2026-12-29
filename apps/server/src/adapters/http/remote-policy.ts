@@ -155,7 +155,7 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 /** 来源字段是直接请求的资源入口，引用的真实归属还需由业务服务核对。 */
-export function remoteBodyAllowed(body: unknown, sessionId: string = GLOBAL_ASSISTANT_SESSION_ID): boolean {
+export function remoteBodyAllowed(body: unknown, sessionId: string): boolean {
   if (!object(body) || 'assistantSessionId' in body && body.assistantSessionId !== sessionId) return false;
   if (body.view != null || body.currentView != null || body.agentId != null || body.streamingBehavior != null) return false;
   if (body.contextRefs !== undefined && (!Array.isArray(body.contextRefs) || body.contextRefs.length !== 0)) return false;

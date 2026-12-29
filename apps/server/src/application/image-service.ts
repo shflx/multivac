@@ -35,23 +35,25 @@ export class ImageService {
     this.get(sessionId, id);
     return { image, data };
   }
-  upload(sessionId: string, data: Buffer, retained = false): Promise<ImageAttachment> {
+  upload(sessionId: string, data: Buffer, retained = false, assertCurrent?: () => void): Promise<ImageAttachment> {
     // 串行核对草稿预算与落盘，避免并发上传绕过限额。
     this.pendingUploads.set(sessionId, (this.pendingUploads.get(sessionId) ?? 0) + 1);
-    const operation = this.tail.then(() => this.save(sessionId, data, retained)).finally(() => {
+    const operation = this.tail.then(() => this.save(sessionId, data, retained, assertCurrent)).finally(() => {
       const remaining = (this.pendingUploads.get(sessionId) ?? 1) - 1;
       if (remaining) this.pendingUploads.set(sessionId, remaining); else this.pendingUploads.delete(sessionId);
     });
     this.tail = operation.catch(() => {});
     return operation;
   }
-  private async save(sessionId: string, data: Buffer, retained: boolean): Promise<ImageAttachment> {
+  private async save(sessionId: string, data: Buffer, retained: boolean, assertCurrent?: () => void): Promise<ImageAttachment> {
     if (this.disposed) throw new ImageError(503, '图片服务已关闭。');
     this.checkSession(sessionId);
+    assertCurrent?.();
     await this.cleanup();
     if (!data.length || data.length > IMAGE_LIMITS.bytes) throw new ImageError(413, '单图上限为 10 MiB。');
     const metadata = await validateImage(data);
     if (this.disposed) throw new ImageError(503, '图片服务已关闭。');
+    assertCurrent?.();
     const id = createHash('sha256').update(sessionId).update('\0').update(data).digest('hex');
     const existing = this.repository.get(id);
     if (existing) { if (retained) this.repository.retain([id]); return existing; }
@@ -62,6 +64,7 @@ export class ImageService {
     if (this.protectedFiles?.forSession(sessionId)) this.protectedFiles.createBytes(sessionId, join(this.directory, id), data);
     else {
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      assertCurrent?.();
       // 异步准备之后再次检查，避免转换后的迟到上传创建明文副本。
       this.checkSession(sessionId);
       if (this.protectedFiles?.forSession(sessionId)) this.protectedFiles.createBytes(sessionId, join(this.directory, id), data);
@@ -69,6 +72,7 @@ export class ImageService {
     }
     if (this.disposed) throw new ImageError(503, '图片服务已关闭。');
     this.checkSession(sessionId);
+    assertCurrent?.();
     this.repository.insert(image);
     if (retained) this.repository.retain([id]);
     return image;

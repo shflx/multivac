@@ -81,14 +81,14 @@ function streamWorkbenchEvents(sink: SseSink, events: WorkbenchEvents, windowId:
 }
 
 /** 设备流只通知重读项目关联、日常和全局选模，序号只计算本连接发出的帧，不暴露工作台活动。 */
-function streamCoordinatorProjectEvents(sink: SseSink, events: WorkbenchEvents, scope?: DeviceScope): () => void {
+function streamDeviceEvents(sink: SseSink, events: WorkbenchEvents, scope: DeviceScope): () => void {
   let seq = 1;
   const send = (event: WorkbenchEvent) => sink.send(formatSseEvent(WORKBENCH_SSE_EVENT_NAME, event));
   const unsubscribe = events.subscribe((event, delivery) => {
-    if (delivery.targetWindowId !== undefined || (scope && !scope.current())) return;
+    if (delivery.targetWindowId !== undefined || !scope.current()) return;
     if (event.type === 'coordinator-project.changed' || event.type === 'daily.changed') {
       send({ type: event.type, seq: ++seq });
-    } else if (scope && event.type === 'model-selection.changed' && event.sessionId === GLOBAL_ASSISTANT_SESSION_ID) {
+    } else if (event.type === 'model-selection.changed' && event.sessionId === GLOBAL_ASSISTANT_SESSION_ID) {
       sink.send(formatSseEvent(WORKBENCH_SSE_EVENT_NAME, { type: event.type, seq: ++seq, sessionId: event.sessionId }), event.sessionId);
     }
   });
@@ -107,12 +107,12 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
   const maxQueuedEvents = options.maxQueuedEvents ?? GLOBAL_EVENT_STREAM_MAX_QUEUED_EVENTS;
   const maxQueuedBytes = options.maxQueuedBytes ?? GLOBAL_EVENT_STREAM_MAX_QUEUED_BYTES;
 
-  const open = (request: IncomingMessage, sink: SseSink, cursor: string, windowId: string | null, sessionId?: string, scope?: DeviceScope) => {
+  const open = (request: IncomingMessage, sink: SseSink, cursor: string, windowId: string | null, scope?: DeviceScope) => {
     // 先发连接通知再回放；只有本机窗口登记到工作台。
     const releaseWorkbench = options.workbenchEvents
-      ? !scope && sessionId === undefined
+      ? !scope
         ? streamWorkbenchEvents(sink, options.workbenchEvents, windowId, event => options.noteAccess?.allowWorkbench(event) ?? true)
-        : streamCoordinatorProjectEvents(sink, options.workbenchEvents, scope)
+        : streamDeviceEvents(sink, options.workbenchEvents, scope)
       : () => {};
     try {
       const releasePublic = streamPublicEvents(sink, {
@@ -121,7 +121,6 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
         ...(scope && { project: (event: AssistantPublicEvent) => deviceEvent(scope, event) }),
         eventRepository: options.eventRepository,
         eventStream: options.eventStream,
-        ...(sessionId === undefined ? {} : { sessionId }),
       });
       return () => {
         releaseWorkbench();
@@ -134,7 +133,7 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
   };
 
   const handle = async (request: IncomingMessage, response: ServerResponse, login?:
-    ({ scope: DeviceScope } | { sessionId: string }) & { bind(close: () => void): () => void },
+    { scope: DeviceScope; bind(close: () => void): () => void },
   ): Promise<boolean> => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     if (url.pathname !== GLOBAL_EVENTS_PATH) return false;
@@ -149,15 +148,14 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
       return true;
     }
 
-    const scope = login && 'scope' in login ? login.scope : undefined;
-    const sessionId = login && 'sessionId' in login ? login.sessionId : undefined;
+    const scope = login?.scope;
     if (scope && !scope.current()) {
       accessError(response, 401, 'LOGIN_REQUIRED', '设备登录已失效。');
       return true;
     }
     try {
       // 在发送 SSE headers 前验证 cursor，失效时返回可解析的错误，窗口据此重读快照。
-      options.eventRepository.listAfter(cursor, 1, sessionId);
+      options.eventRepository.listAfter(cursor, 1);
       let connection!: SseConnection;
       let releaseLogin = () => {};
       let releaseNotes = () => {};
@@ -169,7 +167,7 @@ export function createEventStreamRequestHandler(options: EventStreamRoutesOption
         maxQueuedBytes,
         onClose: () => { releaseLogin(); releaseNotes(); activeConnections.delete(connection); },
         ...(scope && { current: () => scope.current(), readable: (id: string) => scope.session(id) !== null }),
-        open: (sink) => open(request, sink, cursor, login ? null : windowQuery.windowId, sessionId, scope),
+        open: (sink) => open(request, sink, cursor, login ? null : windowQuery.windowId, scope),
       });
       activeConnections.add(connection);
       if (!login) releaseNotes = options.noteAccess?.bindStream(request, () => connection.close()) ?? (() => {});

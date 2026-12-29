@@ -1575,6 +1575,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     }
   });
   const taskAttachmentReader = new TaskAttachmentReader(taskAttachments, {
+    canSendMessageFiles: deviceSessions.canSendMessageFiles,
     context: id => {
       const record = sessionRegistry.get(id);
       if (deviceSessions.canSendMessageFiles(id)) return null;
@@ -1940,6 +1941,13 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     subagentQueries,
     remoteAccess,
     deviceSessions,
+    isRunMessageImage(sessionId, imageId, run) {
+      try {
+        const owner = store.taskRuns.bySession(sessionId);
+        return owner?.sessionId === sessionId && owner.runId === run.runId && owner.taskId === run.taskId &&
+          sessionTranscripts.hasMessageImage(sessionId, imageId);
+      } catch { return false; }
+    },
     mobileAccess,
     webRoot,
     reading: readingService,

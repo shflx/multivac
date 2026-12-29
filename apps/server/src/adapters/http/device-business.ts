@@ -6,7 +6,7 @@ import { deviceRouteStatus, deviceScope } from './remote-policy.js';
 export class DeviceBusinessError extends Error {
   constructor(readonly status: 401 | 403 | 404) { super('当前设备无权访问此对象或操作。'); }
   send(response: ServerResponse) {
-    accessError(response, this.status, this.status === 404 ? 'NOT_FOUND' : 'ACCESS_DENIED', this.message);
+    accessError(response, this.status, this.status === 401 ? 'LOGIN_REQUIRED' : this.status === 404 ? 'NOT_FOUND' : 'ACCESS_DENIED', this.message);
   }
 }
 

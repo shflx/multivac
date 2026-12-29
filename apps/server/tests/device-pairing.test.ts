@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import QRCode from 'qrcode';
-import { MobileChallenge, MobileQr, type MobileStart } from '@multivac/contracts';
+import { openEventStream } from './fixtures/sse-client.js';
+import { SessionModelCommandResultSchema, SessionModelOptionsSchema, MobileChallenge, MobileQr, type MobileStart } from '@multivac/contracts';
 import { mobileTranscript } from '../src/application/mobile-access-service.js';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { checkSchema } from '../src/modules/validation.js';
@@ -21,8 +22,9 @@ test('仅 bridge 2 持钥设备可签票，公开身份无内部凭据，重签�
   const manifest = (bridge: number) => writeFileSync(join(root, 'mobile-manifest.json'),
     JSON.stringify({ protocol: 1, minBridge: bridge, maxBridge: bridge, webBuild: 'pairing' }));
   const qr = t.mock.method(QRCode, 'toBuffer');
-  let now = Date.now();
-  t.mock.method(Date, 'now', () => now);
+  let offset = 0;
+  const clock = Date.now;
+  t.mock.method(Date, 'now', () => clock() + offset);
   const app = createMultivacApplication({ ...testApplicationEnvironment(root), MULTIVAC_REMOTE_ENABLED: '1', MULTIVAC_REMOTE_TOKEN: token }, { webRoot: root });
   const { server, remoteAccess } = app;
   t.after(async () => {
@@ -113,16 +115,41 @@ test('仅 bridge 2 持钥设备可签票，公开身份无内部凭据，重签�
   const { headers: first } = await login();
   assert.equal((await call('access', undefined, { ...first, origin: local.origin })).status, 403);
   assert.deepEqual((await call('access', undefined, { ...first, cookie: `${first.cookie}; ${first.cookie}` })).body, anonymous);
-  for (const path of ['assistant/tools', 'assistant/authorizations', 'sessions?workspace=all', 'tasks', 'daily/task-links?ids=a', 'inbox', 'assistant/proposals', 'terminals', 'mobile/devices', 'authorization-grants', 'model-settings']) {
-    assert.equal((await call(path, undefined, first)).status, 403, path);
-  }
-  for (const path of ['assistant/turns', 'tasks/a/control', 'daily/convert', 'inbox/a/decision', 'sessions/work/images']) {
-    assert.equal((await call(path, {}, first)).status, 403, path);
-  }
+  await t.test('真实设备可读写普通工作会话，不能操作桌面或归档会话', async () => {
+    const sessionId = 'device-work';
+    const path = `sessions/${sessionId}`;
+    assert.ok((await call('sessions', { sessionId, title: '手机会话' }, local)).status < 300);
+    const options = (await call(`${path}/model-selection`, undefined, local)).body;
+    assert.ok(checkSchema(SessionModelOptionsSchema, options));
+    const commandId = 'local-model';
+    assert.equal((await call(`${path}/model-selection/model`, {
+      commandId, sessionId, revision: options.selection.revision, profileId: 'fixture-anthropic',
+    }, local)).status, 200);
+    const foreign = await call(`assistant/model-selection/commands/${commandId}`, undefined, local);
+    assert.equal(foreign.status, 200);
+    assert.ok(checkSchema(SessionModelCommandResultSchema, foreign.body));
+    assert.equal(foreign.body.status, 'unknown');
+    for (const route of ['assistant/tools', 'assistant/authorizations', 'sessions?workspace=all', 'tasks', 'daily/task-links?ids=a', 'inbox', `${path}/session`]) {
+      assert.equal((await call(route, undefined, first)).status, 200, route);
+    }
+    assert.deepEqual(await call(`assistant/model-selection/commands/${commandId}`, undefined, first), foreign);
+    for (const route of ['assistant/proposals', 'terminals', 'mobile/devices', 'authorization-grants', 'model-settings', `${path}/files`]) {
+      assert.equal((await call(route, undefined, first)).status, 403, route);
+    }
+    for (const route of ['sessions', `${path}/archive`, `${path}/model-selection/model`, 'tasks', 'daily/session']) {
+      assert.equal((await call(route, {}, first)).status, 403, route);
+    }
+    const sent = await call(`${path}/turns`, { commandId: 'device-send', assistantSessionId: sessionId, text: '设备消息', contextRefs: [] }, first);
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.match(JSON.stringify((await call(`${path}/session`, undefined, first)).body), /设备消息/u);
+    assert.equal((await call(`${path}/archive`, {}, local)).status, 200);
+    assert.equal((await call(`${path}/session`, undefined, first)).status, 404);
+    assert.doesNotMatch(JSON.stringify((await call('sessions?workspace=all', undefined, first)).body), /device-work/u);
+  });
   const { headers: second } = await login(); assert.equal(closed, 1);
   assert.deepEqual((await call('access', undefined, first)).body, anonymous);
   assert.equal((await call('access/logout', {}, second)).status, 200); assert.equal(closed, 2);
-  const { headers: third } = await login(); now += 43_200_000;
+  const { headers: third } = await login(); offset += 43_200_000;
   assert.deepEqual((await call('access', undefined, third)).body, anonymous); assert.equal(closed, 3);
   const config = remoteAccess.settings();
   await login(); remoteAccess.configure({ ...config, enabled: false }); assert.equal(closed, 4);
@@ -135,8 +162,16 @@ test('仅 bridge 2 持钥设备可签票，公开身份无内部凭据，重签�
     db.prepare('UPDATE mobile_device SET generation=generation-1 WHERE id=?').run(data.deviceId);
   } finally { db.close(); }
   assert.equal(stale.current(), false);
-  await login();
-  assert.equal((await call(`mobile/devices/${data.deviceId}/revoke`, {}, local)).status, 200);
+  const { headers } = await login();
+  await t.test('本机撤销设备后关闭真实事件流并拒绝原票', async () => {
+    const stream = openEventStream(port, '/api/events?after=0', headers);
+    try {
+      assert.equal((await stream.response).status, 200);
+      assert.equal((await call(`mobile/devices/${data.deviceId}/revoke`, {}, local)).status, 200);
+      await stream.waitForEnd();
+      assert.equal((await call('tasks', undefined, headers)).status, 401);
+    } finally { stream.close(); }
+  });
   assert.equal(closed, 6);
   assert.equal((await call('mobile/challenge', start('session', 2))).status, 401);
   data = await pairingCode();

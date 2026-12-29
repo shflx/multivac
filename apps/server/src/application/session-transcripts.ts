@@ -31,7 +31,17 @@ export class SessionTranscriptReader {
     return this.readSnapshot(sessionId).messages;
   }
 
-  readSnapshot(sessionId: string): CoordinatorHistorySnapshot {
+  hasMessageImage(sessionId: string, imageId: string): boolean {
+    const binding = this.options.bindings.get(sessionId);
+    if (!binding) return false;
+    // retained 不能证明已发送；只认当前分支正文消息的原生图片，不接受工具输出或文件引用。
+    const snapshot = this.readSnapshot(sessionId, true);
+    return snapshot.runtimeSessionId === binding.runtimeSessionId && snapshot.messages.some(message =>
+      message.runtimeSessionId === snapshot.runtimeSessionId && (message.role === 'user' || message.role === 'assistant') &&
+      message.toolName === undefined && message.toolCallId === undefined && message.imageIds?.includes(imageId));
+  }
+
+  readSnapshot(sessionId: string, includeImageIds = false): CoordinatorHistorySnapshot {
     this.options.assertReadable?.(sessionId);
     const record = this.options.registry.get(sessionId);
     if (!record || record.kind !== 'work') throw new SessionTranscriptUnavailableError('只能读取工作会话的内容。');
@@ -45,6 +55,7 @@ export class SessionTranscriptReader {
     const persisted = this.options.adapter.readPersistedHistory(
       { harness: binding.harness, runtimeSessionId: binding.runtimeSessionId, runtimeSessionRef: binding.runtimeSessionRef },
       record.workingDirectory?.path ?? binding.runtimeSessionRef,
+      includeImageIds ? sessionId : undefined,
     );
     if (!persisted.ok) throw new SessionTranscriptUnavailableError('会话的历史暂时无法读取。');
     return persisted.value;

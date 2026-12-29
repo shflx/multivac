@@ -4,6 +4,7 @@ import type { SessionContextManagementService } from '../../application/session-
 import type { CoordinatorProjectService } from '../../application/coordinator-project-service.js';
 import { CompactSessionContextSchema, COORDINATOR_PROJECT_PATH, SetCoordinatorProjectSchema } from '@multivac/contracts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { assertDeviceAccess, DeviceBusinessError } from './device-business.js';
 import { deviceRouteStatus, deviceScope, remoteBodyAllowed, type DeviceScope } from './remote-policy.js';
 import { deviceEvent, devicePage, deviceReceipt, deviceState, deviceToolDetail, deviceTools } from './device-projection.js';
 import { validateAssistantQuote } from '../../modules/sessions/assistant-quote.js';
@@ -478,6 +479,7 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
         }
         const receipt = await session.commandService.send(body, {
           directUser: true,
+          ...(scope && { assertCurrent: () => assertDeviceAccess(request, url) }),
           windowId: scope ? null : requestWindowId(request),
           localPrompt: !scope,
           terminalAccessAllowed: !scope && options.remoteAccess !== undefined && terminalEntryDenial(request, options.remoteAccess) === null,
@@ -540,6 +542,7 @@ export function createAssistantRequestHandler(options: AssistantRoutesOptions) {
       writeError(response, 404, 'NOT_FOUND', '接口不存在。');
     } catch (error) {
       if (!writable(response) || !authorized()) return;
+      if (error instanceof DeviceBusinessError) return error.send(response);
       if (scope && (error instanceof AssistantTurnCommandServiceError || error instanceof AssistantSessionServiceError || error instanceof WorkspaceSessionServiceError)) {
         return writeError(response, serviceErrorStatus(error.code), error.code,
           error.code === 'PAGE_STATE_CONFLICT' ? '草稿已更新，请重新读取。' : '会话操作未完成，请在电脑上核对详情。');

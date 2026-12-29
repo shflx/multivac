@@ -33,7 +33,7 @@ export function createImageRequestHandler(service: ImageService, isRunMessageIma
           chunks.push(Buffer.from(chunk));
         }
         assertCurrent();
-        result = await service.upload(sessionId, Buffer.concat(chunks));
+        result = await service.upload(sessionId, Buffer.concat(chunks), false, assertCurrent);
       } else if (request.method === 'GET' && match[2]) {
         if (match[3]) {
           const { image, data } = await service.read(sessionId, match[2]);

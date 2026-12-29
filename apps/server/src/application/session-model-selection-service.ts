@@ -200,7 +200,7 @@ export class SessionModelSelectionService {
     return this.options.lock.run(async () => {
       await this.reconcilePending();
       const record = this.options.repository.getSelectionCommand(commandId);
-      return record?.result ? { ...record.result, replayed: true, selection: await this.selection() }
+      return record?.result?.selection.sessionId === this.sessionId ? { ...record.result, replayed: true, selection: await this.selection() }
         : this.result(commandId, 'unknown', 'RESULT_UNKNOWN', true);
     });
   }

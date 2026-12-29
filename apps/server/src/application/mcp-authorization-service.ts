@@ -80,7 +80,7 @@ export class McpAuthorizationService {
     if (request) this.changed(request.requestId);
     return { request, call };
   }
-  async decide(id: string, revision: number, decision: McpCallDecision, commandId: string): Promise<McpAuthorization> {
+  async decide(id: string, revision: number, decision: McpCallDecision, commandId: string, assertCurrent?: () => void): Promise<McpAuthorization> {
     const fingerprint = mcpFingerprint({ id, revision, decision });
     if (this.repository.receipt(`mcp-decision:${commandId}`, fingerprint)) return this.get(id);
     const request = this.get(id);
@@ -97,6 +97,7 @@ export class McpAuthorizationService {
         return current.revision === revision ? this.terminal(current, 'invalidated') : current;
       }
     }
+    assertCurrent?.();
     const { serviceId, toolId } = request.identity;
     const next: McpAuthorization = { ...request, revision: revision + 1, status: decision === 'deny' ? 'denied' : 'allowed', decidedAt: this.at() };
     this.repository.commit(`mcp-decision:${commandId}`, fingerprint, this.at(), tx => {

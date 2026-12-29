@@ -77,7 +77,7 @@ export function createInboxHandler(service: InboxService, artifacts?: ArtifactSe
             const bound = item.authorization || item.human?.authorizationRequestId || item.human?.kind === 'authorization';
             assertDeviceDecision(request, bound ? 'authorization' : item.mcp ? 'mcp' : item.kind, input);
           }
-          const item = await service.decide(id, input, requestOrigin(request));
+          const item = await service.decide(id, input, requestOrigin(request), device ? () => assertDeviceAccess(request, url) : undefined);
           assertDeviceAccess(request, url);
           json(200, { item: project(item) });
         }

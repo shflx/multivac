@@ -24,7 +24,7 @@ const assistantSessionId = 'work';
 const base = { assistantSessionId, commandId: 'turn', occurredAt: '2026-01-02T03:04:05.000Z' };
 const path = '/api/sessions/work';
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, onPrepare?: () => void) {
   const store = new SqliteAssistantStore(':memory:');
   const adapter = new FakeCoordinatorAdapter({ seedsHistory: () => false, promptDelayMs: 0 });
   const eventRepository = store.events;
@@ -34,11 +34,15 @@ async function fixture(t: TestContext) {
   const { runtimeSessionId } = await service.initialize();
   const eventStream = new AssistantEventStream();
   const commandService = new AssistantTurnCommandService({ assistantSessionId, sessionService: service, adapter,
-    commandRepository: store.commands, eventStream, resolveAgentExecution: async agentId => ({
-      executor: { agentId, revision: 1, name: 'PRIVATE_EXECUTOR', modelProfileId: 'target', modelName: '模型',
-        provider: 'fake', modelId: 'target', thinkingLevel: 'high' },
-      model: { provider: 'fake', modelId: 'target', thinkingLevel: 'high' }, instructions: 'PRIVATE_INSTRUCTIONS',
-    }) });
+    commandRepository: store.commands, eventStream, resolveAgentExecution: async agentId => {
+      await Promise.resolve();
+      onPrepare?.();
+      return {
+        executor: { agentId, revision: 1, name: 'PRIVATE_EXECUTOR', modelProfileId: 'target', modelName: '模型',
+          provider: 'fake', modelId: 'target', thinkingLevel: 'high' },
+        model: { provider: 'fake', modelId: 'target', thinkingLevel: 'high' }, instructions: 'PRIVATE_INSTRUCTIONS',
+      };
+    } });
   const workbenchEvents = new WorkbenchEvents();
   const stream = createEventStreamRequestHandler({ eventStream, eventRepository, workbenchEvents });
   const routes = createAssistantRequestHandler({ service, commandService, eventRepository,
@@ -196,4 +200,14 @@ test('设备可按会话停止电脑发起的运行，不要求同窗口', async
     assert.equal(commandService.get('cancel').receipt?.terminalOutcome, 'accepted');
   } finally { adapter.releasePromptCompletionBarrier(); }
   assert.equal((await running).terminalOutcome, 'cancelled');
+});
+
+test('设备在执行配置准备期间撤销时，尚未受理的命令不写入账本', async t => {
+  const f = await fixture(t, () => f.revoke());
+  await f.service.putPageState({ ...await f.service.getPageState(), agentId: 'reviewer' });
+  const response = await f.request(`${path}/turns`, {
+    commandId: 'late-send', assistantSessionId, agentId: 'reviewer', text: '消息', contextRefs: [],
+  });
+  assert.equal(response.status, 401);
+  assert.equal(f.commandService.get('late-send').status, 'unknown');
 });

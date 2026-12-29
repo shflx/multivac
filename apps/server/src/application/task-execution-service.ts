@@ -367,13 +367,14 @@ export class TaskExecutionService {
         requiredProcessIds: this.options.requiredProcessIds?.(run.runId) ?? [] } };
   }
 
-  async control(taskId: string, input: TaskControl, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN, pauseSource: TaskPauseSource = 'user'): Promise<TaskReceipt> {
+  async control(taskId: string, input: TaskControl, origin: WorkbenchChangeOrigin = UNKNOWN_CHANGE_ORIGIN, pauseSource: TaskPauseSource = 'user', assertCurrent?: () => void): Promise<TaskReceipt> {
     if (this.closing) throw new TaskServiceError('TASK_CONFLICT', '任务执行器正在关闭。');
     this.assertOwner?.();
     if (!Check(TaskControlSchema, input)) throw new TaskServiceError('INVALID_REQUEST', '任务控制参数无效。');
     const starting = input.action === 'start' || input.action === 'resume';
     if (starting && this.options.admitAgent && !this.options.tasks.commandRecorded(input.commandId)) {
       await this.options.admitAgent(this.options.tasks.get(taskId).agentId ?? DEFAULT_AGENT_ID);
+      assertCurrent?.();
     }
 
     if (this.closing || this.disposed) throw new TaskServiceError('TASK_CONFLICT', '任务执行器正在关闭。');

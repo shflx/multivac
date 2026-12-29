@@ -27,13 +27,14 @@ import { mcpFingerprint } from '../src/modules/mcp/mcp.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 import { mcpAt, mcpFixture } from './fixtures/mcp-fixture.js';
 
-async function fixture(t: TestContext, mcp?: McpAuthorizationService) {
+async function fixture(t: TestContext, mcp?: McpAuthorizationService, admitAgent?: () => Promise<void>) {
+  let current = true;
   const root = await realpath(await mkdtemp(join(tmpdir(), 'device-business-')));
   const store = new SqliteAssistantStore(':memory:');
   const events = new WorkbenchEvents();
   const stream = new AssistantEventStream();
   const tasks = new TaskService({ facts: store.taskFacts, afterCommit() {}, requireProject() {} });
-  const execution = new TaskExecutionService({ tasks, runs: store.taskRuns, events: stream,
+  const execution = new TaskExecutionService({ ...(admitAgent && { admitAgent }), tasks, runs: store.taskRuns, events: stream,
     prepare: async () => assert.fail(), createSession: async () => assert.fail(), runtime: () => assert.fail(),
     settleArtifacts: async () => {} });
   execution.attachScheduler(() => {}, () => {});
@@ -50,7 +51,7 @@ async function fixture(t: TestContext, mcp?: McpAuthorizationService) {
   const server = createServer(async (req, res) => {
     let checks = 0;
     if (!req.headers.local) markRemoteRequest(req, {
-      current: () => !req.headers.expire || ++checks === 1,
+      current: () => current && (!req.headers.expire || ++checks === 1),
       session(id) {
         const run = store.taskRuns.bySession(id);
         return run ? { kind: 'run', taskId: run.taskId, runId: run.runId } : { kind: 'work' };
@@ -84,7 +85,7 @@ async function fixture(t: TestContext, mcp?: McpAuthorizationService) {
     const { requestId } = authorization.pending()[0]!;
     return { result, direct: `sessions/${sessionId}/authorizations/${requestId}/decision`, inboxPath: `inbox/authorization%3A${requestId}/decision` };
   };
-  return { root, store, tasks, api, issue, ask, authorization };
+  return { root, store, tasks, api, issue, ask, authorization, revoke() { current = false; } };
 }
 
 test('设备转换：无项目、说明、幂等冲突与双向关联；启动失败仍只有一条任务', async t => {
@@ -212,4 +213,24 @@ test('成果：无审核绑定的 submitted 不可见；已交付版本不返回
   assert.equal((await api('inbox/wrong/artifact')).status, 404);
   tasks.remove(task.taskId, { commandId: 'delete', revision: task.revision });
   assert.equal((await api('artifacts/delivered')).status, 404);
+});
+
+test('异步准入期间设备被撤销，不启动任务、不放行 MCP', async t => {
+  const taskApp = await fixture(t, undefined, async () => taskApp.revoke());
+  const { task } = taskApp.tasks.create({ commandId: 'new', title: '任务', goal: '目标' });
+  const control = { commandId: 'start', revision: task.revision, action: 'start' };
+  assert.equal((await taskApp.api(`tasks/${task.taskId}/control`, control)).status, 401);
+  assert.equal(taskApp.tasks.get(task.taskId).status, 'idle');
+  assert.equal(taskApp.store.taskRuns.list(task.taskId).length, 0);
+
+  const f = mcpFixture(); t.after(() => f.close());
+  f.repository.commit('ask', mcpFingerprint('ask'), mcpAt, tx => setCallPolicy(tx, 'service', null, { policy: 'ask' }));
+  let onVerify: (() => void) | undefined;
+  const permits = new McpAuthorizationService(f.repository, { catalog: () => f.catalog, async verify() { onVerify?.(); } }, () => {}, () => Date.parse(mcpAt));
+  const { api, revoke } = await fixture(t, permits);
+  const { request } = await permits.request(f.identity, {}); assert.ok(request);
+  onVerify = revoke;
+  const response = await api(`inbox/mcp%3A${request.requestId}/decision`, { commandId: 'choice', revision: 1, decision: 'once' });
+  assert.equal(response.status, 401);
+  assert.equal(permits.get(request.requestId).status, 'pending');
 });
