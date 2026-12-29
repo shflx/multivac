@@ -97,7 +97,7 @@ async function packageMac() {
 
   await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'multivac', version: desktop.version, type: 'module', main: 'main.mjs',
     description: 'Multivac Desktop' }));
-  for (const file of ['main.mjs', 'service.mjs']) await copyFile(join(source, file), join(app, file));
+  for (const file of ['main.mjs', 'preload.cjs', 'service.mjs']) await copyFile(join(source, file), join(app, file));
 
   const { default: sharp } = await import('sharp');
   const icon = join(temporary, 'multivac.png');
@@ -108,7 +108,7 @@ async function packageMac() {
   await build({ projectDir: source, targets: Platform.MAC.createTarget(['dir'], Arch.arm64), publish: 'never', config: {
     appId: 'com.multivac.desktop', productName: 'Multivac', electronVersion: desktop.devDependencies.electron,
     electronDist, asar: true, npmRebuild: false, forceCodeSigning: true,
-    directories: { app, output: stage }, files: ['main.mjs', 'service.mjs', 'package.json'],
+    directories: { app, output: stage }, files: ['main.mjs', 'preload.cjs', 'service.mjs', 'package.json'],
     // 打包器默认忽略额外资源下的 node_modules；签名前原样复制服务和标准 Node。
     afterPack: async ({ appOutDir }) => {
       const resources = join(appOutDir, 'Multivac.app/Contents/Resources');

@@ -579,7 +579,7 @@ export function App() {
     }
   }
 
-  function moveHistory(step: Direction) { void navigate(step); }
+  function moveHistory(step: Direction) { return navigate(step); }
 
   function goHome() { return navigate({ kind: 'home' }); }
 

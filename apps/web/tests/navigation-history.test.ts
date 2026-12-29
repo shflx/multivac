@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NavigationHistory, type Location } from '../src/app/navigation-history.js';
-import { historyKey, HorizontalGesture } from '../src/app/history-input.js';
+import { historyKey, HorizontalGesture, serialSwipes } from '../src/app/history-input.js';
 import { resolveManagementPage } from '../src/app/management-nav.js';
 
 const home: Location = { kind: 'home' };
@@ -88,74 +88,96 @@ test('快捷键严格区分平台和修饰键', () => {
 });
 
 const open = () => false;
-const closed = () => true;
 
-test('手势：滚动、纵向及反向序列整串让行，横向提示后只触发一次，惯性期反向即可再触发', () => {
+test('手势：过线后保持确认，停住不提交，抬手只提交一次', () => {
   const gesture = new HorizontalGesture();
-  assert.equal(gesture.feed(0, 70, 0, closed), 'ignore');
-  assert.equal(gesture.feed(30, 120, 0, open), 'ignore');
-  assert.equal(gesture.feed(400, 70, 80, open), 'ignore');
-  assert.equal(gesture.feed(430, 120, 0, open), 'ignore');
-  assert.equal(gesture.feed(800, 60, 2, open), 'hint');
-  assert.equal(gesture.feed(830, -120, 0, open), 'ignore');
-  assert.equal(gesture.feed(1200, -40, 1, open), 'hint');
-  assert.equal(gesture.feed(1230, -60, 0, open), 'go');
-  // 触发后手指仍在加速：幅度增大属于同一次滑动，吞掉而不再触发。
-  assert.equal(gesture.feed(1260, -140, 0, open), 'settle');
-  assert.equal(gesture.feed(1600, 100, 0, open), 'go');
+  assert.equal(gesture.feed(-100, 0, false, open), null);
+  assert.equal(gesture.progress, 1);
+  assert.equal(gesture.end(), -1);
+  assert.equal(gesture.progress, 0);
+  assert.equal(gesture.end(), null);
+  assert.equal(gesture.feed(-200, 0, true, open), null);
 });
 
-test('手势：保留区只在开启新一串时检查', () => {
-  const gesture = new HorizontalGesture();
-  let checks = 0;
-  const reserved = () => (checks++, false);
-  assert.equal(gesture.feed(0, -40, 0, reserved), 'hint');
-  assert.equal(gesture.feed(16, -40, 0, reserved), 'hint');
-  assert.equal(gesture.feed(32, -40, 0, reserved), 'go');
-  assert.equal(gesture.feed(48, -30, 0, reserved), 'settle');
-  assert.equal(checks, 1);
-});
-
-for (const pause of [260, 320]) {
-  test(`手势：触发后惯性停顿 ${pause}ms 再出现的递减惯性不会再次触发`, () => {
+test('手势：划回降低进度，抬手取消，也可以重新过线', () => {
+  for (const resume of [true, false]) {
     const gesture = new HorizontalGesture();
-    assert.equal(gesture.feed(0, -32, 0, open), 'hint');
-    assert.equal(gesture.feed(16, -38, 0, open), 'hint');
-    assert.equal(gesture.feed(32, -40, 0, open), 'go');
-    let time = 32 + pause;
-    for (const x of [-32, -26, -21, -14, -9]) {
-      assert.equal(gesture.feed(time, x, 0, open), 'settle');
-      time += 16;
-    }
-  });
-}
-
-test('手势：触发后约 120ms 明确反向滑动立即生效，微小回摆仍被吞掉', () => {
-  const gesture = new HorizontalGesture();
-  assert.equal(gesture.feed(0, -110, 0, open), 'go');
-  assert.equal(gesture.feed(60, 3, 0, open), 'settle');
-  assert.equal(gesture.feed(120, 110, 0, open), 'go');
-});
-
-test('手势：同向连续滚动中的多次回升和尖峰不再触发，静默后可再次同向导航', () => {
-  const gesture = new HorizontalGesture();
-  assert.equal(gesture.feed(0, -50, 0, open), 'hint');
-  assert.equal(gesture.feed(16, -50, 0, open), 'go');
-  let time = 16;
-  for (const x of [-40, -26, -18, -22, -40, -60, -10, -130, -5, -100]) {
-    time += 16;
-    assert.equal(gesture.feed(time, x, 0, open), 'settle');
+    gesture.feed(110, 1, false, open);
+    gesture.feed(-62, 0, false, open);
+    assert.equal(gesture.progress, 0.5);
+    assert.equal(gesture.step, 1);
+    if (resume) gesture.feed(50, 0, false, open);
+    assert.equal(gesture.end(), resume ? 1 : null);
   }
-  assert.equal(gesture.feed(time + 560, -100, 0, open), 'settle');
-  assert.equal(gesture.feed(time + 560 + 561, -100, 0, open), 'go');
 });
 
-test('手势：消退期纵向事件交还浏览器，横向静默超过上限后重新识别', () => {
+test('手势：实机连划的两段手指位移，惯性与结束信号不重复提交', () => {
   const gesture = new HorizontalGesture();
-  assert.equal(gesture.feed(0, -100, 0, open), 'go');
-  assert.equal(gesture.feed(200, -2, 40, open), 'ignore');
-  assert.equal(gesture.feed(400, -10, 0, open), 'settle');
-  assert.equal(gesture.feed(1000, -30, 0, open), 'hint');
-  assert.equal(gesture.feed(1016, 30, 0, open), 'ignore');
-  assert.equal(gesture.feed(1032, -100, 0, open), 'ignore');
+  for (const deltas of [[-3, -10, -21, -29, -34, -35, -23, -23], [-2, -8, -20, -36, -40, -40, -33]]) {
+    for (const x of deltas) assert.equal(gesture.feed(x, 1, false, open), null);
+    assert.equal(gesture.feed(-60, 0, true, open), -1);
+    assert.equal(gesture.feed(-200, 0, true, open), null);
+  }
+  assert.equal(gesture.end(), null);
+  assert.equal(gesture.feed(80, 0, false, open), null);
+  assert.equal(gesture.feed(200, 0, true, open), null);
+});
+
+test('手势：斜起手允许纠正，纵向与保留区整串让行', () => {
+  const gesture = new HorizontalGesture();
+  gesture.feed(0, 4, false, open);
+  gesture.feed(-96, 0, false, open);
+  assert.equal(gesture.end(), -1);
+  for (const reserved of [true, false]) {
+    gesture.feed(1, reserved ? 0 : 32, false, () => reserved);
+    gesture.feed(130, 0, false, open);
+    assert.equal(gesture.end(), null);
+  }
+});
+
+test('手势：浏览器无法区分惯性时不接管横向滚动', () => {
+  const gesture = new HorizontalGesture();
+  for (const x of [120, 80, 60, 100]) assert.equal(gesture.feed(x, 0, undefined, open), null);
+  assert.equal(gesture.end(), null);
+});
+
+test('手势：等待前次回放到达后再退一页，前次取消时放弃排队的手势', async () => {
+  for (const cancel of [true, false]) {
+    const history = await visited(workspace('a'), tasks);
+    const gate = Promise.withResolvers<void>();
+    const swipe = serialSwipes(step => history.navigate(step, async (_, request) => {
+      request.lock();
+      await gate.promise;
+      return cancel ? 'cancelled' : 'arrived';
+    }));
+    const first = swipe(-1);
+    const second = swipe(-1);
+    gate.resolve();
+    assert.equal(await first, !cancel);
+    assert.equal(await second, !cancel);
+    assert.deepEqual(history.current, cancel ? tasks : home);
+  }
+});
+
+test('手势：上一笔迟到的结束信号不截断下一笔，惯性尾事件不再欠账', () => {
+  for (const x of [120, 4, 0]) {
+    const gesture = new HorizontalGesture();
+    gesture.feed(x, 0, false, () => x === 0);
+    assert.equal(gesture.feed(100, 0, true, open), x === 120 ? 1 : null);
+    gesture.feed(-100, 0, false, open);
+    assert.equal(gesture.end(), null);
+    gesture.feed(-100, 0, false, open);
+    assert.equal(gesture.end(), -1);
+    gesture.feed(-26, 0, true, open);
+    gesture.feed(100, 0, false, open);
+    assert.equal(gesture.end(), 1);
+  }
+});
+
+test('手势：没有原生结束信号时，上一笔惯性不吞掉下一笔静默结束', () => {
+  const gesture = new HorizontalGesture(false);
+  gesture.feed(-100, 0, false, open);
+  assert.equal(gesture.feed(-40, 0, true, open), -1);
+  gesture.feed(100, 0, false, open);
+  assert.equal(gesture.end(), 1);
 });

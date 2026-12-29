@@ -7,78 +7,83 @@ export function historyKey(event: ShortcutKeyInput, mac: boolean): Direction | n
   return event.key === (mac ? '[' : 'ArrowLeft') ? -1 : event.key === (mac ? ']' : 'ArrowRight') ? 1 : null;
 }
 
-/** 跟手累计达到该横向距离（px）才显示提示，达到触发距离即导航。 */
-const HINT_DISTANCE = 28;
-const TRIGGER_DISTANCE = 96;
-/** 未触发的跟手序列静默超过该时长（ms）即视为结束。 */
-const TRACK_IDLE = 240;
-/** 触发后横向事件静默超过该时长（ms），重新识别同向手势。 */
-const SETTLE_IDLE = 560;
-/** 反向幅度超过该值（px）才算明确反向，过滤惯性末端的微小回摆。 */
-const REVERSE_MIN = 4;
-/** 触发后提示保持确认态的时长（ms），之后收起。 */
-const GO_HOLD = 200;
+const AXIS_DISTANCE = 16; // 累积到此像素数再锁定方向，容忍起手抖动。
+const TRIGGER_DISTANCE = 96; // 抬手时横向净位移达到此像素数才导航。
+const BROWSER_IDLE = 180; // 仅无原生结束信号时，以静默毫秒数判断抬手。
 
-/** settle 表示事件仍属已触发手势的惯性：吞掉但不提示、不导航。 */
-export type GestureStage = 'ignore' | 'hint' | 'go' | 'settle';
+declare global {
+  interface Window {
+    onHistoryScrollEnd?: (listener: () => void) => () => void;
+  }
+}
 
-/**
- * WheelEvent 不提供触控板的惯性阶段，连续同向事件即使幅度回升也只导航一次。
- * 触发后进入 settling，直到明确反向或横向静默超时才重新累计距离。
- */
+/** 一次触摸只判轴一次；手指位移可回退，惯性只标记松手，不贡献位移。 */
 export class HorizontalGesture {
-  private last = -Infinity;
-  /** tracking：累计横向距离；blocked 表示本串已让行，静默前不再识别。 */
-  private distance = 0;
-  private blocked = false;
-  /** 触发方向，0 表示不在消退中。 */
-  private settling = 0;
+  private pendingEnds = 0;
+  private axis: 'idle' | 'undecided' | 'horizontal' | 'blocked' = 'idle';
+  private x = 0;
+  private y = 0;
 
-  /** 跟手进度 0..1，供提示连续变化；让行或消退期间为 0。 */
-  get progress() {
-    return this.blocked || this.settling ? 0 : Math.min(Math.abs(this.distance) / TRIGGER_DISTANCE, 1);
+  constructor(private readonly nativeEnd = true) {}
+
+  get step(): Direction { return this.x < 0 ? -1 : 1; }
+  get progress() { return this.axis === 'horizontal' ? Math.min(Math.abs(this.x) / TRIGGER_DISTANCE, 1) : 0; }
+
+  feed(x: number, y: number, momentum: boolean | undefined, reserved: () => boolean): Direction | null {
+    // 无阶段信息时无法区分新手势与惯性尾段，交还浏览器。
+    if (momentum === undefined) return null;
+    if (momentum) {
+      // 惯性可能先于原生结束信号到达；空闲时的惯性尾帧不再计数。
+      if (this.axis === 'idle') return null;
+      if (this.nativeEnd) this.pendingEnds++;
+      return this.finish();
+    }
+    if (this.axis === 'idle') this.axis = reserved() ? 'blocked' : 'undecided';
+    if (this.axis === 'blocked') return null;
+    this.x += x;
+    this.y += Math.abs(y);
+    if (this.axis === 'undecided' && Math.max(Math.abs(this.x), this.y) >= AXIS_DISTANCE) {
+      this.axis = Math.abs(this.x) >= 2 * this.y ? 'horizontal' : 'blocked';
+    }
+    return null;
   }
 
-  /** reserved 只在开启新一串 tracking 时调用，让较重的保留区检查不必逐事件执行。 */
-  feed(time: number, x: number, y: number, reserved: () => boolean): GestureStage {
-    const horizontal = x !== 0 && Math.abs(x) >= Math.abs(y) * 2;
-    if (this.settling) {
-      // 纵向事件不属于横向惯性，交还浏览器，也不计入静默判断。
-      if (!horizontal) return 'ignore';
-      const gap = time - this.last;
-      this.last = time;
-      const reversed = x * this.settling < 0 && Math.abs(x) > REVERSE_MIN;
-      if (gap <= SETTLE_IDLE && !reversed) return 'settle';
-      this.settling = 0;
-      this.distance = 0;
-      this.blocked = false;
-    } else {
-      if (time - this.last > TRACK_IDLE) {
-        this.distance = 0;
-        this.blocked = false;
-      }
-      this.last = time;
+  end(): Direction | null {
+    // 上一笔的结束信号可能迟至下一笔中途，不能截断当前手势。
+    if (this.pendingEnds) {
+      this.pendingEnds--;
+      return null;
     }
-    if (this.blocked) return 'ignore';
-    if (!horizontal || x * this.distance < 0 || !this.distance && reserved()) {
-      this.blocked = true;
-      return 'ignore';
-    }
-    this.distance += x;
-    if (Math.abs(this.distance) >= TRIGGER_DISTANCE) {
-      this.settling = Math.sign(x);
-      return 'go';
-    }
-    return Math.abs(this.distance) >= HINT_DISTANCE ? 'hint' : 'ignore';
+    return this.finish();
   }
+
+  private finish(): Direction | null {
+    const step = this.progress === 1 ? this.step : null;
+    this.axis = 'idle';
+    this.x = this.y = 0;
+    return step;
+  }
+}
+
+type Move = (step: Direction) => Promise<boolean>;
+
+/** 只串行回放手势；前次失败或被主动访问取代时，丢弃依赖它的后续回放。 */
+export function serialSwipes(move: Move): Move {
+  let tail: Promise<boolean> | undefined;
+  return async step => {
+    const current = tail ? tail.then(arrived => arrived && move(step)) : move(step);
+    tail = current;
+    try { return await current; }
+    finally { if (tail === current) tail = undefined; }
+  };
 }
 
 const keyboardOwners = '.xterm, .terminal-view, .cm-editor, .monaco-editor';
 
 function scrollOwnsGesture(target: EventTarget | null) {
-  if (!(target instanceof Element) || target.closest(`${keyboardOwners}, input, textarea, select, [contenteditable], pre, code, .markdown-code-block, .markdown-table, table, [role="grid"], [role="table"], .reading-pdf-container, embed, object, iframe`)) return true;
+  if (!(target instanceof Element) || target.closest(`${keyboardOwners}, select, .wb-page, .reading-pdf-container, embed, object, iframe`)) return true;
   for (let node: Element | null = target; node; node = node.parentElement) {
-    if (node.scrollWidth > node.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return true;
+    if (node.scrollWidth > node.clientWidth + 1 && (node instanceof HTMLInputElement || /auto|scroll/.test(getComputedStyle(node).overflowX))) return true;
   }
   return false;
 }
@@ -86,13 +91,14 @@ function scrollOwnsGesture(target: EventTarget | null) {
 type EdgeState = 'idle' | 'track' | 'go';
 
 /** 返回边缘提示元素的 ref；提示状态经 rAF 直接写入 DOM，滚动事件不触发 React 渲染。 */
-export function useHistoryInput(enabled: boolean, mac: boolean, available: (step: Direction) => boolean, move: (step: Direction) => void) {
+export function useHistoryInput(enabled: boolean, mac: boolean, available: (step: Direction) => boolean, move: Move) {
   const edge = useRef<HTMLSpanElement>(null);
   const actions = useRef({ available, move });
   actions.current = { available, move };
   useEffect(() => {
     if (!enabled) return;
-    const gesture = new HorizontalGesture();
+    const subscribe = mac && window.onHistoryScrollEnd;
+    const gesture = new HorizontalGesture(!!subscribe);
     let timer = 0;
     let frame = 0;
     const next: { state: EdgeState; step: Direction; progress: number } = { state: 'idle', step: -1, progress: 0 };
@@ -107,9 +113,6 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
     }
     function show(state: EdgeState, step = next.step, progress = 0) {
       if (state === 'idle' && next.state === 'idle') return;
-      clearTimeout(timer);
-      // 跟手中静默即视为取消，确认态短暂停留后收起。
-      if (state !== 'idle') timer = window.setTimeout(() => show('idle'), state === 'go' ? GO_HOLD : TRACK_IDLE);
       Object.assign(next, { state, step, progress });
       frame ||= requestAnimationFrame(paint);
     }
@@ -119,35 +122,39 @@ export function useHistoryInput(enabled: boolean, mac: boolean, available: (step
       if (!step || event.defaultPrevented || event.isComposing) return;
       if (event.target instanceof Element && event.target.closest(keyboardOwners)) return;
       event.preventDefault();
-      if (!event.repeat && !modal()) actions.current.move(step);
+      if (!event.repeat && !modal()) void actions.current.move(step);
     }
     function side(event: MouseEvent) {
       if (event.button !== 3 && event.button !== 4 || event.defaultPrevented) return;
       event.preventDefault();
-      if (event.type === 'mousedown' && !modal()) actions.current.move(event.button === 3 ? -1 : 1);
+      if (event.type === 'mousedown' && !modal()) void actions.current.move(event.button === 3 ? -1 : 1);
     }
-    function wheel(event: WheelEvent) {
-      const step = event.deltaX < 0 ? -1 : 1;
-      const stage = gesture.feed(event.timeStamp, event.deltaX, event.deltaY, () => event.defaultPrevented || event.deltaMode !== 0
-        || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey
-        || modal() || !actions.current.available(step) || scrollOwnsGesture(event.target));
-      if (stage !== 'ignore') event.preventDefault();
-      if (stage === 'settle') return;
-      if (stage === 'go') {
-        show('go', step, 1);
-        actions.current.move(step);
-        return;
-      }
-      const progress = gesture.progress;
-      if (progress) show('track', step, progress);
+    let active = true;
+    const swipe = serialSwipes(async step => active && !modal() && actions.current.move(step));
+    function update(released: Direction | null) {
+      const { step, progress } = gesture;
+      if (progress && actions.current.available(step)) show(progress === 1 ? 'go' : 'track', step, progress);
       else show('idle');
+      if (released && actions.current.available(released)) void swipe(released);
+    }
+    const end = () => update(gesture.end());
+    const unsubscribe = subscribe && subscribe(end);
+    function wheel(event: WheelEvent) {
+      const momentum = 'momentum' in event && typeof event.momentum === 'boolean' ? event.momentum : undefined;
+      clearTimeout(timer);
+      if (!unsubscribe && momentum === false) timer = window.setTimeout(end, BROWSER_IDLE);
+      update(gesture.feed(event.deltaX, event.deltaY, momentum, () => event.defaultPrevented || event.deltaMode !== 0
+        || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey || modal() || scrollOwnsGesture(event.target)));
     }
     window.addEventListener('keydown', key, true);
     window.addEventListener('mousedown', side, true);
     window.addEventListener('mouseup', side, true);
     window.addEventListener('auxclick', side, true);
-    if (mac) window.addEventListener('wheel', wheel, { passive: false });
+    // preventDefault 会让 Chromium 不再发送 gestureScrollEnd；根元素已禁用横向越界滚动。
+    if (mac) window.addEventListener('wheel', wheel, { passive: true });
     return () => {
+      active = false;
+      if (unsubscribe) unsubscribe();
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       edge.current?.removeAttribute('data-state');
