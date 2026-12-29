@@ -3,7 +3,8 @@ import { NotificationChannelListSchema, NotificationChannelSchema, NotificationD
 import { fetchJson } from './assistant-api.js';
 const base = '/api/notification-channels';
 const post = (input: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
-const path = (id: string, action: string) => `${base}/${encodeURIComponent(id)}/${action}`;
+// 手机渠道编号含冒号；服务端按原字符匹配路径，冒号不能转义。
+const path = (id: string, action: string) => `${base}/${encodeURIComponent(id).replaceAll('%3A', ':')}/${action}`;
 export const getNotificationChannels = () => fetchJson(base, undefined, NotificationChannelListSchema);
 export const getNotificationRecords = (id: string, offset: number) => fetchJson(path(id, `deliveries?offset=${offset}&limit=20`), undefined, NotificationDeliveryPageSchema);
 export const setNotificationEnabled = (id: string, input: { commandId: string; version: number; enabled: boolean }) => fetchJson(path(id, 'enabled'), post(input), NotificationChannelSchema);
