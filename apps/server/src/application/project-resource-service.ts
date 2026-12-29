@@ -1,3 +1,4 @@
+import { assertWindowsPath, checkLocalPath } from '../host/paths.js';
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { lstat, opendir, realpath } from 'node:fs/promises';
@@ -19,7 +20,7 @@ import type { ProjectResourceRecord, ProjectResourceRepository } from '../module
 import { firstAvailableName, isPathWithin } from '../modules/sessions/working-directory.js';
 import { assertManagedWorkPath, type MultivacWorkPaths } from '../modules/sessions/work-paths.js';
 import type { Trash } from '../modules/sessions/trash.js';
-import { finderArguments, runRevealCommand, type RevealCommand } from './system-file-reveal.js';
+import { systemFileAction, LAUNCHING_EXTENSIONS, fileExtension, type RevealCommand } from './system-file-reveal.js';
 
 export class ProjectResourceError extends Error {
   constructor(readonly status: number, message: string) {
@@ -29,9 +30,6 @@ export class ProjectResourceError extends Error {
 }
 
 const invalid = (message: string) => new ProjectResourceError(400, message);
-
-/** 交给系统默认程序时会直接执行或安装的类型：不代为打开，只能在文件管理器中显示后由用户自行处理。 */
-const LAUNCHING_EXTENSIONS = new Set(['app', 'command', 'tool', 'terminal', 'workflow', 'action', 'scpt', 'scptd', 'applescript', 'pkg', 'mpkg', 'jar', 'webloc', 'inetloc', 'fileloc']);
 
 /** 搜索项目目录时不进入的目录：版本库、依赖与构建产物体量大，几乎不会是资料；逐级浏览时仍可进入。 */
 const SEARCH_SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules', 'dist', 'build', 'target', 'vendor']);
@@ -116,7 +114,9 @@ export class ProjectResourceService {
     let base: string;
     try {
       const canonicalRoot = await realpath(root);
+      if (process.platform === 'win32' && path) assertWindowsPath(path, false);
       base = resolve(canonicalRoot, path);
+      checkLocalPath(base);
       let current = canonicalRoot;
       for (const segment of relative(canonicalRoot, base).split(sep).filter(Boolean)) {
         current = join(current, segment);
@@ -189,17 +189,17 @@ export class ProjectResourceService {
 
   async open(projectId: string, resourceId: string): Promise<{ message: string }> {
     const path = this.localFile(projectId, resourceId);
-    if (LAUNCHING_EXTENSIONS.has(projectResourceExtension(basename(path)))) {
+    if (LAUNCHING_EXTENSIONS.has(fileExtension(basename(path)))) {
       throw invalid('这类文件打开时会直接运行或安装，请在文件管理器中显示后自行处理。');
     }
     // 路径是绝对路径，不会被当作命令选项。
-    await this.runSystem([path], '用系统默认程序打开失败或超时。');
+    await this.runSystem(path, 'open', '用系统默认程序打开失败或超时。');
     return { message: '已交给系统默认程序打开。' };
   }
 
   async reveal(projectId: string, resourceId: string): Promise<{ message: string }> {
-    await this.runSystem(finderArguments(this.localFile(projectId, resourceId), 'file'), '系统定位请求失败或超时，无法确认 Finder 是否显示。');
-    return { message: '已在 Finder 中显示。' };
+    await this.runSystem(this.localFile(projectId, resourceId), 'file', '系统定位请求失败或超时，请检查本机图形桌面和文件管理器。');
+    return { message: '已请求本机文件管理器显示所在目录。' };
   }
 
   /**
@@ -308,6 +308,7 @@ export class ProjectResourceService {
     const directory = this.resourcesDirectory(record.projectId);
     const root = realpathSync.native(this.options.workPaths.workRoot);
     const canonicalDirectory = realpathSync.native(directory);
+    checkLocalPath(record.path);
     const path = realpathSync.native(record.path);
     if (canonicalDirectory !== join(root, 'project-resources', record.projectId)
       || !isPathWithin(directory, resolve(record.path)) || !isPathWithin(canonicalDirectory, path)
@@ -328,9 +329,14 @@ export class ProjectResourceService {
   private directoryFile(project: Project, rawPath: string): string {
     const trimmed = rawPath.trim();
     if (!trimmed || trimmed.includes('\0')) throw invalid('请填写文件路径。');
+    if (process.platform === 'win32') {
+      try { assertWindowsPath(trimmed, false); }
+      catch { throw invalid('请使用本地文件路径，不能包含设备名或文件数据流。'); }
+    }
     const path = isAbsolute(trimmed) ? resolve(trimmed) : resolve(project.directories[0]!.path, trimmed);
     let real: string;
     try {
+      checkLocalPath(path);
       real = realpathSync.native(path);
       if (!statSync(real).isFile()) throw invalid(`不是文件：${path}`);
     } catch (error) {
@@ -389,7 +395,6 @@ export class ProjectResourceService {
   }
 
   private localFile(projectId: string, resourceId: string): string {
-    if ((this.options.system?.platform ?? process.platform) !== 'darwin') throw invalid('用系统程序打开资料仅支持本机 macOS。');
     const record = this.record(projectId, resourceId);
     try {
       if (!lstatSync(this.filePath(record)).isFile()) throw new Error('not a file');
@@ -399,8 +404,8 @@ export class ProjectResourceService {
     return this.filePath(record);
   }
 
-  private async runSystem(args: readonly string[], failure: string): Promise<void> {
-    try { await (this.options.system?.run ?? runRevealCommand)('/usr/bin/open', args); }
+  private async runSystem(path: string, action: 'open' | 'file', failure: string): Promise<void> {
+    try { await systemFileAction(this.options.system ?? {}, path, action); }
     catch { throw new ProjectResourceError(502, failure); }
   }
 }
@@ -410,7 +415,11 @@ function safeFileName(raw: string): string {
   // eslint-disable-next-line no-control-regex
   const name = raw.replace(/[\u0000-\u001f\u007f/\\:]/gu, ' ').replace(/\s+/gu, ' ').trim().replace(/^\.+/u, '').trim();
   if (!name) throw invalid('文件名不能为空。');
-  return name.slice(0, PROJECT_RESOURCE_LIMITS.fileNameLength);
+  const clipped = name.slice(0, PROJECT_RESOURCE_LIMITS.fileNameLength);
+  if (process.platform === 'win32') {
+    try { assertWindowsPath(clipped, false); } catch { throw invalid('该名称不能用于 Windows 文件。'); }
+  }
+  return clipped;
 }
 
 function exists(path: string): boolean {

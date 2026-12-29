@@ -1,3 +1,4 @@
+import { windowsHelper } from '../src/host/commands.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -5,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SessionFilesService } from '../src/application/session-files-service.js';
+import { runRevealCommand } from '../src/application/system-file-reveal.js';
 import { createSessionFilesRequestHandler } from '../src/adapters/http/session-files-routes.js';
 import { markRemoteRequest, remoteRouteAllowed } from '../src/adapters/http/remote-policy.js';
 import type { RequestAccess } from '../src/adapters/http/remote-access.js';
@@ -32,6 +34,21 @@ async function fixture(platform: NodeJS.Platform = 'darwin') {
   const url = (path = file, kind = 'file', expectedRoot = root) => `/api/sessions/work/files/reveal?${new URLSearchParams({ path, root: expectedRoot, kind })}`;
   return { root, file, session, service, handler, calls, url, close: () => rm(root, { recursive: true, force: true }) };
 }
+
+test('桌面启动器不向图形程序传递输出管道，仍检查启动错误与退出码', async () => {
+  // 直接检查描述符，避免依赖图形程序启动耗时或等待它关闭窗口。
+  await runRevealCommand(process.execPath, ['-e', `
+    const { fstatSync } = require('node:fs');
+    if (process.platform !== 'win32') {
+      for (const fd of [1, 2]) {
+        const stat = fstatSync(fd);
+        if (stat.isSocket() || stat.isFIFO()) process.exit(9);
+      }
+    }
+  `]);
+  await assert.rejects(runRevealCommand(process.execPath, ['-e', 'process.exit(7)']), { code: 7 });
+  await assert.rejects(runRevealCommand(join(process.execPath, 'missing'), []));
+});
 
 test('Finder定位只用固定open与独立参数，文件选中、目录指定Finder且不读取正文', async () => {
   const f = await fixture();
@@ -82,12 +99,23 @@ test('越界、失效、类型变化、目录变化及链接在启动系统程�
   } finally { await f.close(); }
 });
 
-test('非macOS明确不支持，启动异常如实反馈，准备期间会话变化拒绝', async () => {
+test('Linux 打开父目录，Windows 定位原件，启动异常与会话变化如实反馈', async () => {
   for (const platform of ['linux', 'win32'] as const) {
     const f = await fixture(platform);
     try {
       const result = await call(f.handler, request(f.url()), local);
-      assert.equal(result.status, 400); assert.match(result.body.error.message, /当前平台不支持/); assert.equal(f.calls.length, 0);
+      assert.equal(result.status, 200);
+      const absolute = await realpath(join(f.root, f.file));
+      assert.deepEqual(f.calls[0], platform === 'linux' ? { executable: '/usr/bin/xdg-open', args: [await realpath(f.root)] }
+        : { executable: windowsHelper, args: ['reveal-file', absolute] });
+      await f.service.open('work', f.file, f.root);
+      assert.deepEqual(f.calls[1], platform === 'linux' ? { executable: '/usr/bin/xdg-open', args: [absolute] }
+        : { executable: windowsHelper, args: ['open-file', absolute] });
+      for (const path of ['launch.desktop', 'install.AppImage', 'run.CMD', 'shortcut.lnk', '起动.ps1', 'app.exe']) {
+        await writeFile(join(f.root, path), '不可执行');
+        await assert.rejects(f.service.open('work', path, f.root), /直接运行或安装/);
+      }
+      assert.equal(f.calls.length, 2);
     } finally { await f.close(); }
   }
   const f = await fixture();

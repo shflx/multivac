@@ -1,5 +1,6 @@
-import { closeSync, cpSync, mkdirSync, openSync, renameSync, rmdirSync, rmSync, unlinkSync, writeSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { windowsFileOperation } from '../host/paths.js';
+import { existsSync, fsyncSync, lstatSync, realpathSync, closeSync, cpSync, mkdirSync, openSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { Trash } from '../modules/sessions/trash.js';
 
 export type { Trash };
@@ -51,6 +52,11 @@ export class DirectoryTrash implements Trash {
     const name = basename(path);
     for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
       const target = join(this.directory, candidateName(name, attempt));
+      // Windows 不允许用目录覆盖空目录，直接交给同卷改名的独占语义裁决。
+      if (process.platform === 'win32') {
+        try { renameSync(path, target); return target; }
+        catch (error) { if (existsSync(target)) continue; throw error; }
+      }
       try {
         mkdirSync(target);
       } catch (error) {
@@ -93,8 +99,14 @@ export class XdgTrash implements Trash {
   moveToTrash(path: string): string {
     const filesDir = join(this.root, 'files');
     const infoDir = join(this.root, 'info');
-    mkdirSync(filesDir, { recursive: true, mode: 0o700 });
-    mkdirSync(infoDir, { recursive: true, mode: 0o700 });
+    if (!isAbsolute(path) || path === dirname(path) || !lstatSync(path).isDirectory()) throw new Error('只能回收本地普通目录。');
+    for (const directory of [this.root, filesDir, infoDir]) {
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const stat = lstatSync(directory);
+      if (!stat.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) ||
+        realpathSync(directory) !== resolve(directory)) throw new Error('无法确认 XDG 回收站的目录归属或权限。');
+    }
+    if (lstatSync(path).dev !== lstatSync(filesDir).dev) throw new Error('回收站与原件不在同一文件系统，已保留原件。');
     const name = basename(path);
     for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
       const candidate = candidateName(name, attempt);
@@ -108,7 +120,8 @@ export class XdgTrash implements Trash {
       }
       const target = join(filesDir, candidate);
       try {
-        writeSync(descriptor, `[Trash Info]\nPath=${encodeTrashPath(path)}\nDeletionDate=${localDeletionDate(this.now())}\n`);
+        writeFileSync(descriptor, `[Trash Info]\nPath=${encodeTrashPath(path)}\nDeletionDate=${localDeletionDate(this.now())}\n`);
+        fsyncSync(descriptor);
       } catch (error) {
         closeSync(descriptor);
         unlinkSync(infoPath);
@@ -124,7 +137,7 @@ export class XdgTrash implements Trash {
         throw error;
       }
       try {
-        moveOntoPlaceholder(path, target);
+        renameSync(path, target);
       } catch (error) {
         try { rmdirSync(target); } catch { /* 保持原样，不覆盖。 */ }
         unlinkSync(infoPath);
@@ -145,14 +158,19 @@ export class UnavailableTrash implements Trash {
   }
 }
 
-/**
- * 系统废纸篓：macOS 为 `~/.Trash`；Windows 的回收站需要系统接口，暂不支持（到期的临时目录保留不动）；
- * 其他平台（Linux 等）按 XDG 规范使用 `$XDG_DATA_HOME/Trash` 或 `~/.local/share/Trash`。
- * 只在真正移动时才访问文件系统。
- */
+export class WindowsTrash implements Trash {
+  moveToTrash(path: string): string {
+    windowsFileOperation('recycle', path);
+    // 系统不公开回收站内的物理路径，保存用户可识别的位置。
+    return `系统回收站（${basename(path)}）`;
+  }
+}
+
+/** 只在真正回收时访问文件系统。系统接口不可用时保留原目录。 */
 export function systemTrash(input: { platform: NodeJS.Platform; homeDir: string; xdgDataHome?: string | undefined }): Trash {
   if (input.platform === 'darwin') return new DirectoryTrash(join(input.homeDir, '.Trash'));
-  if (input.platform === 'win32') return new UnavailableTrash('Windows 的回收站暂不支持，到期的临时目录保留不动。');
+  if (input.platform === 'win32') return new WindowsTrash();
+  if (input.platform !== 'linux') return new UnavailableTrash('当前系统没有受支持的回收站。');
   const dataHome = input.xdgDataHome && isAbsolute(input.xdgDataHome)
     ? input.xdgDataHome
     : join(input.homeDir, '.local', 'share');

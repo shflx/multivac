@@ -68,7 +68,7 @@ export function FileActions({ sessionId, root, path, kind, onNotice, triggerMode
     try {
       const result = await revealSessionFile(sessionId, path, root, kind);
       if (alive.current) onNotice(result.message, false);
-    } catch (reason) { if (alive.current) onNotice(reason instanceof Error ? reason.message : '系统定位结果无法确认，请查看本机 Finder。', true); }
+    } catch (reason) { if (alive.current) onNotice(reason instanceof Error ? reason.message : '系统定位结果无法确认，请查看本机文件管理器。', true); }
     finally { revealing.current = false; }
   };
   const openWithDefaultApp = async (event: MouseEvent<HTMLButtonElement>) => {

@@ -16,7 +16,7 @@ import { TempDirectoryRemovalPolicy } from '../src/application/temp-directory-re
 import { measureDirectoryUsage } from '../src/modules/sessions/directory-usage.js';
 import { cleanupDueAt, isCleanupDue } from '../src/modules/sessions/temp-directory-cleanup.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
-import { DirectoryTrash, systemTrash, UnavailableTrash, XdgTrash } from '../src/storage/trash.js';
+import { DirectoryTrash, systemTrash, UnavailableTrash, WindowsTrash, XdgTrash } from '../src/storage/trash.js';
 import { resolveMultivacWorkPaths } from '../src/modules/sessions/work-paths.js';
 import { testApplicationEnvironment, testDataDir, testTrashDir, testWorkRoot } from './fixtures/test-environment.js';
 
@@ -143,7 +143,7 @@ test('废纸篓：重名时追加后缀、不覆盖；XDG 写入 files 与 info�
     // 系统废纸篓按平台选择，构造时不访问文件系统。
     assert.ok(systemTrash({ platform: 'darwin', homeDir: '/Users/me' }) instanceof DirectoryTrash);
     assert.ok(systemTrash({ platform: 'linux', homeDir: '/home/me' }) instanceof XdgTrash);
-    assert.ok(systemTrash({ platform: 'win32', homeDir: 'C:\\Users\\me' }) instanceof UnavailableTrash);
+    assert.ok(systemTrash({ platform: 'win32', homeDir: 'C:\\Users\\me' }) instanceof WindowsTrash);
     assert.throws(() => new DirectoryTrash('relative/trash'));
   });
 });

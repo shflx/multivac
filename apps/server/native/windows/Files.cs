@@ -23,6 +23,26 @@ namespace Multivac.Host {
             if (!replace && (code == 80 || code == 183)) return 17;
             throw new System.ComponentModel.Win32Exception(code);
         }
+        [DllImport("shell32.dll", CharSet=CharSet.Unicode)] static extern IntPtr ILCreateFromPathW(string path);
+        [DllImport("shell32.dll")] static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr children, uint flags);
+        [DllImport("shell32.dll")] static extern void ILFree(IntPtr item);
+        public static int Show(string mode, string path) {
+            CheckPath(path, false, true);
+            if (mode == "reveal-file") {
+                if (!File.Exists(path)) throw new FileNotFoundException();
+                IntPtr item = ILCreateFromPathW(path);
+                if (item == IntPtr.Zero) throw new IOException();
+                try { Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero, 0)); }
+                finally { ILFree(item); }
+            } else {
+                if ((mode == "open-file" && !File.Exists(path)) || (mode == "reveal-directory" && !Directory.Exists(path)))
+                    throw new FileNotFoundException();
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                    FileName = path, UseShellExecute = true, Verb = mode == "open-file" ? "open" : "explore"
+                });
+            }
+            return 0;
+        }
         static readonly SecurityIdentifier Current = WindowsIdentity.GetCurrent().User;
         [StructLayout(LayoutKind.Sequential, Pack=4)]
         struct FileInfo {
@@ -122,6 +142,9 @@ namespace Multivac.Host {
                     break;
                 case "snapshot":
                     foreach (var item in request.read) CheckPath(item, false, true);
+                    break;
+                case "recycle":
+                    Recycle.Move(path);
                     break;
                 default: throw new ArgumentException("operation");
             }

@@ -29,6 +29,8 @@ namespace Multivac.Host {
         }
         int Dispatch(string[] args) {
             string mode = args[0];
+            if (mode == "open-file" || mode == "reveal-file" || mode == "reveal-directory")
+                return Files.Show(mode, args[1]);
             return Files.Handle(mode, ReadRequest());
         }
         [STAThread]

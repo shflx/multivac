@@ -43,7 +43,7 @@ export function browseProjectDirectory(projectId: string, root: string, path: st
   return fetchJson(`/api/projects/${encodeURIComponent(projectId)}/directory-files?${params}`, signal ? { signal } : undefined, ProjectDirectoryListingSchema);
 }
 
-/** 用系统默认程序打开，或在 Finder 中显示；只在本机由用户点击触发。 */
+/** 用系统默认程序打开，或在文件管理器中显示；只在本机由用户点击触发。 */
 export async function openProjectResource(projectId: string, resourceId: string, action: 'open' | 'reveal'): Promise<string> {
   const result = await fetchJson(`${base(projectId, resourceId)}/${action}`, { method: 'POST', headers: JSON_HEADERS, body: '{}' }, MessageSchema);
   return result.message;
