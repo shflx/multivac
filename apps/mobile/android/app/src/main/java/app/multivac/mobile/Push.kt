@@ -66,8 +66,8 @@ internal object Push {
     }
 
     fun schedule(context: Context) {
-        val work = OneTimeWorkRequestBuilder<RegistrationWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        // 私网可达时系统可能仍判定公网未验证；实际连接失败由 Worker 退避重试。
+        val work = OneTimeWorkRequestBuilder<RegistrationWorker>().build()
         WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, work)
     }
     fun cancel(context: Context) {
