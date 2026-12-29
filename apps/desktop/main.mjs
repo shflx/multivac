@@ -27,7 +27,15 @@ function openWindow() {
     if (!quitInProgress) void confirmQuit();
   });
   view.once('closed', () => { if (window === view) window = undefined; });
-  view.once('ready-to-show', () => { if (service.running && !stopRequested) view.show(); });
+  const showWindow = () => {
+    if (window === view && !view.isDestroyed() && service.running && !stopRequested) view.show();
+  };
+  // Wayland 下隐藏窗口可能要等到显示后才有首帧，等待 ready-to-show 会让首次启动一直没有窗口。
+  if (process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland') {
+    view.webContents.once('did-finish-load', showWindow);
+  } else {
+    view.once('ready-to-show', showWindow);
+  }
   view.webContents.on('will-prevent-unload', event => {
     if (allowQuit || dialog.showMessageBoxSync(view, { type: 'warning', title: '关闭 Multivac 窗口',
       message: '此页面还有未保存的内容。仍要关闭窗口吗？', buttons: ['取消', '关闭窗口'], defaultId: 0, cancelId: 0 }) === 1) {
