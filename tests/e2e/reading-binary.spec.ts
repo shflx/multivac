@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openReadingTab } from './reading-helpers.js';
+import { openReadingTab, saveReadingNote } from './reading-helpers.js';
 import { openPanel, fakeApiRoot } from './test-state.js';
 import { textPdf, epub, outlinePdf } from '../../apps/server/tests/fixtures/binary-books.js';
 
@@ -27,10 +27,7 @@ for (const format of ['pdf', 'epub'] as const) {
     await page.getByRole('button', { name: '当前页书签' }).click();
     await expect(page.getByRole('button', { name: '当前页书签' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: '为当前页写笔记' }).click();
-    await page.getByLabel('笔记内容').fill(`${format} 阅读笔记`);
-    await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-    await expect(page.getByLabel('笔记内容')).toHaveCount(0);
+    await saveReadingNote(page, `${format} 阅读笔记`);
     const books = await (await request.get(`${fakeApiRoot}/api/reading/books`)).json();
     const book = books.books.find((entry: { title: string; format: string }) => entry.title === '格式验证' && entry.format === format);
     expect(book).toBeTruthy();

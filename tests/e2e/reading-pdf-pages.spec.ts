@@ -1,5 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
-import { enterReader } from './reading-helpers.js';
+import { enterReader, saveReadingNote } from './reading-helpers.js';
 import { fakeApiRoot, resetE2eState } from './test-state.js';
 import { visualPdf } from '../../apps/server/tests/fixtures/pdf-page-visual.js';
 import { textPdf } from '../../apps/server/tests/fixtures/binary-books.js';
@@ -62,8 +62,7 @@ test('原图、向量图、公式与表格真实绘制；选区复制、划线�
   await page.getByRole('button', { name: '当前页书签' }).click();
   await select(page, 'First');
   await page.getByRole('toolbar', { name: '选区操作' }).getByRole('button', { name: '写笔记', exact: true }).click();
-  await page.getByLabel('笔记内容').fill('原页选区笔记'); await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-  await expect(page.getByLabel('笔记内容')).toHaveCount(0);
+  await saveReadingNote(page, '原页选区笔记');
   await page.getByRole('button', { name: '放大PDF 原页', exact: true }).click();
   await ready(page, 'First PDF layout');
   await page.getByRole('button', { name: '放大PDF 原页', exact: true }).click();

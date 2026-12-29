@@ -21,3 +21,15 @@ export async function openReadingTab(page: Page, name: '书架' | '目录' | '�
   await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
+
+/** 输入后按钮短暂可用，草稿自动保存时会再次禁用。等该次草稿确认后再提交正式笔记。 */
+export async function saveReadingNote(page: Page, body: string) {
+  const editor = page.getByLabel('笔记内容');
+  await editor.fill(body);
+  await expect(page.getByText('草稿已保留', { exact: true })).toBeVisible();
+  await expect(editor).toHaveValue(body);
+  const save = page.getByRole('button', { name: '保存笔记', exact: true });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(editor).toHaveCount(0);
+}
