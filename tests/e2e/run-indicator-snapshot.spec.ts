@@ -237,10 +237,13 @@ for (const mode of ['active', 'task', 'idle', 'recovery'] as const) {
     }
     for (let round = 1; round <= 2; round++) {
       await hold();
-      await page.clock.runFor(5000);
+      // 每轮把轮询落在快进终点，消除页面启动耗时对末次刷新时刻的影响。
+      await page.clock.fastForward(5000);
       await checkRefresh(`poll-${round}`);
     }
     await expect.poll(() => control(page, 'eventsReady', '/api/processes')).toBe(true);
+    // 越过两路状态查询的 250 ms 最小间隔，再冻结时钟注入事件，避免下一轮轮询替事件触发读取。
+    await page.clock.runFor(250);
     await hold();
     await control(page, 'processChanged', '/api/processes');
     await checkRefresh('workbench-event');
