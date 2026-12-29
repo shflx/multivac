@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fakeApiRoot, openCreationDialog, openPanel, resetE2eState } from './test-state.js';
 
 async function usePromptPermission(page: Page) {
@@ -35,6 +35,11 @@ async function useSyntheticMic(page: Page) {
 const activeTracks = (page: Page) => page.evaluate(() =>
   (window as unknown as { speechFixtureTracks: MediaStreamTrack[] }).speechFixtureTracks.filter(track => track.readyState === 'live').length);
 
+async function expectFirstSecond(stop: Locator) {
+  // 0:01 只显示一秒，默认重试间隔会逐步增长到一秒，可能刚好错过这次显示。
+  await expect.poll(() => stop.textContent(), { intervals: [100] }).toBe('0:01');
+}
+
 function checkWav(body: Buffer) {
   expect(body.toString('ascii', 0, 4)).toBe('RIFF');
   expect(body.toString('ascii', 8, 12)).toBe('WAVE');
@@ -68,7 +73,7 @@ test('真实 AudioWorklet 上传 WAV，文字插入全局草稿，取消保护�
   await draft.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(1, 1));
   await page.getByRole('button', { name: '开始录音', exact: true }).click();
   const stop = page.getByRole('button', { name: '停止录音并转写' });
-  await expect(stop).toContainText('0:01');
+  await expectFirstSecond(stop);
   await stop.click();
   await expect(draft).toHaveValue('前你好 Hello后');
   expect(await activeTracks(page)).toBe(0);
@@ -82,8 +87,9 @@ test('真实 AudioWorklet 上传 WAV，文字插入全局草稿，取消保护�
   const work = page.locator('.conversation-panel').filter({ has: page.getByRole('heading', { name: '语音输入工作会话' }) });
   await work.getByLabel('Multivac 草稿').fill('保留草稿');
   await work.getByRole('button', { name: '开始录音', exact: true }).click();
-  await expect(work.getByRole('button', { name: '停止录音并转写' })).toContainText('0:01');
-  await work.getByRole('button', { name: '停止录音并转写' }).click();
+  const stopWork = work.getByRole('button', { name: '停止录音并转写' });
+  await expectFirstSecond(stopWork);
+  await stopWork.click();
   await expect.poll(() => sent).toBe(2);
   expect(await activeTracks(page)).toBe(0);
   await work.getByRole('button', { name: '取消转写' }).click();
@@ -93,8 +99,8 @@ test('真实 AudioWorklet 上传 WAV，文字插入全局草稿，取消保护�
   await expect(workDraft).toHaveValue('保留草稿');
   await workDraft.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(2, 2));
   await work.getByRole('button', { name: '开始录音', exact: true }).click();
-  await expect(work.getByRole('button', { name: '停止录音并转写' })).toContainText('0:01');
-  await work.getByRole('button', { name: '停止录音并转写' }).click();
+  await expectFirstSecond(stopWork);
+  await stopWork.click();
   await expect(workDraft).toHaveValue('保留你好 Hello草稿');
   expect(turns).toBe(0);
 });
@@ -141,7 +147,7 @@ test('转写失败时显示服务端说明并保留草稿', async ({ page }) => 
   await draft.fill('原稿');
   await page.getByRole('button', { name: '开始录音', exact: true }).click();
   const stop = page.getByRole('button', { name: '停止录音并转写' });
-  await expect(stop).toContainText('0:01');
+  await expectFirstSecond(stop);
   // 键盘操作时焦点跟随替换后的控件，回车即可停止录音。
   await expect(stop).toBeFocused();
   await page.keyboard.press('Enter');
