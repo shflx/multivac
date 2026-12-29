@@ -87,7 +87,10 @@ test('全局工具读取真实草稿并一次性领用；未发送、跨会话�
     const foreign = randomUUID();
     await f.app.taskAttachments.upload({ draftId: foreign, sessionId: 'other-session' }, randomUUID(), 'other.md', Buffer.from('别的会话'));
     assert.equal((await invoke('create_task', { ...input, attachmentDraftId: foreign })).ok, false);
-    await f.request('/api/assistant/turns', { commandId: randomUUID(), assistantSessionId: sessionId, text: '请创建任务', contextRefs: [], attachmentDraftId: draftId });
+    // 工具必须在发起它的真实轮次内执行；假模型默认会立即结束。
+    f.adapter.armPromptCompletionBarrier();
+    const sending = f.request('/api/assistant/turns', { commandId: randomUUID(), assistantSessionId: sessionId, text: '请创建任务', contextRefs: [], attachmentDraftId: draftId });
+    await Promise.race([f.adapter.waitForPromptCompletionBarrierEntry(), sending.then(r => assert.fail(`轮次提前结束：${r.status}`))]);
     const list = await invoke('list_task_attachments', { attachmentDraftId: draftId });
     assert.ok(list.ok); assert.equal(JSON.parse(list.content).attachments[0].id, id);
     const read = await invoke('read_task_attachment', { attachmentDraftId: draftId, attachmentId: id });
@@ -108,6 +111,8 @@ test('全局工具读取真实草稿并一次性领用；未发送、跨会话�
     assert.equal((await invoke('read_task_attachment', { attachmentDraftId: draftId, attachmentId: id })).ok, false);
     const taskRead = await invoke('read_task_attachment', { taskId: task.taskId, attachmentId: id });
     assert.ok(taskRead.ok); assert.equal(JSON.parse(taskRead.content).text, text);
+    f.adapter.releasePromptCompletionBarrier();
+    assert.equal((await sending).status, 200);
     const confirmed = await f.request(`/api/assistant/proposals/${card.proposalId}/decision`, { decision: 'confirm', options: { agentId: 'general' } });
     assert.equal(confirmed.value.proposal.status, 'expired', JSON.stringify(confirmed));
     assert.equal(f.app.tasks.list().total, 1);
