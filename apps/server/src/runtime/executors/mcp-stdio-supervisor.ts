@@ -12,9 +12,14 @@ const config = JSON.parse(process.argv[1]);
 let stopping = false, forced = false, killTimer, polling;
 const child = spawn(config.command, config.args, {cwd: config.cwd, env: process.env, detached: true, stdio: ['pipe', 'inherit', 'inherit']});
 let tree;
-child.once('spawn', () => { tree=processTree(child.pid);try{tree.observe();}catch{} });
+child.once('spawn', () => { tree=processTree(child.pid,()=>child.exitCode!==null || child.signalCode!==null);try{tree.observe();}catch{} });
 const observation = setInterval(() => {try{if (forced) signalGroup('SIGKILL'); else tree?.observe();}catch{}},50);
-function alive() { try { return tree ? tree.observe().length : 1; } catch { return 1; } }
+function alive() {
+  try {
+    const {members, pending} = tree.observe();
+    return pending || members.length > 0;
+  } catch { return true; }
+}
 function signalGroup(signal) { try { tree?.signal(signal); } catch {} }
 function stop() {
   if (stopping) return;

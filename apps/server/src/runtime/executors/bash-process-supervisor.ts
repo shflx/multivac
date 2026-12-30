@@ -12,12 +12,14 @@ let outputClosed=false;
 process.stdout.on('error',error=>{if(error.code==='EPIPE'){outputClosed=true;stop();}else throw error;});
 const send = value => { if(!outputClosed) process.stdout.write(JSON.stringify(value)+'\n'); };
 function observeTree() {
-  const members=tree?.observe();
+  if (!tree) return;
+  const sample=tree.observe();
+  const {members,pending}=sample;
   // 组内保留本次启动的根作为归属锚点，直到命令及所有后代退出；不靠已消失的根 PID 认领组。
-  if(commandFinished && !anchorReleased && members?.length===1 && members[0].pid===child.pid) {
+  if(commandFinished && !anchorReleased && !pending && members.length===1 && members[0].pid===child.pid) {
     anchorReleased=true;child.stdio[3].end('\n');
   }
-  return members;
+  return sample;
 }
 function signalGroup(signal) {
   try { tree?.signal(signal); } catch { /* 核对失败不按未知 PID 发信号；保留停止核对。 */ }
@@ -60,7 +62,7 @@ input.once('line',line=>{
       try{observeTree();}catch{}
     }
   });
-  child.once('spawn',()=>{tree=processTree(child.pid);try{observeTree();}catch{}send({pid:child.pid});if(stopping) stop();});
+  child.once('spawn',()=>{tree=processTree(child.pid,()=>rootExited);try{observeTree();}catch{}send({pid:child.pid});if(stopping) stop();});
   child.once('error',()=>finish(true));
   child.once('exit',exitCode=>{rootExited=true;if(!commandFinished){code=exitCode;send({rootExited:true,code});}});
   const output=chunk=>{
@@ -77,8 +79,8 @@ input.once('line',line=>{
   child.stdout.on('data',output);child.stderr.on('data',output);
   poll=setInterval(()=>{
     try {
-      const members=observeTree();
-      if(rootExited && members?.length===0) finish();
+      const sample=observeTree();
+      if(rootExited && sample && !sample.pending && sample.members.length===0) finish();
       else if(killRequested) signalGroup('SIGKILL');
     } catch { /* 核对失败时继续保留监护器与停止入口。 */ }
   },50);
