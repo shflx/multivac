@@ -35,9 +35,32 @@ namespace Multivac.Host {
                 finally { stopping = true; }
             });
         }
+        static string StdioEvent(string token) {
+            return @"Local\Multivac.Stdio." + Guid.Parse(token).ToString("N");
+        }
+        static int StopStdio(string token, int supervisorPid) {
+            string name = StdioEvent(token);
+            // 取消可能早于监护器读完请求头。PID 仅用于观察退出，不用于发送停止信号。
+            using (var supervisor = Process.GetProcessById(supervisorPid)) {
+                while (!supervisor.HasExited) {
+                    EventWaitHandle signal;
+                    if (EventWaitHandle.TryOpenExisting(name, out signal)) {
+                        using (signal) signal.Set();
+                        break;
+                    }
+                    Thread.Sleep(20);
+                }
+            }
+            return 0;
+        }
         // 只有确认 Job 为空后才能返回 0。启动结果不明时不能用 127 代替停止证明。
         int Stdio(Request req) {
+            bool created;
+            using (var signal = new EventWaitHandle(false, EventResetMode.ManualReset, StdioEvent(req.token), out created))
+            using (var parent = Process.GetProcessById(req.parentPid))
             using (var job = new Job()) {
+                if (!created || parent.HasExited) return 127;
+                if (signal.WaitOne(0)) return 0;
                 try { job.Launch(req.program, req.args, req.directory, req.env, false, null); }
                 catch { if (job.LaunchUncertain) throw; return 127; }
                 var stdout = Forward(job.Output, output);
@@ -48,7 +71,8 @@ namespace Multivac.Host {
                     catch (ObjectDisposedException) { /* 子进程先结束时，Job 也会关闭管道。 */ }
                     finally { stopping = true; }
                 });
-                while (!stopping && !job.Exited) Thread.Sleep(20);
+                // 子进程不读 stdin 时，转发线程会卡在写入，不能依赖它读到 EOF 才开始宽限期。
+                while (!stopping && !job.Exited && !parent.HasExited && !signal.WaitOne(50)) {}
                 var grace = Stopwatch.StartNew();
                 while (!job.Empty && grace.ElapsedMilliseconds < req.graceMillis) Thread.Sleep(20);
                 if (!job.Empty) job.Stop();

@@ -12,6 +12,7 @@ namespace Multivac.Host {
         public Dictionary<string,string> env { get; set; }
         public string command { get; set; }
         public int graceMillis { get; set; }
+        public int parentPid { get; set; }
         public string log { get; set; }
         public string receipt { get; set; }
         public string token { get; set; }
@@ -49,6 +50,7 @@ namespace Multivac.Host {
             if (mode == "open-file" || mode == "reveal-file" || mode == "reveal-directory")
                 return Files.Show(mode, args[1]);
             if (mode == "restricted") return Restricted(ReadRequest());
+            if (mode == "stdio-stop") return StopStdio(args[1], Int32.Parse(args[2]));
             if (mode == "stdio") return Stdio(ReadRequest());
             if (mode == "bash") return Bash(ReadRequest());
             return Files.Handle(mode, ReadRequest());

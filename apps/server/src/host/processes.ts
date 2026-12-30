@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { executable, hasProcessHost, systemEnvironment, windowsHelper } from './commands.js';
 
@@ -24,14 +25,27 @@ export function windowsSupervisor(mode: 'bash' | 'stdio' | 'restricted') {
   return child;
 }
 
+const stdioTokens = new WeakMap<ChildProcess, string>();
+
 /** 首行只在私有管道中传输，避免凭据或命令出现在进程列表。之后原样转发字节。 */
 export function windowsStdio(program: string, args: string[], directory: string, env: NodeJS.ProcessEnv) {
   const child = windowsSupervisor('stdio');
-  child.stdin.write(JSON.stringify({ program, args, directory, env, graceMillis: 1000 }) + '\n');
+  const token = randomUUID();
+  stdioTokens.set(child, token);
+  child.stdin.write(JSON.stringify({ program, args, directory, env, graceMillis: 1000, token, parentPid: process.pid }) + '\n');
   return child;
 }
 
 export function stopStdio(child: ChildProcess) {
-  if (process.platform === 'win32') child.stdin?.end();
-  else child.kill('SIGTERM');
+  if (process.platform !== 'win32') { child.kill('SIGTERM'); return; }
+  const token = stdioTokens.get(child);
+  if (!token) return;
+  stdioTokens.delete(child);
+  child.stdin?.end();
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  void execute(windowsHelper, ['stdio-stop', token, String(child.pid)],
+    { env: systemEnvironment(), timeout: 5000, windowsHide: true }).catch(() => {
+    // 控制助手不可用时由 Job 的 kill-on-close 兜底；异常退出没有停止证明，不能结算租约。
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  });
 }

@@ -107,7 +107,13 @@ function supervisedChannel(command: string, args: string[], directory: string, e
     : spawn(process.execPath, ['-e', MCP_STDIO_SUPERVISOR, JSON.stringify({ command, args, cwd: directory, graceMillis: 1000 })], {
     cwd: directory, env: launchEnv, stdio: ['pipe', 'pipe', 'pipe'],
   });
-  let ended = false, failure: unknown;
+  let ended = false, stopping = false, failure: unknown;
+  const stop = () => {
+    if (ended || stopping) return;
+    stopping = true;
+    if (!target) child.stdin.end();
+    stopStdio(child);
+  };
   const dataListeners = new Set<(bytes: Uint8Array) => void>(), exits = new Set<() => void>();
   const closed = new Promise<void>((resolve, reject) => {
     child.once('error', () => { failure = new McpError('connection-failed', 'MCP stdio 监护器未启动。'); });
@@ -126,7 +132,7 @@ function supervisedChannel(command: string, args: string[], directory: string, e
     try {
       if (task && (task.host.lease(task.context.sessionId, 'progress', marker, size) <= 0 || bytes > limit!)) throw new Error('MCP 连接额度已耗尽。');
       return true;
-    } catch { child.stdin.end(); if (!target) stopStdio(child); return false; }
+    } catch { stop(); return false; }
   };
   child.stdout.on('data', (chunk: Buffer) => { if (count(chunk.length)) for (const data of dataListeners) data(chunk); });
   // stderr 只排空，不落入公开日志、事件或模型上下文。
@@ -136,12 +142,12 @@ function supervisedChannel(command: string, args: string[], directory: string, e
     listen(data, exit) { dataListeners.add(data); exits.add(exit); if (ended) queueMicrotask(exit); return () => { dataListeners.delete(data); exits.delete(exit); }; },
     async write(value, beforeSend) {
       verify();
-      if (ended) throw new McpError('connection-failed', 'MCP stdio 已退出。');
+      if (ended || stopping) throw new McpError('connection-failed', 'MCP stdio 已退出。');
       if (!count(Buffer.byteLength(value))) throw new McpError('cancelled', 'MCP 连接额度已耗尽。');
       beforeSend?.();
       await new Promise<void>((resolve, reject) => child.stdin.write(value, error => error ? reject(new McpError('connection-failed', 'MCP stdio 写入失败。')) : resolve()));
     },
     // 关闭输入并请求监护器停止进程组；只有监护器确认组内无存活成员后退出，才视为已停止。
-    async close() { if (!ended) { child.stdin.end(); if (!target) stopStdio(child); } await closed; },
+    async close() { stop(); await closed; },
   };
 }

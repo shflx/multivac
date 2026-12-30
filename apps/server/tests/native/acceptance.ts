@@ -16,6 +16,8 @@ import { requireWorkspaceShell, sessionEnvironment, systemGit } from '../../src/
 import { gitEnvironment } from '../../src/host/git.js';
 import { stopStdio, windowsStdio } from '../../src/host/processes.js';
 import { MCP_STDIO_SUPERVISOR } from '../../src/runtime/executors/mcp-stdio-supervisor.js';
+import { mcpWireFactory } from '../../src/runtime/executors/mcp-wire-factory.js';
+import { mcpFixture } from '../fixtures/mcp-fixture.js';
 import { NativeTaskTools } from '../../src/runtime/executors/native-task-tools.js';
 import { nodeProcessSupervisors } from '../../src/runtime/executors/process-runtime.js';
 import { TerminalProcess } from '../../src/runtime/executors/terminal-process.js';
@@ -151,6 +153,54 @@ test('MCP stdio 监护器保留参数和 UTF-8 字节边界，断开后回收本
   }
   assert.deepEqual(JSON.parse(line), [argv, '本机消息']);
   assert.deepEqual(await done, [0, null]);
+});
+
+if (process.platform === 'win32') test('Windows MCP 写入阻塞时并发关闭清空 Job，任务租约只结算一次', { timeout }, async t => {
+  const cwd = await fixture(t);
+  const f = mcpFixture();
+  t.after(f.close);
+  // 根进程不读取 stdin；即使取消失效，夹具也会自行退出，不让测试进程无限等待。
+  const script = `
+    const worker = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], {stdio:'ignore'});
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', method:'ready', params:[process.pid, worker.pid]})+'\\n');
+    setTimeout(() => {}, 20000);
+  `;
+  const leases: string[] = [];
+  const factory = mcpWireFactory({
+    context: sessionId => ({ sessionId, host: 'task', taskId: 'task', runId: 'run', projectId: null, agentId: null,
+      workingDirectory: cwd, accountId: f.account.accountId, transportAllowed: true }),
+    transport: () => true, redactor: async () => value => value,
+    lease: (_, phase, marker) => { if (phase !== 'progress') leases.push(`${phase}:${marker}`); return 4_000_000; },
+  }, { credentials: async () => ({ environment: {}, headers: {} }), assertCurrent: () => {} }, [], f.repository);
+  const wire = await factory.open({ ...f.service, transport: { kind: 'stdio', command: process.execPath, args: ['-e', script], cwd: null, environmentKeys: [] } },
+    f.account, { sessionId: 'session', host: 'task' });
+  const ready = Promise.withResolvers<unknown>();
+  await wire.start(message => ready.resolve(message.params), () => ready.reject(new Error('服务未就绪')));
+  const pids = await ready.promise;
+  assert.ok(Array.isArray(pids) && pids.length === 2 && pids.every(pid => Number.isSafeInteger(pid) && pid > 0));
+  let pending = true;
+  const sent = wire.send({ jsonrpc: '2.0', method: 'fill', params: { data: 'a'.repeat(1_900_000) } })
+    .then(() => { pending = false; }, () => { pending = false; });
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.ok(pending);
+  const start = Date.now();
+  await Promise.all([wire.close(), wire.close(), sent]);
+  assert.ok(Date.now() - start < 10_000);
+  for (const pid of pids) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  assert.match(leases[0]!, /^starting:mcp-connection:/u);
+  assert.deepEqual(leases, [leases[0], leases[0]!.replace(/^starting:/u, 'settled:')]);
+});
+
+if (process.platform === 'win32') test('Windows stdio 在服务就绪前取消，大块待写输入不阻止停止', { timeout }, async t => {
+  const cwd = await fixture(t);
+  const child = windowsStdio(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], cwd, sessionEnvironment());
+  child.stdout.resume(); child.stderr.resume();
+  const done = once(child, 'close');
+  const start = Date.now();
+  child.stdin.write(Buffer.alloc(2_000_000));
+  stopStdio(child);
+  assert.deepEqual(await done, [0, null]);
+  assert.ok(Date.now() - start < 10_000);
 });
 
 if (process.platform === 'win32') test('Windows Job 关闭输入后，子进程读到 EOF 并返回完整数据', { timeout }, async t => {
