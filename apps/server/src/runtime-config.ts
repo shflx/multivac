@@ -100,6 +100,10 @@ export function resolveRuntimeConfig(
   if ([dataDir, workRoot].some(path => path.includes('\0') || dirname(path) === path)) throw new Error('数据目录与工作根必须是有效的非根目录。');
   checkLocalPath(dataDir);
   checkLocalPath(workRoot);
+  const installDir = environment.MULTIVAC_INSTALL_DIR;
+  if (installDir && [dataDir, workRoot].some(path => runtimePathsOverlap(installDir, path))) {
+    throw new WorkRootConfigurationError('MULTIVAC_DATA_DIR 和 MULTIVAC_WORK_ROOT 均不得与程序安装目录重叠。');
+  }
   if (runtimePathsOverlap(dataDir, workRoot)) throw new WorkRootConfigurationError('MULTIVAC_DATA_DIR 与 MULTIVAC_WORK_ROOT 必须互不包含。');
   if (mode === 'development') {
     for (const path of [dataDir, workRoot]) {

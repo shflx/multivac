@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { Arch, build, Platform } from 'electron-builder';
 import { desktop, desktopScripts, electronDir, run, sha256, source, stageBundle, verifiedArchive } from './bundle.mjs';
 import { debian } from './debian.mjs';
+import { writeUninstallManifest } from './uninstall-manifest.mjs';
 import { desktopPackageTarget, windowsInstallerOptions } from './package-target.mjs';
 
 const { platform, win, local, cross, installer } = desktopPackageTarget(process.argv.slice(2));
@@ -30,6 +31,13 @@ const artifacts = [];
 const target = win ? Platform.WINDOWS : Platform.LINUX;
 let appOut;
 await build({ projectDir: source, targets: target.createTarget([installer ? 'nsis' : 'dir'], Arch.x64),
+  // 在应用签名和归档完成后、编译 NSIS 前生成清单，使用最终文件内容和实际输出目录。
+  ...(installer ? { effectiveOptionComputed: async ([defines]) => {
+    const manifest = join(temporary, 'uninstall-files.txt');
+    await writeUninstallManifest(appOut, manifest);
+    defines.MULTIVAC_MANIFEST = manifest;
+    return false;
+  } } : {}),
   publish: 'never', config: {
     appId: 'com.multivac.desktop', productName: 'Multivac', electronVersion: version,
     electronDist, publish: null, asar: true, npmRebuild: false, forceCodeSigning: win && !local,

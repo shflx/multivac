@@ -28,10 +28,15 @@ export function serviceEnvironment(environment, home, node, remoteRequested, pla
     // Windows 环境键不区分大小写。必须在传给 spawn 之前消除重复键与预加载选项。
     const key = windows ? name.toUpperCase() : name;
     if (key === 'PATH') paths.push(...(value ?? '').split(path.delimiter));
-    else if (!['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'NODE_PATH', 'MULTIVAC_MODE'].includes(key)
+    else if (!['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'NODE_PATH', 'MULTIVAC_MODE', 'MULTIVAC_INSTALL_DIR'].includes(key)
       && !(remoteRequested && key === 'MULTIVAC_REMOTE_ENABLED')) env[name] = value;
   }
   if (windows) {
+    // 只认可桌面入口选择的随包运行时布局，不继承外部指定的安装位置。
+    const install = path.resolve(node, '../../../..');
+    if (path.relative(install, node).toLowerCase() === 'resources\\runtime\\bin\\node.exe') {
+      env.MULTIVAC_INSTALL_DIR = install;
+    }
     const system = environment.SystemRoot ?? environment.SYSTEMROOT ?? 'C:\\Windows';
     paths.push(path.join(system, 'System32'), system);
   } else {

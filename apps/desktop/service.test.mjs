@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { writeUninstallManifest } from './scripts/uninstall-manifest.mjs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -51,6 +53,29 @@ test('Windows 桌面使用随包 node.exe，合并 Path 并剔除相对路径、
     PATH: 'D:\\程序 包;D:\\Git\\cmd;D:\\Code;C:\\Windows\\System32;C:\\Windows',
     SystemRoot: 'C:\\Windows', MULTIVAC_MODE: 'production', MULTIVAC_REMOTE_ENABLED: '1',
   });
+});
+
+test('Windows 打包服务从随包运行时推导安装目录，忽略大小写不同的外部覆盖', () => {
+  const env = serviceEnvironment({ multivac_install_dir: 'E:\\伪造' }, 'C:\\Users\\示例',
+    'D:\\程序 包\\resources\\runtime\\bin\\node.exe', false, 'win32');
+  assert.equal(env.MULTIVAC_INSTALL_DIR, 'D:\\程序 包');
+  assert.equal(env.multivac_install_dir, undefined);
+});
+
+test('Windows 卸载清单仅记录构建目录中的原始文件和目录边界', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'multivac-manifest-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const folder = join(dir, 'win-unpacked', '测试 文件');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'app.bin'), 'app');
+  writeFileSync(join(dir, 'personal.txt'), 'private');
+  const installer = readFileSync(new URL('./scripts/installer.nsh', import.meta.url), 'utf8');
+  const manifest = join(dir, 'manifest');
+  await writeUninstallManifest(join(dir, 'win-unpacked'), manifest);
+  const hash = createHash('sha256').update('app').digest('hex');
+  assert.equal(readFileSync(manifest, 'utf16le'), `+测试 文件\r\n${hash}app.bin\r\n-\r\n!\r\n`);
+  assert.match(installer, /!macro customRemoveFiles/);
+  assert.doesNotMatch(installer, /RMDir\s+\/r\b/iu);
 });
 
 test('空数据目录仅在明确确认后才传入初始化参数，启动错误不透传服务详情', async t => {
