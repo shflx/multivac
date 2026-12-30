@@ -19,7 +19,7 @@ namespace Multivac.Host {
                 bool launched = false, stopped = false;
                 try {
                     using (var app = new Container())
-                    using (var copy = new WorkingCopy(req, app)) {
+                    using (var copy = new WorkingCopy(req, app, () => stopping)) {
                         copy.Prepare();
                         if (stopping) return Confirmed | 130;
                         job.Launch(copy.Program, req.args, copy.DirectoryName, req.env, false, app.Restrict);
@@ -37,11 +37,12 @@ namespace Multivac.Host {
                         stopped = true;
                         stdin.Join(); stdout.Join(); stderr.Join();
                         if (stopping || ioFailed) return Confirmed | 130;
-                        if (job.ExitCode == 0) copy.Publish(() => stopping);
+                        if (job.ExitCode == 0) copy.Publish();
                         return Confirmed | (job.ExitCode >= 0 && job.ExitCode < 65536 ? job.ExitCode : 125);
                     }
-                } catch {
+                } catch (Exception error) {
                     if (job.LaunchUncertain || (launched && !stopped)) throw;
+                    if (error is OperationCanceledException && stopping) return Confirmed | 130;
                     Console.Error.WriteLine("Restricted operation denied or incomplete.");
                     return Confirmed | 125;
                 }

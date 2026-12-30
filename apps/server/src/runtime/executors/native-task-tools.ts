@@ -14,7 +14,10 @@ const OUTPUT_LIMIT = 512 * 1024;
 export type NativeTaskLease = (phase: 'starting' | 'settled' | 'check' | 'progress', marker: string, bytes: number) => number;
 const WORKER = `const fs=require('node:fs');const [op,path]=process.argv.slice(1);
 if(op==='read'){const fd=fs.openSync(path,'r');try{const s=fs.fstatSync(fd);if(!s.isFile()||s.size>${FILE_LIMIT})throw Error('读取上限');const b=fs.readFileSync(fd);if(b.length>${FILE_LIMIT})throw Error('读取上限');process.stdout.write(b);}finally{fs.closeSync(fd);}}
-else if(op==='write')fs.writeFileSync(path,fs.readFileSync(0));
+else if(op==='write'||op==='write-with-parents'){
+  if(op==='write-with-parents')fs.mkdirSync(require('node:path').dirname(path),{recursive:true});
+  fs.writeFileSync(path,fs.readFileSync(0));
+}
 else if(op==='mkdir')fs.mkdirSync(path,{recursive:true});
 else if(op==='access')fs.accessSync(path,fs.constants.R_OK);
 else if(op==='edit-access')fs.accessSync(path,fs.constants.R_OK|fs.constants.W_OK);
@@ -147,7 +150,11 @@ export class NativeTaskTools {
     const definitions = [
       createReadToolDefinition(this.directory, { operations: { readFile, access: async (path) => { await this.file('access', path); } } }),
       createEditToolDefinition(this.directory, { operations: { readFile, writeFile, access: async (path) => { await this.file('edit-access', path); } } }),
-      createWriteToolDefinition(this.directory, { operations: { writeFile, mkdir: async (path) => { await this.file('mkdir', path); } } }),
+      // Windows 每次执行都使用新副本，只发布文件。父目录必须在写入的同一份副本中创建。
+      createWriteToolDefinition(this.directory, { operations: process.platform === 'win32' ? {
+        mkdir: async () => {},
+        writeFile: async (path, content) => { await this.file('write-with-parents', path, content); },
+      } : { writeFile, mkdir: async (path) => { await this.file('mkdir', path); } } }),
       createBashToolDefinition(this.directory, { exposeSessionEnvironment: false, operations: {
         exec: async (command, _cwd, options) => {
           const result = await this.execute('/bin/bash', ['--noprofile', '--norc', '-c', command], {

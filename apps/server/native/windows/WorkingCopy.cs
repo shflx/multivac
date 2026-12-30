@@ -12,12 +12,15 @@ namespace Multivac.Host {
         readonly string root, bin, work, git;
         readonly Dictionary<string,string> before = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         readonly bool repository, script;
+        readonly Func<bool> cancelled;
+        readonly byte[] buffer = new byte[64 * 1024];
         int entries;
         long bytes;
         public string Program { get; private set; }
         public string DirectoryName { get; private set; }
 
-        public WorkingCopy(Request request, Container app) {
+        public WorkingCopy(Request request, Container app, Func<bool> cancelled) {
+            this.cancelled = cancelled;
             req = request;
             container = app;
             root = Path.Combine(Path.GetTempPath(), "mv-" + Guid.NewGuid().ToString("N"));
@@ -33,11 +36,26 @@ namespace Multivac.Host {
             if (!path.StartsWith(parent + "\\", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
             return path.Substring(parent.Length + 1);
         }
-        static string Digest(string path) {
+        void CheckStop() {
+            if (cancelled()) throw new OperationCanceledException();
+        }
+        // 同一副本串行处理，复用缓冲区；大文件也在每块之间响应宿主断开。
+        int ReadBlock(Stream input) {
+            CheckStop();
+            return input.Read(buffer, 0, buffer.Length);
+        }
+        void CopyBlocks(Stream input, Stream output) {
+            int count;
+            while ((count = ReadBlock(input)) != 0) output.Write(buffer, 0, count);
+        }
+        string Digest(string path) {
             using (var file = File.OpenRead(path))
             using (var hash = SHA256.Create()) {
                 Files.CheckHandle(file.SafeFileHandle, path, true);
-                return Convert.ToBase64String(hash.ComputeHash(file));
+                int count;
+                while ((count = ReadBlock(file)) != 0) hash.TransformBlock(buffer, 0, count, buffer, 0);
+                hash.TransformFinalBlock(buffer, 0, 0);
+                return Convert.ToBase64String(hash.Hash);
             }
         }
         void Account(string path) {
@@ -48,17 +66,20 @@ namespace Multivac.Host {
                 if (bytes > 512L * 1024 * 1024) throw new InvalidDataException("size");
             }
         }
-        void CopyFile(string path, string target, bool track) {
+        void CopyFile(string path, string target, bool track, bool singleLink = true) {
+            CheckStop();
             using (var source = File.OpenRead(path))
             using (var dest = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-                Files.CheckHandle(source.SafeFileHandle, path, true);
-                source.CopyTo(dest);
+                Files.CheckHandle(source.SafeFileHandle, path, singleLink);
+                CopyBlocks(source, dest);
             }
             if (track) before.Add(target, Digest(target));
         }
         void CopyTree(string source, string target, bool track, bool excludeGit) {
+            CheckStop();
             Files.CheckPath(source, false, true);
             foreach (string path in Directory.EnumerateFileSystemEntries(source)) {
+                CheckStop();
                 string name = Path.GetFileName(path);
                 if (excludeGit && Same(name, ".git")) continue;
                 Account(path);
@@ -70,6 +91,7 @@ namespace Multivac.Host {
             }
         }
         public void Prepare() {
+            CheckStop();
             if (!script && !Same(Path.GetFileName(req.program), "git.exe")) throw new UnauthorizedAccessException();
             Files.PrivateDirectory(root);
             container.Grant(root, false, false);
@@ -80,11 +102,12 @@ namespace Multivac.Host {
             Program = Path.Combine(bin, Path.GetFileName(req.program));
             Files.CheckPath(req.program, false, false);
             // Node 和 Git 的可执行文件可能由安装器硬链接。只复制，不在原位置授权。
-            File.Copy(req.program, Program);
+            CopyFile(req.program, Program, false, false);
             if (!script) {
                 foreach (string dll in Directory.EnumerateFiles(Path.GetDirectoryName(req.program), "*.dll")) {
+                    CheckStop();
                     Files.CheckPath(dll, false, false);
-                    File.Copy(dll, Path.Combine(bin, Path.GetFileName(dll)));
+                    CopyFile(dll, Path.Combine(bin, Path.GetFileName(dll)), false, false);
                 }
             }
             container.Grant(bin, false, true);
@@ -139,6 +162,7 @@ namespace Multivac.Host {
         }
         void Collect(string source, string destination, List<Change> changes) {
             foreach (string path in Directory.EnumerateFileSystemEntries(source)) {
+                CheckStop();
                 Account(path);
                 var name = Path.GetFileName(path);
                 if (Same(name, ".git") || name.TrimEnd(' ', '.') != name || name.Contains(":")) throw new InvalidDataException();
@@ -160,7 +184,7 @@ namespace Multivac.Host {
                 || req.branch.Contains("..") || File.ReadAllText(head).Trim() != "ref: " + req.branch)
                 throw new InvalidDataException("branch");
         }
-        public void Publish(Func<bool> cancelled) {
+        public void Publish() {
             if (!script && req.branch == null) return;
             CheckBranch();
             var changes = new List<Change>();
@@ -171,7 +195,7 @@ namespace Multivac.Host {
             try {
                 // 先领取锁并复核全部原件，最后才推进已绑定分支。绝不覆盖别人的锁文件。
                 foreach (var change in changes) {
-                    if (cancelled()) throw new OperationCanceledException();
+                    CheckStop();
                     Files.CheckPath(change.To, true, true);
                     Directory.CreateDirectory(Path.GetDirectoryName(change.To));
                     var temp = change.To + (script ? ".mv-" + Guid.NewGuid().ToString("N") : ".lock");
@@ -179,7 +203,7 @@ namespace Multivac.Host {
                         change.Temp = temp;
                         using (var file = File.OpenRead(change.From)) {
                             Files.CheckHandle(file.SafeFileHandle, change.From, true);
-                            file.CopyTo(dest);
+                            CopyBlocks(file, dest);
                         }
                         dest.Flush(true);
                     }
@@ -187,7 +211,8 @@ namespace Multivac.Host {
                     if ((exists ? Digest(change.To) : null) != change.Original) throw new IOException("conflict");
                 }
                 CheckBranch();
-                if (cancelled()) throw new OperationCanceledException();
+                // 进入最终发布前最后检查一次；发布中途不能因取消留下半套引用。
+                CheckStop();
                 foreach (var change in changes) {
                     if (Files.Publish(change.Temp, change.To, change.Original != null) != 0) throw new IOException("publish");
                     change.Temp = null;
