@@ -23,6 +23,7 @@ const agy = process.env.MULTIVAC_AGY_FIXTURE_E2E === '1';
 
 test('终端返回首帧不显示快照回放，保留底部跟随和主动上翻位置', async ({ page, request }) => {
   test.skip(!nativeDesktop);
+  test.skip(agy && process.platform === 'win32', 'Windows 直接使用 Git Bash，无法通过 SHELL 保证只启动 agy 替身。');
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   const daily = page.locator('[data-workspace-id="default"]');

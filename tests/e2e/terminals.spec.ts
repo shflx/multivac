@@ -272,6 +272,7 @@ test('侧栏和快速跳转同步显示 CLI 活动，并可用方向键进入等
 });
 
 test('Antigravity：从侧栏启动 agy，在侧栏与快速跳转显示活动并接回原会话', async ({ page, request }) => {
+  test.skip(process.platform === 'win32', 'Windows 直接使用 Git Bash，无法通过 SHELL 保证只启动 agy 替身。');
   test.skip(process.env.MULTIVAC_AGY_FIXTURE_E2E !== '1' || !nativeDesktop);
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
