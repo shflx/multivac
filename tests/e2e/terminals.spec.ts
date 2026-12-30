@@ -1,6 +1,6 @@
 import type { ProjectTerminal } from '@multivac/contracts';
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspaceLayout, startTerminal } from './test-state.js';
+import { expectTooltip, nativeDesktop, fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspaceLayout, startTerminal } from './test-state.js';
 const view = (page: Page) => page.locator('.terminal-view');
 async function command(page: Page, text: string) {
   await view(page).locator('.xterm-helper-textarea').focus(); await page.keyboard.insertText(text); await page.keyboard.press('Enter');
@@ -12,7 +12,7 @@ async function menuAction(page: Page, name: string) {
   await view(page).getByRole('button', { name: /」的更多操作$/ }).click(); await view(page).getByRole('menuitem', { name, exact: true }).click();
 }
 test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作区跳转及关闭', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   test.setTimeout(60_000);
   await resetE2eState(request);
   const projects = await request.get(`${fakeApiRoot}/api/projects`);
@@ -36,7 +36,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   const [record] = await list();
   expect(record!.projectId).toBeNull();
-  expect(record!.directory).toMatch(/multivac-dev-155-e2e-work-[^/]+\/terminals$/);
+  expect(record!.directory.replaceAll('\\', '/')).toMatch(/multivac-dev-155-e2e-work-[^/]+\/terminals$/);
   const row = daily.locator(`[data-terminal-id="${record!.terminalId}"]`);
   await expect(daily.locator('.rail-group-items .rail-item').first()).toHaveAttribute('data-terminal-id', record!.terminalId);
 
@@ -44,14 +44,14 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   await ensureWorkspaceRail(page);
   await row.hover(); await row.locator('.rail-more').click();
   await page.getByRole('menu', { name: '终端操作：终端' }).getByRole('menuitem', { name: '放进第 2 栏' }).click();
-  await expect(view(page).locator('.slot-tag')).toHaveText('第 2 栏');
+  await expect(view(page).locator('.slot-tag')).toHaveAttribute('aria-label', '第 2 栏');
   await expect(page.locator('.workspace-page .conversation-panel:visible')).toHaveCount(1);
-  await view(page).getByRole('button', { name: '放大「终端」' }).click();
-  await expect(view(page).getByRole('button', { name: '返回并排' })).toBeVisible();
+  await view(page).getByRole('heading', { name: '终端', exact: true }).dblclick();
+  await expect(view(page)).toHaveClass(/focused/);
   await expect(page.locator('.workspace-page .conversation-panel:visible')).toHaveCount(0);
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
-  await command(page, 'pwd');
-  await expect.poll(async () => (await output(page)).split('\n').map(line => line.trim())).toContain(record!.directory);
+  await command(page, process.platform === 'win32' ? 'pwd -W' : 'pwd');
+  await expect.poll(async () => (await output(page)).split('\n').map(line => line.trim())).toContain(record!.directory.replaceAll('\\', '/'));
 
   await command(page, "printf 'DAILY-%s\\n' BEFORE-REFRESH");
   await expect.poll(() => output(page)).toContain('DAILY-BEFORE-REFRESH');
@@ -60,8 +60,8 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
   await expect(view(page)).toHaveAttribute('data-terminal-id', record!.terminalId);
   await expect.poll(() => output(page)).toContain('DAILY-BEFORE-REFRESH');
   expect((await list())[0]!.instanceId).toBe(record!.instanceId);
-  await view(page).getByRole('button', { name: '返回并排' }).click();
-  await expect(view(page).locator('.slot-tag')).toHaveText('第 2 栏');
+  await view(page).getByRole('heading', { name: '终端', exact: true }).dblclick();
+  await expect(view(page).locator('.slot-tag')).toHaveAttribute('aria-label', '第 2 栏');
 
   // 项目创建后，两种终端仍归属各自工作区。用 Command+K 从项目切回日常。
   const created = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '终端分组项目' } });
@@ -117,7 +117,7 @@ test('日常终端：无项目时新建、核对 pwd、刷新接回、跨工作�
 });
 
 test('真实shell：新建、echo、改名、刷新、第二窗口、断网输出、接管、全屏、exit 1与重开', async ({ page, request, context }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   test.setTimeout(60000);
   await resetE2eState(request);
   const response = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '终端验收' } }); expect(response.status()).toBe(201);
@@ -131,7 +131,14 @@ test('真实shell：新建、echo、改名、刷新、第二窗口、断网输�
   await page.getByRole('menuitem', { name: /^空白终端/ }).click();
   await startTerminal(page);
   await expect(view(page)).toBeVisible(); await expect(view(page)).toHaveAttribute('data-owner', 'true');
-  await expect(view(page).getByRole('button', { name: `终端目录：不受管控 ${project.directories[0].path}` })).toBeVisible();
+  // 并排时相同的项目目录只在工作区显示，单独查看终端时展示完整目录及边界。
+  const directory = view(page).getByRole('button', { name: `终端目录：不受管控 ${project.directories[0].path}` });
+  await expect(directory).toHaveCount(0);
+  await view(page).locator('.terminal-header h2').dblclick();
+  await expect(directory).toBeVisible();
+  await view(page).locator('.terminal-header h2').dblclick();
+  await expect(view(page)).not.toHaveClass(/focused/);
+  await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   await command(page, "printf '\\nBROWSER-%s\\n' ECHO");
   await expect.poll(() => output(page)).toContain('BROWSER-ECHO');
   // 改名与会话一致，在侧栏“更多”菜单中。
@@ -160,7 +167,7 @@ test('真实shell：新建、echo、改名、刷新、第二窗口、断网输�
   await expect(view(second)).toHaveAttribute('data-owner', 'true');
   await menuAction(second, '终端全屏');
   await expect.poll(() => second.evaluate(() => !!document.fullscreenElement)).toBe(true);
-  await expect(view(second).getByRole('button', { name: /^终端目录：不受管控/ })).toHaveAttribute('title', /外部程序：Multivac 不管控/);
+  await expectTooltip(view(second).getByRole('button', { name: /^终端目录：不受管控/ }), /外部程序：Multivac 不管控/);
   await second.screenshot({ path: 'artifacts/terminals/browser-fullscreen.png' });
   await view(second).getByRole('button', { name: '退出终端全屏' }).click();
   await command(second, 'exit 1'); await expect(view(second)).toContainText('退出码 1');
@@ -178,7 +185,7 @@ test('真实shell：新建、echo、改名、刷新、第二窗口、断网输�
 });
 
 test('终端创建卡：长目录不撑出卡片，命令解析错误保留输入且可保存为常用命令', async ({ page, request }, info) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   await resetE2eState(request);
   const name = '用于检查终端创建卡长目录和自定义命令输入的项目';
   const created = await request.post(`${fakeApiRoot}/api/projects`, { data: { name } }); expect(created.status()).toBe(201);
@@ -203,7 +210,7 @@ test('终端创建卡：长目录不撑出卡片，命令解析错误保留输�
 });
 
 test('侧栏和快速跳转同步显示 CLI 活动，并可用方向键进入等待操作的终端', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   await resetE2eState(request);
   const practice = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '活动验证' } });
   const { project } = await practice.json();
@@ -265,13 +272,14 @@ test('侧栏和快速跳转同步显示 CLI 活动，并可用方向键进入等
 });
 
 test('Antigravity：从侧栏启动 agy，在侧栏与快速跳转显示活动并接回原会话', async ({ page, request }) => {
-  test.skip(process.env.MULTIVAC_AGY_FIXTURE_E2E !== '1' || process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(process.env.MULTIVAC_AGY_FIXTURE_E2E !== '1' || !nativeDesktop);
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   const daily = page.locator('[data-workspace-id="default"]');
   await daily.getByRole('button', { name: '在「默认工作区」新建会话或终端' }).click();
   await page.getByRole('menuitem', { name: /^Antigravity/ }).click();
-  await startTerminal(page, 'agy 验收');
+  const name = 'agy 验收';
+  await startTerminal(page, name);
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   await expect.poll(() => output(page)).toContain('AGY-E2E-READY');
   const row = daily.locator('.rail-item[data-terminal-id]');
@@ -294,6 +302,8 @@ test('Antigravity：从侧栏启动 agy，在侧栏与快速跳转显示活动�
   await expect(view(page)).toHaveAttribute('data-connection', 'connected');
   await expect.poll(() => output(page)).toContain('AGY-E2E-RESUMED');
   await menuAction(page, '关闭终端');
-  await page.getByRole('dialog', { name: '关闭「antigravity」' }).getByRole('button', { name: '结束并关闭' }).click();
+  const confirm = page.getByRole('dialog', { name: `关闭「${name}」` });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: '结束并关闭' }).click();
   await expect(row).toHaveCount(0);
 });

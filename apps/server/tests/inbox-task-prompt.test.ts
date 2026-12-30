@@ -37,7 +37,7 @@ function assertIncremental(text: string, task: Task) {
   assert.doesNotMatch(text, /commit_task_code|submit_task_result|report_task_child|^任务：|^验收要求：/m);
 }
 
-for (const withChild of [false, true]) test(`Inbox 回应进入原${withChild ? '父任务' : '单任务'}会话时只追加回应，重复决定不重发`, { skip: process.platform !== 'darwin' }, async t => {
+for (const withChild of [false, true]) test(`Inbox 回应进入原${withChild ? '父任务' : '单任务'}会话时只追加回应，重复决定不重发`, async t => {
   await fixture(async (app, adapter) => {
     const task = await start(app, withChild);
     const firstRun = app.tasks.detail(task.taskId).runs![0]!;
@@ -72,7 +72,7 @@ for (const withChild of [false, true]) test(`Inbox 回应进入原${withChild ? 
   });
 });
 
-test('多条 Inbox 请求全部处理后统一追加各自回应，不丢掉较早回答', { skip: process.platform !== 'darwin' }, async () => {
+test('多条 Inbox 请求全部处理后统一追加各自回应，不丢掉较早回答', async () => {
   await fixture(async (app, adapter) => {
     const task = await start(app);
     const first = app.humanRequests.create(task.taskId, 'recovery', '是否沿用原检查点？', 'ask-checkpoint');
@@ -88,7 +88,7 @@ test('多条 Inbox 请求全部处理后统一追加各自回应，不丢掉较�
   });
 });
 
-test('执行中发起澄清并停止后，Inbox 回应继续原会话且不重复任务信息', { skip: process.platform !== 'darwin' }, async () => {
+test('执行中发起澄清并停止后，Inbox 回应继续原会话且不重复任务信息', async () => {
   await fixture(async (app, adapter) => {
     const task = app.tasks.create(taskInput).task;
     adapter.armPromptCompletionBarrier();
@@ -108,7 +108,7 @@ test('执行中发起澄清并停止后，Inbox 回应继续原会话且不重�
   });
 });
 
-for (const fresh of ['restart', 'boundary'] as const) test(`Inbox 回应后${fresh === 'restart' ? '安全重做' : '任务边界变化'}使用新会话并保留完整任务信息`, { skip: process.platform !== 'darwin' }, async () => {
+for (const fresh of ['restart', 'boundary'] as const) test(`Inbox 回应后${fresh === 'restart' ? '安全重做' : '任务边界变化'}使用新会话并保留完整任务信息`, async () => {
   await fixture(async (app, adapter) => {
     const task = await start(app);
     const first = app.tasks.detail(task.taskId).runs![0]!;
@@ -129,7 +129,7 @@ for (const fresh of ['restart', 'boundary'] as const) test(`Inbox 回应后${fre
   });
 });
 
-test('Inbox 回应不解除用户暂停，稍后手动继续仍读取持久化回应', { skip: process.platform !== 'darwin' }, async () => {
+test('Inbox 回应不解除用户暂停，稍后手动继续仍读取持久化回应', async () => {
   await fixture(async (app, adapter) => {
     const task = await start(app);
     await app.taskExecution.control(task.taskId, { commandId: 'pause', revision: task.revision, action: 'pause' });
@@ -144,7 +144,7 @@ test('Inbox 回应不解除用户暂停，稍后手动继续仍读取持久化�
   });
 });
 
-test('Inbox 回应在调度排队后仍从已保存的请求装配短消息', { skip: process.platform !== 'darwin' }, async () => {
+test('Inbox 回应在调度排队后仍从已保存的请求装配短消息', async () => {
   await fixture(async (app, adapter) => {
     const task = await start(app);
     app.taskScheduler.stopScheduling();

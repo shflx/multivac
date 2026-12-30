@@ -1,16 +1,12 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { enterReader, saveReadingNote } from './reading-helpers.js';
+import { fakeApiRoot, resetE2eState } from './test-state.js';
 import { visualPdf } from '../../apps/server/tests/fixtures/pdf-page-visual.js';
 import { textPdf } from '../../apps/server/tests/fixtures/binary-books.js';
 
 async function resume(page: Page) {
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
-  if (page.viewportSize()!.width <= 760) {
-    await page.getByRole('button', { name: '读书', exact: true }).click();
-  } else {
-    await openPanel(page, 'management');
-    await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  }
+  await enterReader(page);
 }
 async function openPdf(page: Page, request: APIRequestContext, source = visualPdf()) {
   const title = `原页验证-${crypto.randomUUID()}`;
@@ -32,7 +28,8 @@ async function select(page: Page, text: string) {
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     document.dispatchEvent(new Event('selectionchange'));
   }, text);
-  await expect(page.getByRole('toolbar', { name: '选区操作' })).toContainText(text);
+  await expect(page.getByRole('toolbar', { name: '选区操作' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(text);
 }
 
 test.beforeEach(async ({ request }) => { await resetE2eState(request); });
@@ -40,7 +37,7 @@ test.beforeEach(async ({ request }) => { await resetE2eState(request); });
 test('原图、向量图、公式与表格真实绘制；选区复制、划线、页书签、笔记与缩放后恢复', async ({ page, request }, testInfo) => {
   const book = await openPdf(page, request); await ready(page, 'First PDF layout');
   await expect(page.getByLabel('PDF 原页缩放比例')).toHaveText('100%');
-  await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await page.getByLabel('页码', { exact: true }).press('Enter');
   await ready(page, 'First PDF layout');
   expect(await page.locator('.reading-pdf-sheet canvas').evaluate(element => {
     const canvas = element as HTMLCanvasElement;
@@ -65,8 +62,7 @@ test('原图、向量图、公式与表格真实绘制；选区复制、划线�
   await page.getByRole('button', { name: '当前页书签' }).click();
   await select(page, 'First');
   await page.getByRole('toolbar', { name: '选区操作' }).getByRole('button', { name: '写笔记', exact: true }).click();
-  await page.getByLabel('笔记内容').fill('原页选区笔记'); await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-  await expect(page.getByLabel('笔记内容')).toHaveCount(0);
+  await saveReadingNote(page, '原页选区笔记');
   await page.getByRole('button', { name: '放大PDF 原页', exact: true }).click();
   await ready(page, 'First PDF layout');
   await page.getByRole('button', { name: '放大PDF 原页', exact: true }).click();

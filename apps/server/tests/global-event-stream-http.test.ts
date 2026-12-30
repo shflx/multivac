@@ -124,3 +124,30 @@ test('HTTP（Fake）：全局事件流按游标顺序收到两个会话交替产
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('Fake E2E 重置不残留上一轮历史、流式输出和命令轨迹，也不重用事件游标', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'multivac-reset-events-'));
+  const app = createMultivacApplication({ ...testApplicationEnvironment(root), MULTIVAC_E2E_CONTROL: '1' });
+  try {
+    await app.ready;
+    await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
+    const { port } = app.server.address() as { port: number };
+    const snapshot = async () => (await httpJson(port, '/api/assistant/session')).body;
+    const initial = await snapshot();
+    const turn = { commandId: 'test-before-reset', assistantSessionId: GLOBAL_ASSISTANT_SESSION_ID, text: '多步工具场景', contextRefs: [] };
+    assert.equal((await httpJson(port, '/api/assistant/turns', 'POST', turn)).status, 200);
+    assert.equal((await httpJson(port, '/api/__e2e/assistant/events/body', 'POST', { messageId: 'test-stream', delta: '未完成的输出' })).status, 200);
+    const before = await snapshot();
+    assert.ok(before.runTraces.length && before.streamingMessages.length);
+    assert.equal((await httpJson(port, '/api/__e2e/reset', 'POST')).status, 200);
+    const after = await snapshot();
+    assert.ok(Number(after.eventCursor) > Number(before.eventCursor));
+    for (const field of ['runTraces', 'streamingMessages', 'toolExecutions', 'commandAnchors']) assert.deepEqual(after[field], initial[field]);
+    assert.deepEqual(after.messages.map((message: { text: string }) => message.text), initial.messages.map((message: { text: string }) => message.text));
+  } finally {
+    app.server.closeAllConnections();
+    await new Promise<void>(resolve => app.server.close(() => resolve()));
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

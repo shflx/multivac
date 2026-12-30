@@ -18,7 +18,7 @@ import {
 } from '@multivac/contracts';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { openEventStream } from './fixtures/sse-client.js';
-import { testApplicationEnvironment } from './fixtures/test-environment.js';
+import { testApplicationEnvironment, testApplicationStopper } from './fixtures/test-environment.js';
 
 /**
  * 应用级的对话内提议（Fake 模式，测试控制开启时注册示例提议“给会话改名”）：提议工具只生成待确认的卡片，
@@ -57,11 +57,7 @@ async function startApplication(root: string, e2eControl = true) {
   assert.ok(address && typeof address === 'object');
   return {
     port: address.port,
-    stop() {
-      app.server.closeAllConnections();
-      app.server.close();
-      app.close();
-    },
+    stop: testApplicationStopper(app),
   };
 }
 
@@ -219,7 +215,7 @@ test('HTTP（Fake）：示例提议卡——提出不执行；取消与确认按
     const before = await listProposals(port);
 
     // 重启：状态与重启前一致，待确认的照常可以确认。
-    app.stop();
+    await app.stop();
     app = await startApplication(root);
     assert.deepEqual(await listProposals(app.port), before);
     const sixth = before.find((proposal) => proposal.toolCallId === 'p6')!;
@@ -227,7 +223,7 @@ test('HTTP（Fake）：示例提议卡——提出不执行；取消与确认按
     assert.equal(await sessionTitle(app.port, 'work-a'), '重启后确认');
   } finally {
     watcher?.close();
-    app.stop();
+    await app.stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -274,7 +270,7 @@ test('HTTP（Fake）：测试控制关闭时没有示例提议工具，项目与
     const sessions = (await httpJson(app.port, '/api/sessions?workspace=all')).body.sessions as Array<{ sessionId: string; workspaceId: string }>;
     assert.equal(sessions.find((session) => session.sessionId === 'work-a')!.workspaceId, project!.projectId);
   } finally {
-    app.stop();
+    await app.stop();
     await rm(root, { recursive: true, force: true });
   }
 });

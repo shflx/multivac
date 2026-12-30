@@ -22,7 +22,7 @@ Multivac 是面向个人使用的本地 AI 工作台。通过对话承接意图�
 - **运行面板**：跨任务运行与异常、顶栏状态浮层、真实暂停与现场跳转，托管进程日志、停止影响确认及多窗口同步。
 - **本地执行**：基于 Pi Coding Agent，保存会话与任务记录，并提供目录外文件访问授权。
 
-新任务与工作会话共用文件、bash 和已配置 MCP 的执行规则，任务另保留 Run、预算及停止管理；独立 worktree 与 bash cwd 不构成安全沙箱。共用后端本次在 macOS 验证，Windows 不支持；Skill 脚本和专用 Git 通道仍有各自的平台限制。独立成果页面，以及完整的知识与记忆能力仍在规划中。Inbox 支持窄屏抽屉，管理完整页保持桌面边界。
+新任务与工作会话共用文件、bash 和已配置 MCP 的执行规则，任务另保留 Run、预算及停止管理；独立 worktree 与 bash cwd 不构成安全沙箱。在「任务 → 进程 → 本机运行环境」查看开发命令、终端、Git、Skill 等能力的探测结果和处理建议。独立成果页面，以及完整的知识与记忆能力仍在规划中。Inbox 支持窄屏抽屉，管理完整页保持桌面边界。
 
 Git 默认只在本地提交。用户明确要求推送时，有权限的父会话通过前台 bash 使用原生 Git，不再生成 Inbox 发布卡。推送前核对提交、实际远端和目标分支；普通推送被拒绝不自行强推，结果不明先只读核对，不自动重试。升级前请先[核清旧发布记录](docs/inbox.md#旧版-git-发布记录)。安全重做要求停止与工具副作用已核对，使用新会话并保留已有目录变更。详见 [Inbox 契约](docs/inbox.md)。
 
@@ -36,16 +36,24 @@ Git 默认只在本地提交。用户明确要求推送时，有权限的父会�
 
 详见 [运行契约](docs/design/runs.md) 与 [执行隔离及限制](docs/task-execution-isolation.md)。真实操作系统进程测试与真实模型测试分别记录，未配置模型时不宣称通过模型执行验收。
 
-## macOS 桌面版
+## 桌面与运行平台
 
-Apple Silicon Mac 可使用 Multivac DMG 安装 App。安装后的 App 内置 Node.js，从 Finder 或 Dock 打开即可启动服务。切换前先停止旧服务。参见 [安装、切换及打包验证](apps/desktop/README.md)。不打包、直接从源码启动桌面端见 [从源码启动](apps/desktop/README.md#从源码启动不打包)。
+桌面版由 Electron 启动内置 Node.js 服务。切换安装方式前，先停止使用同一数据目录的旧服务。各系统的安装、源码启动、打包和验证方法见 [桌面版说明](apps/desktop/README.md)。
+
+| 目标系统 | 安装形式 | 运行要求 |
+| --- | --- | --- |
+| macOS · Apple Silicon | DMG | 开发命令使用系统 Bash，专用 Git 需要开发工具 |
+| Ubuntu 24.04 / Debian 13 · x64 | DEB | 图形桌面、Git、procps、lsof、xdg-utils，受控操作需要可用的 bubblewrap 和用户命名空间 |
+| Windows 11 · x64 | 原生 NSIS 安装程序，另有试装 ZIP | 本地 NTFS、.NET Framework 4.8 和随包的本机助手，开发命令与终端使用 Git for Windows，自定义位置可设 `MULTIVAC_GIT_ROOT`。无需 WSL |
+
+查阅 [架构与数据流](docs/design/architecture.html) 和 [平台边界与分阶段验收](docs/design/platform-support.html)。各能力由本机实际条件决定，缺失受控执行环境时拒绝相应操作。
 
 ## 本地运行
 
 从源码运行需要 **Node.js 22.19 或更高版本**。
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -86,18 +94,18 @@ npm start
 ```text
 apps/web/            Web 工作台
 apps/server/         本地服务与 Agent 运行时
-apps/desktop/        macOS 桌面窗口与安装包
+apps/desktop/        桌面窗口、服务生命周期与多平台安装包
 packages/contracts/  前后端共享契约
 tests/e2e/           Playwright 端到端测试
 scripts/             工程脚本
 ```
 
-`npm run check` 检查类型，`npm run build` 构建项目。修改时按范围选择测试；`npm test` 和 `npm run test:e2e` 分别运行工作区测试与端到端测试。
+`npm run check` 检查类型，`npm run build` 构建项目。修改时按范围选择测试；`npm test` 和 `npm run test:e2e` 分别运行工作区测试与端到端测试。`npm run test:native` 在当前系统检查路径、进程、终端和受控执行。
 
 参与开发前请阅读 [开发规范](AGENTS.md) 和 [项目约束](PROJECT_CONSTRAINTS.md)。
 
 ### Skill
 
-设置 · 能力支持显式导入标准 Skill、版本更新、停用与移除；输入区 `/` 可选择固定版本。Multivac 可生成待确认的 Skill 草案。资料按需读取，模板复制与 macOS 单文件 Node.js 脚本使用受控执行路径。范围、迁移、限额与验证边界见 [Skill 支持](docs/skills.md)。
+设置 · 能力支持显式导入标准 Skill、版本更新、停用与移除；输入区 `/` 可选择固定版本。Multivac 可生成待确认的 Skill 草案。资料按需读取，模板复制与单文件 Node.js 脚本使用受控执行路径。范围、迁移、限额与验证边界见 [Skill 支持](docs/skills.md)。
 
 网页搜索与读取的启用方式、服务商抽象和边界见 [网页能力](docs/web-access.md)。

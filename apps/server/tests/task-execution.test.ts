@@ -40,7 +40,7 @@ test('准备阶段取消等待真实准备收尾，不创建或发送会话', as
   } finally { execution.dispose(); store.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('任务通过现有命令服务启动、暂停、继续与取消，单轮结束不等于长期目标完成', { skip: process.platform !== 'darwin' }, async () => {
+test('任务通过现有命令服务启动、暂停、继续与取消，单轮结束不等于长期目标完成', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-exec-'));
   const adapter = new FakeCoordinatorAdapter();
   const app = createMultivacApplication({ ...testApplicationEnvironment(root), MULTIVAC_COORDINATOR_ADAPTER: 'fake' }, { coordinatorAdapter: adapter });
@@ -127,7 +127,7 @@ test('停止不能确认时保留租约，迟到成功不能覆盖取消意图',
   } finally { execution.dispose(); store.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('Git 任务从固定 HEAD 创建独占 worktree，保留 dirty 用户工作树', { skip: process.platform !== 'darwin' }, async () => {
+test('Git 任务从固定 HEAD 创建独占 worktree，保留 dirty 用户工作树', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-git-'));
   const source = join(root, 'source');
   const work = join(root, 'work');
@@ -143,7 +143,7 @@ test('Git 任务从固定 HEAD 创建独占 worktree，保留 dirty 用户工作
     const result = await directories.prepare({ taskId: 'task', projectId: 'p', title: '修复任务日志展示' } as any, 'run', new AbortController().signal);
     assert.equal(result.baseline, baseline);
     assert.equal(result.directory.kind, 'worktree');
-    assert.match(result.directory.path, /\/tasks\/修复任务日志展示-[a-f0-9]{20}$/u);
+    assert.match(result.directory.path.replaceAll('\\', '/'), /\/tasks\/修复任务日志展示-[a-f0-9]{20}$/u);
     const branch = (await promisify(execFile)('git', ['-C', result.directory.path, 'branch', '--show-current'])).stdout.trim();
     assert.match(branch, /^multivac-task-修复任务日志展示-[a-f0-9]{20}$/u);
     assert.equal(await readFile(join(result.directory.path, 'example.txt'), 'utf8'), 'baseline');

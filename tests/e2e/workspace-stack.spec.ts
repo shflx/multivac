@@ -144,7 +144,7 @@ test('并排时深入与返回都留在原来那一栏：视图、其他栏与�
   await expect(workspaceLayout(page).getByRole('radio', { name: '并排 2 栏' })).toHaveAttribute('aria-checked', 'true');
   await expect(panel(page).locator('h2')).toHaveText(['接口约定', 'Fake Multivac 已处理当前消息']);
   await expect(panel(page).nth(1)).toHaveClass(/active/);
-  await expect(panel(page).nth(1).locator('.slot-tag')).toHaveText('第 2 栏');
+  await expect(panel(page).nth(1).locator('.slot-tag')).toHaveAttribute('aria-label', '第 2 栏');
   await expect(page.getByRole('separator')).toHaveAttribute('aria-valuenow', split!);
 
   await page.reload();
@@ -196,14 +196,21 @@ test('子会话仍在运行时返回父会话：停在父会话并提示未能�
   const childTitle = 'Fake Multivac 已处理当前消息';
   await expect(panel(page).locator('h2')).toHaveText(childTitle);
 
-  // 发送后立即返回：子会话这一轮还在运行，归档被拒绝。
-  await panel(page).getByLabel('Multivac 草稿').fill('子会话里的一轮');
-  await panel(page).getByLabel('发送消息').click();
-  await expect(panel(page).locator('article.chat-row.user').filter({ hasText: '子会话里的一轮' })).toHaveCount(1);
-  await panel(page).getByRole('button', { name: '返回父会话' }).click();
+  // 保持子会话运行到归档被拒绝，避免回复在点击返回前已经完成。
+  const completion = `${fakeApiRoot}/api/__e2e/assistant/prompt-completion`;
+  expect((await request.post(`${completion}/arm`)).ok()).toBe(true);
+  try {
+    await panel(page).getByLabel('Multivac 草稿').fill('子会话里的一轮');
+    await panel(page).getByLabel('发送消息').click();
+    await expect(panel(page).locator('article.chat-row.user').filter({ hasText: '子会话里的一轮' })).toHaveCount(1);
+    expect((await request.get(`${completion}/entered`)).ok()).toBe(true);
+    await panel(page).getByRole('button', { name: '返回父会话' }).click();
 
-  await expect(panel(page).locator('h2')).toHaveText('导航结构');
-  await expect(page.locator('.workspace-error')).toContainText(`已返回父会话，但「${childTitle}」未能归档`);
+    await expect(panel(page).locator('h2')).toHaveText('导航结构');
+    await expect(page.locator('.workspace-error')).toContainText(`已返回父会话，但「${childTitle}」未能归档`);
+  } finally {
+    expect((await request.post(`${completion}/release`)).ok()).toBe(true);
+  }
   const sessions = await (await request.get(`${fakeApiRoot}/api/sessions`)).json() as {
     sessions: Array<{ title: string; parentSessionId: string | null }>;
   };
@@ -213,7 +220,7 @@ test('子会话仍在运行时返回父会话：停在父会话并提示未能�
 
 test('深入创建的子会话显示父模型及等级，父后续切换与刷新不覆盖继承选择', async ({ page, request }) => {
   const parentId = await panel(page).getAttribute('data-session-id');
-  const trigger = panel(page).getByRole('button', { name: '当前会话模型', exact: true });
+  const trigger = panel(page).getByRole('button', { name: '当前会话模型与上下文', exact: true });
   await trigger.click();
   const popup = page.getByLabel('会话模型选择');
   await popup.getByRole('button', { name: /Claude Fixture/ }).click();
@@ -258,7 +265,7 @@ test('放大会话后深入：创建回执晚于并排现场时仍在原聚焦�
   await expect(dialog).toHaveCount(0);
   await setWorkspaceMode(page, 'parallel');
   await expect(panel(page).locator('h2')).toHaveText(['旁边的会话', '导航结构']);
-  await panel(page).getByRole('button', { name: '放大「导航结构」' }).click();
+  await panel(page).getByRole('heading', { name: '导航结构', exact: true }).dblclick();
   await expect(panel(page).locator('h2')).toHaveText('导航结构');
   const parentId = await panel(page).getAttribute('data-session-id');
   const sceneRoot = `${fakeApiRoot}/api/workspaces/default/scene`;

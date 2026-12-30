@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { CurrentViewSnapshot } from '@multivac/contracts';
-import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspace, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
+import { nativeDesktop, fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, selectWorkspace, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
 
 /** 发送真实快照并经 Fake 调用真实查询工具；不向终端输入。 */
 async function inspectView(page: Page, scope: Locator, turnPath = '/api/assistant/turns'): Promise<CurrentViewSnapshot> {
@@ -24,8 +24,9 @@ const sidebar = (page: Page) => page.locator('.multivac-sidebar');
 const home = (page: Page) => page.locator('.work-surface').first();
 
 test('终端快照：可见且选中才报告，切回会话、管理、首页或窄屏不遗留终端焦点', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
-  test.setTimeout(45000);
+  test.skip(!nativeDesktop);
+  // 同一终端要跨面板、会话和第二窗口逐步核对，并在退出时释放真实 PTY。
+  test.slow();
   await resetE2eState(request);
   const created = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: '终端快照验收' } });
   expect(created.status()).toBe(201);
@@ -99,7 +100,7 @@ test('终端快照：可见且选中才报告，切回会话、管理、首页�
 });
 
 test('最近原地接回项目终端，与会话分栏并按各自目录工作', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   test.setTimeout(60_000);
   await resetE2eState(request);
   const attachment = realpathSync(mkdtempSync(join(tmpdir(), 'multivac-recent-terminal-')));
@@ -120,7 +121,7 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
       return (await response.json()).terminals;
     };
     const dailyCreated = await request.post(terminalPath, { ...options, data: {
-      workspaceId: 'default', preset: { kind: 'custom', executable: '/usr/bin/true', argv: [] }, size, title: '已退出日常终端',
+      workspaceId: 'default', preset: { kind: 'custom', executable: process.execPath, argv: ['-e', 'process.exit(0)'] }, size, title: '已退出日常终端',
     } });
     expect(dailyCreated.ok()).toBe(true);
     const { terminal: daily } = await dailyCreated.json();
@@ -160,10 +161,10 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
       await expect(async () => {
         await terminalPane.locator('.xterm-helper-textarea').focus();
         const suffix = `-END-${++check}`;
-        await page.keyboard.insertText(`printf '\\n%s%s%s\\n' 'CWD-' "$(pwd -P)" '${suffix}'`);
+        await page.keyboard.insertText(`printf '\\n%s%s%s\\n' 'CWD-' "$(pwd ${process.platform === 'win32' && path !== '/' ? '-W' : '-P'})" '${suffix}'`);
         await page.keyboard.press('Enter');
         // 窄栏可能换行，标记只匹配本次命令的结果。
-        await expect.poll(async () => (await terminalPane.locator('.xterm-rows > div').allTextContents()).map(line => line.trim()).join(''), { timeout: 4000 }).toContain(`CWD-${path}${suffix}`);
+        await expect.poll(async () => (await terminalPane.locator('.xterm-rows > div').allTextContents()).map(line => line.trim()).join(''), { timeout: 4000 }).toContain(`CWD-${path.replaceAll('\\', '/')}${suffix}`);
       }).toPass({ timeout: 20000 });
     };
     await selectWorkspace(page, '最近');
@@ -177,7 +178,7 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
 
     await selectGroup(projectGroup);
     await assign(projectGroup, 1);
-    await expect(slot).toHaveText('第 1 栏');
+    await expect(slot).toHaveAttribute('aria-label', '第 1 栏');
     await pwd(attachment);
     await page.keyboard.insertText('cd /');
     await page.keyboard.press('Enter');
@@ -188,29 +189,29 @@ test('最近原地接回项目终端，与会话分栏并按各自目录工作',
     await pwd('/');
     expect((await list(owner))[0].instanceId).toBe(terminal.instanceId);
     await assign(recent, 2);
-    await expect(slot).toHaveText('第 2 栏');
-    await expect(sessionPane.locator('.slot-tag')).toHaveText('第 1 栏');
+    await expect(slot).toHaveAttribute('aria-label', '第 2 栏');
+    await expect(sessionPane.locator('.slot-tag')).toHaveAttribute('aria-label', '第 1 栏');
     await expect(sessionPane.getByRole('button', { name: `工作目录：项目托管目录 ${primary}` })).toBeVisible();
     await expect(terminalPane.getByRole('button', { name: `终端目录：不受管控 ${attachment}` })).toBeVisible();
 
     await selectGroup(projectGroup);
-    await expect(slot).toHaveText('第 1 栏');
+    await expect(slot).toHaveAttribute('aria-label', '第 1 栏');
     await selectGroup(recent);
-    await expect(slot).toHaveText('第 2 栏');
+    await expect(slot).toHaveAttribute('aria-label', '第 2 栏');
     await terminalPane.getByRole('heading', { name: terminalTitle }).click();
     await page.keyboard.press('ControlOrMeta+J');
     const snapshot = await inspectView(page, sidebar(page));
     expect(snapshot.workspace?.workspaceId).toBe('recent');
     expect(snapshot.workspace?.terminalId).toBe(terminal.terminalId);
     await expect(sidebar(page).locator('article.chat-row.assistant').last()).toContainText(`"workspaceId":"${owner}"`);
-    await terminalPane.getByRole('button', { name: `放大「${terminalTitle}」` }).click();
+    await terminalPane.getByRole('heading', { name: terminalTitle }).dblclick();
     await expect(sessionPane).toHaveCount(0);
     await selectGroup(projectGroup);
-    await expect(slot).toHaveText('第 1 栏');
+    await expect(slot).toHaveAttribute('aria-label', '第 1 栏');
     // 从侧栏重新打开终端即回到它所在的栏位，与会话并排。
     await selectGroup(recent);
     await expect(terminalPane).not.toHaveClass(/focused/);
-    await expect(slot).toHaveText('第 2 栏');
+    await expect(slot).toHaveAttribute('aria-label', '第 2 栏');
     await expect(sessionPane).toBeVisible();
 
     expect((await request.post(`${terminalPath}/${terminal.terminalId}/end`, { ...options, data: { instanceId: terminal.instanceId } })).ok()).toBe(true);

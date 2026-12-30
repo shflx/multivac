@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Project, Workspace } from '@multivac/contracts';
 import { MOUNT_DIRECTORY_NOTES, PROJECT_EXECUTION_NOTE, unmountDirectoryNotes } from '../src/features/projects/project-card-fields.js';
-import { createProjectInput, directoryName, directoryPaths, displayPath, mountPathError, projectsOf } from '../src/features/projects/project-directories.js';
+import { createProjectInput, directoryName, directoryPaths, displayPath, filePathLabel, mountPathError, projectsOf, sameDirectory } from '../src/features/projects/project-directories.js';
 
 const project: Project = {
   projectId: 'p-1', name: '文档', defaultConstraints: '',
@@ -59,4 +59,25 @@ test('展示路径：主目录简写为 ~，目录名取最后一级', () => {
   assert.equal(displayPath('/tmp/Users/shuffle/docs'), '/tmp/Users/shuffle/docs');
   assert.equal(directoryName('/code/docs/'), 'docs');
   assert.equal(directoryName('/'), '/');
+});
+
+test('服务端的盘符、中文目录与混用分隔符按 Windows 路径展示；POSIX 文件名保留大小写和反斜杠', () => {
+  assert.equal(displayPath('C:\\Users\\小白\\My Code\\文档'), '~\\My Code\\文档');
+  assert.equal(displayPath('D:/Projects/小白'), 'D:/Projects/小白');
+  assert.equal(directoryName('D:\\My Code/文件夹\\'), '文件夹');
+  assert.equal(directoryName('C:\\'), 'C:\\');
+  assert.equal(directoryName('/code/sub\\file'), 'sub\\file');
+  assert.equal(sameDirectory('D:\\My Code\\笔记\\', 'd:/my code/笔记'), true);
+  assert.equal(sameDirectory('X:\\My Code', 'D:\\My Code'), false);
+  assert.equal(sameDirectory('/Code', '/code'), false);
+  assert.equal(sameDirectory('/code/sub\\file', '/code/sub/file'), false);
+  assert.ok(mountPathError({ ...project, directories: [{ kind: 'mounted', path: 'D:\\文档' }] }, 'd:/文档/'));
+});
+
+test('文件提示保留根目录语义，按服务端盘符选择分隔符', () => {
+  assert.equal(filePathLabel('/', 'src/index.ts'), '/src/index.ts');
+  assert.equal(filePathLabel('/home/a\\b/', 'src/index.ts'), '/home/a\\b/src/index.ts');
+  assert.equal(filePathLabel('D:\\', '资料/本地.txt'), 'D:\\资料\\本地.txt');
+  assert.equal(filePathLabel('D:/项目/', '资料/本地.txt'), 'D:\\项目\\资料\\本地.txt');
+  assert.equal(filePathLabel('D:\\', ''), 'D:\\');
 });

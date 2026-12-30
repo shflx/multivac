@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>平台支持与分阶段验收 · Multivac</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f7f7f2;--card:#fff;--ink:#172c29;--muted:#4b625e;--accent:#006b5a;--soft:#e3f1e9;--line:#d9e1dc;--cold:#345485;--mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+html{scroll-padding-block:30px;scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.84 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:4px}a:hover{color:#003c35}a:focus-visible,summary:focus-visible,button:focus-visible{outline:3px solid #c46928;outline-offset:3px}
+.shell{max-width:1312px;margin:auto;display:grid;grid-template-columns:236px minmax(0,1fr);gap:clamp(36px,5vw,84px);padding:0 5%}
+aside{position:sticky;align-self:start;top:0;max-height:100dvh;overflow:auto;padding:50px 2px 26px}
+.brand{display:flex;align-items:center;gap:11px;font:700 22px/1.1 system-ui,sans-serif;letter-spacing:-.6px;color:var(--ink);text-decoration:none}
+.brand svg{width:31px;height:31px}.kind{font:600 11px/1.4 var(--mono);letter-spacing:.13em;color:var(--muted);margin:44px 0 14px}
+nav a,.footnav a{display:flex;gap:14px;align-items:baseline;font-size:14px;color:var(--muted);padding:8px 12px;border-radius:7px;margin:2px 0;text-decoration:none}
+nav a span{font:12px var(--mono);font-variant-numeric:tabular-nums}
+nav a[aria-current],nav a:hover,.footnav a:hover{background:var(--soft);color:#00584b}nav a[aria-current]{font-weight:700}
+.footnav{border-top:1px solid var(--line);padding-top:14px;margin-top:28px}.footnav a{color:var(--accent)}
+main{min-width:0;padding:50px 0 70px}
+.kicker{display:flex;align-items:center;gap:14px;color:var(--accent);font:600 12px var(--mono);letter-spacing:.07em}.kicker:before{content:"";width:28px;height:2px;background:currentColor}
+h1,h2,h3{line-height:1.32;font-weight:670;text-wrap:balance;margin:0}h1{font-size:clamp(34px,4.45vw,60px);letter-spacing:-.045em;margin:17px 0 18px}
+h2{font-size:clamp(23px,2.45vw,33px);letter-spacing:-.032em;margin-bottom:19px;display:flex;gap:15px;align-items:baseline}
+h2 span{font:500 16px var(--mono);color:var(--accent)}h3{font-size:19px;margin:27px 0 7px}
+p{margin:.75em 0}.lead{font-size:clamp(17px,1.6vw,21px);color:var(--muted);max-width:43em;line-height:1.72}
+section{border-top:1px solid var(--line);padding-top:33px;margin-top:44px}
+figure{margin:26px 0 0}figcaption,.caption,footer{font-size:14px;color:var(--muted);line-height:1.6}
+figcaption{margin-top:12px}
+.flow{background:#112e2b;color:white;padding:clamp(22px,3.2vw,37px);border-radius:16px}
+.flow header{font:12px/1.5 var(--mono);letter-spacing:.07em;color:#c1e5d7;margin-bottom:21px}
+.nodes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.node,.engine{display:flex;flex-direction:column;font-size:14px;padding:14px 16px;line-height:1.65;border:1px solid #48706b;border-radius:9px;color:#d4e6dd}
+.node strong,.engine strong{color:#fff;font-size:16px}.engine{background:#c5eede;color:#164039;border-color:transparent}.engine strong{color:#0b372f}
+.route{text-align:center;font:13px/1.55 var(--mono);color:#bbd8d3;padding:11px 0}.route b{margin:0 10px;color:#82dbbf}.flow .nodes:last-child .node{background:#1a3936}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr));margin:17px 0}.tile{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:18px 20px}.tile h3{margin:0 0 9px}.tile p,.tile li{font-size:15px}.tile p:last-child,.tile ul:last-child{margin-bottom:0}
+code{font: .88em/1.5 var(--mono);padding:.1em .25em;color:#0e554d;background:#e9f0eb;border-radius:4px;white-space:normal;overflow-wrap:anywhere}
+pre{background:#112e2b;border-radius:10px;padding:16px 20px;line-height:1.6;white-space:pre-wrap}pre code{color:#e0f6ee;background:transparent;padding:0;white-space:pre-wrap}
+table{width:100%;border-spacing:0;margin:17px 0 23px;font-size:15px;line-height:1.68;background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:13px 15px;vertical-align:top;text-align:left;border-bottom:1px solid var(--line)}th{background:#e7eeea;color:#244b41;font-size:14px}tbody th{background:inherit;font-weight:650;min-width:95px}tbody tr:last-child>*{border-bottom:0}
+.note{background:var(--soft);border-left:3px solid var(--accent);padding:14px 20px;border-radius:0 8px 8px 0;margin:20px 0}.note p{margin:.35em 0}
+ol,ul{padding-left:1.3em}li{padding-left:4px;margin:.5em 0}li::marker{color:var(--accent);font-weight:650}
+.steps{list-style:none;padding-left:0;counter-reset:steps}.steps li{padding:0 0 19px 56px;margin:0;position:relative;counter-increment:steps}.steps li:before{content:counter(steps,decimal-leading-zero);position:absolute;left:1px;top:2px;background:var(--soft);color:var(--accent);border:1px solid #c4dfd3;font:600 13px/33px var(--mono);border-radius:50%;width:33px;text-align:center}.steps li:not(:last-child):after{content:"";position:absolute;left:18px;top:38px;bottom:-2px;width:1px;background:var(--line)}
+.steps p{margin:.25em 0}.steps strong{font-size:17px}
+details{background:white;border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:14px 19px}
+summary{cursor:pointer;color:#174d42;font-weight:640}summary::marker{color:var(--accent)}
+footer{border-top:1px solid var(--line);padding-top:24px;margin-top:40px;display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap}
+@media(max-width:940px){.shell{display:block;max-width:810px}aside{position:static;max-height:none;overflow:visible;padding:25px 0 0}.kind{display:none}nav{display:flex;flex-wrap:wrap;margin-top:17px;gap:3px}nav a{font-size:13px;padding:5px 8px;gap:6px}.footnav{margin:8px 0 0;padding:4px 0 0}.footnav a{padding:5px 8px}main{padding-top:32px}}
+@media(max-width:650px){body{font-size:15px}.grid,.nodes{grid-template-columns:1fr}.node{padding:11px 14px}.flow{padding:17px}.engine{padding:13px 14px}.route{font-size:12px}.route b{margin:0 5px}nav a span{display:none}section{margin-top:31px;padding-top:24px}table,tbody,tr,td,tbody th{display:block}thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}tbody th{border:0;padding-bottom:2px;color:var(--accent);font-size:16px}td{border:0;padding-top:7px;padding-bottom:7px}td:before{content:attr(data-col);display:block;font-size:12px;font-weight:650;color:var(--muted);margin-bottom:3px}tr{padding-bottom:8px}tr+tr{border-top:1px solid var(--line)}.steps li{padding-left:45px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@page{size:A4;margin:16mm 15mm}
+@media print{html{scroll-behavior:auto}body{background:white;font-size:10pt;line-height:1.57;print-color-adjust:exact;-webkit-print-color-adjust:exact}.shell{max-width:none;display:block;padding:0}aside,footer{display:none}main{padding:0}.lead{font-size:12pt}h1{font-size:27pt}h2{font-size:17pt}h3{font-size:13pt}h2,h3,summary{break-after:avoid}section{margin-top:20px;padding-top:18px}figure,.tile,tr,li,.note,pre,details{break-inside:avoid}table{display:table;font-size:9.5pt}thead{position:static;display:table-header-group;clip-path:none}tbody{display:table-row-group}tr{display:table-row}td,tbody th{display:table-cell;padding:8px;font-size:9.5pt}td:before{display:none}.grid,.nodes{display:grid}.nodes{grid-template-columns:repeat(3,minmax(0,1fr))}.tile p,.tile li,.node,.engine,figcaption,.caption{font-size:9.5pt}a{color:inherit;text-decoration:none}}
+</style></head>
+<body id="top"><div class="shell">
+<aside><a class="brand" href="#top"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+  <g id="mark">
+    <path d="M8 2 L8.754 2.046 L9.44 2.274 L14.697 4.697 L15.291 5.017 L15.451 5.246 L15.451 5.543 L15.383 5.68 L15.131 5.886 L14.766 5.931 L10.4 4.331 L9.646 4.103 L9.371 4.057 L8.8 4.103 L8.526 4.24 L8.297 4.606 L8.297 5.131 L8.8 7.623 L9.029 9.68 L9.12 11.509 L9.143 16.971 L9.234 17.566 L9.509 18.137 L10.057 18.663 L10.72 19.029 L11.817 19.417 L15.657 20.446 L15.954 20.629 L16.069 20.766 L16.183 21.063 L16.16 21.36 L16.069 21.589 L15.794 21.863 L15.543 21.977 L15.154 22 L11.383 21.223 L9.394 20.674 L8.48 20.309 L8.069 20.08 L7.657 19.783 L7.177 19.28 L6.834 18.709 L6.674 18.251 L6.606 17.84 L6.583 16.926 L6.606 11.76 L6.537 9.2 L6.309 6.617 L5.989 4.583 L5.966 3.874 L6.171 3.166 L6.377 2.846 L6.743 2.48 L7.246 2.183 Z" />
+    <path d="M15.566 6.914 L15.931 6.96 L16.343 7.143 L16.777 7.417 L17.143 7.76 L17.646 8.606 L17.92 9.634 L18.034 10.754 L18.034 16.56 L17.943 16.811 L17.783 16.971 L17.577 17.04 L17.326 17.063 L17.029 16.926 L16.914 16.766 L16.846 16.446 L16.869 10.457 L16.777 9.634 L16.594 8.949 L16.274 8.4 L15.954 8.103 L15.36 7.783 L15.177 7.577 L15.154 7.257 L15.2 7.143 L15.36 6.983 Z" />
+  </g>
+</svg>Multivac</a>
+<div class="kind">02　/　NATIVE PLATFORMS</div><nav aria-label="文档目录">
+<a href="#targets"><span>01</span>支持范围</a>
+<a href="#common"><span>02</span>共用部分</a>
+<a href="#caps"><span>03</span>能力与降级</a>
+<a href="#linux"><span>04</span>Linux</a>
+<a href="#windows"><span>05</span>原生 Windows</a>
+<a href="#phases"><span>06</span>实施次序</a>
+<a href="#checks"><span>07</span>验收方法</a>
+</nav><div class="footnav"><a href="architecture.html">另读 架构与运行机制 ↗</a></div></aside>
+<main><header><div class="kicker">MULTIVAC　·　主机与交付</div><h1>平台支持与分阶段验收</h1><p class="lead">Linux 和 Windows 各自在本机运行桌面窗口、Node 服务和工具进程。三套系统共用业务规则与界面，由服务端检查本机能做什么。Windows 直接使用 Win32、ConPTY 与 Git for Windows，无需 WSL。</p></header>
+<figure><div class="flow"><header>HOST BOUNDARY　/　从业务动作到操作系统</header><div class="nodes"><div class="node"><strong>工作会话与任务</strong>文件、开发命令、MCP、运行预算</div><div class="node"><strong>受控工具</strong>Git 读取、指定提交、Skill 脚本</div><div class="node"><strong>本机交互</strong>项目终端、文件管理器、回收站</div></div><div class="route"><b>↓</b>执行请求　·　权限检查　·　状态与结果<b>↑</b></div><div class="engine"><strong>应用服务 → 执行器 → 宿主实现</strong>业务层决定何时允许执行。宿主层负责路径身份、环境、进程归属与受限操作。无法核实的能力返回明确原因。</div><div class="route"><b>↓</b>Node 系统接口　·　本机进程助手<b>↑</b></div><div class="nodes"><div class="node"><strong>Linux x64</strong>Bash、/proc、PTY、bubblewrap</div><div class="node"><strong>Windows 11 x64</strong>Git Bash、Job、ConPTY、AppContainer</div><div class="node"><strong>macOS arm64</strong>Bash、ps、PTY、sandbox-exec</div></div></div><figcaption>图中隔离技术仅用于对应的受控执行路径。用户终端和工作会话的开发命令拥有当前用户的实际权限。</figcaption></figure>
+<section id="targets"><h2><span>01</span>先确定交付物与目标环境</h2>
+<table><thead><tr><th scope="col">目标</th><th scope="col">交付形式</th><th scope="col">现场条件与验收重点</th></tr></thead><tbody>
+<tr><th scope="row">Linux x64</th><td data-col="交付形式">Ubuntu 24.04 LTS、Debian 13 的 <code>.deb</code>，启动入口 <code>/opt/Multivac/multivac</code></td><td data-col="现场条件与验收重点">普通用户图形会话、glibc、系统 Bash 与 Git。核对 AppArmor、用户命名空间、终端、剪裁后的原生模块和安装升级。</td></tr>
+<tr><th scope="row">Windows 11 x64</th><td data-col="交付形式">Windows 原生构建 NSIS <code>.exe</code>。Linux 可交叉构建未签名试装 ZIP，也可用 Wine 同时生成试装 EXE。</td><td data-col="现场条件与验收重点">本地固定 NTFS、.NET Framework 4.8、Git for Windows。需要在 Windows 机器检查 DACL、Job、ConPTY、AppContainer、Shell 和卸载。</td></tr>
+<tr><th scope="row">macOS arm64</th><td data-col="交付形式">Apple Silicon 的 DMG，正式构建使用 Developer ID 签名和公证。</td><td data-col="现场条件与验收重点">保留原有 Finder 启动、Dock 恢复与退出流程。需要在 Mac 验证原生模块、进程采样、工具链和系统沙箱。</td></tr>
+</tbody></table>
+<div class="note"><strong>交付口径</strong><p>目标平台、已生成文件、原生运行通过、签名发布是四件独立的事。试装包可以用于验证本机行为。发布前需要对应系统的安装、功能、升级与卸载证据。</p></div>
+</section>
+<section id="common"><h2><span>02</span>一份业务实现，按能力调用宿主</h2>
+<ol class="steps"><li><strong>启动一个确定的实例</strong><p><code>runtime-config.ts</code> 解析模式、数据与工作根。<code>main.ts</code> 先取得数据目录锁，再装配业务服务。桌面端从本次启动的子进程接收 PID、实例 ID 和实际监听地址。</p></li><li><strong>在服务端识别能力</strong><p><code>GET /api/host/capabilities</code> 仅向本机开放。返回平台、架构和每项能力的可用性、原因及建议。远程客户端不能通过请求参数改变主机判定。</p></li><li><strong>按具体操作再核对</strong><p><code>host/commands.ts</code> 负责程序与环境，<code>paths.ts</code> 和 <code>private-storage.ts</code> 负责路径与权限。<code>processes.ts</code>、<code>pty.ts</code>、<code>restricted.ts</code> 和 <code>git.ts</code> 对接执行器。</p></li><li><strong>让结果回到原任务或会话</strong><p>执行回执、事件、预算与停止凭据仍由应用层处理。历史隔离运行沿用原身份，遇到未确认退出的进程先对账，避免迁移时自动重发命令。</p></li></ol>
+<p>界面可从「任务」页的进程区展开「本机运行环境」。本机检查只表示当前依赖与合成探测的结果。项目权限、目录状态和用户授权仍要在执行时核对。</p>
+</section>
+<section id="caps"><h2><span>03</span>十个检查项分别意味着什么</h2>
+<table><thead><tr><th scope="col">能力</th><th scope="col">核对内容</th><th scope="col">出现不可用时</th></tr></thead><tbody>
+<tr><th scope="row">工作区 / 开发命令</th><td data-col="核对内容"><code>workspace</code> 与 <code>bash</code> 共用 Shell 和进程监护条件。</td><td data-col="出现不可用时">检查 Bash、进程信息或 Windows 本机助手。此项关注开发命令，不能据此推断所有项目都可写。</td></tr>
+<tr><th scope="row">数据存储</th><td data-col="核对内容"><code>storage</code> 表示实例已通过启动所需的存储初始化。</td><td data-col="出现不可用时">若目录、锁或数据库使启动失败，应从启动错误排查，此时能力接口尚未提供服务。</td></tr>
+<tr><th scope="row">回环端口</th><td data-col="核对内容"><code>ports</code> 识别归属于受监护进程的本机监听地址。</td><td data-col="出现不可用时">Linux 与 macOS 检查 lsof，Windows 检查本机助手和端口归属。未经核实的监听不冒充当前进程。</td></tr>
+<tr><th scope="row">本机 MCP</th><td data-col="核对内容"><code>mcpStdio</code> 核对本地进程监护条件。</td><td data-col="出现不可用时">还需检查目标程序与账号配置。远程 HTTP 传输另有地址、认证和调用策略。</td></tr>
+<tr><th scope="row">Git 读 / 提交</th><td data-col="核对内容"><code>gitRead</code> 用临时配置核对读取，<code>gitCommit</code> 还需在合成仓库完成对象写入。</td><td data-col="出现不可用时">检查系统 Git 和隔离后端。不能写时不承诺受控提交，也不会为了探测而移动用户仓库引用。</td></tr>
+<tr><th scope="row">Skill 脚本</th><td data-col="核对内容"><code>skill</code> 在受控临时目录执行合成 Node 程序，并核对生成的文件。</td><td data-col="出现不可用时">缺失隔离条件时拒绝脚本。资料读取和模板复制按其各自规则处理。</td></tr>
+<tr><th scope="row">项目终端</th><td data-col="核对内容"><code>terminal</code> 检查平台、Shell 及目标 PTY 原生组件。</td><td data-col="出现不可用时">提示安装条件，保留其余服务。终端本身还要通过本机来源、回环身份与 Origin 检查。</td></tr>
+<tr><th scope="row">文件管理器</th><td data-col="核对内容"><code>fileManager</code> 检查系统入口。Linux 还需要图形会话环境。</td><td data-col="出现不可用时">无图形桌面时禁用相应入口，文件工具仍按原授权处理。</td></tr>
+</tbody></table>
+</section>
+<section id="linux"><h2><span>04</span>Linux 的进程与桌面路径</h2>
+<div class="grid"><article class="tile"><h3>命令与回收</h3><p>工作命令由系统 Bash 启动。通过 /proc、进程表、进程组与启动身份核对归属。采样间主动脱组且未被观察到的进程可能无法确认，保留未知状态。</p></article><article class="tile"><h3>受控执行</h3><p>bubblewrap 建立用户、网络、PID、IPC 等命名空间。结合只读和可写挂载，以及 x86-64 seccomp 规则限制网络与派生。专用 Git 按操作区分对象、索引和引用。</p></article><article class="tile"><h3>终端与文件</h3><p>node-pty 针对随包的 Node 重建。终端是独立交互进程。文件定位通过 xdg-open 打开所在目录，移入回收站遵循 XDG 目录与同盘移动条件。</p></article><article class="tile"><h3>安装与系统策略</h3><p>DEB 声明运行依赖并注册桌面入口。AppArmor 规则指向固定安装路径。无用户命名空间的容器可能仍能运行基础服务，但无法据此验收受限工具。</p></article></div>
+<h3>在目标桌面验收</h3><pre><code>npm ci
+node node_modules/electron/install.js
+npm run build
+npm run test:native
+npm run package:linux -w @multivac/desktop -- --local</code></pre><p>安装 DEB 后，在普通用户的图形会话中从源码根目录执行。第一条命令使用随包服务与原生依赖，第二条检查桌面入口与数据接管。</p><pre><code>/opt/Multivac/resources/runtime/bin/node --test apps/server/tests/native/installed.mjs
+npm run smoke -w @multivac/desktop -- /opt/Multivac/multivac --takeover --strict --native</code></pre>
+<p><code>--native</code> 让已打包的桌面主进程启动同一组随包验收。Ubuntu 的 AppArmor 授权针对固定桌面入口。直接从 Shell 启动 Node 时适用的策略可能不同。分别记录两个入口的结果与系统审计日志，保留用户命名空间限制与 Chromium 沙箱。</p>
+</section>
+<section id="windows"><h2><span>05</span>Windows 如何直接运行同一套业务</h2>
+<p>本地服务运行于 Windows 版 Node.js。Git Bash 为已有 Bash 命令提供语法环境。文件身份、进程归属、端口、终端与回收站都基于 Windows 本机服务和系统接口，路径使用盘符，不维护 Linux 和 Windows 两套目录映射。</p>
+<table><thead><tr><th scope="col">接口</th><th scope="col">本机实现</th><th scope="col">重要边界</th></tr></thead><tbody>
+<tr><th scope="row">目录与凭据</th><td data-col="本机实现"><code>Files.cs</code> 核对盘符、固定 NTFS、路径属性、文件句柄和访问控制列表。</td><td data-col="重要边界">拒绝网络共享、设备名、盘符相对路径、备用数据流和重解析点。敏感数据需要可核实的所有权及访问权限。</td></tr>
+<tr><th scope="row">进程与端口</th><td data-col="本机实现"><code>Job.cs</code>、<code>Supervisor.cs</code> 和 <code>Listeners.cs</code> 负责创建进程、关联 Job、回收后代和端口归属。</td><td data-col="重要边界">运行前加入对应 Job，退出时核对根进程和成员清空。仅有 PID 不足以证明进程可以安全终止。</td></tr>
+<tr><th scope="row">命令与 MCP</th><td data-col="本机实现">开发命令使用 Git Bash。本机 stdio 解析原生程序，npm / npx 走 Node 入口。</td><td data-col="重要边界">不隐式使用 cmd.exe 拼接参数。依赖第三方 .cmd 或 .bat 包装器的配置需改为可直接启动的程序和参数。</td></tr>
+<tr><th scope="row">终端</th><td data-col="本机实现"><code>Terminal.cs</code> 和 node-pty 的 ConPTY 后端提供交互、调整尺寸和退出。</td><td data-col="重要边界">Git Bash 使用登录脚本并保留启动目录。空格、中文、换行、组合键、多窗口附着和终止需实际操作核对。</td></tr>
+<tr><th scope="row">受限工具</th><td data-col="本机实现"><code>Restricted.cs</code>、<code>Container.cs</code>、<code>WorkingCopy.cs</code> 组合 AppContainer、Job 和临时工作副本。</td><td data-col="重要边界">副本按路径、条目和字节数限制，累计核算上限为 50,000 项及 512 MiB。仅在正常成功后核验允许回写的变动。大仓库要单独验收。</td></tr>
+<tr><th scope="row">系统集成</th><td data-col="本机实现"><code>Recycle.cs</code> 和 Shell 接口处理回收站、定位与打开文件。</td><td data-col="重要边界">未能确认回收结果时提示用户核对，不改走永久删除。</td></tr>
+</tbody></table>
+<h3>在 Windows PowerShell 中构建和验收</h3><pre><code>npm.cmd ci
+node node_modules/electron/install.js
+npm.cmd run build
+npm.cmd run test:native
+npm.cmd run package:windows -w @multivac/desktop -- --local</code></pre>
+<p>安装 Git for Windows，使用自定义位置时设置 <code>MULTIVAC_GIT_ROOT</code>。系统的 .NET Framework x64 编译器生成 <code>multivac-host.exe</code>。将 <code>$app</code> 指向已安装或解压的应用目录，分别检查随包服务和桌面入口。</p><pre><code>$app = 'C:\Apps\Multivac'
+&amp; "$app\resources\runtime\bin\node.exe" --test apps/server/tests/native/installed.mjs
+npm.cmd run smoke -w @multivac/desktop -- "$app\Multivac.exe" --takeover --strict --native</code></pre>
+<div class="note"><strong>发布之前</strong><p>Windows 正式安装包必须在原生环境配置代码签名。交叉构建可检查安装包、程序架构与依赖完整性。Windows 权限、图形桌面、AppContainer 和安装卸载行为需要在原生 Windows 11 验收。</p></div>
+</section>
+<section id="phases"><h2><span>06</span>按依赖分阶段交付</h2>
+<p>每一阶段都保留可独立核查的边界。只要某项依赖尚未满足，就保留该能力的状态和失败原因，避免由其他功能成功推断整个平台可发布。</p>
+<table><thead><tr><th scope="col">阶段</th><th scope="col">实现与入口</th><th scope="col">进入下一阶段前的证据</th></tr></thead><tbody>
+<tr><th scope="row">01　宿主识别</th><td data-col="实现与入口"><code>bootstrap/host-capabilities.ts</code>、<code>host/commands.ts</code>。统一平台、架构和依赖检查，按能力报告。</td><td data-col="进入下一阶段前的证据">缺 PTY、Git、图形桌面或隔离依赖时，界面能给出对应处理方法。远程访问被拒绝。</td></tr>
+<tr><th scope="row">02　路径与存储</th><td data-col="实现与入口">配置解析、目录锁、权限、迁移备份、私密文件和回收站。</td><td data-col="进入下一阶段前的证据">含空格和中文的目录可用，别名、重复实例、损坏的文件权限与不安全挂载均被识别。</td></tr>
+<tr><th scope="row">03　进程与终端</th><td data-col="实现与入口">开发命令、stdio、用户终端、回环端口、停止凭据。</td><td data-col="进入下一阶段前的证据">真实启动服务、子进程与 PTY，验证超时、取消、断连、关闭以及重启后核对。</td></tr>
+<tr><th scope="row">04　任务与受控工具</th><td data-col="实现与入口">任务目录、worktree、独立快照、Git 专用通道及 Skill 脚本。</td><td data-col="进入下一阶段前的证据">原工作树与无关暂存保持不变。越出允许目录、联网、派生和隔离缺失有对应拒绝路径。</td></tr>
+<tr><th scope="row">05　界面与多窗口</th><td data-col="实现与入口">路径呈现、能力提示、工作区布局、远程导航、草稿恢复及冲突处理。</td><td data-col="进入下一阶段前的证据">浏览器与桌面行为一致。验证切换工作区、并排阅读、插话、归档恢复、终端重连和手机边界。</td></tr>
+<tr><th scope="row">06　桌面交付</th><td data-col="实现与入口">独立内置运行时、按系统选择依赖、生成安装包和校验值。</td><td data-col="进入下一阶段前的证据">在原生系统做首次安装、重复启动、升级保留数据、退出清理与卸载，完成所需签名和公证。</td></tr>
+</tbody></table>
+</section>
+<section id="checks"><h2><span>07</span>如何判断一台机器是否适合交付</h2>
+<ol class="steps"><li><strong>先在隔离数据上检查基础服务</strong><p>用固定锁文件安装依赖。运行类型检查、构建、工作区测试和原生验收。开发与生产默认目录分离，测试也应使用单独的数据目录和工作根。</p></li><li><strong>验证真实系统调用</strong><p><code>npm run test:native</code> 在当前主机运行进程、PTY、MCP、Git、任务目录、受控脚本与服务入口用例。Windows 还核对原生 DACL。普通套件跳过的系统用例不计作该系统的通过证据。</p></li><li><strong>依照真实用户顺序验收界面</strong><p><code>npm run test:e2e</code> 使用隔离 API 与测试模型。含专用页面、模块注入的用例在 Vite 下运行，业务流程还需核对生产构建。真实模型接入独立验证。</p></li><li><strong>用安装后的程序验证升级与退出</strong><p><code>smoke --takeover --strict</code> 用合成 CLI 数据检查接管，并要求本机能力全部可用。安装与卸载另核对用户数据和授权目录。图形会话、内核策略、签名与平台版本分别记录。</p></li></ol>
+<details><summary>遇到本机启动失败</summary><p>先核对 Node 与目标架构、运行入口路径、目录所有权、端口及锁占用。若安装包与源码行为不同，核对实际随包运行时、原生模块和系统依赖。不要删除活动实例的锁文件。</p></details>
+<details><summary>升级或回退</summary><p>先正常停止当前版本，保留配套的安装包、内部数据、工作目录及外部项目副本。需降级时先检查数据库迁移兼容性，在副本上验证旧版可读，避免用旧服务直接打开新版本的活动数据。</p></details>
+<details><summary>验收记录要包含什么</summary><p>保留源代码提交、平台与系统版本、Node 与 Electron 版本、安装包 SHA-256、实测范围、跳过原因和剩余限制。报告不要含访问令牌、实际用户目录内容或模型密钥。</p></details>
+<p>参阅仓库中的 <code>apps/desktop/README.md</code>、<code>docs/runtime-configuration.md</code>、<code>docs/task-execution-isolation.md</code> 和 <code>docs/terminals.md</code>。业务对象及数据流见 <a href="architecture.html">架构与运行机制</a>。</p>
+</section>
+<footer><span>Multivac　/　平台支持与分阶段验收</span><a href="#top">回到顶部 ↑</a></footer></main></div>
+<script>
+const links = Array.from(document.querySelectorAll('nav a'));
+const sections = Array.from(document.querySelectorAll('main section'));
+function markSection() {
+  let index = sections.findLastIndex(s => s.getBoundingClientRect().top <= innerHeight * .32);
+  if (scrollY + innerHeight >= document.documentElement.scrollHeight - 4) index = links.length - 1;
+  links.forEach((link, i) => {
+    if (i === index) link.setAttribute('aria-current','location');
+    else link.removeAttribute('aria-current');
+  });
+}
+markSection();
+window.addEventListener('scroll', markSection, {passive: true});
+window.addEventListener('resize', markSection);
+let closed = [];
+window.addEventListener('beforeprint', () => {
+  closed = [...document.querySelectorAll('details:not([open])')];
+  closed.forEach(el => { el.open = true; });
+});
+window.addEventListener('afterprint', () => closed.forEach(el => { el.open = false; }));
+</script></body></html>

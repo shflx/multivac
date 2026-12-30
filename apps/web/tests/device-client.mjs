@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { mobileTranscript } from '../../server/dist/application/mobile-access-service.js';
-import { mobileHmac } from '../../server/dist/storage/mobile-epoch.js';
+import { mobileHmac } from '../../server/dist/modules/mobile/authentication.js';
 
 // 与原生端一样先验证服务端证明，配对完成后只用派生密钥换票。
 export async function pairDevice({ instanceId, deviceId, origin, key }, post) {
@@ -82,6 +82,10 @@ async function readQr(png) {
   return JSON.parse(text);
 }
 
+/**
+ * @param {number} port
+ * @param {(key: string) => void} [onSecret] 供设备测试核对日志未输出配对凭据。
+ */
 export async function pairHttp(port, onSecret = () => {}) {
   const local = `http://127.0.0.1:${port}`, host = `100.64.0.8:${port}`, origin = `http://${host}`;
   const image = await fetch(`${local}/api/mobile/pairing-qr`, { method: 'POST', headers: { origin: local, 'content-type': 'application/json' }, body: JSON.stringify({ origin }) });

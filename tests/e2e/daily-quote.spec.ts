@@ -21,7 +21,7 @@ test('每日一句固定居中单行显示，不增加顶栏高度或点击行�
   const header = page.locator('.shell-header');
   const headerBox = (await header.boundingBox())!;
   const quoteBox = (await quote(page).boundingBox())!;
-  expect(headerBox.height).toBe(58);
+  expect(headerBox.height).toBe(44);
   expect(quoteBox.x + quoteBox.width / 2).toBeCloseTo(720, 0);
   expect(Math.abs(quoteBox.y + quoteBox.height / 2 - (headerBox.y + headerBox.height / 2))).toBeLessThanOrEqual(1);
   expect(quoteBox.x).toBeGreaterThan(196);

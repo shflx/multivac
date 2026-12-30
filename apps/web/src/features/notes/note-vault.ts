@@ -124,6 +124,24 @@ const windowPrefix = 'multivac:note-browser-window:';
 const channel = typeof window === 'undefined' || typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('multivac-note-conversion');
 const requests = new Map<string, (value: PeerDraft) => void>();
 const peerCleanups = new Map<string, { noteId: string; id: string; keys: string[] }>();
+const PEER_CONFIRM_MS = 5000;
+
+// BroadcastChannel 和跨窗口存储通知独立到达。先收到完成通知时，等本窗口实际能读取对应密文后再清理草稿。
+function whenPeerVaultVisible(key: string, confirm: () => void) {
+  if (localStorage.getItem(key)) { confirm(); return; }
+  const release = () => {
+    window.removeEventListener('storage', onStorage);
+    window.clearTimeout(timer);
+  };
+  const onStorage = (event: StorageEvent) => {
+    if (event.storageArea !== localStorage || event.key !== key || !localStorage.getItem(key)) return;
+    release();
+    confirm();
+  };
+  const timer = window.setTimeout(release, PEER_CONFIRM_MS);
+  window.addEventListener('storage', onStorage);
+}
+
 let pageLockReady = Promise.resolve();
 let releasePageLock: (() => void) | undefined;
 if (typeof window !== 'undefined') {
@@ -161,11 +179,14 @@ if (typeof window !== 'undefined') {
     } else if (value?.type === 'collected') requests.get(value.request)?.(value.draft);
     else if (value?.type === 'sealed' && value.window === pageId) {
       const pending = peerCleanups.get(value.request);
-      if (!pending || !localStorage.getItem(prefix(pending.noteId) + pending.id)) return;
-      sessionStorage.setItem(pointer(pending.noteId), pending.id);
-      for (const key of pending.keys) sessionStorage.removeItem(key);
-      peerCleanups.delete(value.request);
-      channel.postMessage({ type: 'cleaned', request: value.request, draft: { window: pageId } });
+      if (!pending) return;
+      whenPeerVaultVisible(prefix(pending.noteId) + pending.id, () => {
+        if (peerCleanups.get(value.request) !== pending) return;
+        sessionStorage.setItem(pointer(pending.noteId), pending.id);
+        for (const key of pending.keys) sessionStorage.removeItem(key);
+        peerCleanups.delete(value.request);
+        channel.postMessage({ type: 'cleaned', request: value.request, draft: { window: pageId } });
+      });
     } else if (value?.type === 'cleaned') requests.get(value.request)?.(value.draft);
   };
 }
@@ -193,7 +214,7 @@ export async function protectPeerDrafts(noteId: string, peers: { request: string
   }
   await new Promise<void>((resolve, reject) => {
     const remaining = new Set(peers.drafts.map(draft => draft.window));
-    const timer = setTimeout(() => { requests.delete(peers.request); reject(new Error('密文草稿已保存，其他窗口尚未确认清理。请保持窗口打开并重试核对。')); }, 5000);
+    const timer = setTimeout(() => { requests.delete(peers.request); reject(new Error('密文草稿已保存，其他窗口尚未确认清理。请保持窗口打开并重试核对。')); }, PEER_CONFIRM_MS);
     requests.set(peers.request, draft => { remaining.delete(draft.window); if (!remaining.size) { clearTimeout(timer); requests.delete(peers.request); resolve(); } });
     for (const draft of peers.drafts) channel.postMessage({ type: 'sealed', request: peers.request, window: draft.window });
   });

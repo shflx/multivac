@@ -23,7 +23,7 @@ import { resolveMultivacWorkPaths } from '../src/modules/sessions/work-paths.js'
 import { localDateStamp } from '../src/modules/sessions/working-directory.js';
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
-import { testApplicationEnvironment, testDataDir, testWorkRoot } from './fixtures/test-environment.js';
+import { testApplicationEnvironment, testApplicationStopper, testDataDir, testWorkRoot } from './fixtures/test-environment.js';
 
 const config: CoordinatorRuntimeConfig = {
   systemPrompt: '你是 Multivac。',
@@ -356,10 +356,7 @@ async function startApplication(root: string, coordinatorAdapter?: FakeCoordinat
   assert.ok(address && typeof address === 'object');
   return {
     port: address.port,
-    async close() {
-      await new Promise<void>((resolve) => app.server.close(() => resolve()));
-      app.close();
-    },
+    close: testApplicationStopper(app),
   };
 }
 

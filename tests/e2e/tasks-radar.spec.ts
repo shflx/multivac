@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { HOST_CAPABILITIES } from '@multivac/contracts';
 import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 
 async function openTasks(page: Page) {
@@ -14,6 +15,23 @@ async function create(request: APIRequestContext, title: string, fields = {}) {
 }
 
 test.beforeEach(async ({ request }) => resetE2eState(request));
+
+test('待处理、执行中、待开始和已完成同时存在时按行动顺序排列', async ({ page, request }) => {
+  await create(request, '待开始的任务');
+  const done = await create(request, '已完成的任务', { humanOnly: true });
+  expect((await request.post(`${fakeApiRoot}/api/tasks/${done.taskId}/confirm-completion`, { data: { commandId: crypto.randomUUID(), revision: done.revision } })).ok()).toBeTruthy();
+  const waiting = await create(request, '等待确认');
+  expect((await request.post(`${fakeApiRoot}/api/tasks/${waiting.taskId}/requests`, { data: { commandId: crypto.randomUUID(), question: '采用哪份资料？' } })).ok()).toBeTruthy();
+  const running = await create(request, '正在核对');
+  await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`);
+  try {
+    expect((await request.post(`${fakeApiRoot}/api/tasks/${running.taskId}/control`, { data: { commandId: crypto.randomUUID(), revision: running.revision, action: 'start' } })).ok()).toBeTruthy();
+    await openTasks(page);
+    await expect(page.locator('.task-group-heading')).toContainText(['需要你处理', '执行中', '待开始', '已完成']);
+  } finally {
+    await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
+  }
+});
 
 test('只列有任务的分组，完成组默认收起，筛选项目并展开子任务，关闭详情还焦点', async ({ page, request }) => {
   // 项目不随任务测试数据重置，名称保持唯一，避免重复运行时重名。
@@ -132,7 +150,10 @@ test('新建定时后开关读回启停，详情原地关闭还焦点', async ({
     await page.getByRole('button', { name: /^返回进程与定时：/ }).click();
   }
   const rail = page.getByRole('region', { name: '运行与定时' });
-  await expect(rail.locator('.schedule-row').filter({ hasText: suffix })).toHaveCount(2);
+  await expect(rail.locator('.schedule-row').filter({ hasText: suffix }).locator('time')).toHaveCount(2);
+  const times = await rail.locator('.schedule-row time').evaluateAll(nodes => nodes.map(node => Date.parse(node.getAttribute('datetime') ?? '')));
+  expect(times.every(Number.isFinite)).toBe(true);
+  expect(times).toEqual([...times].sort((a, b) => a - b));
   const toggle = rail.getByRole('switch', { name: `${early} 启用` });
   await toggle.click(); await expect(toggle).not.toBeChecked();
   await toggle.click(); await expect(toggle).toBeChecked();
@@ -158,9 +179,17 @@ test('列表失败独立重试，空进程仅一行，按内容宽切换两栏�
   await page.route('**/api/schedules?**', route => route.fulfill({ json: { items: [], total: 0, nextOffset: null } }));
   await retry.click(); await page.getByRole('button', { name: '刷新安排' }).click();
   await expect(page.getByText('还没有定时安排')).toBeVisible();
+  await expect(page.getByText('还没有任务', { exact: true })).toBeVisible();
   await expect(page.locator('.task-group')).toHaveCount(0);
   const processes = page.locator('.process-rail');
   await expect(processes).toContainText('暂无');
+  expect(await processes.evaluate(node => node.clientHeight)).toBeLessThan(75);
+  const host = processes.locator('summary').filter({ hasText: '本机运行环境' });
+  await host.click();
+  await expect(processes.locator('.host-check li')).toHaveCount(HOST_CAPABILITIES.length);
+  await expect(processes.getByRole('button', { name: '重新检测' })).toBeEnabled();
+  await host.click();
+  await expect(processes.locator('.host-check')).toBeHidden();
   expect(await processes.evaluate(node => node.clientHeight)).toBeLessThan(75);
   for (const width of [1280, 1120, 900]) {
     await page.setViewportSize({ width, height: 800 });
@@ -441,7 +470,7 @@ test('进入现场按会话与处理方式给出可用、等待说明或不显�
     const response = await route.fetch();
     const body = await response.json();
     const patch = (task?: { taskId: string }) => {
-      if (task?.taskId === reported.taskId) Object.assign(task, { completionReport: { reportId: 'report', sessionId: 'report-session', summary: '资料已核对', createdAt: new Date().toISOString() } });
+      if (task && task.taskId === reported.taskId) Object.assign(task, { completionReport: { reportId: 'report', sessionId: 'report-session', summary: '资料已核对', createdAt: new Date().toISOString() } });
     };
     patch(body.task); body.tasks?.forEach(patch);
     await route.fulfill({ response, json: body });

@@ -28,6 +28,7 @@ export async function createWebSettingsStore(path: string): Promise<WebSettingsS
         let value = { ...DEFAULT_WEB_SETTINGS };
         // 只读锁内的原始凭据，避免 SDK 的缓存回退与环境/命令形式密钥解析。
         // 返回 undefined 表示不写入；损坏文件必须报错，不能继续使用旧密钥。
+        await securePiAuthFile(path);
         await store.modify('multivac-web', async credential => { value = decode(credential); return undefined; }, { signal: AbortSignal.timeout(5000) });
         return value;
       }
@@ -36,6 +37,7 @@ export async function createWebSettingsStore(path: string): Promise<WebSettingsS
     async modify(operation) {
       let rejected: WebSettingsError | undefined;
       try {
+        await securePiAuthFile(path);
         await store.modify('multivac-web', async credential => {
           try {
             const current = decode(credential), next = operation(current);

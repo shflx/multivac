@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { isolationInstalled, restrictedExit, spawnRestricted, stopRestricted } from '../../host/restricted.js';
+import { systemEnvironment } from '../../host/commands.js';
 import { realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { resolve } from 'node:path';
@@ -31,7 +33,7 @@ export class NativeTaskTools {
   private readonly children = new Set<ChildProcess>();
   private readonly signals = new AsyncLocalStorage<AbortSignal | undefined>();
   private disposed = false;
-  private constructor(readonly directory: string, private readonly profile: string, private readonly path: string, private readonly lease?: NativeTaskLease) {}
+  private constructor(readonly directory: string, private readonly profile: string, private readonly path: string, private readonly protectedPaths: string[], private readonly lease?: NativeTaskLease) {}
 
   /** 独立托管入口只放行指定回环监听，普通任务工具的网络策略不变。 */
   managedProfile(port: number | null, readOnly = false): string {
@@ -42,7 +44,7 @@ export class NativeTaskTools {
   }
 
   static async create(directory: string, protectedPaths: readonly string[] = [], lease?: NativeTaskLease): Promise<NativeTaskTools> {
-    if (process.platform !== 'darwin') throw new Error('当前平台尚无通过验证的原生任务工具隔离，未启动任务。');
+    if (!isolationInstalled()) throw new Error('本机缺少原生隔离组件，未启动受限工具。');
     const root = await realpath(directory);
     const node = await realpath(process.execPath);
     const protectedRoots: string[] = [];
@@ -63,7 +65,7 @@ export class NativeTaskTools {
         (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom") (subpath "/dev/fd"))
       (allow file-write* (subpath ${JSON.stringify(root)}) (literal "/dev/null") (subpath "/dev/fd"))
       ${protectedRoots.map((path) => `(deny file-read* file-write* (subpath ${JSON.stringify(path)}))`).join('\n')}`;
-    const tools = new NativeTaskTools(root, profile, taskToolPath(node), lease);
+    const tools = new NativeTaskTools(root, profile, taskToolPath(node), protectedRoots, lease);
     const probe = await tools.execute(process.execPath, ['-e', 'process.stdout.write("ready")']);
     if (probe.code !== 0 || probe.output.toString() !== 'ready') throw new Error('原生任务工具隔离探针失败，未启动任务。');
     return tools;
@@ -79,16 +81,24 @@ export class NativeTaskTools {
         if (!this.lease) { reject(new Error('没有已核对的任务执行租约。')); return; }
         limit = Math.min(limit, this.lease('starting', marker, options.input?.length ?? 0));
       }
-      const child = spawn('/usr/bin/sandbox-exec', ['-p', this.profile, executable, ...args], {
-        cwd: this.directory, stdio: ['pipe', 'pipe', 'pipe'],
-        env: { PATH: this.path, HOME: this.directory, TMPDIR: this.directory, LANG: 'en_US.UTF-8', OPENSSL_CONF: '/dev/null' },
-      });
+      let child: ReturnType<typeof spawnRestricted>;
+      try {
+        child = spawnRestricted({
+          program: executable, args, cwd: this.directory, macProfile: this.profile, input: options.input,
+          env: { ...(process.platform === 'win32' ? systemEnvironment() : { PATH: this.path }),
+            HOME: this.directory, TMPDIR: this.directory, LANG: 'en_US.UTF-8', OPENSSL_CONF: process.platform === 'win32' ? 'NUL' : '/dev/null' },
+          read: [], write: [this.directory], protectedPaths: this.protectedPaths,
+        });
+      } catch (error) {
+        if (options.fenced) this.lease!('settled', marker, 0);
+        reject(error); return;
+      }
       this.children.add(child);
       child.once('spawn', () => { if (child.pid) options.onSpawn?.(child.pid); });
       let size = 0;
       let overflow = false;
       const chunks: Buffer[] = [];
-      const stop = () => { child.kill('SIGKILL'); };
+      const stop = () => stopRestricted(child);
       const timer = setTimeout(stop, options.timeoutMs ?? 60000);
       signal?.addEventListener('abort', stop, { once: true });
       if (signal?.aborted) stop();
@@ -100,19 +110,24 @@ export class NativeTaskTools {
       };
       child.stdout.on('data', receive);
       child.stderr.on('data', receive);
-      child.stdin.on('error', () => { /* 提前停止时由 close 给出真实执行结果。 */ });
-      child.stdin.end(options.input);
-      child.on('error', reject);
-      child.on('close', (code) => {
+      let failure: Error | undefined;
+      child.on('error', error => { failure = error; });
+      child.on('close', status => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', stop);
+        const code = restrictedExit(child, status);
+        if (code === undefined && child.pid !== undefined) {
+          reject(new Error('受限执行的停止结果未确认，保留原租约。'));
+          return;
+        }
         this.children.delete(child);
         if (options.fenced) {
           try { this.lease!('settled', marker, size); }
           catch { reject(new Error('工具已退出，但停止事实未能提交，须核对执行租约。')); return; }
         }
-        if (overflow) reject(new Error('任务工具输出超过上限，执行已停止。'));
-        else resolve({ code, output: Buffer.concat(chunks) });
+        if (failure) reject(failure);
+        else if (overflow) reject(new Error('任务工具输出超过上限，执行已停止。'));
+        else resolve({ code: code ?? null, output: Buffer.concat(chunks) });
       });
     });
   }
@@ -155,7 +170,7 @@ export class NativeTaskTools {
 
   dispose(): void {
     this.disposed = true;
-    for (const child of this.children) child.kill('SIGKILL');
+    for (const child of this.children) stopRestricted(child);
   }
   get processesStopped(): boolean { return this.children.size === 0; }
 }

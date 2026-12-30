@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, chmodSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, chmodSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -66,6 +66,33 @@ for (const [file, original, edits] of serverOnly ? [] : domBuilds) {
 }
 const headless = readFileSync(`${root}node_modules/@xterm/headless/lib-headless/xterm-headless.js`);
 if (hash(headless) !== '17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed') throw new Error('headless 私有解析兼容版本不匹配');
+// node-pty 1.1.0 在系统 ConPTY 自然退出后只销毁输出端，输入管道与转发线程仍会阻止服务退出。
+// 沿用上游的输出排空计时。此版本原生 kill(id, false) 仅按伪控制台编号调用 ClosePseudoConsole，
+// 不能改用高层 kill()，后者会按已经退出的进程 PID 查找并终止进程。跨平台打包也要应用此补丁。
+const pty = `${root}node_modules/node-pty`;
+if (existsSync(`${pty}/package.json`)) {
+  const path = `${pty}/lib/windowsPtyAgent.js`;
+  const current = readFileSync(path, 'utf8');
+  const direct = '                this._inSocket.readable = false;';
+  const guarded = `                if (this._multivacClosed) return;
+                this._multivacClosed = true;
+${direct}`;
+  const drained = '        this._outSocket.destroy();';
+  const released = `        this._inSocket.destroy();
+        if (this._useConpty && !this._multivacClosed) {
+            this._multivacClosed = true;
+            this._ptyNative.kill(this._pty, false);
+            this._conoutSocketWorker.dispose();
+        }
+${drained}`;
+  const normalized = current.replace(guarded, direct).replace(released, drained);
+  if (hash(normalized) !== '8636d16b38266112204061a22b135734177c242837982fd3a4055be726efa64a') {
+    throw new Error('node-pty 系统 ConPTY 上游哈希不匹配');
+  }
+  const patched = normalized.replace(direct, guarded).replace(drained, released);
+  if (check && current !== patched) throw new Error('系统 ConPTY 退出补丁未应用');
+  if (!check && current !== patched) writeFileSync(path, patched);
+}
 if (process.platform === 'darwin' && process.arch === 'arm64') {
   const helper = `${root}node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper`;
   if (!check) chmodSync(helper, statSync(helper).mode | 0o111);

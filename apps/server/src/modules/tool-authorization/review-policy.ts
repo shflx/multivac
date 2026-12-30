@@ -93,3 +93,5 @@ export function parseAdvice(text: string): Type.Static<typeof Advice> {
   if (strings?.length !== 4 || !checkSchema(Advice, value) || !value.reason.trim()) throw new Error('审核结果格式无效。');
   return value;
 }
+
+export type CompleteAuthorizationReview = (sessionId: string, runtimeSessionId: string, model: import('@multivac/contracts').CoordinatorModelConfig, policy: string, text: string, signal: AbortSignal) => Promise<string>;

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Columns2, Copy, FileText, Folder, FolderOpen, LoaderCircle, Maximize2, MessageSquare, PanelLeft, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Columns2, Copy, FileText, Folder, FolderOpen, LoaderCircle, Maximize2, MessageSquare, PanelLeft, RefreshCw, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ScrollArea } from '../../components/scroll-area.js';
 import { Tooltip, modShortcut } from '../../components/tooltip.js';
@@ -7,7 +7,8 @@ import { listSessionFiles } from '../../data/session-files-api.js';
 import { FileActions, FileActionsActive, FileSourceQuote } from './file-actions.js';
 import { FileRefresh, useFileRefresh, useFileResource } from './use-file-refresh.js';
 import { FileReader } from './file-reader.js';
-import { MAX_EXPANDED_DIRS, openReading, type ReadingScene } from './reading-scene.js';
+import { directoryName, filePathLabel } from '../projects/project-directories.js';
+import { MAX_EXPANDED_DIRS, navigateReading, openReading, type ReadingScene } from './reading-scene.js';
 import type { UpdateReading } from './use-reading-scene.js';
 import type { FileSelection } from './file-selection.js';
 
@@ -21,7 +22,7 @@ function DirectoryBranch({ sessionId, root, path, query, selected, onSelect, exp
   const warning = error && <div className="browser-tree-note error" role="alert"><span>{error}</span><Tooltip content="重试"><button className="icon-button" aria-label="重试目录读取" aria-disabled={busy} onClick={busy ? undefined : reload}><RefreshCw /></button></Tooltip></div>;
   if (!listing) return warning || <p className="browser-tree-note loading-reveal" role="status"><LoaderCircle className="spin" aria-hidden="true" />正在读取…</p>;
   return <>{warning}<ul className="browser-tree">{listing.entries.map((entry) => <li key={entry.path}>
-    <FileActions sessionId={sessionId} root={root} path={entry.path} kind={entry.kind} onNotice={onNotice}><Tooltip content={`${root}/${entry.path}`}><button type="button" aria-current={selected === entry.path ? 'true' : undefined}
+    <FileActions sessionId={sessionId} root={root} path={entry.path} kind={entry.kind} onNotice={onNotice}><Tooltip content={filePathLabel(root, entry.path)}><button type="button" aria-current={selected === entry.path ? 'true' : undefined}
       {...(entry.kind === 'directory' ? { 'aria-expanded': expanded.includes(entry.path) } : {})}
       onClick={() => entry.kind === 'file' ? onSelect(entry) : onToggle(entry.path)}>
       {/* 文件用占位代替展开箭头，使同级文件与目录图标对齐。 */}
@@ -66,6 +67,7 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
   const copyTimer = useRef(0);
   const copyFileRef = useRef<(() => Promise<boolean>) | null>(null);
   const browserRef = useRef<HTMLElement>(null);
+  const findTrigger = useRef<HTMLButtonElement>(null);
   const directoryTrigger = useRef<HTMLButtonElement>(null);
   const previouslyWide = useRef<boolean | null>(null);
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
@@ -107,7 +109,11 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
     setReading((scene) => ({ ...openReading(scene, entry.path), directoryOpen: wide ? scene.directoryOpen : false }));
   };
   const onToggle = (path: string) => setReading((scene) => ({ ...scene, expandedDirs: scene.expandedDirs.includes(path) ? scene.expandedDirs.filter((item) => item !== path) : [...scene.expandedDirs, path].slice(-MAX_EXPANDED_DIRS) }));
-  const rootName = root.split('/').filter(Boolean).at(-1) || root;
+  const rootName = directoryName(root);
+  const jump = (target: 'previous' | 'forward' | 'chooser') => {
+    onCancelReveal();
+    setReading(scene => target === 'chooser' ? { ...scene, chooser: true } : navigateReading(scene, target));
+  };
   const readingFile = Boolean(selected && !reading.chooser);
   const slashIndex = selected ? selected.lastIndexOf('/') : -1;
   const parentPath = selected && slashIndex >= 0 ? selected.slice(0, slashIndex) : '';
@@ -134,7 +140,12 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
         </Tooltip>
       )}
       {readingFile && selected ? (
-        <FileActions sessionId={sessionId} root={root} path={selected} kind="file" triggerMode="inline" tooltip={`${root}/${selected}`} onNotice={onNotice}>
+        <FileActions sessionId={sessionId} root={root} path={selected} kind="file" triggerMode="inline" onNotice={onNotice}
+          readingActions={[
+            { label: '返回上一处阅读', icon: ArrowLeft, disabled: !reading.history.length, run: () => jump('previous') },
+            { label: '前进下一处阅读', icon: ArrowRight, disabled: !reading.future.length, run: () => jump('forward') },
+            { label: '选择工作目录文件', icon: FolderOpen, run: () => jump('chooser') }
+          ]}>
           <span className="file-reader-breadcrumb">
             {parentPath && <><span className="file-reader-parent">{parentPath}</span><span className="file-reader-sep" aria-hidden="true">/</span></>}
             <strong className="file-reader-name">{fileName}</strong>
@@ -154,7 +165,7 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
               </button>
             </Tooltip>
             <Tooltip content="查找原文" shortcut={modShortcut('F')}>
-              <button type="button" className="icon-button" aria-label="查找原文" aria-pressed={reading.position.findOpen} disabled={!readerReady} onClick={toggleFind}><Search /></button>
+              <button ref={findTrigger} type="button" className="icon-button" aria-label="查找原文" aria-pressed={reading.position.findOpen} disabled={!readerReady} onClick={toggleFind}><Search /></button>
             </Tooltip>
           </div>
           <span className="browser-toolbar-divider" aria-hidden="true" />
@@ -185,10 +196,10 @@ export function FileBrowser({ sessionId, root, reveal, onCancelReveal, reading, 
         <div className="browser-search-wrap">
           <label className="browser-search-pill"><Search /><input aria-label="搜索工作目录文件" placeholder="搜索文件名" value={query} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" className="browser-search-clear" aria-label="清除搜索" onClick={() => setQuery('')}><X /></button>}{selected && <Tooltip content="返回当前文件"><button type="button" className="icon-button" aria-label="返回当前文件" onClick={() => setReading((scene) => ({ ...scene, chooser: false }))}><X /></button></Tooltip>}</label>
         </div>
-        {!query && reading.recent.length > 0 && <><h3>最近查看</h3><ul className="browser-tree">{reading.recent.map((path) => <li key={path}><FileActions sessionId={sessionId} root={root} path={path} kind="file" onNotice={onNotice}><Tooltip content={`${root}/${path}`}><button onClick={() => onSelect({ kind: 'file', path, name: path.split('/').at(-1)! })}><FileText /><span>{path}</span></button></Tooltip></FileActions></li>)}</ul></>}
+        {!query && reading.recent.length > 0 && <><h3>最近查看</h3><ul className="browser-tree">{reading.recent.map((path) => <li key={path}><FileActions sessionId={sessionId} root={root} path={path} kind="file" onNotice={onNotice}><Tooltip content={filePathLabel(root, path)}><button onClick={() => onSelect({ kind: 'file', path, name: path.split('/').at(-1)! })}><FileText /><span>{path}</span></button></Tooltip></FileActions></li>)}</ul></>}
         <h3>{query ? '搜索结果' : '工作目录文件'}</h3>{branch}
       </div></ScrollArea> : <FileReader key={JSON.stringify([selected, navigation.current.id])} sessionId={sessionId} root={root} path={selected} position={reading.position} visible={visible}
-        copyRef={copyFileRef} onReadyChange={setReaderReady}
+        copyRef={copyFileRef} onReadyChange={setReaderReady} onCloseFind={() => findTrigger.current?.focus({ preventScroll: true })}
         onSelection={onSelection} onReadingFocus={onReadingFocus} onNotice={onNotice}
         onPosition={(change) => setReading((scene) => scene.position.path === selected && scene.history === reading.history && scene.future === reading.future ? { ...scene, position: { ...scene.position, ...change } } : scene)} />}</div>
     </div>

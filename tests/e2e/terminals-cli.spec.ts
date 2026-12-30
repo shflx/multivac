@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectTerminal } from '@multivac/contracts';
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, startTerminal } from './test-state.js';
+import { nativeDesktop, fakeApiRoot, openPanel, resetE2eState, ensureWorkspaceRail, startTerminal } from './test-state.js';
 /** 按终端行读取，避免定位文本片段引入 innerText 的额外换行。 */
 const output = async (page: Page) => (await page.locator('.terminal-view .xterm-rows > div').allTextContents()).join('\n');
 for (const cli of ['claude', 'codex'] as const) test(`真实已登录 ${cli}：交互输入、刷新与第二窗口接回`, async ({ page, request, context }) => {
-  test.skip(process.env.MULTIVAC_TERMINAL_CLI_E2E !== '1' || process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(process.env.MULTIVAC_TERMINAL_CLI_E2E !== '1' || !nativeDesktop);
   test.setTimeout(60000);
   await resetE2eState(request);
   const created = await request.post(`${fakeApiRoot}/api/projects`, { data: { name: `${cli} 实机验收` } }); expect(created.status()).toBe(201);
@@ -57,7 +57,7 @@ for (const cli of ['claude', 'codex'] as const) test(`真实已登录 ${cli}：�
 });
 
 test('真实双 CLI 活动在侧栏和快速跳转同步，且不会跨实例保留', async ({ page, request }) => {
-  test.skip(process.env.MULTIVAC_TERMINAL_CLI_E2E !== '1' || process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(process.env.MULTIVAC_TERMINAL_CLI_E2E !== '1' || !nativeDesktop);
   test.setTimeout(180_000);
   await resetE2eState(request);
   const directory = await mkdtemp(join(await realpath(tmpdir()), 'multivac-cli-'));

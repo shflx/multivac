@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { enterReader, openReadingTab, saveReadingNote } from './reading-helpers.js';
 import { expectTurnSettled, fakeApiRoot, openPanel } from './test-state.js';
 
 test('真实书籍从文件导入，切换与刷新读取持久书架', async ({ page, request }, testInfo) => {
@@ -16,7 +17,7 @@ test('真实书籍从文件导入，切换与刷新读取持久书架', async ({
   await page.screenshot({ path: testInfo.outputPath('reading-library-desktop.png') });
   await page.reload(); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await page.getByRole('button', { name: '书架', exact: true }).click();
+  await openReadingTab(page, '书架');
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /真实书籍/u }).click();
   await expect(page.locator('.reading-content')).toContainText('第二章的内容。');
   const invalid = await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'invalid', format: 'pdf', title: 'pdf', author: '', text: 'data' } });
@@ -30,7 +31,7 @@ test('书签备注与跨段划线持久化，重新分页后可定位原文', as
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /标注验证/u }).click();
   await page.getByRole('button', { name: '当前页书签' }).click();
   await expect(page.getByRole('button', { name: '当前页书签' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '书签导航', exact: true }).click();
+  await openReadingTab(page, '书签');
   await page.getByRole('button', { name: '编辑备注' }).click();
   await page.getByLabel('书签备注').fill('重读这里'); await page.getByRole('button', { name: '保存备注' }).click();
   await expect(page.getByRole('button', { name: '保存备注' })).toBeDisabled();
@@ -71,7 +72,7 @@ test('原生分页无丢字或重叠，字号和宽度变化保留原文锚点',
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /分页验证/u }).click();
   await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeEnabled();
   const readScene = () => page.evaluate(id => JSON.parse(localStorage.getItem(`multivac.reading.scene.${id}`)!), book.id);
-  await page.getByLabel('页码', { exact: true }).fill('3'); await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await page.getByLabel('页码', { exact: true }).fill('3'); await page.getByLabel('页码', { exact: true }).press('Enter');
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('3');
   const original = (await readScene()).position;
   await page.getByRole('button', { name: '字号', exact: true }).click();
@@ -101,24 +102,37 @@ test('原生分页无丢字或重叠，字号和宽度变化保留原文锚点',
   await page.screenshot({ path: testInfo.outputPath('reading-pagination-desktop.png') });
   await page.reload(); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await expect(page.locator('.reading-toolbar h2')).toHaveText('《分页验证》');
+  await expect(page.locator('.reading-toolbar h2')).toHaveText('分页验证');
   expect((await readScene()).position).toEqual(original);
-  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await openReadingTab(page, '目录');
   await page.getByRole('navigation', { name: '目录' }).getByRole('button', { name: '终点', exact: true }).click();
-  await expect(page.locator('.reading-chapter-title')).toContainText('终点');
+  await expect(page.locator('.reading-heading-chapter')).toContainText('终点');
   await page.getByRole('button', { name: '返回阅读处', exact: true }).click();
   expect((await readScene()).position).toEqual(original);
 });
 
+// 部分浏览器会忽略多栏的强制换栏。让这三本短书的首章占满一栏，正文仍由真实排版器分页。
+async function enterTwoPageReader(page: Page, title?: RegExp) {
+  await page.addStyleTag({ content: '.reading-flow-chapter:first-child { min-height: 100cqh; }' });
+  await enterReader(page);
+  if (title) await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: title }).click();
+}
+
+async function turnToSecondPage(page: Page) {
+  const next = page.getByRole('button', { name: '下一页', exact: true });
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(page.getByLabel('页码', { exact: true })).toHaveValue('2');
+  await expect(next).toBeDisabled();
+}
+
 test('书伴复用会话链路，翻页不推进已读范围或自动发送，草稿与来源刷新恢复', async ({ page, request }, testInfo) => {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'companion-book', title: '共读验证', author: '', format: 'md', text: '# 当前\n\n眼前的原文。\n\n# 未来\n\n尚未阅读的未来内容。' } })).json();
-  await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /共读验证/u }).click();
+  await page.goto('/'); await enterTwoPageReader(page, /共读验证/u);
   await page.getByRole('button', { name: '书伴', exact: true }).click();
   await expect(page.getByLabel('向书伴提问')).toBeEnabled();
   const session = await (await request.post(`${fakeApiRoot}/api/reading/books/${book.id}/companion`)).json();
-  await page.getByRole('button', { name: '下一页', exact: true }).click();
+  await turnToSecondPage(page);
   let scope = await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/scope`)).json();
   expect(scope.boundary).toBeNull();
   const before = await (await request.get(`${fakeApiRoot}/api/sessions/${session.sessionId}/session`)).json();
@@ -130,8 +144,7 @@ test('书伴复用会话链路，翻页不推进已读范围或自动发送，�
   await page.getByLabel('向书伴提问').fill('尚未发送的草稿');
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/sessions/${session.sessionId}/page-state`)).json()).draft).toBe('尚未发送的草稿');
   await page.screenshot({ path: testInfo.outputPath('reading-companion-desktop.png') });
-  await page.reload(); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
+  await page.reload(); await enterTwoPageReader(page);
   await expect(page.getByLabel('向书伴提问')).toHaveValue('尚未发送的草稿');
   await expect(page.locator('.reading-messages .reading-message')).toHaveCount(2);
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/scope`)).json()).boundary).toBeNull();
@@ -141,17 +154,14 @@ test('书伴复用会话链路，翻页不推进已读范围或自动发送，�
 
 test('笔记草稿刷新恢复，切换原文先处理草稿，保存与修改真实落盘', async ({ page, request }, testInfo) => {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'notes-book', title: '笔记验证', author: '', format: 'md', text: '# 首章\n\n值得记录的原文。\n\n# 次章\n\n另一处原文。' } })).json();
-  await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /笔记验证/u }).click();
+  await page.goto('/'); await enterTwoPageReader(page, /笔记验证/u);
   await page.getByRole('button', { name: '为当前页写笔记' }).click();
   await page.getByLabel('笔记内容').fill('未保存的阅读想法');
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/notes`)).json()).draft?.body).toBe('未保存的阅读想法');
   let notes = await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/notes`)).json(); expect(notes.notes).toHaveLength(0);
   await page.getByRole('button', { name: '收起笔记，保留草稿' }).click();
-  await page.reload(); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await page.getByRole('button', { name: '下一页', exact: true }).click();
+  await page.reload(); await enterTwoPageReader(page);
+  await turnToSecondPage(page);
   await page.getByRole('button', { name: '为当前页写笔记' }).click();
   await expect(page.getByLabel('笔记内容')).toHaveValue('未保存的阅读想法');
   await expect(page.getByRole('button', { name: '继续原草稿' })).toHaveCount(0);
@@ -161,27 +171,29 @@ test('笔记草稿刷新恢复，切换原文先处理草稿，保存与修改�
   await expect(page.getByRole('button', { name: '继续原草稿' })).toBeVisible();
   await page.getByRole('button', { name: '保存并继续' }).click();
   await expect(page.getByLabel('笔记内容')).toHaveValue('');
-  await page.getByLabel('笔记内容').fill('第二处想法');
-  await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-  await expect(page.getByLabel('笔记内容')).toHaveCount(0);
+  await saveReadingNote(page, '第二处想法');
   if (await page.getByRole('button', { name: '阅读笔记', exact: true }).getAttribute('aria-expanded') !== 'true') await page.getByRole('button', { name: '阅读笔记', exact: true }).click();
   await expect(page.getByRole('complementary', { name: '阅读笔记' })).toContainText('未保存的阅读想法');
   await page.getByRole('button', { name: '编辑笔记' }).first().click();
-  await page.getByLabel('笔记内容').fill('修改后的想法');
-  await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '保存笔记', exact: true }).click();
+  await saveReadingNote(page, '修改后的想法');
   await expect(page.getByRole('complementary', { name: '阅读笔记' })).toContainText('修改后的想法');
   await page.screenshot({ path: testInfo.outputPath('reading-notes-desktop.png') });
   notes = await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/notes`)).json();
-  expect(notes.notes).toHaveLength(2); expect(notes.notes[0].location.version).toBe(book.version); expect(notes.notes[0].reference).toBeUndefined();
+  expect(notes.draft).toBeNull();
+  expect(notes.notes).toHaveLength(2);
+  expect(notes.notes).toEqual(expect.arrayContaining([
+    expect.objectContaining({ body: '修改后的想法', revision: 2 }),
+    expect.objectContaining({ body: '第二处想法', revision: 1 }),
+  ]));
+  for (const note of notes.notes) {
+    expect(note.location.version).toBe(book.version);
+    expect(note.reference).toBeUndefined();
+  }
 });
 
 test('书伴回复没有操作行，直接输入可继续讨论并使用新的当前页', async ({ page, request }) => {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'discussion-book', title: '讨论验证', author: '', format: 'md', text: '# 本章\n\n讨论的固定原文。\n\n# 后章\n\n不同的下一页。' } })).json();
-  await page.goto('/'); await openPanel(page, 'management');
-  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
-  await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /讨论验证/u }).click();
+  await page.goto('/'); await enterTwoPageReader(page, /讨论验证/u);
   await page.getByRole('button', { name: '书伴', exact: true }).click();
   const companion = page.getByRole('complementary', { name: '书伴', exact: true });
   await companion.getByLabel('向书伴提问').fill('解释这句');
@@ -189,7 +201,7 @@ test('书伴回复没有操作行，直接输入可继续讨论并使用新的�
   await expect(companion.locator('.reading-message.assistant')).toHaveCount(1);
   await expect(companion.locator('.reading-message-actions')).toHaveCount(0);
   for (const name of ['继续追问', '单独讨论', '存为阅读笔记', '书伴回答操作']) await expect(companion.getByRole('button', { name, exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '下一页', exact: true }).click();
+  await turnToSecondPage(page);
   await companion.getByLabel('向书伴提问').fill('再解释现在这一页');
   const sent = page.waitForRequest(event => event.method() === 'POST' && new URL(event.url()).pathname.endsWith('/turns'));
   await companion.getByRole('button', { name: '发送给书伴' }).click();
@@ -204,12 +216,12 @@ test('书伴回复没有操作行，直接输入可继续讨论并使用新的�
   expect(history.messages).toHaveLength(4);
 });
 
-test('阅读仅提供读书入口，原文可交接到 Multivac 引用草稿', async ({ page, request }, testInfo) => {
+test('读书与笔记独立，原文可交接到 Multivac 引用草稿', async ({ page, request }, testInfo) => {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'collection-book', title: '收集交接验证', author: '', format: 'txt', text: '值得收集和交接的原文。' } })).json();
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /收集交接验证/u }).click();
-  await expect(page.locator('.reading-toolbar h2')).toHaveText('《收集交接验证》');
+  await expect(page.locator('.reading-toolbar h2')).toHaveText('收集交接验证');
   await expect(page.locator('.reading-flow p span').first()).toBeVisible();
   const select = () => page.evaluate(() => {
     const span = document.querySelector('.reading-flow p span')!;
@@ -218,7 +230,7 @@ test('阅读仅提供读书入口，原文可交接到 Multivac 引用草稿', a
   });
   const navigation = page.getByRole('complementary', { name: '管理导航' });
   await expect(navigation.getByRole('button', { name: '会话', exact: true })).toHaveCount(0);
-  await expect(navigation.getByRole('button', { name: '笔记', exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole('button', { name: '笔记', exact: true })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+K');
   const palette = page.getByRole('dialog');
   await expect(palette).toBeVisible();
@@ -246,7 +258,7 @@ test('桌面到手机再返回保留左右偏好、输入法草稿与位置，�
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: new RegExp(title) }).click();
-  await page.getByRole('button', { name: '书架', exact: true }).click();
+  await openReadingTab(page, '书架');
   await page.getByRole('button', { name: '书伴', exact: true }).click();
   await expect(page.getByLabel('向书伴提问')).toBeEnabled();
   await expect(page.locator('.reading-left-pane')).toBeVisible(); await expect(page.locator('.reading-right-pane')).toBeVisible();
@@ -259,7 +271,7 @@ test('桌面到手机再返回保留左右偏好、输入法草稿与位置，�
   const scene = await page.evaluate(id => JSON.parse(localStorage.getItem(`multivac.reading.scene.${id}`)!), book.id);
   await page.setViewportSize({ width: 1080, height: 800 });
   await expect(page.locator('.reading-left-pane')).toBeHidden(); await expect(page.locator('.reading-right-pane')).toBeVisible();
-  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await openReadingTab(page, '目录');
   await expect(page.locator('.reading-left-pane')).toBeVisible(); await expect(page.locator('.reading-right-pane')).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.reading-left-pane')).toBeVisible();
@@ -297,10 +309,10 @@ test('桌面到手机再返回保留左右偏好、输入法草稿与位置，�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('手机首页入口可读书并交接到全局 Multivac，返回后草稿仍保留', async ({ page, request }, testInfo) => {
+test('读书页缩至手机宽度可交接到全局 Multivac，返回后草稿仍保留', async ({ page, request }, testInfo) => {
   const book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: { commandId: 'mobile-entry', title: '手机入口验证', author: '', format: 'txt', text: '手机上的真实原文。' } })).json();
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/');
-  await page.getByRole('button', { name: '读书', exact: true }).click();
+  await enterReader(page);
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /手机入口验证/u }).click();
   await expect(page.getByLabel('书籍正文')).toBeVisible();
   await page.getByRole('button', { name: '为当前页写笔记' }).click(); await page.getByLabel('笔记内容').fill('保留手机草稿');
@@ -310,7 +322,7 @@ test('手机首页入口可读书并交接到全局 Multivac，返回后草稿�
   await page.getByRole('button', { name: '更多选区操作' }).click(); await page.getByRole('menuitem', { name: '交给 Multivac' }).click();
   await expect(page.locator('.assistant-page .composer-quote')).toContainText('手机上的真实原文。');
   await page.screenshot({ path: testInfo.outputPath('reading-mobile-handoff.png') });
-  await page.getByRole('button', { name: '读书', exact: true }).click();
+  await enterReader(page);
   await page.getByRole('button', { name: '阅读笔记', exact: true }).click();
   await page.getByRole('button', { name: '继续草稿', exact: true }).click(); await expect(page.getByLabel('笔记内容')).toHaveValue('保留手机草稿');
   await expect(page.locator('.desktop-only')).toHaveCount(0);
@@ -343,4 +355,30 @@ test('延迟命令回执不能回退其他窗口的新笔记草稿，本机输�
   await card.getByText('服务端草稿', { exact: true }).click(); await expect(card).toContainText('其他窗口的新内容');
   await card.getByRole('button', { name: '核对后保留当前草稿' }).click();
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/notes`)).json()).draft?.body).toBe('本机正在编辑的内容');
+});
+
+test('两章排在同一页时，章名跟随目录定位和返回阅读处', async ({ page, request }) => {
+  const title = '同页章节';
+  const text = '# 前章\n\n前章正文。\n\n# 后章\n\n后章正文。';
+  const response = await request.post(`${fakeApiRoot}/api/reading/books`, {
+    data: { commandId: 'same-page-chapters', title, author: '', format: 'md', text },
+  });
+  expect(response.ok()).toBe(true);
+  await page.goto('/');
+  // 模拟多栏布局忽略强制换栏的浏览器，避免是否跨章同页取决于本机排版。
+  await page.addStyleTag({ content: '.reading-flow-chapter { break-before: auto !important; }' });
+  await openPanel(page, 'management');
+  await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click();
+  await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: /同页章节/u }).click();
+  const number = page.getByLabel('页码', { exact: true });
+  await expect(number).toHaveValue('1');
+  await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeDisabled();
+  await openReadingTab(page, '目录');
+  const heading = page.locator('.reading-heading-chapter');
+  await expect(heading).toHaveText('前章');
+  await page.getByRole('navigation', { name: '目录' }).getByRole('button', { name: '后章', exact: true }).click();
+  await expect(heading).toHaveText('后章');
+  await expect(number).toHaveValue('1');
+  await page.getByRole('button', { name: '返回阅读处', exact: true }).click();
+  await expect(heading).toHaveText('前章');
 });

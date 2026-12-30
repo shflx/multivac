@@ -1,3 +1,4 @@
+import { hostCapabilities } from './host-capabilities.js';
 import { createWhiteboardRequestHandler } from '../adapters/http/whiteboard-routes.js';
 import type { WhiteboardService } from '../application/whiteboard-service.js';
 import { createDailyRequestHandler } from '../adapters/http/daily-routes.js';
@@ -60,7 +61,7 @@ import { LocalEntryPolicy } from '../adapters/http/local-entry-policy.js';
 import { guardTerminalHttp, isTerminalPath } from '../adapters/http/terminal-entry.js';
 import { deviceRouteStatus, markRemoteRequest, type DeviceScope } from '../adapters/http/remote-policy.js';
 import type { DeviceSessionPolicy } from '../adapters/http/device-session-policy.js';
-import { createWebAssetsHandler } from '../adapters/http/web-assets.js';
+import { createWebAssetsHandler, isDiagramScript } from '../adapters/http/web-assets.js';
 import type { AssistantSessionService } from '../application/assistant-session-service.js';
 import { createAssistantRequestHandler, type AssistantRoutesOptions } from '../adapters/http/assistant-routes.js';
 import type { AssistantTurnCommandService } from '../application/assistant-turn-command-service.js';
@@ -395,6 +396,13 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
     const path = parseRequestPathname(request.url);
     if (path === null) { accessError(response, 400, 'INVALID_REQUEST', '请求地址无效。'); return; }
     if (isTerminalPath(path) && !guardTerminalHttp(request, response, terminalAccess)) return;
+    // 隔离图表只取公开的静态脚本。此分支不授予本机身份、不设置跨域头，也不能落入任何 API。
+    if (webAssets && isDiagramScript(request) && terminalAccess.allowsAssetHost(request)) {
+      void webAssets(request, response).then(served => {
+        if (!served) response.writeHead(404).end();
+      }).catch(() => response.destroy());
+      return;
+    }
     const access = options.remoteAccess?.identify(request);
     if (options.remoteAccess && !access) {
       accessError(response, 403, 'ACCESS_DENIED', '此访问地址、来源或外部访问配置不允许请求。');
@@ -475,6 +483,18 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
           response.end(JSON.stringify(result)); return;
         }
       }
+      if (path === '/api/host/capabilities') {
+        const local = terminalAccess.identify(request);
+        if (remote || !local?.authenticated || local.kind !== 'local' || request.headers['sec-fetch-site'] === 'cross-site') {
+          accessError(response, 403, 'ACCESS_DENIED', '仅允许本机查看运行环境。'); return;
+        }
+        if (request.method !== 'GET') {
+          response.writeHead(405, { allow: 'GET' }).end(); return;
+        }
+        const result = await hostCapabilities();
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        response.end(JSON.stringify(result)); return;
+      }
       if (!remote && options.testRequestHandler && await options.testRequestHandler(request, response, testControls)) return;
       if (segment === 'events' && await eventStreamRoutes.handle(request, response)) return;
       if (segment !== null) {
@@ -504,6 +524,9 @@ export function createMultivacHttpServer(options: MultivacHttpServerOptions): Se
       else response.destroy();
     });
   });
+  // Playwright 的请求夹具在浏览器操作之间复用连接。仅延长隔离测试实例的空闲期，
+  // 避免恰好在收回连接时发送下一条控制指令，也不自动重发有副作用的请求。
+  if (options.testRequestHandler) server.keepAliveTimeout = 120_000;
   const closeTerminals = options.terminals ? attachTerminalWebSockets(server, options.terminals, terminalAccess) : () => {};
   const closeServer = server.close.bind(server);
   // 原生 server.close 会等待 keep-alive/SSE 长连接；必须先释放事件流连接才能完成关闭。

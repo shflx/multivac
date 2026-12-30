@@ -73,3 +73,4 @@ export * from './whiteboard.js';
 export * from './device-access.js';
 export * from './mobile.js';
 export * from './mobile-bridge.js';
+export * from './host-capabilities.js';

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState, expandTaskDetail } from './test-state.js';
+import { ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, expandTaskDetail } from './test-state.js';
 
 async function jump(page: Page, title: string) {
   await page.keyboard.press('ControlOrMeta+K');
@@ -63,7 +63,7 @@ test('查看和切换任务不改工作区现场，刷新后返回与快速跳�
   await expect(taskView(page).getByRole('heading', { name: task.title, exact: true })).toBeVisible();
   await expect(workTitles(page)).toHaveCount(0);
   await expect(taskView(page).getByText('任务会话', { exact: true })).toBeVisible();
-  await expect(taskView(page).getByText('关联任务：')).toBeVisible();
+  await expect(taskView(page).getByRole('button', { name: '任务会话', exact: true })).toBeEnabled();
   await taskView(page).getByRole('button', { name: '查看文件', exact: true }).click();
   await expect(taskView(page).locator('.conversation-original')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('task-view.png') });
@@ -76,6 +76,7 @@ test('查看和切换任务不改工作区现场，刷新后返回与快速跳�
   await expect(workTitles(page)).toHaveText(['并排工作甲', '并排工作乙']);
   await expect(page.getByRole('separator')).toHaveAttribute('aria-valuenow', split!);
   await expect(composer).toHaveValue('工作会话未发送的草稿');
+  await ensureWorkspaceRail(page);
   const rail = page.getByRole('complementary', { name: '工作区会话导航' });
   await expect(rail.locator('.rail-group[data-workspace-id="default"]').getByRole('button', { name: '并排工作甲', exact: true })).toBeVisible();
   await expect(rail.getByRole('button', { name: /独占任务/u })).toHaveCount(0);
@@ -91,6 +92,7 @@ test('查看和切换任务不改工作区现场，刷新后返回与快速跳�
 test('只有任务会话时侧栏与主区域都显示没有会话，快速跳转只列任务', async ({ page, request }) => {
   await startTask(request, '仅有任务会话');
   await page.goto('/'); await openPanel(page, 'workspace');
+  await ensureWorkspaceRail(page);
   const group = page.getByRole('complementary', { name: '工作区会话导航' }).locator('.rail-group[data-workspace-id="default"]');
   await expect(group.locator('.rail-empty')).toHaveText('还没有会话或终端');
   await expect(group.locator('.rail-item')).toHaveCount(0);

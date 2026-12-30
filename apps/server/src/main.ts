@@ -3,15 +3,19 @@ import { APP_NAME } from '@multivac/contracts';
 import { createMultivacApplication } from './bootstrap/application.js';
 import { resolveMode, resolveRuntimeConfig, runtimeEnvironment } from './runtime-config.js';
 import { DataDirectoryInUseError, lockDataDirectory } from './storage/data-directory-lock.js';
+import { WindowsDataDirectoryError } from './host/paths.js';
 
 function reply(message: object): void {
   if (process.connected) process.send?.(message, () => {});
 }
 
 async function main(): Promise<void> {
+  // 模块加载期间父窗口可能已经退出。此时不创建数据目录，也不能留下无人持有的服务。
+  if (process.argv.includes('--parent-ipc') && !process.connected) return;
   const modeArgument = process.argv.find(argument => argument.startsWith('--mode='));
   const config = resolveRuntimeConfig(process.env, modeArgument ? resolveMode(modeArgument.slice('--mode='.length)) : undefined);
-  const unlock = lockDataDirectory(config.dataDir);
+  const initializeEmpty = process.connected && process.argv.includes('--parent-ipc') && process.argv.includes('--initialize-empty-data-directory');
+  const unlock = lockDataDirectory(config.dataDir, initializeEmpty);
   const application = createMultivacApplication(runtimeEnvironment(config));
   const { server } = application;
   const remote = application.remoteAccess.settings();
@@ -77,7 +81,8 @@ async function main(): Promise<void> {
 function reportStartupError(error: unknown): void {
   const inUse = error instanceof DataDirectoryInUseError;
   const portInUse = (error as NodeJS.ErrnoException)?.code === 'EADDRINUSE';
-  const code = inUse ? 'DATA_DIR_IN_USE' : portInUse ? 'EADDRINUSE' : 'STARTUP_FAILED';
+  const code = inUse ? 'DATA_DIR_IN_USE' : portInUse ? 'EADDRINUSE' :
+    error instanceof WindowsDataDirectoryError ? (error.canInitialize ? 'DATA_DIR_EMPTY_INHERITED' : 'DATA_DIR_PERMISSIONS') : 'STARTUP_FAILED';
   if (inUse) console.error(error.message);
   else if (portInUse) console.error('监听端口已被占用，不会连接现有进程：', error);
   else console.error('Multivac 启动失败：', error);

@@ -41,6 +41,8 @@ docs/design/*
 !docs/design/index.html
 !docs/mobile-access.md
 !docs/design/notes.md
+!docs/design/architecture.html
+!docs/design/platform-support.html
 !docs/design/whiteboard.md
 !docs/reminders.md
 !docs/runtime-configuration.md

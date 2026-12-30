@@ -12,7 +12,7 @@ import { QueuedMessages } from './queued-messages.js';
 import { CANCELLED_SEND_ERRORS } from './command-feedback.js';
 import type { ComposerCommand } from '../skills/skill-picker.js';
 import type { SessionContext } from './session-context.js';
-import { McpSessionPanel, useMcpSessionTools } from '../mcp/mcp-session-tools.js';
+import { McpSessionAuthorizationsHost, McpSessionPanel, useMcpSessionTools } from '../mcp/mcp-session-tools.js';
 import { DailyReferenceLabels, useDailyReferencePicker } from './daily-reference-picker.js';
 import type { CoordinatorProject } from './coordinator-project.js';
 import { useCoordinatorProjectPicker } from './coordinator-project-picker.js';
@@ -58,7 +58,7 @@ import { useAssistantSession, type AssistantSession, type RunFeedback } from './
 import { SessionModelContext } from './session-model.js';
 import { MarkdownBody } from './markdown-body';
 import { ImageDraftPreview } from './image-input.js';
-import { ImageGallery, type ImageSource } from './image-gallery.js';
+import { ImageGallery, ImagePreview, type ImageSelection, type ImageSource } from './image-gallery.js';
 import { isToolImageMessage, toolImageGroup } from './tool-image-timeline.js';
 import { imageContentUrl } from '@multivac/contracts';
 import {
@@ -104,11 +104,15 @@ function readingLimit(container: HTMLElement): number {
     if (height <= parseFloat(style.lineHeight) * 3 + 1) anchor = question;
   }
   // 提问回显带位移动画，按布局位置测量，避免把动画中的临时位移计入上限。
-  let top = 0;
-  for (let node: Element | null = anchor; node instanceof HTMLElement && node !== container; node = node.offsetParent) {
-    top += node.offsetTop;
-  }
-  return top;
+  // 实际滚动的是 ScrollArea 的内层视口，它未必是定位祖先。两端都换算到同一个坐标系。
+  const layoutTop = (element: HTMLElement) => {
+    let top = 0;
+    for (let node: HTMLElement | null = element; node; node = node.offsetParent as HTMLElement | null) {
+      top += node.offsetTop + (node.offsetParent?.clientTop ?? 0);
+    }
+    return top;
+  };
+  return layoutTop(anchor) - layoutTop(container) - container.clientTop;
 }
 
 /** 展开的输入区里仍显示状态条的运行阶段：等授权、重试、压缩上下文、结果待核对、已取消。 */
@@ -382,6 +386,9 @@ function AssistantSessionView({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [agentPickerRequest, setAgentPickerRequest] = useState<AgentPickerRequest | null>(null);
   const [agentMentionTarget, setAgentMentionTarget] = useState<HTMLDivElement | null>(null);
+  // 本地回显变为持久化消息时行组件会重建，预览的图片与页码由当前会话持有。
+  const [preview, setPreview] = useState<ImageSelection | null>(null);
+  useLayoutEffect(() => { setPreview(null); }, [active, session.sessionId]);
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const [capabilitiesFilter, setCapabilitiesFilter] = useState('');
   const [speechError, setSpeechError] = useState('');
@@ -561,8 +568,9 @@ function AssistantSessionView({
       const bottom = container.scrollHeight - container.clientHeight;
       if (followMode.current !== 'paused') {
         const limit = followMode.current === 'bottom' ? Infinity : readingLimit(container);
-        // 已到阅读起点时，结束态摘要收紧也不能把读者往上拉。
-        const target = followMode.current === 'capped' ? Math.max(container.scrollTop, limit) : limit;
+        // 已到阅读起点时，结束态摘要收紧不能把读者往上拉，也不要追随子像素取整造成的 1px 抖动。
+        const hold = followMode.current === 'capped' && limit <= container.scrollTop + 1;
+        const target = hold ? container.scrollTop : limit;
         container.scrollTop = Math.min(bottom, target);
         lastScrollTopRef.current = container.scrollTop;
         if (followMode.current !== 'bottom') {
@@ -580,11 +588,20 @@ function AssistantSessionView({
     return () => observer.disconnect();
   }, [active, status, conversationOrder]);
 
+  const wasClaimingFocus = useRef(false);
   useLayoutEffect(() => {
     // 侧栏只是顺手打开的面板：用户没在其中操作过时不抢焦点，Esc 也能直接收起。
     // 工作区并排时只有当前会话接住焦点。
-    const claimsFocus = variant === 'sidebar' ? Boolean(lastFocusRef.current) : focusOnActivate;
-    if (!active || !claimsFocus) return;
+    const claimsFocus = active && (variant === 'sidebar' ? Boolean(lastFocusRef.current) : focusOnActivate);
+    const activating = claimsFocus && !wasClaimingFocus.current;
+    wasClaimingFocus.current = claimsFocus;
+    if (!claimsFocus) return;
+    // 恢复会话和加载模型都可能晚于用户的下一次操作。只在激活时从外部接手焦点，
+    // 已打开的对话框及其触发按钮仍由用户控制。
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !assistantRootRef.current?.contains(focused)) {
+      if (!activating || focused.closest('[role="dialog"], dialog[open], [aria-haspopup="dialog"][aria-expanded="true"]')) return;
+    }
     const previous = lastFocusRef.current;
     if (previous && !previous.element.matches(':disabled') && restoreFocusReturn(previous)) return;
     const target = composerRef.current ?? scrollRef.current ?? assistantRootRef.current;
@@ -614,6 +631,8 @@ function AssistantSessionView({
   const dailyPicker = useDailyReferencePicker(active && !remote && !isCoordinator && !taskId ? projectId : null, session, composerRef, skillPicker.text, skillPicker.draftForText);
   const projectPicker = useCoordinatorProjectPicker(coordinatorProject, active, runBusy || submitting || modelState.busy || Boolean(session.pendingSubmission?.unknown),
     composerRef, skillPicker.text, skillPicker.update);
+  const [mcpAuthorizations, setMcpAuthorizations] = useState(false);
+  useEffect(() => { setMcpAuthorizations(false); }, [active, session.sessionId]);
   const mcpTools = useMcpSessionTools(session.sessionId, !remote && (isCoordinator || allowAgentSelection));
   const closeCapabilities = useCallback(() => {
     setCapabilitiesOpen(false);
@@ -638,7 +657,8 @@ function AssistantSessionView({
       id: 'mcp' as const,
       label: 'MCP',
       attention: mcpTools.summary.attention,
-      content: <McpSessionPanel sessionId={session.sessionId} state={mcpTools} />,
+      content: <McpSessionPanel sessionId={session.sessionId} state={mcpTools}
+        {...(isCoordinator && !remote ? { onAuthorizations: () => { closeCapabilities(); setMcpAuthorizations(true); } } : {})} />,
     }] : []),
   ];
   // 并排时所有可见面板都 active，只有非当前会话收到折叠请求，即使有草稿仍然展开。
@@ -907,7 +927,7 @@ function AssistantSessionView({
         <ChevronRight className="disclosure-chevron" aria-hidden="true" />
       </summary>
       <div className="run-trace-content">
-        <ImageGallery sources={sources} />
+        <ImageGallery onPreview={setPreview} sources={sources} />
       </div>
     </details>;
   }
@@ -1202,7 +1222,7 @@ function AssistantSessionView({
                         <span className="message-author">{item.message.toolName ? `工具 · ${item.message.toolName}` : item.message.role === 'assistant' ? messageExecutor(item.message, session.runTraces, session.commandAnchors, session.executors)?.name ?? 'Multivac' : '你'}</span>
                         {item.message.dailyItems && <DailyReferenceLabels items={item.message.dailyItems} />}
                         {item.message.attachments && <MessageFiles files={item.message.attachments} sessionId={session.sessionId} />}
-                        {item.message.imageIds?.length ? <ImageGallery sources={item.message.imageIds.map((id, index) => ({ url: imageContentUrl(session.sessionId, id), alt: `图片 ${index + 1}` }))} /> : null}
+                        {item.message.imageIds?.length ? <ImageGallery onPreview={setPreview} sources={item.message.imageIds.map((id, index) => ({ url: imageContentUrl(session.sessionId, id), alt: `图片 ${index + 1}` }))} /> : null}
                         {item.message.skill && (
                           <span className="message-skill" title={`本条消息使用 Skill「${item.message.skill.label}」`}>
                             <Layers aria-hidden="true" />
@@ -1432,7 +1452,7 @@ function AssistantSessionView({
                   <span>发送结果尚未确认。</span>
                   <button type="button" disabled={submitting || session.pendingSubmission.checking} onClick={() => void session.checkPendingSubmission()}>核对发送结果</button>
                   {!session.pendingSubmission.confirmed && (
-                    <button type="button" disabled={submitting || session.pendingSubmission.checking || modelState.busy || !session.imageDraft.ready} onClick={() => void session.retryUnknownSubmission()}>按原命令重试</button>
+                    <button type="button" disabled={submitting || session.pendingSubmission.checking || modelState.busy || !session.imageDraft.ready} onClick={() => void session.retryUnknownSubmission(isCoordinator ? readCurrentView?.() : null)}>按原命令重试</button>
                   )}
                 </div>
               )}
@@ -1605,6 +1625,8 @@ function AssistantSessionView({
           )}
         </section>
       )}
+      {active && isCoordinator && !remote && <McpSessionAuthorizationsHost sessionId={session.sessionId} open={mcpAuthorizations} onClose={() => setMcpAuthorizations(false)} />}
+      {active && preview && <ImagePreview {...preview} close={() => setPreview(null)} />}
     </Root>
   );
 }

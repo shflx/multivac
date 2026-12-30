@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { FakeDeviceGate } from '../../../packages/contracts/tests/mobile-fakes.js';
 import { wechatFixture } from './fixtures/notification-channels.mjs';
+import { assertPrivateFile } from './fixtures/test-environment.js';
+import { FcmSecrets } from '../src/storage/fcm-secrets.js';
 import { FcmRegistrationService } from '../src/application/fcm-registration-service.js';
 import { NotificationChannelManagementService } from '../src/application/notification-channel-management-service.js';
 import { NotificationDeliveryService } from '../src/application/notification-delivery-service.js';
@@ -50,7 +52,7 @@ function setup(t: TestContext, configured = true) {
       }
     },
   } satisfies ConstructorParameters<typeof FcmRegistrationService>[1];
-  const push = new FcmRegistrationService(f.root, registrationGate, f.outbox, options);
+  const push = new FcmRegistrationService(new FcmSecrets(f.root), registrationGate, f.outbox, options);
   const worker = new NotificationDeliveryService(f.outbox, [push.adapter, new WechatNotificationAdapter(f.service)], now);
   const manage = new NotificationChannelManagementService(f.outbox, f.service, now, push);
   const register = (revision = 1, token = 'private-device-token', key: string = deviceId) =>
@@ -102,7 +104,7 @@ test('未配置服务账号仍能登记；暂停、重启清孤儿、同版幂�
   await assert.rejects(f.register(3, 'different'), { code: 'STALE_PUSH' });
   await assert.rejects(f.register(4, 'private-device-token', other), { code: 'TOKEN_CONFLICT' });
   assert.equal(readFileSync(f.path(3), 'utf8'), 'private-device-token');
-  assert.equal(statSync(f.path(3)).mode & 0o777, 0o600);
+  assertPrivateFile(f.path(3));
   assert.equal(JSON.stringify(f.manage.list()).includes('private-device-token'), false);
   f.sendTest(); await f.worker.tick();
   assert.equal(f.calls.length, 0);
@@ -112,7 +114,7 @@ test('未配置服务账号仍能登记；暂停、重启清孤儿、同版幂�
   await assert.rejects(f.register(4), { code: 'DEVICE_INVALID' });
   writeFileSync(f.path(5), 'orphan', { mode: 0o600 });
   await f.push.close();
-  const restart = new FcmRegistrationService(f.root, f.registrationGate, f.outbox, f.options);
+  const restart = new FcmRegistrationService(new FcmSecrets(f.root), f.registrationGate, f.outbox, f.options);
   assert.equal(existsSync(f.path(5)), false);
   assert.equal(existsSync(f.path(3)), true);
   await restart.close();

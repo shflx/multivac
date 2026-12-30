@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { chmod, link, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, link, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { assertPrivateFile, privateTestRoot } from './fixtures/test-environment.js';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createServer } from 'node:http';
@@ -19,7 +19,7 @@ const profile: ModelProfileInput = {
 for (const action of ['configure', 'revoke'] as const) {
   for (const type of ['oauth', 'api_key'] as const) {
     test(`真实 Pi ${action} 查询后写前外部替换 ${type}，同锁类型/版本检查拒绝且保留外部凭据`, async () => {
-      const root = await mkdtemp(join(tmpdir(), 'multivac-pi-credential-race-'));
+      const root = privateTestRoot('multivac-pi-credential-race-');
       const authPath = join(root, 'auth.json');
       let entered!: () => void; let release!: () => void;
       const entry = new Promise<void>((resolve) => { entered = resolve; });
@@ -52,14 +52,14 @@ for (const action of ['configure', 'revoke'] as const) {
         release(); await rejected;
         assert.deepEqual(await external.read(profile.provider, { signal }), replacement);
         assert.equal(await readFile(authPath, 'utf8'), before);
-        assert.equal((await stat(authPath)).mode & 0o777, 0o600);
+        assertPrivateFile(authPath);
       } finally { release(); await rm(root, { recursive: true, force: true }); }
     });
   }
 }
 
 test('本地凭据快照复用空凭据缓存，未知模型不联网，合规文件不因检查变更', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-credential-cache-'));
+  const root = privateTestRoot('multivac-credential-cache-');
   const authPath = join(root, 'auth.json');
   let lists = 0;
   let readers = 0;
@@ -93,7 +93,7 @@ test('本地凭据快照复用空凭据缓存，未知模型不联网，合规�
 });
 
 test('真实 Pi Cloudflare 多字段 API Key 入口不宣称可配置，普通 Key Provider 仍可配置', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-pi-cloudflare-'));
+  const root = privateTestRoot('multivac-pi-cloudflare-');
   const authPath = join(root, 'auth.json');
   const backend = new PiModelAccessBackend({ authPath, createRuntime: async options => {
     const runtime = await ModelRuntime.create(options);
@@ -133,7 +133,7 @@ test('真实 Pi Cloudflare 多字段 API Key 入口不宣称可配置，普通 K
 });
 
 test('本地 HTTP upstream 经真实 Pi completeSimple 取消/超时且上游错误只返回安全码', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-pi-http-check-'));
+  const root = privateTestRoot('multivac-pi-http-check-');
   let entered!: () => void;
   let closed!: () => void;
   let fail = false;
@@ -174,7 +174,7 @@ test('本地 HTTP upstream 经真实 Pi completeSimple 取消/超时且上游错
 });
 
 test('Responses 连接检查遵循保存的默认推理等级，未配置时让上游选择', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-pi-reasoning-check-'));
+  const root = privateTestRoot('multivac-pi-reasoning-check-');
   const requests: { reasoning?: { effort?: string }; input: unknown; max_output_tokens: number; tools?: unknown }[] = [];
   const upstream = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -195,11 +195,11 @@ test('Responses 连接检查遵循保存的默认推理等级，未配置时让�
     endpoint: `http://127.0.0.1:${port}/v1` };
   const backend = new PiModelAccessBackend({ authPath: join(root, 'auth.json') });
   try {
-    const signal = AbortSignal.timeout(5000);
-    await backend.configure(candidate, 'local-test-only', signal);
-    await backend.check({ ...candidate, defaultThinkingLevel: 'high' }, signal);
-    await backend.check(candidate, signal);
-    await assert.rejects(backend.check({ ...candidate, defaultThinkingLevel: 'off' }, signal),
+    // 配置和三次独立的连接检查各自计时，后一请求不消耗在前一请求的耗时上。
+    await backend.configure(candidate, 'local-test-only', AbortSignal.timeout(5000));
+    await backend.check({ ...candidate, defaultThinkingLevel: 'high' }, AbortSignal.timeout(5000));
+    await backend.check(candidate, AbortSignal.timeout(5000));
+    await assert.rejects(backend.check({ ...candidate, defaultThinkingLevel: 'off' }, AbortSignal.timeout(5000)),
       (error: unknown) => error instanceof ModelAccessError && error.code === 'CHECK_FAILED');
     assert.deepEqual(requests.map(body => body.reasoning?.effort), ['high', undefined, 'none']);
     for (const body of requests) {
@@ -214,8 +214,8 @@ test('Responses 连接检查遵循保存的默认推理等级，未配置时让�
   }
 });
 
-test('真实 Pi CredentialStore 保存/撤销字面 API Key，权限 0600，已有 runtime 读取更新且模型不变', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-pi-key-'));
+test('真实 Pi CredentialStore 保存/撤销字面 API Key，保持私密权限，已有 runtime 读取更新且模型不变', { timeout: 30_000 }, async ({ signal }) => {
+  const root = privateTestRoot('multivac-pi-key-');
   const directory = join(root, 'agent');
   await mkdir(directory, { mode: 0o700 });
   const authPath = join(directory, 'auth.json');
@@ -225,11 +225,10 @@ test('真实 Pi CredentialStore 保存/撤销字面 API Key，权限 0600，已�
     [profile.provider]: { baseUrl: profile.endpoint, api: profile.protocol, models: [{ id: profile.modelId }] },
   } }));
   const backend = new PiModelAccessBackend({ authPath });
-  const signal = AbortSignal.timeout(5000);
   let session: AgentSession | undefined;
   try {
     assert.equal((await backend.credentialInfo(profile, signal)).storedApiKey, false);
-    assert.equal((await stat(authPath)).mode & 0o777, 0o600);
+    assertPrivateFile(authPath);
     const bound = await ModelRuntime.create({ authPath, modelsPath, allowModelNetwork: false });
     const fixedModel = bound.getModel(profile.provider, profile.modelId)!;
     assert.ok(fixedModel);
@@ -249,7 +248,7 @@ test('真实 Pi CredentialStore 保存/撤销字面 API Key，权限 0600，已�
       assert.ok((await bound.getAvailable(profile.provider, { signal })).some((model) => model.id === profile.modelId));
       assert.deepEqual(bound.getModel(profile.provider, profile.modelId), fixedModel);
       assert.equal(session.model, turnModel);
-      assert.equal((await stat(authPath)).mode & 0o777, 0o600);
+      assertPrivateFile(authPath);
       const info = await backend.credentialInfo(profile, signal);
       assert.deepEqual(info, { storedApiKey: true, configurable: true });
       assert.equal(JSON.stringify(info).includes(key), false);
@@ -261,26 +260,34 @@ test('真实 Pi CredentialStore 保存/撤销字面 API Key，权限 0600，已�
     assert.equal((await bound.getAvailable(profile.provider, { signal })).length, 0);
     assert.deepEqual(bound.getModel(profile.provider, profile.modelId), fixedModel);
     assert.equal(session.model, turnModel);
-    assert.equal((await stat(authPath)).mode & 0o777, 0o600);
+    assertPrivateFile(authPath);
     assert.equal((await readFile(authPath, 'utf8')).includes('final-key'), false);
   } finally { session?.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
 test('auth.json 拒绝符号链接/硬链接；只撤销 API Key，不操作已有 OAuth 凭据', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-pi-key-permissions-'));
-  const real = join(root, 'real.json');
+  const root = privateTestRoot('multivac-pi-key-permissions-');
+  const directory = join(root, 'credentials');
+  await mkdir(directory, { mode: 0o700 });
+  const real = join(directory, 'real.json');
   const alias = join(root, 'alias.json');
   await writeFile(real, '{}', { mode: 0o600 });
   try {
-    await symlink(real, alias);
-    await assert.rejects(securePiAuthFile(alias));
+    if (process.platform === 'win32') {
+      // 普通用户可创建 NTFS 目录联接，无需启用开发者模式。
+      await symlink(directory, alias, 'junction');
+      await assert.rejects(securePiAuthFile(join(alias, 'real.json')));
+    } else {
+      await symlink(real, alias);
+      await assert.rejects(securePiAuthFile(alias));
+    }
     await rm(alias);
     await link(real, alias);
     await assert.rejects(securePiAuthFile(alias));
     await rm(alias);
-    await chmod(real, 0o644);
+    if (process.platform !== 'win32') await chmod(real, 0o644);
     await securePiAuthFile(real);
-    assert.equal((await stat(real)).mode & 0o777, 0o600);
+    assertPrivateFile(real);
     const oauth = { [profile.provider]: { type: 'oauth', access: 'private-access', refresh: 'private-refresh', expires: Date.now() + 3600_000 } };
     await writeFile(real, JSON.stringify(oauth));
     const backend = new PiModelAccessBackend({ authPath: real });
@@ -293,7 +300,7 @@ test('auth.json 拒绝符号链接/硬链接；只撤销 API Key，不操作已�
 });
 
 test('四协议连接检查统一调用 Pi 请求能力并丢弃响应/上游文本，传递取消和禁用重试', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'multivac-pi-check-'));
+  const root = privateTestRoot('multivac-pi-check-');
   const authPath = join(root, 'auth.json');
   const protocols: ModelProfileInput['protocol'][] = ['openai-responses', 'openai-completions', 'anthropic-messages', 'google-generative-ai'];
   let requests = 0;

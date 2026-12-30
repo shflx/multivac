@@ -7,7 +7,7 @@ import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
 
-test('安全重做保留目录与变更，使用新会话，不重放旧命令', { skip: process.platform !== 'darwin' }, async () => {
+test('安全重做保留目录与变更，使用新会话，不重放旧命令', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-redo-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   try {
@@ -47,7 +47,7 @@ test('结构化范围采用固定内容，保持用户暂停且不能当作目�
   } finally { await app.taskExecution.idle(); app.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('澄清版本、重复答复、取消失效与用户暂停按持久事实处理', { skip: process.platform !== 'darwin' }, async () => {
+test('澄清版本、重复答复、取消失效与用户暂停按持久事实处理', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-human-request-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   try {
@@ -74,7 +74,7 @@ test('澄清版本、重复答复、取消失效与用户暂停按持久事实�
   } finally { await app.taskExecution.idle(); app.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('有效澄清恢复同一上下文，输入内容不扩大执行目录', { skip: process.platform !== 'darwin' }, async () => {
+test('有效澄清恢复同一上下文，输入内容不扩大执行目录', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-human-resume-'));
   const adapter = new FakeCoordinatorAdapter();
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: adapter });

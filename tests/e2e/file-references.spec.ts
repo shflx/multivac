@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
-import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout, setWorkspaceMode } from './test-state.js';
+import { expectTurnSettled, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout, setWorkspaceMode, chooseFileAction } from './test-state.js';
 
 test('真实历史文件链接刷新后保留来源，打开行号/章节并保存草稿与阅读历史', async ({ page, request }, testInfo) => {
   await resetE2eState(request);
@@ -26,7 +26,7 @@ test('真实历史文件链接刷新后保留来源，打开行号/章节并保�
   await expect(panel.getByLabel('Multivac 草稿')).toHaveValue('未发送草稿');
   await panel.getByRole('button', { name: '打开原文 readme.md' }).click();
   await expect(browser.getByRole('heading', { name: '阅读现场', exact: true })).toBeVisible();
-  await browser.getByRole('button', { name: '返回上一处阅读' }).click();
+  await chooseFileAction(browser, '返回上一处阅读');
   await expect(browser.getByRole('article')).toContainText('line80');
   await page.reload(); await openPanel(page, 'workspace');
   await expect(panel.getByRole('button', { name: '打开原文 source.ts' })).toBeVisible();

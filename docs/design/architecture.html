@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>架构与运行机制 · Multivac</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f7f7f2;--card:#fff;--ink:#172c29;--muted:#4b625e;--accent:#006b5a;--soft:#e3f1e9;--line:#d9e1dc;--cold:#345485;--mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+html{scroll-padding-block:30px;scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.84 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:4px}a:hover{color:#003c35}a:focus-visible,summary:focus-visible,button:focus-visible{outline:3px solid #c46928;outline-offset:3px}
+.shell{max-width:1312px;margin:auto;display:grid;grid-template-columns:236px minmax(0,1fr);gap:clamp(36px,5vw,84px);padding:0 5%}
+aside{position:sticky;align-self:start;top:0;max-height:100dvh;overflow:auto;padding:50px 2px 26px}
+.brand{display:flex;align-items:center;gap:11px;font:700 22px/1.1 system-ui,sans-serif;letter-spacing:-.6px;color:var(--ink);text-decoration:none}
+.brand svg{width:31px;height:31px}.kind{font:600 11px/1.4 var(--mono);letter-spacing:.13em;color:var(--muted);margin:44px 0 14px}
+nav a,.footnav a{display:flex;gap:14px;align-items:baseline;font-size:14px;color:var(--muted);padding:8px 12px;border-radius:7px;margin:2px 0;text-decoration:none}
+nav a span{font:12px var(--mono);font-variant-numeric:tabular-nums}
+nav a[aria-current],nav a:hover,.footnav a:hover{background:var(--soft);color:#00584b}nav a[aria-current]{font-weight:700}
+.footnav{border-top:1px solid var(--line);padding-top:14px;margin-top:28px}.footnav a{color:var(--accent)}
+main{min-width:0;padding:50px 0 70px}
+.kicker{display:flex;align-items:center;gap:14px;color:var(--accent);font:600 12px var(--mono);letter-spacing:.07em}.kicker:before{content:"";width:28px;height:2px;background:currentColor}
+h1,h2,h3{line-height:1.32;font-weight:670;text-wrap:balance;margin:0}h1{font-size:clamp(34px,4.45vw,60px);letter-spacing:-.045em;margin:17px 0 18px}
+h2{font-size:clamp(23px,2.45vw,33px);letter-spacing:-.032em;margin-bottom:19px;display:flex;gap:15px;align-items:baseline}
+h2 span{font:500 16px var(--mono);color:var(--accent)}h3{font-size:19px;margin:27px 0 7px}
+p{margin:.75em 0}.lead{font-size:clamp(17px,1.6vw,21px);color:var(--muted);max-width:43em;line-height:1.72}
+section{border-top:1px solid var(--line);padding-top:33px;margin-top:44px}
+figure{margin:26px 0 0}figcaption,.caption,footer{font-size:14px;color:var(--muted);line-height:1.6}
+figcaption{margin-top:12px}
+.flow{background:#112e2b;color:white;padding:clamp(22px,3.2vw,37px);border-radius:16px}
+.flow header{font:12px/1.5 var(--mono);letter-spacing:.07em;color:#c1e5d7;margin-bottom:21px}
+.nodes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.node,.engine{display:flex;flex-direction:column;font-size:14px;padding:14px 16px;line-height:1.65;border:1px solid #48706b;border-radius:9px;color:#d4e6dd}
+.node strong,.engine strong{color:#fff;font-size:16px}.engine{background:#c5eede;color:#164039;border-color:transparent}.engine strong{color:#0b372f}
+.route{text-align:center;font:13px/1.55 var(--mono);color:#bbd8d3;padding:11px 0}.route b{margin:0 10px;color:#82dbbf}.flow .nodes:last-child .node{background:#1a3936}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr));margin:17px 0}.tile{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:18px 20px}.tile h3{margin:0 0 9px}.tile p,.tile li{font-size:15px}.tile p:last-child,.tile ul:last-child{margin-bottom:0}
+code{font: .88em/1.5 var(--mono);padding:.1em .25em;color:#0e554d;background:#e9f0eb;border-radius:4px;white-space:normal;overflow-wrap:anywhere}
+pre{background:#112e2b;border-radius:10px;padding:16px 20px;line-height:1.6;white-space:pre-wrap}pre code{color:#e0f6ee;background:transparent;padding:0}
+table{width:100%;border-spacing:0;margin:17px 0 23px;font-size:15px;line-height:1.68;background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:13px 15px;vertical-align:top;text-align:left;border-bottom:1px solid var(--line)}th{background:#e7eeea;color:#244b41;font-size:14px}tbody th{background:inherit;font-weight:650;min-width:95px}tbody tr:last-child>*{border-bottom:0}
+.note{background:var(--soft);border-left:3px solid var(--accent);padding:14px 20px;border-radius:0 8px 8px 0;margin:20px 0}.note p{margin:.35em 0}
+ol,ul{padding-left:1.3em}li{padding-left:4px;margin:.5em 0}li::marker{color:var(--accent);font-weight:650}
+.steps{list-style:none;padding-left:0;counter-reset:steps}.steps li{padding:0 0 19px 56px;margin:0;position:relative;counter-increment:steps}.steps li:before{content:counter(steps,decimal-leading-zero);position:absolute;left:1px;top:2px;background:var(--soft);color:var(--accent);border:1px solid #c4dfd3;font:600 13px/33px var(--mono);border-radius:50%;width:33px;text-align:center}.steps li:not(:last-child):after{content:"";position:absolute;left:18px;top:38px;bottom:-2px;width:1px;background:var(--line)}
+.steps p{margin:.25em 0}.steps strong{font-size:17px}
+details{background:white;border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:14px 19px}
+summary{cursor:pointer;color:#174d42;font-weight:640}summary::marker{color:var(--accent)}
+footer{border-top:1px solid var(--line);padding-top:24px;margin-top:40px;display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap}
+@media(max-width:940px){.shell{display:block;max-width:810px}aside{position:static;max-height:none;overflow:visible;padding:25px 0 0}.kind{display:none}nav{display:flex;flex-wrap:wrap;margin-top:17px;gap:3px}nav a{font-size:13px;padding:5px 8px;gap:6px}.footnav{margin:8px 0 0;padding:4px 0 0}.footnav a{padding:5px 8px}main{padding-top:32px}}
+@media(max-width:650px){body{font-size:15px}.grid,.nodes{grid-template-columns:1fr}.node{padding:11px 14px}.flow{padding:17px}.engine{padding:13px 14px}.route{font-size:12px}.route b{margin:0 5px}nav a span{display:none}section{margin-top:31px;padding-top:24px}table,tbody,tr,td,tbody th{display:block}thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}tbody th{border:0;padding-bottom:2px;color:var(--accent);font-size:16px}td{border:0;padding-top:7px;padding-bottom:7px}td:before{content:attr(data-col);display:block;font-size:12px;font-weight:650;color:var(--muted);margin-bottom:3px}tr{padding-bottom:8px}tr+tr{border-top:1px solid var(--line)}.steps li{padding-left:45px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@page{size:A4;margin:16mm 15mm}
+@media print{html{scroll-behavior:auto}body{background:white;font-size:10pt;line-height:1.57;print-color-adjust:exact;-webkit-print-color-adjust:exact}.shell{max-width:none;display:block;padding:0}aside,footer{display:none}main{padding:0}.lead{font-size:12pt}h1{font-size:27pt}h2{font-size:17pt}h3{font-size:13pt}h2,h3,summary{break-after:avoid}section{margin-top:20px;padding-top:18px}figure,.tile,tr,li,.note,pre,details{break-inside:avoid}table{display:table;font-size:9.5pt}thead{position:static;display:table-header-group;clip-path:none}tbody{display:table-row-group}tr{display:table-row}td,tbody th{display:table-cell;padding:8px;font-size:9.5pt}td:before{display:none}.grid,.nodes{display:grid}.nodes{grid-template-columns:repeat(3,minmax(0,1fr))}.tile p,.tile li,.node,.engine,figcaption,.caption{font-size:9.5pt}a{color:inherit;text-decoration:none}}
+</style></head>
+<body id="top"><div class="shell">
+<aside><a class="brand" href="#top"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+  <g id="mark">
+    <path d="M8 2 L8.754 2.046 L9.44 2.274 L14.697 4.697 L15.291 5.017 L15.451 5.246 L15.451 5.543 L15.383 5.68 L15.131 5.886 L14.766 5.931 L10.4 4.331 L9.646 4.103 L9.371 4.057 L8.8 4.103 L8.526 4.24 L8.297 4.606 L8.297 5.131 L8.8 7.623 L9.029 9.68 L9.12 11.509 L9.143 16.971 L9.234 17.566 L9.509 18.137 L10.057 18.663 L10.72 19.029 L11.817 19.417 L15.657 20.446 L15.954 20.629 L16.069 20.766 L16.183 21.063 L16.16 21.36 L16.069 21.589 L15.794 21.863 L15.543 21.977 L15.154 22 L11.383 21.223 L9.394 20.674 L8.48 20.309 L8.069 20.08 L7.657 19.783 L7.177 19.28 L6.834 18.709 L6.674 18.251 L6.606 17.84 L6.583 16.926 L6.606 11.76 L6.537 9.2 L6.309 6.617 L5.989 4.583 L5.966 3.874 L6.171 3.166 L6.377 2.846 L6.743 2.48 L7.246 2.183 Z" />
+    <path d="M15.566 6.914 L15.931 6.96 L16.343 7.143 L16.777 7.417 L17.143 7.76 L17.646 8.606 L17.92 9.634 L18.034 10.754 L18.034 16.56 L17.943 16.811 L17.783 16.971 L17.577 17.04 L17.326 17.063 L17.029 16.926 L16.914 16.766 L16.846 16.446 L16.869 10.457 L16.777 9.634 L16.594 8.949 L16.274 8.4 L15.954 8.103 L15.36 7.783 L15.177 7.577 L15.154 7.257 L15.2 7.143 L15.36 6.983 Z" />
+  </g>
+</svg>Multivac</a>
+<div class="kind">01　/　ARCHITECTURE</div><nav aria-label="文档目录">
+<a href="#surfaces"><span>01</span>产品与职责</a>
+<a href="#layers"><span>02</span>代码分层</a>
+<a href="#turn"><span>03</span>一轮对话</a>
+<a href="#workspaces"><span>04</span>工作区与任务</a>
+<a href="#tools"><span>05</span>执行与权限</a>
+<a href="#state"><span>06</span>数据与恢复</a>
+<a href="#recovery"><span>07</span>中断与排查</a>
+<a href="#map"><span>08</span>代码阅读顺序</a>
+</nav><div class="footnav"><a href="platform-support.html">另读 平台支持与验收 ↗</a></div></aside>
+<main><header><div class="kicker">MULTIVAC　·　系统设计</div><h1>架构与运行机制</h1><p class="lead">Multivac 把个人对话、项目会话和可持续执行的任务放在同一个本地工作台。理解系统的关键，是分清每份状态由谁保存、每个动作由谁执行，以及中断后凭什么继续。</p></header>
+<figure><div class="flow"><header>SYSTEM MAP　/　同一台主机上的职责分布</header><div class="nodes"><div class="node"><strong>桌面应用</strong>Electron 管理窗口与服务生命周期</div><div class="node"><strong>浏览器</strong>React 工作台与多窗口现场</div><div class="node"><strong>远程入口</strong>认证后的手机页面，按权限开放</div></div><div class="route"><b>↓</b>HTTP 命令　·　SSE 事件　·　本机终端 WebSocket<b>↑</b></div><div class="engine"><strong>本地 Node.js 服务</strong>入口核对来源和权限，应用服务处理会话、任务、授权与恢复。运行时按场景装配 Agent、模型和工具。</div><div class="route"><b>↓</b>读写状态　·　请求执行　·　收集结果<b>↑</b></div><div class="nodes"><div class="node"><strong>持久数据</strong>SQLite、Pi 会话、草稿与资料文件</div><div class="node"><strong>工作目录</strong>托管目录、外部项目、任务副本</div><div class="node"><strong>执行资源</strong>模型服务、MCP、Git、进程与 PTY</div></div></div><figcaption>手机访问受监听配置、登录认证和路由白名单约束。项目终端只接受本机桌面请求。使用模型或在线工具时，所需内容会发给已配置的服务商。</figcaption></figure>
+<section id="surfaces"><h2><span>01</span>一个工作台，三种主要工作方式</h2>
+<div class="grid"><article class="tile"><h3>首页与 Multivac 侧栏</h3><p>用户交代意图，协调会话结合当前视图选择动作。侧栏和首页共享同一场对话，管理页或工作区只改变用户正在看的对象。</p></article><article class="tile"><h3>工作区</h3><p>将会话、终端放入项目或默认工作区，可切换聚焦、并排与栈式视图。项目提供目录和资料，会话记录指令、模型、消息及工作现场。</p></article><article class="tile"><h3>任务与 Inbox</h3><p>任务有目标、依赖、执行轮次、预算、产物及验收状态。需要用户授权、补充信息或判断时，相关事项进入可处理的入口。</p></article><article class="tile"><h3>管理与应用</h3><p>管理页承载项目、模型、智能体、工具配置，以及日常、读书、笔记、白板等应用。书伴和笔记讨论使用受限上下文，工具按场景装配。</p></article></div>
+<div class="note"><strong>运行边界</strong><p>项目和工作区组织上下文。把内容放入同一个界面，并不会自动授予模型访问当前机器、其他会话或全部文件的权限。</p></div>
+</section>
+<section id="layers"><h2><span>02</span>从一次界面操作找到负责的代码</h2>
+<table><thead><tr><th scope="col">层次</th><th scope="col">核心位置</th><th scope="col">承担的职责</th></tr></thead><tbody>
+<tr><th scope="row">界面</th><td data-col="核心位置"><code>apps/web/src/app</code><br><code>features/</code>、<code>data/</code></td><td data-col="承担的职责">切换工作面，组合业务视图。客户端维护输入、滚动、选择与请求状态，接收快照和事件。</td></tr>
+<tr><th scope="row">契约</th><td data-col="核心位置"><code>packages/contracts/src</code></td><td data-col="承担的职责">跨端共享消息、任务、能力、事件和错误的结构。运行时仍要检查输入及调用权限。</td></tr>
+<tr><th scope="row">入口</th><td data-col="核心位置"><code>apps/server/src/main.ts</code><br><code>bootstrap/</code>、<code>adapters/http/</code></td><td data-col="承担的职责">确定运行配置和目录锁，装配依赖，分发 API、静态资源、事件流及终端升级请求。</td></tr>
+<tr><th scope="row">应用服务</th><td data-col="核心位置"><code>application/</code>、<code>modules/</code></td><td data-col="承担的职责">处理幂等、修订号、会话路由、任务调度、工具授权、停止和恢复。业务模块保存各自领域的规则。</td></tr>
+<tr><th scope="row">执行</th><td data-col="核心位置"><code>runtime/executors/</code><br><code>host/</code>、<code>native/windows/</code></td><td data-col="承担的职责">Pi 对接模型与工具，执行器将操作交给宿主。系统差异集中在进程、文件、Git、隔离与 PTY 等位置。</td></tr>
+<tr><th scope="row">持久化</th><td data-col="核心位置"><code>storage/</code></td><td data-col="承担的职责">SQLite 仓库、迁移、文件存储与目录锁。业务数据、会话历史、运行凭据和工作文件有不同的保留与恢复规则。</td></tr>
+<tr><th scope="row">桌面端</th><td data-col="核心位置"><code>apps/desktop/main.mjs</code><br><code>service.mjs</code></td><td data-col="承担的职责">启动独立 Node 子进程，按 IPC 就绪回执确认本机地址。处理重复启动、窗口、外链和退出。</td></tr>
+</tbody></table>
+<p class="caption">表中应用服务、执行与存储的 TypeScript 代码位于 <code>apps/server/src/</code> 下。Windows 助手源文件位于 <code>apps/server/native/windows/</code>。</p>
+</section>
+<section id="turn"><h2><span>03</span>从按下发送到另一扇窗口看到答复</h2>
+<ol class="steps"><li><strong>提交一条能对账的命令</strong><p>客户端创建 <code>commandId</code>，携带文本、引用与会话身份。全局会话入口是 <code>/api/assistant</code>，其他会话使用 <code>/api/sessions/:id</code>。</p></li><li><strong>核对调用的对象和版本</strong><p>服务端检查会话可用性与命令内容。原命令重试可以复用回执。同一 ID 携带不同文本或引用会冲突，避免一次输入重复执行。</p></li><li><strong>组装本轮上下文</strong><p>结合会话绑定、模型设置、智能体、工具清单和授权状态选择运行环境。新发送、排队、插话和取消分别处理；客户端未收到结果时先查原命令。</p></li><li><strong>执行并等待必要的人工决定</strong><p>Pi 适配器投递给已配置的模型，工具经应用服务核对。等待授权、澄清、重试或压缩上下文有独立状态，前端据此显示可执行的下一步。</p></li><li><strong>通过事件同步并以历史校准</strong><p>工作台使用 <code>GET /api/events?after=…&amp;windowId=…</code> 追踪事件。浏览器依据游标续接，遇到游标过期或版本冲突时补读快照。流式正文完成后用持久历史核对消息。</p></li></ol>
+<h3>三个容易混淆的标识</h3>
+<table><thead><tr><th scope="col">标识</th><th scope="col">解决的问题</th><th scope="col">典型场景</th></tr></thead><tbody>
+<tr><th scope="row">commandId</th><td data-col="解决的问题">这是同一次操作吗？</td><td data-col="典型场景">服务端可能已接收，但网络断开导致回执丢失。</td></tr>
+<tr><th scope="row">revision</th><td data-col="解决的问题">写入基于哪个版本？</td><td data-col="典型场景">两个窗口同时保存草稿、工作区布局或配置时识别过期写入。</td></tr>
+<tr><th scope="row">事件游标</th><td data-col="解决的问题">该窗口已经消费到哪里？</td><td data-col="典型场景">刷新或连接中断后继续读事件。断线本身不决定命令是否执行成功。</td></tr>
+</tbody></table>
+</section>
+<section id="workspaces"><h2><span>04</span>区分工作区、会话、任务和运行</h2>
+<p>“工作区”是界面里的组织单位。<code>executionMode=workspace</code> 是任务运行方式，表明新建任务复用工作会话的文件工具、Bash 与已配置 MCP 执行规则。任务依旧保留自己的身份、执行目录、预算、停止凭据和验收流程。</p>
+<table><thead><tr><th scope="col">对象</th><th scope="col">负责什么</th><th scope="col">如何延续</th></tr></thead><tbody>
+<tr><th scope="row">项目与工作区</th><td data-col="负责什么">项目定义主目录、附加挂载、资料和配置。工作区保留当前会话、栏位布局与选择。</td><td data-col="如何延续">切换项目恢复各自的现场。展开侧栏中的目录只展开列表，选中会话才切换到该会话。</td></tr>
+<tr><th scope="row">工作会话</th><td data-col="负责什么">持续对话、工作目录、模型及工具上下文。</td><td data-col="如何延续">归档后按原记录核对目录和项目挂载。缺失的外部目录由用户恢复或重新确认。</td></tr>
+<tr><th scope="row">Task</th><td data-col="负责什么">描述要完成的工作、依赖、交付物和验收条件。</td><td data-col="如何延续">一个任务可经历多次执行。待验收、暂停与最终完成有不同的后续操作。</td></tr>
+<tr><th scope="row">Run</th><td data-col="负责什么">记录一次实际执行及时间、输出、工具活动和停止情况。</td><td data-col="如何延续">继续执行会建立相应运行记录，旧运行关联的进程与凭据保持原归属。</td></tr>
+<tr><th scope="row">终端</th><td data-col="负责什么">用户直接操作的交互式进程。</td><td data-col="如何延续">刷新可重新附着运行中的终端，服务重启后不重放命令。终端输出不会自动进入对话。</td></tr>
+</tbody></table>
+<div class="note"><strong>例子</strong><p>用户让任务修改 Git 项目时，系统可从固定提交创建任务分支和独立 worktree。原工作树里的本地修改保留。非 Git 项目使用有范围和容量限制的目录快照。任务可以在副本中构建和测试，提交、验收与向远端推送仍是不同的决定。</p></div>
+</section>
+<section id="tools"><h2><span>05</span>先看谁发起，再看用哪条执行路径</h2>
+<table><thead><tr><th scope="col">调用路径</th><th scope="col">实际权限</th><th scope="col">限制与核对</th></tr></thead><tbody>
+<tr><th scope="row">文件工具</th><td data-col="实际权限">按会话、工作根、项目挂载及显式授权决定目标。</td><td data-col="限制与核对">文件的单独授权不会扩大 Bash 可以选作起点的目录。指定路径要核对真实位置。</td></tr>
+<tr><th scope="row">工作会话与任务 Bash</th><td data-col="实际权限">以当前系统用户的权限运行，可以联网、启动构建、开发服务和子进程。</td><td data-col="限制与核对">cwd 只指定起始目录。任务还会登记租约、运行预算和停止状态。命令可能访问当前用户可读写的其他文件。</td></tr>
+<tr><th scope="row">stdio MCP</th><td data-col="实际权限">启动用户允许的本地程序，受账号配置、作用域和工具策略影响。</td><td data-col="限制与核对">服务程序本身具备本机进程能力。连接、中断与调用结果分别判断，未知结果只对账。</td></tr>
+<tr><th scope="row">受控 Git</th><td data-col="实际权限">读取仓库或按指定范围操作对象、索引与引用。</td><td data-col="限制与核对">受控通道禁用钩子、签名及外部过滤器。未能建立所需隔离时拒绝该通道。普通 Bash 的 Git 仍有用户权限。</td></tr>
+<tr><th scope="row">Skill 脚本</th><td data-col="实际权限">受限的单文件 Node 脚本，与资料读取、模板复制分别管理。</td><td data-col="限制与核对">拒绝联网、派生子进程和自动安装。隔离不可用时给出原因，避免切换到普通命令执行。</td></tr>
+<tr><th scope="row">用户终端</th><td data-col="实际权限">真实交互式 Shell，可以运行本机 CLI。</td><td data-col="限制与核对">数据通过 PTY 和本机 WebSocket 传输。模型仅能使用场景允许的预设或有界只读能力，不能自动接管用户的终端。</td></tr>
+</tbody></table>
+<p>涉及外部服务时，应用自己的授权决定能否发起调用。目标系统的账号权限、仓库保护规则和网络策略仍会决定动作能否完成。</p>
+</section>
+<section id="state"><h2><span>06</span>哪些数据能从磁盘恢复</h2>
+<table><thead><tr><th scope="col">数据</th><th scope="col">默认位置或持有者</th><th scope="col">恢复依据</th></tr></thead><tbody>
+<tr><th scope="row">应用记录</th><td data-col="默认位置或持有者"><code>&lt;data&gt;/multivac.sqlite</code></td><td data-col="恢复依据">任务、会话登记、业务事件、命令回执、设置等通过仓库读写。升级先锁定实例，再迁移。</td></tr>
+<tr><th scope="row">会话与模型</th><td data-col="默认位置或持有者"><code>&lt;data&gt;/assistant-sessions/</code><br>Pi 认证目录与模型文件</td><td data-col="恢复依据">对话历史、模型选择意图和应用记录需核对。生产沿用 Pi 配置，开发使用独立数据根内的 Pi 配置。</td></tr>
+<tr><th scope="row">工作文件</th><td data-col="默认位置或持有者"><code>&lt;work&gt;/multivac/</code>、<code>sessions/</code>、<code>projects/</code>、<code>tasks/</code>，另有外部挂载</td><td data-col="恢复依据">恢复工作目录需要相应磁盘与挂载仍在。变更工作根不会搬运历史文件。外部项目不归临时目录清理。</td></tr>
+<tr><th scope="row">附件与成果</th><td data-col="默认位置或持有者">内部数据目录下的图片、图书和成果文件</td><td data-col="恢复依据">数据库登记引用，文件保存实际内容。仅复制数据库可能缺少正文之外的资料。</td></tr>
+<tr><th scope="row">临时现场</th><td data-col="默认位置或持有者">浏览器内存、会话存储、本地存储与已保存的页面状态</td><td data-col="恢复依据">部分草稿和阅读位置由客户端持有。加密笔记另有密文包和窗口指针，切换浏览器前先确认保存状态。</td></tr>
+<tr><th scope="row">在运行的进程</th><td data-col="默认位置或持有者">系统进程、监护器及受控日志</td><td data-col="恢复依据">恢复依据是运行身份和退出凭据。孤立 PID、连接关闭、超时或命令回执不足以证明所有后代已经退出。</td></tr>
+</tbody></table>
+<div class="note"><strong>备份要分开做</strong><p>Git 保护已提交且有副本的源代码。还需要独立保留应用数据、用户工作目录和外部挂载中的文件。跨机器迁移前正常退出服务，核对目录、凭据和绝对路径绑定。恢复时先在副本上验证，避免两个实例同时打开活动数据。</p></div>
+<h3>开发与生产实例</h3>
+<div class="grid"><article class="tile"><h3>开发模式</h3><p><code>npm run dev</code> 启动 Vite 和开发 API。默认网页端口 5173，API 端口 4318。主目录下使用 <code>.multivac-dev</code> 和 <code>Multivac-dev</code>。</p></article><article class="tile"><h3>生产模式</h3><p><code>npm run build</code> 后执行 <code>npm start</code>，或使用安装后的桌面端。默认 4317 同源提供页面和 API，使用 <code>.multivac</code> 与 <code>Multivac</code>。</p></article></div>
+</section>
+<section id="recovery"><h2><span>07</span>遇到中断，先核对哪个事实</h2>
+<details><summary>浏览器断线或窗口关闭</summary><p>先确认本地服务是否仍在。浏览器连接消失时服务上的任务可能仍在执行。恢复页面时读会话、运行状态与事件游标，缺少回执时按原命令查询。不要只因界面没显示就再次发送。</p></details>
+<details><summary>进程停止后界面仍待核对</summary><p>查看原 Run、进程身份及退出凭据。POSIX 通过进程组与已观察后代判断，Windows 通过 Job 核对。监护器异常、身份不符或证据不完整时保留待核对状态，避免按旧 PID 停止无关进程。</p></details>
+<details><summary>会话还在，项目目录不见了</summary><p>先检查原路径、盘符和挂载是否可用，区分托管目录与外部项目。数据库中的会话记录不能代替工作树文件。若主机被替换，需查 Git 远端、副本或原磁盘快照。</p></details>
+<details><summary>桌面端打开失败</summary><p>检查旧服务是否占用数据目录或 API 端口，再核对目录权限、版本与本机运行组件。桌面端只接受自己启动的服务。保留锁文件，停止占用者后再重试。</p></details>
+</section>
+<section id="map"><h2><span>08</span>定位一个问题时从哪里读起</h2>
+<table><thead><tr><th scope="col">想弄清的行为</th><th scope="col">建议入口</th></tr></thead><tbody>
+<tr><th scope="row">界面切换与窗口同步</th><td data-col="建议入口"><code>apps/web/src/app/app.tsx</code>、<code>data/assistant-api.ts</code>、<code>features/workspace/workspace-shell.tsx</code></td></tr>
+<tr><th scope="row">组装服务与路由</th><td data-col="建议入口"><code>apps/server/src/bootstrap/application.ts</code>、<code>bootstrap/server.ts</code>、<code>adapters/http/remote-policy.ts</code></td></tr>
+<tr><th scope="row">执行一轮与保存回执</th><td data-col="建议入口"><code>application/assistant-turn-command-service.ts</code>、<code>runtime/executors/pi-coordinator-adapter.ts</code>、<code>storage/sqlite-assistant-command-repository.ts</code></td></tr>
+<tr><th scope="row">任务执行目录及调度</th><td data-col="建议入口"><code>application/task-service.ts</code>、<code>task-scheduler.ts</code>、<code>task-working-directories.ts</code>、<code>task-worktree.ts</code></td></tr>
+<tr><th scope="row">运行与宿主能力</th><td data-col="建议入口"><code>application/bash-process-service.ts</code>、<code>managed-process-service.ts</code>、<code>bootstrap/host-capabilities.ts</code>、<code>host/</code></td></tr>
+<tr><th scope="row">桌面发布</th><td data-col="建议入口"><code>apps/desktop/README.md</code>、<code>scripts/bundle.mjs</code>、<code>scripts/package-desktop.mjs</code>、<code>scripts/package-mac.mjs</code></td></tr>
+</tbody></table>
+<p>下一份文档按能力说明 <a href="platform-support.html">Linux、Windows 和 macOS 的宿主差异及验收步骤</a>。</p>
+</section>
+<footer><span>Multivac　/　架构与运行机制</span><a href="#top">回到顶部 ↑</a></footer></main></div>
+<script>
+const links = Array.from(document.querySelectorAll('nav a'));
+const sections = Array.from(document.querySelectorAll('main section'));
+function markSection() {
+  let index = sections.findLastIndex(s => s.getBoundingClientRect().top <= innerHeight * .32);
+  if (scrollY + innerHeight >= document.documentElement.scrollHeight - 4) index = links.length - 1;
+  links.forEach((link, i) => {
+    if (i === index) link.setAttribute('aria-current','location');
+    else link.removeAttribute('aria-current');
+  });
+}
+markSection();
+window.addEventListener('scroll', markSection, {passive: true});
+window.addEventListener('resize', markSection);
+let closed = [];
+window.addEventListener('beforeprint', () => {
+  closed = [...document.querySelectorAll('details:not([open])')];
+  closed.forEach(el => { el.open = true; });
+});
+window.addEventListener('afterprint', () => closed.forEach(el => { el.open = false; }));
+</script></body></html>

@@ -1,3 +1,4 @@
+import type { ProjectLifecycleFacts } from '../modules/projects/lifecycle.js';
 import { MOBILE_MIGRATION, SqliteMobileRepository } from './sqlite-mobile-repository.js';
 import { FOCUS_CYCLE_MIGRATION, FOCUS_TIME_MIGRATION, SqliteFocusCycleRepository } from './sqlite-focus-cycle-repository.js';
 import { SqliteWhiteboardRepository, WHITEBOARD_MIGRATION } from './sqlite-whiteboard-repository.js';
@@ -26,6 +27,7 @@ import { SqliteNotificationChannelRepository } from './sqlite-notification-chann
 import { WECHAT_BINDING_MIGRATION, SqliteWechatBindingRepository } from './sqlite-wechat-binding-repository.js';
 import { SqliteManagedProcessRepository, MANAGED_PROCESS_MIGRATION, MANAGED_PROCESS_COUNTS_MIGRATION, MANAGED_PROCESS_QUERY_MIGRATION } from './sqlite-managed-process-repository.js';
 import { existsSync } from 'node:fs';
+import { checkDatabase } from '../host/private-storage.js';
 import { DatabaseSync } from 'node:sqlite';
 import { SqliteNoteImagesRepository, NOTE_IMAGES_MIGRATION } from './sqlite-note-images-repository.js';
 import { SqliteProjectResourceRepository, PROJECT_RESOURCE_MIGRATION } from './sqlite-project-resource-repository.js';
@@ -419,6 +421,11 @@ const MIGRATIONS = [
   MOBILE_MIGRATION,
 ] as const;
 
+/** SQLite 版本从 1 开始。旧库验证以对应迁移为界，避免后续迁移使测试失效。 */
+export const TOOL_REVIEW_VERSION = MIGRATIONS.indexOf(TOOL_REVIEW_MIGRATION) + 1;
+export const WHITEBOARD_VERSION = MIGRATIONS.indexOf(WHITEBOARD_MIGRATION) + 1;
+export const DAILY_ONGOING_VERSION = MIGRATIONS.indexOf(DAILY_ONGOING_MIGRATION) + 1;
+
 /** 工具正文清理绑定到它所属的那次迁移，后续新增迁移不会重复或错位执行。 */
 const TOOL_PAYLOAD_CLEANUP_MIGRATION_INDEX = 6;
 /** 会话注册表补充父会话与来源引用列的迁移。 */
@@ -473,7 +480,7 @@ const COLUMN_MIGRATIONS: Readonly<Record<number, readonly { table: string; colum
     { table: 'assistant_session_binding', columns: ['harness'], definition: "TEXT NOT NULL DEFAULT 'pi'" },
   ],
   // bash 授权请求保存批准的命令与声明路径；文件请求为空。
-  [MIGRATIONS.indexOf(TOOL_REVIEW_MIGRATION)]: [
+  [TOOL_REVIEW_VERSION - 1]: [
     { table: 'tool_authorization_request', columns: ['review_json'] },
     { table: 'assistant_session_registry', columns: ['tool_auto_review_enabled'], definition: 'INTEGER NOT NULL DEFAULT 0 CHECK(tool_auto_review_enabled IN (0,1))' },
     { table: 'assistant_session_registry', columns: ['tool_auto_review_revision'], definition: 'INTEGER NOT NULL DEFAULT 0 CHECK(tool_auto_review_revision >= 0)' },
@@ -553,6 +560,7 @@ export class SqliteAssistantStore {
   private readonly now: () => string;
 
   constructor(databasePath: string, options: SqliteAssistantStoreOptions = {}) {
+    if (databasePath !== ':memory:') checkDatabase(databasePath);
     this.database = new DatabaseSync(databasePath);
     this.now = options.now ?? (() => new Date().toISOString());
     try {
@@ -636,6 +644,15 @@ export class SqliteAssistantStore {
     this.database.close();
   }
 
+  /** Fake 执行器已恢复初始历史后，回收与旧历史配套的命令和事件，不回拨全局游标。 */
+  resetCoordinatorForTest(): void {
+    runInTransaction(this.database, () => {
+      for (const table of ['assistant_event_projection', 'assistant_command_receipt', 'assistant_page_state']) {
+        this.database.prepare(`DELETE FROM ${table} WHERE assistant_id = ?`).run(GLOBAL_ASSISTANT_SESSION_ID);
+      }
+    });
+  }
+
   /** 仅供 Fake E2E 清理业务事实；调用方须先确认所有测试执行停止。 */
   resetTasksForTest(): void {
     if (this.taskRuns.active().length || this.managedProcesses.all().some((record) => !['exited', 'failed'].includes(record.public.state))) throw new Error('尚有未停止的任务执行或托管进程，不能重置。');
@@ -707,7 +724,7 @@ export class SqliteAssistantStore {
 
       for (let index = row.version; index < MIGRATIONS.length; index += 1) {
         this.database.exec(MIGRATIONS[index]!);
-        if (index === MIGRATIONS.indexOf(DAILY_ONGOING_MIGRATION)) migrateDailyItems(this.database);
+        if (index + 1 === DAILY_ONGOING_VERSION) migrateDailyItems(this.database);
         if (index === RUNTIME_IDENTITY_MIGRATION_INDEX) this.renameRuntimeIdentityColumns();
         for (const columnMigration of COLUMN_MIGRATIONS[index] ?? []) {
           const columns = new Set((this.database.prepare(
@@ -755,7 +772,3 @@ export class SqliteAssistantStore {
     }
   }
 }
-
-export type ProjectLifecycleFacts = Pick<SqliteAssistantStore,
-  'projects' | 'sessions' | 'commands' | 'tasks' | 'taskRuns' | 'humanRequests' | 'workspaceScenes' |
-  'toolAuthorizations' | 'schedules' | 'terminals' | 'subagents' | 'managedProcesses'>;

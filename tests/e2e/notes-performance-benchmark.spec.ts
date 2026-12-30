@@ -17,11 +17,19 @@ async function openNotes(page: Page) {
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '笔记', exact: true }).click();
   await expect(noteBody(page)).toBeVisible();
 }
+
+interface NoteBenchmark {
+  start: number;
+  tasks: { start: number; duration: number }[];
+  supported: boolean;
+  observer: PerformanceObserver | undefined;
+}
+
 async function begin(page: Page) {
   await page.evaluate(() => {
-    const state = window as typeof window & { noteBenchmark?: { start: number; tasks: { start: number; duration: number }[]; supported: boolean; observer?: PerformanceObserver } };
+    const state = window as typeof window & { noteBenchmark?: NoteBenchmark };
     state.noteBenchmark?.observer?.disconnect();
-    const sample = { start: performance.now(), tasks: [] as { start: number; duration: number }[], supported: PerformanceObserver.supportedEntryTypes.includes('longtask'), observer: undefined as PerformanceObserver | undefined };
+    const sample: NoteBenchmark = { start: performance.now(), tasks: [], supported: PerformanceObserver.supportedEntryTypes.includes('longtask'), observer: undefined };
     if (sample.supported) {
       sample.observer = new PerformanceObserver(list => { for (const entry of list.getEntries()) sample.tasks.push({ start: entry.startTime, duration: entry.duration }); });
       sample.observer.observe({ type: 'longtask' });
@@ -32,7 +40,7 @@ async function begin(page: Page) {
 async function end(page: Page) {
   return page.evaluate(async () => {
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    const state = (window as typeof window & { noteBenchmark: { start: number; tasks: { start: number; duration: number }[]; supported: boolean; observer?: PerformanceObserver } }).noteBenchmark;
+    const state = (window as typeof window & { noteBenchmark: NoteBenchmark }).noteBenchmark;
     const elapsedMs = performance.now() - state.start;
     const tasks = state.tasks.filter(task => task.start >= state.start);
     state.observer?.disconnect();

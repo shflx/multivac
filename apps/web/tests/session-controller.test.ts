@@ -95,6 +95,25 @@ function delta(cursor: string, commandId: string | null, text: string): Assistan
   } as AssistantPublicEvent;
 }
 
+test('恢复同一阅读锚点时忽略半像素舍入，滚动或切换消息仍更新位置', async () => {
+  const { controller, remote } = harness();
+  await ready(controller);
+  controller.setReadingAnchor('entry-1', -43);
+  await settle();
+  const before = remote();
+  assert.equal(before.anchorEntryId, 'entry-1');
+  controller.setReadingAnchor('entry-1', -43.5);
+  controller.setReadingAnchor('entry-1', -42.5);
+  await settle();
+  assert.deepEqual(remote(), before);
+  controller.setReadingAnchor('entry-1', -44);
+  await settle();
+  assert.equal(remote().anchorOffsetPx, -44);
+  controller.setReadingAnchor('entry-2', -44);
+  await settle();
+  assert.equal(remote().anchorEntryId, 'entry-2');
+});
+
 test('成功回执清除已发送的草稿，并把清稿保存到服务端', async () => {
   const { controller, remote } = harness();
   await ready(controller);
@@ -163,6 +182,30 @@ test('网络失败后结果未知：保留原命令与快照，重试沿用同�
   await controller.submitDraft();
   await settle();
   assert.deepEqual(sent.map((command) => [command.commandId, command.text]), [['command-1', '原问题'], ['command-1', '原问题']]);
+  assert.equal(controller.getState().pendingCommand, null);
+});
+
+test('显式重试保持原始命令与正文，重新采集当前窗口视图', async () => {
+  let first = true;
+  const { controller, sent } = harness({
+    send: async command => {
+      if (first) { first = false; throw new TypeError('network'); }
+      return receipt(command.commandId, 'terminal', 'succeeded');
+    },
+  });
+  await ready(controller);
+  const view = { panel: 'home' as const, narrow: false, timeZone: 'Asia/Shanghai',
+    workspace: { workspaceId: 'default', scene: null }, management: null };
+  controller.updateDraft('重试同一条提问');
+  await controller.submitDraft({ view });
+  await settle();
+  assert.equal(controller.getState().pendingCommand?.unknown, true);
+  const current = { ...view, narrow: true };
+  await controller.retryUnknownSubmission(current);
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0]!.view, view);
+  assert.deepEqual(sent[1], { ...sent[0], view: current });
   assert.equal(controller.getState().pendingCommand, null);
 });
 

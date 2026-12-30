@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fixture } from './fixtures/skill-fixture.js';
 import { createPiSkills } from '../src/runtime/executors/pi-skills.js';
 import { NativeTaskTools } from '../src/runtime/executors/native-task-tools.js';
-test('真实隔离执行附属脚本、复制模板、禁止越界与重放', { skip: process.platform !== 'darwin' }, async () => {
+test('真实隔离执行附属脚本、复制模板、禁止越界与重放', { skip: !['darwin', 'linux', 'win32'].includes(process.platform) }, async () => {
   const f = fixture();
   let native: NativeTaskTools | undefined;
   try {

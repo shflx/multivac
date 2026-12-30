@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile, symlink } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import type { AssistantSessionPageResponse } from '@multivac/contracts';
 import { ControlledGitChannel } from '../src/application/controlled-git-channel.js';
 import { GitReadService, workingGitBoundary, type GitReadInput } from '../src/application/git-read-service.js';
 import { MULTIVAC_INTERNAL_TOOLS, WORK_SESSION_TASK_TOOLS } from '../src/application/internal-tools/index.js';
@@ -42,7 +43,7 @@ async function fixture() {
     close: async () => { await channel.dispose(); await rm(root, { recursive: true, force: true }); } };
 }
 
-const native = { skip: process.platform !== 'darwin' };
+const native = { skip: !['darwin', 'linux'].includes(process.platform) };
 test('只读 Git 从分支对象读取历史、文件和差异，保留工作树、暂存区与所有引用', native, async () => {
   const f = await fixture();
   try {
@@ -129,7 +130,7 @@ test('只读 Git 禁用外部 diff 与配置越界，不继承 Git 环境', nati
     await writeFile(outside, '[filter "private-canary"]\n clean = /usr/bin/false\n');
     await f.git(f.source, ['config', 'include.path', outside]);
     await assert.rejects(f.query({ operation: 'branches' }), error => {
-      assert.match((error as Error).message, /Operation not permitted/); assert.doesNotMatch((error as Error).message, /private-canary/); return true;
+      assert.match((error as Error).message, /Operation not permitted|不允许仓库引用额外配置文件/); assert.doesNotMatch((error as Error).message, /private-canary/); return true;
     });
   } finally { if (old === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = old; await f.close(); }
 });
@@ -138,7 +139,7 @@ test('只读通道在操作系统层拒绝写入，不创建索引锁或修改�
   const f = await fixture();
   try {
     const refs = await f.git(f.source, ['show-ref']);
-    await assert.rejects(f.channel.run('session', signal(), { readOnly: true, boundary: () => workingGitBoundary(f.source, []), lease: () => 1024 * 1024 }, git => git(['update-ref', 'refs/heads/not-allowed', 'HEAD'])), /Operation not permitted|Permission denied/);
+    await assert.rejects(f.channel.run('session', signal(), { readOnly: true, boundary: () => workingGitBoundary(f.source, []), lease: () => 1024 * 1024 }, git => git(['update-ref', 'refs/heads/not-allowed', 'HEAD'])), /Operation not permitted|Permission denied|Read-only file system/);
     assert.equal(await f.git(f.source, ['show-ref']), refs);
     await assert.rejects(readFile(join(f.source, '.git', 'index.lock')), { code: 'ENOENT' });
   } finally { await f.close(); }
@@ -169,7 +170,7 @@ test('应用为普通工作会话注入 read_git，实际读取其他分支，�
   const seed = new SqliteAssistantStore(join(environment.MULTIVAC_DATA_DIR!, 'multivac.sqlite'));
   seed.sessions.insertIfAbsent({ sessionId: 'git-work', title: '分支核对', kind: 'work', workspaceId: 'default', createdAt: new Date().toISOString(), workingDirectory: { kind: 'project-mounted', path: f.source } });
   seed.close();
-  const adapter = new FakeCoordinatorAdapter();
+  const adapter = new FakeCoordinatorAdapter({ promptScenario: 'internalTools' });
   const app = createMultivacApplication({ ...environment, MULTIVAC_COORDINATOR_ADAPTER: 'fake' }, { coordinatorAdapter: adapter });
   try {
     await app.ready;
@@ -184,9 +185,20 @@ test('应用为普通工作会话注入 read_git，实际读取其他分支，�
     assert.equal(tools.specs.some(spec => ['inspect_task_git', 'commit_task_code'].includes(spec.name)), false);
     assert.equal(MULTIVAC_INTERNAL_TOOLS.some(tool => tool.name === 'read_git'), false);
     assert.equal(WORK_SESSION_TASK_TOOLS.find(tool => tool.name === 'read_git')?.effect, 'query');
-    const result = await tools.invoke({ assistantSessionId: 'git-work', toolName: 'read_git', toolCallId: 'read-other-branch', args: { operation: 'file', ref: 'feature/中文', path: 'only.txt' } }, signal());
-    assert.equal(result.ok, true, JSON.stringify(result));
-    if (result.ok) assert.equal(JSON.parse(result.content).content, 'feature-only');
+    const args = { operation: 'file', ref: 'feature/中文', path: 'only.txt' };
+    // 交互工具必须绑定有效轮次，直接拿到注册表不授予会话权限。
+    const outside = await tools.invoke({ assistantSessionId: 'git-work', toolName: 'read_git', toolCallId: 'outside', args }, signal());
+    assert.equal(outside.ok, false);
+    const base = `http://127.0.0.1:${port}/api/sessions/git-work`;
+    const turn = await fetch(`${base}/turns`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ commandId: 'read-other-branch', assistantSessionId: 'git-work',
+        text: `内部工具：read_git ${JSON.stringify(args)}`, contextRefs: [] }),
+    });
+    assert.equal((await turn.json()).terminalOutcome, 'succeeded');
+    const page = await (await fetch(`${base}/session`)).json() as AssistantSessionPageResponse;
+    assert.equal(page.toolExecutions?.find(tool => tool.commandId === 'read-other-branch')?.status, 'succeeded');
+    assert.equal(JSON.parse(page.messages.at(-1)!.text).content, 'feature-only');
     const unknown = await tools.invoke({ assistantSessionId: 'git-work', toolName: 'read_git', toolCallId: 'arbitrary-command', args: { operation: 'fetch' } }, signal());
     assert.equal(unknown.ok, false);
   } finally { await new Promise<void>((resolve, reject) => app.server.close(error => error ? reject(error) : resolve())); await app.close(); await f.close(); }

@@ -1,3 +1,4 @@
+import { listenerPorts, windowsSupervisor } from '../../host/processes.js';
 import { spawn } from 'node:child_process';
 import type { TerminalProcessFactory } from '../../modules/terminals/terminal-process.js';
 import { TerminalProcess } from './terminal-process.js';
@@ -25,7 +26,8 @@ export const nativeTaskIsolation: TaskIsolation = {
 /** 以当前 node 运行监护脚本；只给最小 PATH，不继承服务环境与密钥。 */
 export const nodeProcessSupervisors: ProcessSupervisors = {
   managed: () => spawn(process.execPath, ['-e', MANAGED_SUPERVISOR], { stdio: ['pipe', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', OPENSSL_CONF: '/dev/null' } }),
-  bash: () => spawn(process.execPath, ['-e', BASH_PROCESS_SUPERVISOR], { stdio: ['pipe', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin' } }),
+  ports: listenerPorts,
+  bash: () => process.platform === 'win32' ? windowsSupervisor('bash') : spawn(process.execPath, ['-e', BASH_PROCESS_SUPERVISOR], { stdio: ['pipe', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin' } }),
 };
 
 /** 项目终端与任务监护共用装配入口，运行语义仍由各自实现负责。 */

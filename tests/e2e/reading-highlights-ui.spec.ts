@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { enterReader } from './reading-helpers.js';
 import type { Book, BookReference, ReadingAnnotation } from '@multivac/contracts';
 import { fakeApiRoot, openPanel } from './test-state.js';
 
@@ -24,8 +25,7 @@ async function seed(request: APIRequestContext, title: string) {
 async function open(page: Page, title: string, mobile = false) {
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  if (mobile) await page.getByRole('button', { name: '读书', exact: true }).click();
-  else { await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click(); }
+  await enterReader(page);
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: new RegExp(title) }).click();
   await expect(page.getByLabel('页码', { exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '阅读笔记', exact: true }).click();
@@ -48,7 +48,8 @@ for (const mobile of [false, true]) {
     await expect(short.getByRole('button', { name: '展开摘录' })).toHaveCount(0);
     await expect(short.locator('.reading-note-actions-local')).toBeEmpty();
     await expect(panel.getByRole('button', { name: /更多/ })).toHaveCount(0);
-    await expect(short.getByRole('button', { name: '移除划线', exact: true })).toHaveAttribute('title', '移除划线');
+    await short.getByRole('button', { name: '移除划线', exact: true }).hover();
+    await expect(page.getByRole('tooltip')).toHaveText('移除划线');
     await expect(short.getByRole('button', { name: '定位原文', exact: true })).toHaveCount(1);
     await expect(short.getByRole('button', { name: '定位原文', exact: true }).locator('svg')).toHaveCount(0);
     const position = await page.evaluate(id => JSON.parse(localStorage.getItem(`multivac.reading.scene.${id}`)!).position, book.id);
@@ -60,7 +61,8 @@ for (const mobile of [false, true]) {
       const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
       const style = getComputedStyle(node);
       const ink = getComputedStyle(document.querySelector('.reading-flow')!).color;
-      return { text: selection.toString(), insideButton: Boolean(node.closest('button')), selectable: style.userSelect, normalColor: style.color === ink };
+      const selectable = style.getPropertyValue('user-select') || style.getPropertyValue('-webkit-user-select');
+      return { text: selection.toString(), insideButton: Boolean(node.closest('button')), selectable, normalColor: style.color === ink };
     });
     expect(selected).toEqual({ text: refs.short.text, insideButton: false, selectable: 'text', normalColor: true });
     const previewHeight = await long.locator('.reading-highlight-excerpt').evaluate(node => node.clientHeight);

@@ -18,7 +18,7 @@ const BROWSE_PATH = /^\/api\/projects\/([^/]+)\/directory-files$/u;
  * 项目资料接口：
  * - GET/POST `/api/projects/:id/resources`：列出、添加；
  * - PATCH/DELETE `/api/projects/:id/resources/:resourceId`：改标题、简介与常驻，移除；
- * - POST `/api/projects/:id/resources/:resourceId/open|reveal`：用系统默认程序打开、在 Finder 中显示，只接受本机同源用户操作；
+ * - POST `/api/projects/:id/resources/:resourceId/open|reveal`：用系统默认程序打开、在文件管理器中显示，只接受本机同源用户操作；
  * - GET `/api/projects/:id/directory-files?root=&path=&query=`：浏览项目目录，供“从项目目录选择”挑选文件。
  */
 export function createProjectResourceRequestHandler(service: ProjectResourceService) {

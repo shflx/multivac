@@ -21,7 +21,7 @@ async function finish(page: Page, request: APIRequestContext) {
 
 function topOffset(row: Locator) {
   return row.evaluate(element => Math.abs(element.getBoundingClientRect().top -
-    element.closest('.message-scroll')!.getBoundingClientRect().top));
+    element.closest('.message-scroll > .scroll-area-viewport')!.getBoundingClientRect().top));
 }
 
 test.beforeEach(async ({ page, request }) => {
@@ -39,7 +39,7 @@ for (const [label, question, target] of [
   ['有工具时从最终答复开始', '多步工具场景', '.assistant .markdown-body'],
 ] as const) {
   test(`长回复：${label}，生成与完成均不越过阅读起点`, async ({ page, request }) => {
-    const scroll = page.locator('.message-scroll');
+    const scroll = page.locator('.message-scroll > .scroll-area-viewport');
     const anchor = scroll.locator(`article.chat-row${target}`).last();
     const positions = await scroll.evaluateHandle(el => {
       const tops: number[] = [];
@@ -63,7 +63,7 @@ for (const [label, question, target] of [
 }
 
 test('短回复贴底，长回复可主动跳到末尾继续跟随，新一轮上翻后保留位置', async ({ page, request }) => {
-  const scroll = page.locator('.message-scroll');
+  const scroll = page.locator('.message-scroll > .scroll-area-viewport');
   const jump = page.getByRole('button', { name: '跳到末尾' });
   const distance = () => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
   await start(page, request, '简短提问', '最终答复：已完成。');
@@ -91,7 +91,7 @@ test('短回复贴底，长回复可主动跳到末尾继续跟随，新一轮�
 
 test('已激活会话生成长回复时按下正文，不滚动也暂停跟随', async ({ page, request }) => {
   await start(page, request, '按下正文阅读');
-  const scroll = page.locator('.message-scroll');
+  const scroll = page.locator('.message-scroll > .scroll-area-viewport');
   await page.getByRole('button', { name: '跳到末尾' }).click();
   await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
   await scroll.locator('.markdown-body p').last().hover();
@@ -116,7 +116,7 @@ for (const mode of ['parallel', 'focus'] as const) {
     }
     await setWorkspaceMode(page, mode);
     const panel = page.locator('.conversation-panel').filter({ hasText: '阅读乙' });
-    const scroll = panel.locator('.message-scroll');
+    const scroll = panel.locator('.message-scroll > .scroll-area-viewport');
     const distance = () => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
     const switchBack = async () => {
       for (const title of ['阅读甲', '阅读乙']) {
@@ -150,7 +150,7 @@ for (const gap of [25, 24]) {
   test(`向下滚到距底 ${gap}px 时${gap === 25 ? '显示按钮并保持阅读位置' : '隐藏按钮并恢复跟随'}`, async ({ page, request }) => {
     await start(page, request, '阈值阅读');
     await finish(page, request);
-    const scroll = page.locator('.message-scroll');
+    const scroll = page.locator('.message-scroll > .scroll-area-viewport');
     const jump = page.getByRole('button', { name: '跳到末尾' });
     const distance = () => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
     await scroll.evaluate((el, gap) => { el.scrollTop = el.scrollHeight - el.clientHeight - gap; }, gap);

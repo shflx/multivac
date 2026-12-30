@@ -19,5 +19,6 @@ export interface ProcessSupervisors {
   /** 任务托管进程（受隔离配置约束的 node 脚本）。 */
   managed(): ChildProcessWithoutNullStreams;
   /** 工作会话后台 bash 进程组。 */
+  ports?(kind: 'pid' | 'group', pid: number): Promise<number[]>;
   bash(): ChildProcessWithoutNullStreams;
 }

@@ -31,7 +31,7 @@ type ProposalView = {
   reason: string | null;
 };
 
-test('真实 Pi：Multivac 提议新建智能体只出确认卡，确认后登记并带回执；模型不可用的卡确认时过期', { skip: process.platform !== 'darwin', timeout: 120_000 }, async () => {
+test('真实 Pi：Multivac 提议新建智能体只出确认卡，确认后登记并带回执；模型不可用的卡确认时过期', { skip: process.platform === 'win32', timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-agent-proposal-pi-'));
   const scripted = await startScriptedModel();
   const agentDir = join(root, 'pi-agent');

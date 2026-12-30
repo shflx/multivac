@@ -31,7 +31,7 @@ test('并排两个会话各自发送、补充指令与停止，互不影响', as
   const first = panel(page, '会话乙');
   const second = panel(page, '会话甲');
 
-  // 乙等待释放，甲使用会实际交付补充指令的 Fake 场景。
+  // 乙在提交终态前等待，甲在第二个工具启动后等待，直至核对停止操作的作用范围。
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBe(true);
   await first.getByLabel('Multivac 草稿').fill('乙的长任务');
   await first.getByLabel('Multivac 草稿').press('Enter');
@@ -45,7 +45,9 @@ test('并排两个会话各自发送、补充指令与停止，互不影响', as
 
   // 运行中补充指令只进入甲。
   await second.getByLabel('Multivac 草稿').fill('甲的补充指令');
+  await expect(second.getByLabel('Multivac 草稿')).toHaveAttribute('placeholder', /立即插入当前轮/);
   await second.getByLabel('Multivac 草稿').press('ControlOrMeta+Enter');
+  await expect(second.locator('[data-tool-call-id^="steer-second-"]')).toHaveClass(/\brunning\b/);
   await expect(second.locator('article.chat-row.user').filter({ hasText: '甲的补充指令' })).toHaveCount(1);
   await expect(first.locator('article.chat-row.user').filter({ hasText: '甲的补充指令' })).toHaveCount(0);
 
@@ -56,6 +58,7 @@ test('并排两个会话各自发送、补充指令与停止，互不影响', as
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   await expectTurnSettled(second);
+  await expect(second.locator('article.chat-row.assistant').last()).toContainText('已按调整处理：甲的补充指令');
   await expect(first.getByRole('status').getByText('处理已取消', { exact: true })).toBeVisible();
   await expect(second.locator('article.chat-row.user').filter({ hasText: '乙的长任务' })).toHaveCount(0);
 });

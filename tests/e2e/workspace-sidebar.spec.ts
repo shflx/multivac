@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectTurnSettled, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
+import { expectTurnSettled, expectTooltip, fakeApiRoot, openCreationDialog, openPanel, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
 
 const workspaceBar = (page: Page) => page.locator('.workspace-page');
 const sidebar = (page: Page) => page.locator('.multivac-sidebar');
@@ -81,7 +81,7 @@ test('收起时不留窄轨，旧版记住的展开状态不再生效；叫出�
   await sidebar(page).evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   const squeezed = (await page.locator('.workspace-shell').boundingBox())!;
   const panel = (await sidebar(page).boundingBox())!;
-  expect(Math.round(panel.width)).toBe(420);
+  expect(Math.round(panel.width)).toBe(440);
   expect(squeezed.x + squeezed.width).toBeLessThanOrEqual(panel.x + 1);
   expect(panel.x + panel.width).toBeLessThanOrEqual(content.x + content.width + 1);
 });
@@ -133,7 +133,7 @@ test('开始干活即收起：点进或 Tab 进工作区的输入区时收起；
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   await expectTurnSettled(sidebar(page));
   await expect(sidebar(page)).toBeVisible();
-  await sidebar(page).locator('.message-scroll').click({ position: { x: 20, y: 20 } });
+  await sidebar(page).locator('.message-scroll > .scroll-area-viewport').click({ position: { x: 20, y: 20 } });
   await workDraft.click();
   await expect(sidebar(page)).toBeHidden();
 
@@ -164,7 +164,7 @@ test('⌘J / Ctrl+J、收起按钮与 Esc；收起不丢草稿与阅读位置，
   await expect(draft).toBeFocused();
   const collapse = sidebar(page).getByRole('button', { name: '收起 Multivac' });
   await expect(collapse).toHaveAttribute('aria-keyshortcuts', 'Meta+J Control+J');
-  await expect(collapse).toHaveAttribute('title', /^收起 Multivac（(⌘J|Ctrl\+J)）$/);
+  await expectTooltip(collapse, /^收起 Multivac\s*(⌘J|Ctrl\+J)$/);
   await page.keyboard.press('ControlOrMeta+j');
   await expect(sidebar(page)).toBeHidden();
   await expect(workDraft).toBeFocused();
@@ -180,7 +180,7 @@ test('⌘J / Ctrl+J、收起按钮与 Esc；收起不丢草稿与阅读位置，
   await page.keyboard.press('ControlOrMeta+j');
   await expect(draft).toBeFocused();
   await draft.fill('侧栏里写了一半');
-  const scroll = sidebar(page).locator('.message-scroll');
+  const scroll = sidebar(page).locator('.message-scroll > .scroll-area-viewport');
   await scroll.evaluate((element) => {
     element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight - 400);
     element.dispatchEvent(new Event('scroll'));

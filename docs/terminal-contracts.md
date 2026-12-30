@@ -35,7 +35,7 @@ PTY、HTTP/WebSocket 与独立界面已接入。使用方式、固定依赖和�
 
 浏览器同源 GET 可能不发送 Origin，且脚本不能自行设置该请求头。因此终端列表、详情也使用 application/json 的 POST，通过浏览器自动携带 Origin；仍拒绝所有缺 Origin 的终端请求。
 
-本机入口同时核对实际回环对端、本机登录身份及完整 Host/Origin。生产登记当前 API 端口，开发另登记保留浏览器 Host 的 5173 代理入口；不放行其他 localhost 端口、远程登录身份、转发头伪装、手机标识或非 macOS arm64 服务端。普通会话导航仍允许无 Origin，终端守卫始终要求 Origin。HTTP 守卫位于路由分发前；upgrade 在 handleUpgrade 和终端读取之前调用同一来源守卫。
+本机入口同时核对实际回环对端、本机登录身份及完整 Host/Origin。生产登记当前 API 端口，开发另登记保留浏览器 Host 的 Vite 代理入口（默认 5173）；不放行其他 localhost 端口、远程登录身份、转发头伪装、手机标识或不支持的服务端。macOS arm64、Linux x64 和 Windows x64 都先检查 PTY 组件与本机启动条件。普通会话导航仍允许无 Origin，终端守卫始终要求 Origin。HTTP 守卫位于路由分发前；upgrade 在 handleUpgrade 和终端读取之前调用同一来源守卫。
 
 目录登记只定义启动 cwd，不提供文件访问隔离。输入尺寸必须为 10–240 列、4–100 行。HTTP 正文最大 32 KiB；自定义预设偏好请求也使用 32 KiB 上限，重复预设 ID 拒绝。
 

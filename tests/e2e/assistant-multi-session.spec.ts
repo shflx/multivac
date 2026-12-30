@@ -9,7 +9,7 @@ interface HarnessView {
 
 async function setViews(page: Page, views: HarnessView[]): Promise<void> {
   await page.evaluate((next) => {
-    (window as Window & { __setViews: (views: unknown[]) => void }).__setViews(next);
+    (window as typeof window & { __setViews: (views: HarnessView[]) => void }).__setViews(next);
   }, views);
 }
 

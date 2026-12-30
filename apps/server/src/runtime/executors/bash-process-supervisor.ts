@@ -31,8 +31,8 @@ function finish(spawnError=false) {
   if(finished) return;
   finished=true;
   clearInterval(poll); clearTimeout(timer); clearTimeout(killTimer);
-  const receipt={token:config.token,pid:child?.pid ?? null,code,stopping,spawnError,timedOut,timeoutMillis:config.timeoutMillis,groupStopped:true,treeStopped:true,tracked:tree?.identities() ?? [],bytes,overflow,endedAt:new Date().toISOString()};
-  fs.writeFileSync(config.receipt+'.pending',JSON.stringify(receipt),{mode:0o600});
+  const receipt={version:1,backend:process.platform,token:config.token,pid:child?.pid ?? null,code,stopping,spawnError,timedOut,timeoutMillis:config.timeoutMillis,groupStopped:true,treeStopped:true,tracked:tree?.identities() ?? [],bytes,overflow,endedAt:new Date().toISOString()};
+  fs.writeFileSync(config.receipt+'.pending',JSON.stringify(receipt),{mode:0o600,flag:'wx',flush:true});
   fs.renameSync(config.receipt+'.pending',config.receipt);
   if(outputClosed) process.exit(0);
   else process.stdout.write(JSON.stringify({done:true})+'\n',()=>process.exit(0));
@@ -51,9 +51,9 @@ input.once('line',line=>{
     if(error.code!=='ERR_INVALID_ARG_VALUE' && error.syscall!=='spawn') throw error;
     return finish(true);
   }
-  child.stdio[3].on('error',()=>{});
+  child.stdio[3]?.on('error',()=>{});
   let commandResult='';
-  child.stdio[4].on('data',chunk=>{
+  child.stdio[4]?.on('data',chunk=>{
     commandResult+=chunk.toString();
     if(!commandFinished && /^\d+\n$/.test(commandResult)) {
       commandFinished=true;code=Number(commandResult);send({rootExited:true,code});

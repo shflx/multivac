@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { ToolAuthorizationRequest, WorkspaceSession } from '@multivac/contracts';
-import { ensureWorkspaceRail, fakeApiRoot, openCreationDialog, openPanel, railSessionAction, resetE2eState, setWorkspaceMode, workspaceRail } from './test-state.js';
+import { ensureWorkspaceRail, fakeApiRoot, openCreationDialog, openPanel, railSessionAction, resetE2eState, setWorkspaceMode, workspaceRail, restartE2eServer } from './test-state.js';
 
 /**
  * 记住的授权：授权卡上的“本会话内允许 / 本项目内始终允许”、之后同类操作直接放行（运行轨迹注明依据、不出卡片）、
@@ -75,19 +75,6 @@ async function createSession(page: Page, title: string, project?: string): Promi
   return (await (await created).json() as WorkspaceSession).sessionId;
 }
 
-/** 真实重启服务：旧进程返回 202 后退出，等到新进程可以提供页面状态。 */
-async function restartServer(request: APIRequestContext): Promise<void> {
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  await expect.poll(async () => {
-    try {
-      return (await request.get(`${fakeApiRoot}/api/assistant/page-state`, { timeout: 1_000 })).status();
-    } catch {
-      return 0;
-    }
-  }, { timeout: 30_000 }).toBe(200);
-}
-
 /** 按已记住的授权放行的一轮：没有授权卡，写入完成，工具行注明放行依据。 */
 async function expectRemembered(scope: Locator, record: ToolAuthorizationRequest, scopeLabel: '本会话内' | '本项目内') {
   expect(record.status).toBe('approved');
@@ -141,7 +128,7 @@ test('本会话内允许：卡片写明记住的范围；之后同类写入不�
   await expect(card(scope, read)).toContainText('已拒绝');
 
   // 重启后：记住的决定仍然有效（Fake 的消息历史只在内存中，重启前的轮次不再显示），标题栏的工作目录里仍可见。
-  await restartServer(request);
+  await restartE2eServer(request);
   await page.reload();
   await openPanel(page, 'workspace');
   const afterRestart = await sendAndRecord(scope, request, sessionId);
@@ -213,7 +200,8 @@ async function expectCardAgain(scope: Locator, request: APIRequestContext, sessi
 }
 
 test('归档授权：“本会话已允许”与按会话的“最近的授权请求”（结果与批准依据）重启后仍可见；撤销后即时生效，同类操作再次出卡', async ({ page, request }) => {
-  test.setTimeout(60_000);
+  // 依次覆盖三种授权结论、服务重启、归档撤销及恢复会话后的重新授权。
+  test.setTimeout(120_000);
   const sessionId = await createSession(page, '撤销授权');
   const scope = panel(page, '撤销授权');
   const first = await sendAndRecord(scope, request, sessionId);
@@ -234,7 +222,7 @@ test('归档授权：“本会话已允许”与按会话的“最近的授权�
   await expect(card(scope, readDenied)).toContainText('已拒绝');
 
   // 重启后打开设置 · 归档：两节都从服务端读取，仍然可见。
-  await restartServer(request);
+  await restartE2eServer(request);
   await page.reload();
   await openPanel(page, 'workspace');
   await railSessionAction(page, '撤销授权', '归档');

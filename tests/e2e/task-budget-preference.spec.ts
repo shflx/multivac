@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeApiRoot, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
 import { pickOption, selectTrigger, triggerOptions } from './select-helpers.js';
 
 test.beforeEach(async ({ request }) => { await resetE2eState(request); });
@@ -9,8 +9,8 @@ const budgetCard = (page: Page) => preferencesPage(page).getByRole('region', { n
 
 async function openPreferences(page: Page): Promise<void> {
   await page.goto('/');
-  await page.keyboard.press('ControlOrMeta+G');
-  await page.getByRole('dialog', { name: '面板跳转' }).press('3');
+  await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
+  await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '偏好' }).click();
   await expect(preferencesPage(page).getByRole('heading', { name: '偏好', level: 1 })).toBeVisible();
 }
@@ -53,8 +53,8 @@ test('任务执行时长偏好：默认 6 小时、修改即生效并持久，�
 
   // 刷新后保持；服务端只接受固定档位。
   await page.reload();
-  await page.keyboard.press('ControlOrMeta+G');
-  await page.getByRole('dialog', { name: '面板跳转' }).press('3');
+  await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
+  await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '偏好' }).click();
   await expect(selectTrigger(budgetCard(page), '执行时长上限')).toHaveAccessibleName('执行时长上限：2 小时');
   const rejected = await request.patch(`${fakeApiRoot}/api/preferences`, { data: { taskBudgetMillis: 900_000 } });

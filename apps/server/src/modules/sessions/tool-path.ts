@@ -1,3 +1,4 @@
+import { assertWindowsPath, checkLocalPath } from '../../host/paths.js';
 import { lstat, readlink, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
@@ -20,6 +21,7 @@ export function resolveToolInputPath(input: string, cwd: string): string {
   else if (path.startsWith('~/')) path = join(homedir(), path.slice(2));
   else if (/^file:\/\//u.test(path)) path = fileURLToPath(path);
 
+  if (process.platform === 'win32') assertWindowsPath(path, false);
   return resolve(cwd, path);
 }
 
@@ -35,6 +37,7 @@ function isMissingPath(error: unknown): boolean {
  */
 export async function resolveRealTargetPath(path: string): Promise<string> {
   try {
+    checkLocalPath(path);
     return await realpath(path);
   } catch (error) {
     if (!isMissingPath(error)) throw error;
@@ -78,6 +81,7 @@ export async function resolveRealTargetPath(path: string): Promise<string> {
 export async function isTargetInProjectDirectories(targetPath: string, directories: () => readonly string[]): Promise<boolean> {
   for (const directory of directories()) {
     try {
+      checkLocalPath(directory);
       const root = await realpath(directory);
       if ((await stat(root)).isDirectory() && isPathWithin(root, targetPath) && directories().includes(directory)) return true;
     } catch {

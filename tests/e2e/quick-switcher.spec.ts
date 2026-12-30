@@ -78,7 +78,12 @@ test('侧栏收起时顶部展示最近十个真实会话，按活动排序并�
   await page.keyboard.press('ControlOrMeta+K');
   const palette = page.getByRole('dialog', { name: '快速跳转' });
   await palette.getByRole('combobox').fill('最近跳转 0');
-  await expect(palette.getByRole('option').filter({ hasText: '最近跳转 0' })).toBeVisible();
+  // “0”也匹配“10”，同级结果按活动时间排列。用键盘明确选中目标会话。
+  const first = palette.getByRole('option').filter({ hasText: '最近跳转 0' });
+  await expect(first).toBeVisible();
+  await expect(palette.getByRole('option')).toHaveCount(2);
+  if (await first.getAttribute('aria-selected') !== 'true') await page.keyboard.press('ArrowDown');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   const panel = page.locator('.conversation-panel[data-session-id="recent-jump-0"]');
   await expect(panel).toBeVisible();
@@ -106,7 +111,10 @@ test('侧栏收起时顶部展示最近十个真实会话，按活动排序并�
   await expect(rail).toBeHidden();
   await page.keyboard.press('ControlOrMeta+K');
   await palette.getByRole('combobox').fill('最近跳转 0');
-  await expect(palette.locator('.palette-title')).toHaveCount(1);
+  await expect(palette.locator('.palette-title')).toHaveCount(2);
+  await expect(first).toHaveCount(1);
+  if (await first.getAttribute('aria-selected') !== 'true') await page.keyboard.press('ArrowDown');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
   await expect(palette.locator('.palette-group')).toHaveCount(0);
   await page.keyboard.press('Enter');
   await expect(panel.getByLabel('Multivac 草稿')).toHaveValue('保留当前草稿');

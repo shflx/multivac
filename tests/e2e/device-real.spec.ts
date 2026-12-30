@@ -189,7 +189,7 @@ for (const width of [360, 390]) {
     const earlier = button(page, '更早的进展'); await expect(earlier).toBeVisible();
     const count = await page.getByRole('listitem').count(); await earlier.click();
     await expect.poll(() => page.getByRole('listitem').count()).toBeGreaterThan(count);
-    for (const [name, action] of [['启动任务', 'start'], ['暂停', 'pause'], ['继续', 'resume']]) {
+    const controlTask = async (name: string, action: 'start' | 'pause' | 'resume') => {
       // 等详情显示执行中的新版本，不以排队时的旧版本暂停。
       if (action === 'pause') await expect(page.locator('.dt-meta .dt-tag:visible')).toHaveText('执行中', { timeout: 15000 });
       const submit = async () => {
@@ -207,7 +207,24 @@ for (const width of [360, 390]) {
         expect(reply.request().postDataJSON().revision).toBeGreaterThan(stale.revision);
       }
       expect(reply.ok(), `${action}: ${reply.status()}`).toBe(true); expect(reply.request().postDataJSON()).toMatchObject({ action, revision: expect.any(Number) });
+    };
+    // 暂停回执要等模型停止。先等暂停意图落库，再放行模拟模型，避免依赖手机端刷新速度。
+    const completion = '__e2e/assistant/prompt-completion';
+    await api(`${completion}/arm`, {});
+    try {
+      await controlTask('启动任务', 'start');
+      await api(`${completion}/entered`);
+      await Promise.all([
+        controlTask('暂停', 'pause'),
+        expect.poll(async () => (await api(path)).runs[0]?.stopIntent, { timeout: 20000 }).toBe('pause')
+          .then(() => api(`${completion}/release`, {})),
+      ]);
+    } catch (error) {
+      await api(`${completion}/release`, {});
+      throw error;
     }
+    await expect.poll(async () => (await api(path)).task.status).toBe('paused');
+    await controlTask('继续', 'resume');
     await expect.poll(async () => (await api(path)).runs[0]?.status, { timeout: 20000 }).toBe('settled');
     const settled = (await api(path)).task;
     await api(`${path}/artifacts`, { revision: settled.revision, commandId: randomUUID(), runId: settled.currentRunId, title: '来源报告', text: '固定成果正文 7391' });

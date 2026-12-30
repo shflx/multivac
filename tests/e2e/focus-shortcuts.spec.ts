@@ -37,7 +37,7 @@ test('快捷键返回鼠标操作的位置不新增背景描边，键盘导航�
   await page.keyboard.press('Escape');
   await expect(help).toBeFocused();
   await expect(help).toHaveCSS('outline-style', 'none');
-  const scroll = page.locator('.conversation-panel.active .message-scroll');
+  const scroll = page.locator('.conversation-panel.active .message-scroll > .scroll-area-viewport');
   for (const keys of [['ControlOrMeta+G', 'Escape'], ['ControlOrMeta+K', 'Escape'], ['ControlOrMeta+J', 'ControlOrMeta+J']]) {
     await scroll.click({ position: { x: 5, y: 100 } });
     for (const key of keys) await page.keyboard.press(key);
@@ -64,7 +64,7 @@ test('快捷键恢复原有键盘焦点时保留正常描边', async ({ page }) 
   await expect(logo).toHaveCSS('outline-style', 'solid');
 
   await openPanel(page, 'workspace');
-  const scroll = page.locator('.conversation-panel.active .message-scroll');
+  const scroll = page.locator('.conversation-panel.active .message-scroll > .scroll-area-viewport');
   await scroll.click({ position: { x: 5, y: 100 } });
   await page.keyboard.press('ArrowUp');
   await expect(scroll).toHaveCSS('outline-style', 'solid');

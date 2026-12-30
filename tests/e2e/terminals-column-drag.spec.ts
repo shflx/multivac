@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout, startTerminal } from './test-state.js';
+import { nativeDesktop, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, selectWorkspaceLayout, startTerminal } from './test-state.js';
 
 test('终端与会话换位、从侧栏换回，不重建 xterm 或重连', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   await resetE2eState(request);
   const data = { sessionId: crypto.randomUUID(), title: '会话甲' };
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data })).ok()).toBe(true);

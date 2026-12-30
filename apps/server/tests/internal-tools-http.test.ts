@@ -15,7 +15,7 @@ import {
 } from '@multivac/contracts';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { openSessionEvents } from './fixtures/sse-client.js';
-import { testApplicationEnvironment } from './fixtures/test-environment.js';
+import { testApplicationEnvironment, testApplicationStopper } from './fixtures/test-environment.js';
 
 /**
  * 应用级内部工具：Fake 模式下按消息脚本调用内部工具，走真实的注册表、目录边界、项目与会话服务、SQLite 与 HTTP。
@@ -48,11 +48,7 @@ async function startApplication(root: string) {
   assert.ok(address && typeof address === 'object');
   return {
     port: address.port,
-    stop() {
-      app.server.closeAllConnections();
-      app.server.close();
-      app.close();
-    },
+    stop: testApplicationStopper(app),
   };
 }
 
@@ -127,7 +123,7 @@ test('HTTP（Fake）：全局 Multivac 调用示例内部工具读到真实数�
     assert.match(work.reply.text, /list_workspaces 没有完成：Tool list_workspaces not found/u);
   } finally {
     stream?.close();
-    stop();
+    await stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -205,7 +201,7 @@ test('HTTP（Fake）：日常事项沿用页面的视图、时区和分页，查
     assert.match(invalid.reply.text, /未读取日常事项：时区无效/u);
     assert.deepEqual(await snapshot(), before);
   } finally {
-    stop();
+    await stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -260,7 +256,7 @@ test('HTTP（Fake）：发送时带上的当前视图只作为这一轮的来源
     assert.equal(withoutView.tools[0]!.status, 'failed');
     assert.match(withoutView.reply.text, /拿不到发起这条消息的窗口的当前视图/u);
   } finally {
-    stop();
+    await stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -290,7 +286,7 @@ test('HTTP（Fake）：工作会话查询更新任务，重放幂等，版本与
       const denied = await send(app.port, 'work-task', `deny-${name}`, `内部工具：${name} {}`);
       assert.equal(denied.tools[0]!.status, 'failed');
     }
-    app.stop();
+    await app.stop();
     app = await startApplication(root);
     const restored = await send(app.port, 'work-task', 'restored', script);
     assert.match(JSON.stringify(restored.reply), /任务属性已保存/);
@@ -301,7 +297,7 @@ test('HTTP（Fake）：工作会话查询更新任务，重放幂等，版本与
     const terminal = await send(app.port, 'work-task', 'terminal', `内部工具：update_task ${JSON.stringify({ ...args, revision: ended.revision })}`);
     assert.equal(terminal.tools[0]!.status, 'failed');
     assert.equal((await latest()).body.task.title, '更新后的目标');
-  } finally { app.stop(); await rm(root, { recursive: true, force: true }); }
+  } finally { await app.stop(); await rm(root, { recursive: true, force: true }); }
 });
 
 test('HTTP（Fake）：工作会话通过完成工具写回状态，服务端绑定来源会话并保留人工验收', async () => {
@@ -323,5 +319,5 @@ test('HTTP（Fake）：工作会话通过完成工具写回状态，服务端绑
       assert.equal(detail.runs.length, 0);
       assert.equal(detail.requests.length, acceptance ? 1 : 0);
     }
-  } finally { app.stop(); await rm(root, { recursive: true, force: true }); }
+  } finally { await app.stop(); await rm(root, { recursive: true, force: true }); }
 });

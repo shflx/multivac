@@ -14,7 +14,7 @@ import {
 import { createMultivacApplication, type MultivacApplicationOptions } from '../src/bootstrap/application.js';
 import { isPathWithin } from '../src/modules/sessions/working-directory.js';
 import { openSessionEvents } from './fixtures/sse-client.js';
-import { testApplicationEnvironment } from './fixtures/test-environment.js';
+import { testApplicationEnvironment, testApplicationStopper } from './fixtures/test-environment.js';
 
 /**
  * 应用级授权流程：Fake 模式下的越界写入场景走真实的目录边界判定、授权服务、SQLite 与 HTTP 接口。
@@ -48,11 +48,7 @@ async function startApplication(root: string, options: MultivacApplicationOption
     app,
     port: address.port,
     /** 与进程退出一致：断开所有连接，不等待进行中的请求。 */
-    stop() {
-      app.server.closeAllConnections();
-      app.server.close();
-      app.close();
-    },
+    stop: testApplicationStopper(app),
   };
 }
 
@@ -218,7 +214,7 @@ test('HTTP：批准后执行、拒绝后 Agent 收到原因继续回应、等待
     assert.deepEqual(global.body, { sessionId: GLOBAL_ASSISTANT_SESSION_ID, requests: [] });
   } finally {
     stream?.close();
-    stop();
+    await stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -250,7 +246,7 @@ test('HTTP：等待超时后本轮结束，请求保留为已过期，批准不�
     assert.equal(existsSync(expired!.targetPath), false);
   } finally {
     stream?.close();
-    stop();
+    await stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -268,7 +264,7 @@ test('HTTP：等待中重启服务，请求显示为已失效，对它的批准�
     pending = started.request;
     stream.close();
   } finally {
-    first.stop();
+    await first.stop();
   }
 
   const second = await startApplication(root);
@@ -305,7 +301,7 @@ test('HTTP：等待中重启服务，请求显示为已失效，对它的批准�
     assert.equal(interrupted.trace?.endedAt, null);
   } finally {
     stream?.close();
-    second.stop();
+    await second.stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -382,7 +378,7 @@ test('HTTP：本会话内允许后同类操作直接放行、轨迹可见放行�
     assert.equal((await httpJson(first.port, `/api/authorization-grants?sessionId=${SESSION_ID}`)).status, 400);
   } finally {
     stream?.close();
-    first.stop();
+    await first.stop();
   }
 
   // 重启后记住的决定仍然有效。
@@ -408,7 +404,7 @@ test('HTTP：本会话内允许后同类操作直接放行、轨迹可见放行�
     await again.send;
   } finally {
     restarted?.close();
-    second.stop();
+    await second.stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -448,7 +444,7 @@ test('HTTP：本项目内始终允许在同一项目的另一个会话中生效'
 
   } finally {
     for (const stream of streams) stream.close();
-    stop();
+    await stop();
     await rm(root, { recursive: true, force: true });
   }
 });

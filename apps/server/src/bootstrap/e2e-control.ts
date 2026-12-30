@@ -3,7 +3,7 @@ import type { TerminalService } from '../application/terminal-service.js';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentService } from '../application/agent-service.js';
-import type { ManagedProcessService } from '../application/managed-process-service.js';
+import type { ManagedStart, ManagedProcessService } from '../application/managed-process-service.js';
 import type { ModelAccessService } from '../application/model-access-service.js';
 import type { ModelSettingsService } from '../application/model-settings-service.js';
 import type { PreferencesService } from '../application/preferences-service.js';
@@ -27,6 +27,7 @@ export interface E2eControlParts {
   tasks: TaskService;
   taskExecution: TaskExecutionService;
   managedProcesses: ManagedProcessService;
+  startManagedTaskProcess(sessionId: string, input: ManagedStart): ReturnType<ManagedProcessService['startWorkspace']>;
   subagents?: import('../application/subagent-execution.js').SubagentExecution;
   agents: AgentService;
   toolAuthorization: ToolAuthorizationService;
@@ -51,9 +52,12 @@ export function createE2eControls(parts: E2eControlParts) {
       const task = parts.tasks.get(taskId);
       const run = task.currentRunId ? parts.store.taskRuns.get(task.currentRunId) : null;
       if (!run?.directory || task.status !== 'running') throw new Error('测试任务尚未执行。');
-      await writeFile(join(run.directory.path, '__managed-fixture.cjs'), 'console.log("<script>not-executed</script>");console.log("api_key=must-hide");setInterval(()=>console.log("真实日志追加"),500);');
-      return parts.managedProcesses.start({ commandId: `fixture:${run.runId}`, name: '真实测试后台进程', script: '__managed-fixture.cjs', port: null, requiredWhileRunning: required },
-        { taskId, runId: run.runId, sessionId: run.sessionId, directory: run.directory.path, maxMillis: 20000, maxBytes: 100000 });
+      const script = `__managed-fixture-${run.runId}.cjs`;
+      // 不覆盖用户文件或跟随任务目录内的同名符号链接。服务仅运行固定测试内容。
+      await writeFile(join(run.directory.path, script),
+        'console.log("<script>not-executed</script>");console.log("api_key=must-hide");setInterval(()=>console.log("真实日志追加"),500);',
+        { flag: 'wx', mode: 0o600 });
+      return parts.startManagedTaskProcess(run.sessionId, { commandId: `fixture:${run.runId}`, name: '真实测试后台进程', script, port: null, requiredWhileRunning: required });
     },
     configureModelSelectionForTest: async (empty: boolean) => {
       const next = parts.fakeModelSettingsState();
@@ -85,6 +89,7 @@ export function createE2eControls(parts: E2eControlParts) {
       await parts.terminals?.resetForTest();
       parts.store.terminals.deleteAllForTest();
       parts.store.coordinatorProject.resetForTest();
+      parts.store.resetCoordinatorForTest();
       parts.projects.resetForTest();
       parts.workingDirectories.clearSessionsForTest();
       parts.tempDirectoryCleaner.resetForTest();

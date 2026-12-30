@@ -7,7 +7,7 @@ import {
   type WorkbenchChangeOrigin,
 } from '@multivac/contracts';
 import { checkSchema } from '../modules/validation.js';
-import type { ProjectLifecycleFacts, SqliteAssistantStore } from '../storage/sqlite-assistant-store.js';
+import type { ProjectLifecycleFacts, ProjectLifecycleStore } from '../modules/projects/lifecycle.js';
 import type { WorkspaceSessionService } from './workspace-session-service.js';
 import type { WorkbenchEventPublisher } from './workbench-events.js';
 import { ProjectServiceError } from './project-service.js';
@@ -27,7 +27,7 @@ export class ProjectDeletionConflict extends Error {
 }
 
 interface Options {
-  store: SqliteAssistantStore;
+  store: ProjectLifecycleStore;
   sessions: WorkspaceSessionService;
   events: WorkbenchEventPublisher;
   resourcesDirectory(id: string): string;

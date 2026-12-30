@@ -1,9 +1,11 @@
 import { randomUUID, createPrivateKey } from 'node:crypto';
-import { closeSync, constants, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync,
-  renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, lstatSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { openPrivateOutput, privateSubdirectory, readPrivateFile } from '../host/private-storage.js';
+import { publishFileSync } from '../host/durable-files.js';
 import { Type } from 'typebox';
 import { MobileId, MobileRev } from '@multivac/contracts';
+import type { FcmSecretStore } from '../modules/mobile/ports.js';
 import { checkSchema } from '../modules/validation.js';
 
 const accountSchema = Type.Object({
@@ -12,16 +14,11 @@ const accountSchema = Type.Object({
 });
 
 function readPrivate(path: string, limit: number): string {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || stat.size > limit) throw new Error();
-    return readFileSync(fd, 'utf8');
-  } finally { closeSync(fd); }
+  return readPrivateFile(path, { maxBytes: limit, mode: 0o600 }).toString('utf8');
 }
 
 /** token 文件按设备与版本不可变；数据库只保存已提交的版本。 */
-export class FcmSecrets {
+export class FcmSecrets implements FcmSecretStore {
   private readonly root: string;
   private readonly tokens: string;
   constructor(private readonly dataDir: string) {
@@ -31,16 +28,7 @@ export class FcmSecrets {
   private directories(create: boolean, tokens = true): boolean {
     const paths = [join(this.dataDir, 'private'), this.root];
     if (tokens) paths.push(this.tokens);
-    for (const path of paths) {
-      let stat = lstatSync(path, { throwIfNoEntry: false });
-      if (!stat) {
-        if (!create) return false;
-        mkdirSync(path, { mode: 0o700 });
-        stat = lstatSync(path);
-      }
-      if (!stat.isDirectory() || (stat.mode & 0o022)) throw new Error('推送私有目录不可用。');
-    }
-    return true;
+    return paths.every(path => privateSubdirectory(path, create));
   }
   account() {
     try {
@@ -66,12 +54,10 @@ export class FcmSecrets {
     const target = this.path(id, revision);
     this.directories(true);
     const temp = join(this.tokens, `.${randomUUID()}.tmp`);
-    const fd = openSync(temp, 'wx', 0o600);
+    const fd = openPrivateOutput(temp);
     try {
       try { writeFileSync(fd, token); fsyncSync(fd); } finally { closeSync(fd); }
-      renameSync(temp, target);
-      const dir = openSync(this.tokens, 'r');
-      try { fsyncSync(dir); } finally { closeSync(dir); }
+      publishFileSync(temp, target, 'replace');
     } finally {
       if (lstatSync(temp, { throwIfNoEntry: false })) unlinkSync(temp);
     }

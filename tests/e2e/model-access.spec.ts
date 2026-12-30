@@ -251,6 +251,12 @@ test('慢全量 access GET 期间快速切换 profile 不累积旧请求', async
   expect(count).toBeLessThanOrEqual(2);
 });
 
+async function confirmTarget(page: Page, target: string) {
+  const dialog = page.getByRole('dialog', { name: '更改模型请求地址？' });
+  await expect(dialog).toContainText(target);
+  await dialog.getByRole('button', { name: '确认并保存' }).click();
+}
+
 async function changeProvider(page: Page) {
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByLabel('提供方').fill('fixture-anthropic');
@@ -260,6 +266,7 @@ async function changeProvider(page: Page) {
   await page.getByLabel('API 端点').fill('https://anthropic.fixture.example');
   const saved = page.waitForResponse((response) => response.url().endsWith('/api/model-settings/profiles') && response.ok());
   await page.getByRole('button', { name: '保存', exact: true }).click();
+  await confirmTarget(page, 'fixture-anthropic（https://anthropic.fixture.example）');
   return (await saved).json();
 }
 
@@ -279,6 +286,7 @@ test('保存提供方后同步双页目标和认证，清空旧 Key，手动检�
     await second.getByRole('button', { name: '编辑', exact: true }).click();
     await second.getByLabel('API 端点').fill('http://127.0.0.1:11434/v2');
     await second.getByRole('button', { name: '保存', exact: true }).click();
+    await confirmTarget(second, 'missing-auth（http://127.0.0.1:11434/v2）');
     await expect(page.locator('.model-key-target')).toContainText('http://127.0.0.1:11434/v2');
     await expect(input).toBeEnabled();
     await expect(input).toHaveValue('');

@@ -49,6 +49,14 @@
 
 有 IPC 的启动器只接受自己创建的子进程发出的 `multivac.ready`。它包含实际 `address`（`address`、`family`、`port`）、`instanceId` 与 `pid`。启动失败则发送 `multivac.startup-error`，`code` 区分 `DATA_DIR_IN_USE`、`EADDRINUSE` 和 `STARTUP_FAILED`。回执不包含凭据。父进程断开 IPC 时，服务走与 `SIGTERM` 相同的退出流程。
 
+## 本机平台
+
+路径中的 `~` 指服务账号的主目录。Windows 默认等价于 `%USERPROFILE%\.multivac` 和 `%USERPROFILE%\Multivac`，开发模式各加 `-dev`。显式值使用完整本地盘符路径。数据与工作目录需位于本地 NTFS，拒绝盘符相对路径、UNC、设备名、备用数据流和重解析点。私密文件核对当前用户及访问控制列表。Linux 和 macOS 使用本机路径、所有者与权限位核对私密目录和文件。
+
+Windows 使用随桌面版安装的本机助手。源码运行时由 `scripts/build-windows-host.mjs` 生成它。Git for Windows 位置可通过 `MULTIVAC_GIT_ROOT` 指定，例如 `C:\Program Files\Git`。配置只影响命令和工具发现，不改变数据归属。Linux 的受控 Git 和 Skill 需要 bubblewrap 与用户命名空间。图形桌面使用 xdg-open 调起文件管理器。
+
+本机在「任务」页的进程区域展开「本机运行环境」查看服务端实际探测结果。专用 Git 与 Skill 分开探测，检查使用临时目录和合成数据。环境改变后重新检查，服务进程的环境变量或原生模块改变后先重启。手机远程会话无权访问这组本机诊断。
+
 ## 针对性回归
 
 在有依赖的正常开发环境中运行：

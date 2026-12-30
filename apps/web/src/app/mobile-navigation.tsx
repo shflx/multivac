@@ -6,8 +6,7 @@ import './mobile-navigation.css';
 export type MobileTab = 'conversation' | 'daily' | 'inbox' | 'settings';
 
 /**
- * 手机端底部导航：本机模式展示四栏（对话 / 日常 / Inbox / 设置），
- * 远程访问模式按服务端权限仅展示支持的栏目（对话 / Inbox / 设置）。
+ * 手机端底部导航：对话 / 日常 / Inbox / 设置。日常入口由宿主传入，具体操作仍受服务端权限约束。
  * current 为 null 时（例如窄屏下停留在桌面专属页提示）不高亮任何一项。
  */
 export function MobileNavigation({

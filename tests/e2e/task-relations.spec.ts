@@ -145,7 +145,7 @@ test('通用创建表单选父任务后默认随顶层验收，并可改为单�
   await resetE2eState(request);
   const parent = await create(request, '验收设置父任务');
   await openTasks(page);
-  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-panel-toolbar').getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '创建任务' });
   await expect(dialog.getByRole('checkbox', { name: '完成后需要我验收' })).toBeChecked();
   await dialog.getByText('任务关系（选填）', { exact: true }).click();

@@ -57,7 +57,7 @@ test('分析本桌面流程保存资料、项目、回答、版本与独立导�
     }
     await route.fulfill({ json: { turns } });
   });
-  await page.getByRole('button', { name: '新建笔记', exact: true }).click();
+  await page.getByText('新建笔记', { exact: true }).click();
   const title = page.getByRole('textbox', { name: '笔记标题', exact: true });
   await title.click();
   await expect(title).toHaveCSS('outline-style', 'none');
@@ -96,7 +96,8 @@ test('分析本桌面流程保存资料、项目、回答、版本与独立导�
   await page.getByRole('button', { name: '版本历史' }).click();
   await expect(page.getByRole('dialog', { name: '版本历史' }).getByText('v2', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: '关闭版本历史' }).click();
-  await page.getByRole('button', { name: '导出到笔记库' }).click();
+  await page.getByRole('button', { name: '更多笔记操作' }).click();
+  await page.getByRole('menuitem', { name: '导出到笔记库' }).click();
   await expect(page.getByText('已导出到笔记库。')).toBeVisible();
   const library = await (await request.get(`${api}/notes`)).json() as { notes: { id: string }[] };
   const exported = await (await request.get(`${api}/notes/${library.notes[0]!.id}`)).json() as Note;

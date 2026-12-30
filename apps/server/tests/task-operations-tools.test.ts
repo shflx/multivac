@@ -76,7 +76,7 @@ test('删除工具核对版本、停止与反向关系，按关系顺序删除�
   } finally { store.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('任务工具贯通分组、预算、执行、澄清、成果读写与验收，权限授权不能走对话入口', { skip: process.platform !== 'darwin' }, async () => {
+test('任务工具贯通分组、预算、执行、澄清、成果读写与验收，权限授权不能走对话入口', async () => {
   const root = await mkdtemp(join(tmpdir(), 'multivac-task-operations-'));
   const app = createMultivacApplication(testApplicationEnvironment(root), { coordinatorAdapter: new FakeCoordinatorAdapter() });
   const ledger = new SqliteAssistantStore(join(root, 'tool-ledger.sqlite'));

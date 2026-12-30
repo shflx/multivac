@@ -157,7 +157,7 @@ test('HTTP：列出、新建、修改与删除智能体，错误码与状态码�
 });
 
 test('协调者工具分组覆盖全部内部工具：每个工具恰好属于一个分组，分组里没有不存在的工具', () => {
-  const registered = [...MULTIVAC_INTERNAL_TOOLS, ...WEB_TOOLS].map((tool) => tool.name);
+  const registered = [...MULTIVAC_INTERNAL_TOOLS, ...WEB_TOOLS].map(tool => tool.name).concat('delegate_to_subagent');
   const grouped = COORDINATOR_TOOL_GROUPS.flatMap((group) => group.tools);
   // 新增内部工具时必须同步归入一个分组，否则详情页会落入“其他”
   assert.deepEqual([...grouped].sort(), [...registered].sort());

@@ -70,6 +70,7 @@ function terminalEventType(
 
 /** 仅供 Fake E2E 进程启用，生产服务器不会注册这些控制路由。 */
 export function createFakeAssistantTestRequestHandler(options: FakeAssistantTestRoutesOptions) {
+  const generation = randomUUID();
   return async (
     request: IncomingMessage,
     response: ServerResponse,
@@ -158,11 +159,15 @@ export function createFakeAssistantTestRequestHandler(options: FakeAssistantTest
         writeJson(response, 200, { disconnected: controls.disconnectEventStreams() });
         return true;
       }
+      if (request.method === 'GET' && url.pathname === '/api/__e2e/instance' && options.restartProcess) {
+        writeJson(response, 200, { generation });
+        return true;
+      }
       if (request.method === 'POST' && url.pathname === '/api/__e2e/restart' && options.restartProcess) {
         const restart = options.restartProcess;
         // 响应写出后再退出，调用方据此开始等待服务重新就绪。
         response.once('finish', () => setTimeout(restart, 20));
-        writeJson(response, 202, { restarting: true });
+        writeJson(response, 202, { restarting: true, generation });
         return true;
       }
       if (request.method === 'POST' && url.pathname === '/api/__e2e/reset') {

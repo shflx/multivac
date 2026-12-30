@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openPanel, resetE2eState, ensureWorkspaceRail, startTerminal } from './test-state.js';
+import { nativeDesktop, openPanel, resetE2eState, ensureWorkspaceRail, startTerminal } from './test-state.js';
 
 /** 在导航前开始采样，避免等到 connected 才观察时漏掉回放帧。 */
 async function returnFrames(page: Page, id: string, navigate: () => Promise<void>) {
@@ -22,7 +22,7 @@ async function returnFrames(page: Page, id: string, navigate: () => Promise<void
 const agy = process.env.MULTIVAC_AGY_FIXTURE_E2E === '1';
 
 test('终端返回首帧不显示快照回放，保留底部跟随和主动上翻位置', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   const daily = page.locator('[data-workspace-id="default"]');
@@ -36,6 +36,11 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
     if (agy) await expect(views.last()).toContainText('AGY-E2E-READY');
   }
   const view = views.first();
+  // 终端输入区中的 Ctrl+G 属于前台应用，先将键盘焦点移回外壳。
+  const returnHome = async () => {
+    await page.getByRole('button', { name: '快捷键', exact: true }).focus();
+    await openPanel(page, 'home');
+  };
   const id = (await view.getAttribute('data-terminal-id'))!;
   const first = view.locator('.xterm-rows > div').first();
   const command = async (text: string) => {
@@ -45,7 +50,7 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
   await expect(view).toContainText('ROW-0900');
   await command(agy ? 'background' : `sleep 2; printf 'BKG-%s\\n' 1 2 3 4 5`);
   await expect(view).toContainText(agy ? 'background' : 'sleep 2');
-  await openPanel(page, 'home');
+  await returnHome();
   await page.waitForTimeout(2300);
   const changes = await returnFrames(page, id, () => openPanel(page, 'workspace'));
   await expect(view).toContainText('BKG-5');
@@ -60,12 +65,12 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
       await expect(first).not.toHaveText(beforeWheel);
     }
     const expected = (await first.textContent())!.trim();
-    await openPanel(page, 'home');
+    await returnHome();
     if (history) await page.waitForTimeout(2300);
     expect.soft(await returnFrames(page, id, () => openPanel(page, 'workspace'))).toEqual([expected]);
-    await views.last().getByRole('button', { name: /^放大「/ }).click();
+    await views.last().locator('.terminal-header h2').dblclick();
     await expect(views).toHaveCount(1);
-    expect.soft(await returnFrames(page, id, () => views.getByRole('button', { name: '返回并排' }).click())).toEqual([expected]);
+    expect.soft(await returnFrames(page, id, () => views.locator('.terminal-header h2').dblclick())).toEqual([expected]);
   }
   await command(agy ? 'input' : `printf 'INPUT-%s\\n' OK`);
   await expect(view).toContainText('INPUT-OK');
@@ -73,7 +78,7 @@ test('终端返回首帧不显示快照回放，保留底部跟随和主动上�
 });
 
 test('快照写入中断后显示已收到的画面，重连后恢复显示', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64' || agy);
+  test.skip(!nativeDesktop || agy);
   await resetE2eState(request);
   await page.goto('/'); await openPanel(page, 'workspace'); await ensureWorkspaceRail(page);
   const daily = page.locator('[data-workspace-id="default"]');
@@ -102,9 +107,20 @@ test('快照写入中断后显示已收到的画面，重连后恢复显示', as
   await expect(view).toContainText('PARTIAL-OK');
   const host = view.locator('.terminal-host');
   await expect(host).toHaveCSS('opacity', '0');
+  // 在页面内记录断线瞬间的画面。分两次跨进程读取时，第二次可能已经进入重连快照。
+  const atDisconnect = await view.evaluateHandle(element => {
+    const sample: { opacity?: string } = {};
+    const observer = new MutationObserver(() => {
+      if (element.getAttribute('data-connection') !== 'disconnected') return;
+      observer.disconnect();
+      sample.opacity = getComputedStyle(element.querySelector('.terminal-host')!).opacity;
+    });
+    observer.observe(element, { attributeFilter: ['data-connection'] });
+    return sample;
+  });
   await disconnect!();
-  await expect(view).toHaveAttribute('data-connection', 'disconnected');
-  expect(await host.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+  await expect.poll(() => atDisconnect.jsonValue()).toEqual({ opacity: '1' });
+  await atDisconnect.dispose();
   await expect(view).toHaveAttribute('data-connection', 'connected');
   await expect(host).toHaveCSS('opacity', '1');
   await expect(view).toContainText('PARTIAL-OK');

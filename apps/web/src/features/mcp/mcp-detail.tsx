@@ -91,9 +91,9 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
     const closed = connection.state === 'closed';
     const failed = connection.state === 'failed';
     const unknownClose = closed && connection.errorCode === 'result-unknown';
-    const unconfirmedStop = !usable && !connection.localStopConfirmedAt && !closed;
+    const unconfirmedStop = !usable && !connection.localStopConfirmedAt && (!closed || unknownClose);
     const dotTone = connection.state === 'connected' ? 'on' : failed ? 'warn' : 'off';
-    const tagTone = connection.state === 'connected' && usable ? 'success' : closed ? 'muted' : 'warn';
+    const tagTone = connection.state === 'connected' && usable ? 'success' : closed && !unconfirmedStop ? 'muted' : 'warn';
     const tagLabel = unconfirmedStop ? '未确认关闭' : failed ? '连接失败' : mcpStateLabel(connection.state);
     const accountLabel = showAccounts ? detail.accounts.find(value => value.accountId === connection.accountId)?.label : undefined;
     const hideErrorCode = unknownClose || (unconfirmedStop && connection.errorCode === 'result-unknown');
@@ -102,7 +102,8 @@ export function McpDetail({ detail, refresh, onBusy, onDirty, onOpenSession }: {
       !closed && connection.state === 'connected' && !usable ? '目录不可用' : undefined,
       connection.errorCode && !hideErrorCode ? mcpErrorLabel(connection.errorCode) : undefined,
     ].filter(Boolean);
-    const tagTitle = unconfirmedStop ? '上次关闭时未能确认进程已退出。' : unknownClose ? '本地连接已结束，远程会话状态未知。' : undefined;
+    const tagTitle = unconfirmedStop ? '上次连接的本地传输或进程是否结束，尚未确认。'
+      : unknownClose ? '本地连接已结束，远程会话状态未知。' : undefined;
     return <li key={connection.connectionId} className="mcp-row mcp-record">
       <span className={`mcp-status-dot ${dotTone}`} aria-hidden="true" />
       <span className="mcp-record-copy">

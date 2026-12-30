@@ -3,10 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { GLOBAL_ASSISTANT_SESSION_ID, type McpManagementDetail, type McpManagementList } from '@multivac/contracts';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { chooseOption, pickOption, selectTrigger } from './select-helpers.js';
+import { openCapabilities } from './composer-helpers.js';
+import { fakeApiRoot, openPanel, resetE2eState, restartE2eServer } from './test-state.js';
 
 test('无认证 stdio 按需连接，Inbox 和管理页共享工具调用策略', async ({ page, request }) => {
-  test.setTimeout(90_000);
+  // 本地 stdio 服务会随主服务重启，并依次核对会话、智能体、项目和全局规则。
+  test.setTimeout(150_000);
   await resetE2eState(request);
   const directory = resolve('.tmp');
   await mkdir(directory, { recursive: true });
@@ -37,14 +40,16 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     await page.goto('/');
     await openPanel(page, 'management');
     await open('能力');
-    await page.getByRole('button', { name: '添加或导入 MCP', exact: true }).first().click();
+    await page.getByRole('button', { name: '添加 MCP', exact: true }).first().click();
     await page.getByLabel('MCP 配置 JSON').fill(JSON.stringify({ mcpServers: { [serviceName]: { command: process.execPath, args: [script] } } }));
     await page.getByRole('button', { name: '解析并预览' }).click();
     const preview = page.getByRole('region', { name: `导入预览 ${serviceName}` });
     await expect(preview).toContainText('默认允许所有工具，可在详情中调整');
     await expect(preview.getByRole('note')).toContainText('以你的身份在本机运行');
     await preview.getByRole('button', { name: '确认登记此服务' }).click();
-    await expect(detail.getByLabel('默认策略')).toHaveValue('allow');
+    await detail.getByRole('tab', { name: /^工具/ }).click();
+    const defaultPolicy = selectTrigger(detail, '默认策略');
+    await expect(defaultPolicy).toHaveAccessibleName('默认策略：允许');
     serviceId = (await list()).find(item => item.name === serviceName)?.serviceId;
     expect(serviceId).toBeTruthy();
     const facts = async () => await (await request.get(`${fakeApiRoot}/api/mcp/detail?serviceId=${serviceId}`)).json() as McpManagementDetail;
@@ -72,38 +77,45 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     expect((await (await request.get(`${fakeApiRoot}/api/inbox`)).json()).pendingCount).toBe(0);
     expect(connectionPreviews).toBe(0);
 
-    // 测试重启接口直接退出进程，先用正式接口记录连接正常停止的证据。
+    // 两条连接正常结束，随后新建一条连接，模拟服务在仍有活动句柄时意外退出。
     const connections = (await facts()).connections;
     expect(connections).toHaveLength(2);
     for (const { connection } of connections) {
       const stopped = await request.post(`${fakeApiRoot}/api/mcp/disconnect`, { data: { commandId: randomUUID(), connectionId: connection.connectionId } });
       expect((await stopped.json()).localStopConfirmedAt).toBeTruthy();
     }
-    expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-    await new Promise(resolve => setTimeout(resolve, 300));
-    await expect.poll(async () => {
-      try { return (await request.get(`${fakeApiRoot}/api/assistant/page-state`, { timeout: 1_000 })).status(); }
-      catch { return 0; }
-    }, { timeout: 30_000 }).toBe(200);
+    const active = await send(GLOBAL_ASSISTANT_SESSION_ID, 'before-restart');
+    await active.wait();
+    const before = await facts();
+    const interrupted = before.connections.find(item => item.connection.state === 'connected')!.connection;
+    expect(interrupted.sessionId).toBe(GLOBAL_ASSISTANT_SESSION_ID);
+    await restartE2eServer(request);
+    const recovered = await facts();
+    expect(recovered.connections.find(item => item.connection.connectionId === interrupted.connectionId)).toMatchObject({
+      usable: false, connection: { state: 'closed', localStopConfirmedAt: null, errorCode: 'result-unknown' },
+    });
+    expect(recovered.calls).toHaveLength(before.calls.length);
+    expect(recovered.calls.find(item => item.identity.toolCallId === active.commandId)?.state).toBe('succeeded');
     const restarted = await send(GLOBAL_ASSISTANT_SESSION_ID, 'restarted');
     await restarted.wait();
     expect((await facts()).calls.find(item => item.identity.toolCallId === restarted.commandId)).toMatchObject({ state: 'succeeded', authorizationId: null });
 
-    await detail.getByLabel('默认策略').selectOption('ask');
-    await expect(detail.getByLabel('默认策略')).toHaveValue('ask');
+    await chooseOption(detail, '默认策略', '询问');
+    await expect(defaultPolicy).toHaveAccessibleName('默认策略：询问');
     await detail.getByRole('tab', { name: /^工具/ }).click();
-    const policy = detail.getByLabel(`${toolName} 调用策略`);
-    const row = detail.locator('.mcp-tool').filter({ has: page.getByLabel(`${toolName} 调用策略`) });
-    await policy.selectOption('deny');
+    const policy = selectTrigger(detail, `${toolName} 调用策略`);
+    const row = detail.locator('.mcp-tool').filter({ has: selectTrigger(page, `${toolName} 调用策略`) });
+    await pickOption(policy, '禁止');
     await expect(row).toHaveClass(/has-policy-override/u);
     await expect(detail.locator('.mcp-tool.has-policy-override')).toHaveCount(1);
     const denied = await send(sessionId, 'deny');
     await denied.wait();
     expect((await facts()).calls.some(item => item.identity.toolCallId === denied.commandId)).toBe(false);
-    await policy.selectOption('');
+    await pickOption(policy, '沿用默认 · 询问');
     await expect(row).not.toHaveClass(/has-policy-override/u);
 
     const asking = await send(sessionId, 'ask');
+    // 交互中的工具授权会立即进入 Inbox，无需手动拉取。
     await page.getByRole('button', { name: 'Inbox，1 项待处理', exact: true }).click();
     const inbox = page.getByRole('dialog', { name: 'Inbox', exact: true });
     await inbox.getByRole('button', { name: /policy_lookup/u }).click();
@@ -113,15 +125,15 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     await inbox.getByRole('button', { name: '确认决定' }).click();
     await asking.wait();
     await inbox.getByRole('button', { name: '关闭 Inbox', exact: true }).click();
-    await expect(policy).toHaveValue('allow');
+    await expect(policy).toHaveAccessibleName(`${toolName} 调用策略：允许`);
     await expect(row).toHaveClass(/has-policy-override/u);
-    await expect(detail.getByLabel('默认策略')).toHaveValue('ask');
+    await expect(defaultPolicy).toHaveAccessibleName('默认策略：询问');
     const remembered = await send(sessionId, 'remembered');
     await remembered.wait();
     expect((await facts()).calls.find(item => item.identity.toolCallId === remembered.commandId)).toMatchObject({ state: 'succeeded', authorizationId: null });
-    await policy.selectOption('');
+    await pickOption(policy, '沿用默认 · 询问');
     await expect(row).not.toHaveClass(/has-policy-override/u);
-    await expect(policy.locator('option:checked')).toHaveText('沿用默认 · 询问');
+    await expect(policy).toHaveAccessibleName(`${toolName} 调用策略：沿用默认 · 询问`);
 
     // 在实际窄栏的视口内验证容器可滚动，并检查工具名与下拉框的边界。
     await page.setViewportSize({ width: 850, height: 780 });
@@ -130,14 +142,16 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     expect(await tools.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await row.evaluate(el => {
       const label = el.querySelector('.mcp-tool-copy')!.getBoundingClientRect();
-      const control = el.querySelector('select')!.getBoundingClientRect();
+      const control = el.querySelector('.task-filter-trigger')!.getBoundingClientRect();
       return label.right <= control.left || label.bottom <= control.top;
     })).toBe(true);
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await open('智能体');
     const agentRule = page.locator('.agent-detail .mcp-rule-row').filter({ hasText: serviceName });
-    await agentRule.getByRole('switch', { name: '允许此智能体使用服务' }).uncheck();
+    const allowAgent = agentRule.getByRole('switch', { name: '允许此智能体使用服务' });
+    await expect(allowAgent).toHaveAttribute('aria-checked', 'true');
+    await allowAgent.click();
     await agentRule.getByRole('button', { name: '保存规则' }).click();
     await expect(agentRule).toContainText('已禁止');
     const agentDenied = await send(sessionId, 'agent-denied');
@@ -151,11 +165,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     await expect(page.getByRole('main', { name: '项目', exact: true }).locator('.mcp-rule-row').filter({ hasText: serviceName })).toContainText('通用执行 · 已禁止');
 
     await openPanel(page, 'home');
-    await page.getByRole('button', { name: 'MCP', exact: true }).filter({ visible: true }).click();
-    await page.getByRole('dialog', { name: '本会话的 MCP 工具' }).getByRole('button', { name: '会话授权' }).click();
+    const capabilities = await openCapabilities(page.locator('.assistant-composer:visible'));
+    await capabilities.getByRole('button', { name: '会话授权' }).click();
     const authorization = page.getByRole('dialog', { name: '「全局 Multivac」的授权' });
     const coordinatorRule = authorization.locator('.mcp-rule-row').filter({ hasText: serviceName }).filter({ has: page.getByRole('switch', { name: '在全局 Multivac 停用' }) });
-    await coordinatorRule.getByRole('switch').check();
+    await coordinatorRule.getByRole('switch').click();
     await coordinatorRule.getByRole('button', { name: '保存规则' }).click();
     await expect(coordinatorRule).toContainText('已禁止');
   } finally {

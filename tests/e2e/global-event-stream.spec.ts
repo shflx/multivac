@@ -236,13 +236,20 @@ test('4 个面板同时流式输出时，保存草稿与发送消息及时完成
   const ids = await openWorkspace(page, request, titles);
   await openSidebar(page);
 
-  const started = new Map<object, number>();
-  const durations = new Map<string, number>();
-  page.on('request', (event) => started.set(event, Date.now()));
+  // 全局草稿跨重置保留，每次写入不同内容，并只计入这次保存与发送的请求。
+  const draft = `输出期间写的草稿 ${crypto.randomUUID()}`;
+  const message = '输出期间发出的消息';
+  let saveMs: number | undefined;
+  let sendMs: number | undefined;
   page.on('requestfinished', (event) => {
-    const url = new URL(event.url());
-    const key = `${event.method()} ${url.pathname}`;
-    if (event.method() !== 'GET' && !durations.has(key)) durations.set(key, Date.now() - started.get(event)!);
+    // 浏览器计时包含连接排队和收取响应的时间，避免把测试进程处理流式事件的延迟算进去。
+    const { pathname } = new URL(event.url());
+    if (event.method() === 'PUT' && pathname === '/api/assistant/page-state' && event.postDataJSON()?.draft === draft) {
+      saveMs ??= event.timing().responseEnd;
+    }
+    if (event.method() === 'POST' && pathname === `/api/sessions/${ids[0]}/turns` && event.postDataJSON()?.text === message) {
+      sendMs ??= event.timing().responseEnd;
+    }
   });
 
   // 4 个会话持续交替输出正文，直到测试停下（失败时同样停下，不拖住下一个用例）。
@@ -255,20 +262,18 @@ test('4 个面板同时流式输出时，保存草稿与发送消息及时完成
       await Promise.all(ids.map((sessionId) => publish(request, sessionId, delta)));
     }
   })();
-  // 草稿按全局会话保存、重置不清空：每次运行写不同的内容，保证真的发出保存。
-  const draft = `输出期间写的草稿 ${crypto.randomUUID()}`;
   try {
     for (const title of titles) await expect(streamRow(page, title).locator('p')).toContainText('3，');
 
     // 保存：侧栏草稿（防抖后 PUT page-state）。
     await sidebar(page).getByLabel('Multivac 草稿').fill(draft);
-    await expect.poll(() => durations.has('PUT /api/assistant/page-state')).toBe(true);
+    await expect.poll(() => saveMs).toBeDefined();
     // 发送：第一栏（当前会话）发出一条消息。
     const current = panel(page, '并发一');
-    await current.getByLabel('Multivac 草稿').fill('输出期间发出的消息');
+    await current.getByLabel('Multivac 草稿').fill(message);
     await current.getByLabel('Multivac 草稿').press('Enter');
-    await expect(current.locator('article.chat-row.user').filter({ hasText: '输出期间发出的消息' })).toHaveCount(1);
-    await expect.poll(() => durations.has(`POST /api/sessions/${ids[0]}/turns`)).toBe(true);
+    await expect(current.locator('article.chat-row.user').filter({ hasText: message })).toHaveCount(1);
+    await expect.poll(() => sendMs).toBeDefined();
   } finally {
     pumping = false;
     await pump;
@@ -280,8 +285,11 @@ test('4 个面板同时流式输出时，保存草稿与发送消息及时完成
     await expect(streamRow(page, title).locator('p')).toHaveText(expectedText);
   }
   // 请求不排队：保存在 1 秒内完成；发送包含 Fake 约 650ms 的处理，在 3 秒内完成。
-  expect(durations.get('PUT /api/assistant/page-state')).toBeLessThan(1_000);
-  expect(durations.get(`POST /api/sessions/${ids[0]}/turns`)).toBeLessThan(3_000);
+  // responseEnd 在计时不可用时为 -1，须先确认计时有效。
+  expect(saveMs).toBeGreaterThan(0);
+  expect(saveMs).toBeLessThan(1_000);
+  expect(sendMs).toBeGreaterThan(0);
+  expect(sendMs).toBeLessThan(3_000);
 
   // 全局会话的草稿不随重置清空：清掉，不影响之后的用例。
   await sidebar(page).getByLabel('Multivac 草稿').fill('');

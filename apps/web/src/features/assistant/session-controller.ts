@@ -479,7 +479,8 @@ export class AssistantSessionController {
   /** 记录阅读锚点；只应由首页呈现实例调用。 */
   setReadingAnchor(entryId: string | null, offsetPx: number): void {
     const current = this.saver.page;
-    if (current.anchorEntryId === entryId && Math.abs(current.anchorOffsetPx - offsetPx) < 0.5) return;
+    // 浏览器恢复滚动位置会舍入到整像素。恰好半像素的差值也不应触发一次页面状态保存。
+    if (current.anchorEntryId === entryId && Math.abs(current.anchorOffsetPx - offsetPx) <= 0.5) return;
     this.markLocalChange({ ...current, anchorEntryId: entryId, anchorOffsetPx: offsetPx }, 'view-anchor');
   }
 
@@ -1441,11 +1442,12 @@ export class AssistantSessionController {
     }
   }
 
-  async retryUnknownSubmission(): Promise<void> {
+  async retryUnknownSubmission(view: SubmitHooks['view'] = null): Promise<void> {
     const pending = this.state.pendingCommand;
     if (!pending?.unknown) return;
     // 显式重试沿用完整快照与幂等身份；已确认受理的命令仍只读核对。
-    await this.submitDraft({ clearOnSubmit: pending.clearOnSubmit ?? false, omitQuote: pending.omitQuote ?? false }, undefined, true);
+    // 视图属于发起请求时的窗口，不从旧命令或存储恢复。
+    await this.submitDraft({ view, clearOnSubmit: pending.clearOnSubmit ?? false, omitQuote: pending.omitQuote ?? false }, undefined, true);
   }
 
   async checkPendingSubmission(): Promise<void> {

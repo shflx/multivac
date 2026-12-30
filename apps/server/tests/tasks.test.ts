@@ -9,7 +9,7 @@ import { TaskDetailSchema, TaskListSchema, TaskReceiptSchema, WorkbenchEventSche
 import { TaskService } from '../src/application/task-service.js';
 import { TaskServiceError } from '../src/modules/tasks/task-error.js';
 import { WorkbenchEvents } from '../src/application/workbench-events.js';
-import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
+import { SqliteAssistantStore, TOOL_REVIEW_VERSION } from '../src/storage/sqlite-assistant-store.js';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
@@ -151,7 +151,7 @@ test('任务 HTTP 使用真实持久化、严格查询及 revision，重启保�
     assert.ok(address && typeof address === 'object');
     return `http://127.0.0.1:${address.port}`;
   };
-  const stop = async () => { await new Promise<void>((resolve) => app.server.close(() => resolve())); app.close(); };
+  const stop = async () => { await new Promise<void>((resolve) => app.server.close(() => resolve())); await app.close(); };
   try {
     let base = await start();
     const response = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId: 'http', title: '真实任务', goal: '核对数据' }) });
@@ -198,7 +198,7 @@ test('已有 SQLite 基线追加任务迁移后仍可重开，迁移版本不重
     const db = new DatabaseSync(path);
     const count = (db.prepare('SELECT count(*) AS n FROM schema_migrations').get() as { n: number }).n;
     db.exec(`UPDATE task SET record_json=json_remove(record_json, '$.toolAutoReviewEnabled');
-      DELETE FROM schema_migrations WHERE version=(SELECT MAX(version) FROM schema_migrations);`);
+      DELETE FROM schema_migrations WHERE version >= ${TOOL_REVIEW_VERSION};`);
     db.close();
     const migrated = new SqliteAssistantStore(path);
     assert.deepEqual(migrated.tasks.get(original.taskId), disabled);

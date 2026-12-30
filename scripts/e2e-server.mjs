@@ -18,15 +18,17 @@ let stopping = false;
 function start() {
   child = spawn(
     process.execPath,
-    ['node_modules/tsx/dist/cli.mjs', 'apps/server/src/main.ts'],
+    ['--import', 'tsx', 'apps/server/src/main.ts', '--parent-ipc'],
     {
-      stdio: 'inherit',
+      stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+      windowsHide: true,
       env: {
         ...process.env,
         MULTIVAC_PORT: process.env.MULTIVAC_E2E_API_PORT ?? '4317',
         MULTIVAC_DATA_DIR: dataDir,
         MULTIVAC_WORK_ROOT: workRoot,
         MULTIVAC_TRASH_DIR: trashDir,
+        MULTIVAC_REMOTE_ENABLED: '0',
         MULTIVAC_FAKE_ASSISTANT: '1',
         MULTIVAC_E2E_CONTROL: '1',
         MULTIVAC_FAKE_PROMPT_DELAY_MS: '650',
@@ -48,14 +50,14 @@ function start() {
   });
 }
 
-function stop(signal = 'SIGTERM') {
+function stop() {
   if (stopping) return;
   stopping = true;
-  child.kill(signal);
+  if (child.connected) child.disconnect();
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => stop(signal));
+  process.on(signal, stop);
 }
 
 start();

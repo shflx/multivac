@@ -1,3 +1,4 @@
+import { assertWindowsPath, checkLocalPath } from '../host/paths.js';
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { GLOBAL_ASSISTANT_SESSION_ID, type WorkingDirectory } from '@multivac/contracts';
@@ -32,6 +33,10 @@ export function projectBashScope(dependencies: Parameters<typeof projectFileScop
     if (!isAbsolute(runtimeDirectory.path)) throw new Error('会话工作目录不是有效的绝对路径。');
     if (requestedCwd !== undefined && (typeof requestedCwd !== 'string' || !requestedCwd.trim() || requestedCwd.includes('\0'))) {
       throw new Error('bash cwd 必须是有效的目录路径。');
+    }
+    if (process.platform === 'win32') {
+      assertWindowsPath(runtimeDirectory.path);
+      if (requestedCwd) assertWindowsPath(requestedCwd, false);
     }
     const requested = resolve(runtimeDirectory.path, requestedCwd ?? '.');
     const check = () => {
@@ -68,6 +73,7 @@ export function projectBashScope(dependencies: Parameters<typeof projectFileScop
 
 function existingDirectory(path: string): string {
   try {
+    checkLocalPath(path);
     const real = realpathSync.native(path);
     if (!statSync(real).isDirectory()) throw new Error('不是目录');
     return real;

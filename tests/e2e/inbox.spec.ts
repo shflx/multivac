@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { InboxItem, WorkspaceSession } from '@multivac/contracts';
-import { fakeApiRoot, openCreationDialog, openPanel, pullInbox, resetE2eState } from './test-state.js';
+import { nativeDesktop, fakeApiRoot, openCreationDialog, openPanel, pullInbox, resetE2eState } from './test-state.js';
 import { existsSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -98,7 +98,7 @@ test('Inbox 验收绑定工作会话完成说明并保留修改回执', async ({
 });
 
 test('Inbox 恢复重做使用新会话并保留真实目录变更', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin', '后台隔离仅在 macOS 验证');
+  test.skip(!nativeDesktop);
   await resetE2eState(request);
   const { task } = await (await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: 'recovery-create', title: '恢复现场', goal: '核对旧目录' } })).json();
   await request.post(`${fakeApiRoot}/api/tasks/${task.taskId}/control`, { data: { commandId: 'recovery-start', revision: 1, action: 'start' } });
@@ -207,7 +207,7 @@ test('Inbox 长正文独立滚动，展开保留草稿，处理后自动顺延',
 
 test('Inbox 重新进入管理页只显示剩余待处理事项，全部处理后显示空状态', async ({ page, request }) => {
   await resetE2eState(request);
-  const questions = ['重新进入前已处理的问题', '重新进入后剩余的问题'];
+  const questions = ['重新进入前已处理的问题', '重新进入后剩余的问题'] as const;
   for (const [index, question] of questions.entries()) {
     const created = await request.post(`${fakeApiRoot}/api/tasks`, { data: { commandId: `reenter-task-${index}`, title: `重新进入来源 ${index}`, goal: '核对资料' } });
     expect(created.ok()).toBeTruthy();

@@ -128,7 +128,7 @@ export interface AssistantSession {
   setReadingQuote(quote: ReadingDraftQuote | null): void;
   restoreFailedSubmission(commandId: string): boolean;
   retryFailedSubmission(commandId: string): Promise<void>;
-  retryUnknownSubmission(): Promise<void>;
+  retryUnknownSubmission(view?: SubmitHooks['view']): Promise<void>;
   checkPendingSubmission(): Promise<void>;
   dismissFailedSubmission(commandId: string): void;
   steerDraft(hooks?: Omit<SubmitHooks, 'clearOnSubmit' | 'omitQuote'>): Promise<void>;
@@ -239,7 +239,7 @@ function useAssistantSessionController(sessionId: string, modelState: SessionMod
     setReadingQuote: (quote) => controller.setReadingQuote(quote),
     restoreFailedSubmission: (commandId) => controller.restoreFailedSubmission(commandId),
     retryFailedSubmission: (commandId) => controller.retryFailedSubmission(commandId),
-    retryUnknownSubmission: () => controller.retryUnknownSubmission(),
+    retryUnknownSubmission: view => controller.retryUnknownSubmission(view),
     checkPendingSubmission: () => controller.checkPendingSubmission(),
     dismissFailedSubmission: (commandId) => controller.dismissFailedSubmission(commandId),
     steerDraft: (hooks) => controller.steerDraft(hooks),

@@ -37,7 +37,7 @@ import {
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
 import { SqliteAssistantStore } from '../src/storage/sqlite-assistant-store.js';
 import { resolveMultivacWorkPaths } from '../src/modules/sessions/work-paths.js';
-import { testApplicationEnvironment, testDataDir, testWorkRoot } from './fixtures/test-environment.js';
+import { testApplicationEnvironment, testApplicationStopper, testDataDir, testWorkRoot } from './fixtures/test-environment.js';
 
 /**
  * 会话归入项目：cwdOverride（id、绑定与历史不变，记录中的工作区与工作目录在一个事务中更新，运行时按新目录重建）、
@@ -437,10 +437,7 @@ async function startApplication(root: string, adapter: FakeCoordinatorAdapter) {
   assert.ok(address && typeof address === 'object');
   return {
     port: address.port,
-    async close() {
-      await new Promise<void>((resolve) => app.server.close(() => resolve()));
-      app.close();
-    },
+    close: testApplicationStopper(app),
   };
 }
 

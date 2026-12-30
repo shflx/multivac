@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectTurnSettled, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+import { expectTurnSettled, expectTooltip, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
 
 const sidebar = (page: Page) => page.locator('.multivac-sidebar');
 const home = (page: Page) => page.locator('.work-surface');
@@ -47,7 +47,7 @@ for (const width of [1200, 1440] as const) {
     const panel = await sidebar(page).boundingBox();
     const managementPage = page.getByRole('main', { name: '模型' });
     const pageBox = await managementPage.boundingBox();
-    expect(Math.round(panel!.width)).toBe(420);
+    expect(Math.round(panel!.width)).toBe(440);
     expect(panel!.x + panel!.width).toBeLessThanOrEqual(width + 1);
     // 挤压而不是遮挡：管理页止于侧栏左缘。
     expect(pageBox!.x + pageBox!.width).toBeLessThanOrEqual(panel!.x + 1);
@@ -61,7 +61,8 @@ for (const width of [1200, 1440] as const) {
 
     // 收起按钮提示快捷键；收起后焦点交给管理页。
     const collapse = sidebar(page).getByRole('button', { name: '收起 Multivac' });
-    await expect(collapse).toHaveAttribute('title', /^收起 Multivac（(⌘J|Ctrl\+J)）$/);
+    await expect(collapse).toHaveAttribute('aria-keyshortcuts', 'Meta+J Control+J');
+    await expectTooltip(collapse, /^收起 Multivac\s*(⌘J|Ctrl\+J)$/);
     await collapse.click();
     await expect(sidebar(page)).toBeHidden();
     await expect(managementPage).toBeFocused();
@@ -152,7 +153,7 @@ test('Esc 先收起侧栏，再按一次回到进入前的面板；弹层与输�
   await expect(sidebar(page)).toBeVisible();
 
   // 侧栏里（输入框之外）的 Esc 收起侧栏，仍停留在管理中，焦点交给管理页。
-  await sidebar(page).locator('.message-scroll').focus();
+  await sidebar(page).locator('.message-scroll > .scroll-area-viewport').focus();
   await page.keyboard.press('Escape');
   await expect(sidebar(page)).toBeHidden();
   await expect(page.locator('.app-shell')).toHaveClass(/management-mode/);
@@ -195,7 +196,7 @@ test('⌘J 在管理中叫出或收起侧栏，输入框里同样可用；“?�
 });
 
 test('侧栏滚动与加载更早消息不改写首页阅读锚点，回到首页阅读位置不变', async ({ page }) => {
-  const scroll = home(page).locator('.message-scroll');
+  const scroll = home(page).locator('.message-scroll > .scroll-area-viewport');
   await scroll.evaluate((element) => {
     element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight - 360);
     element.dispatchEvent(new Event('scroll'));
@@ -204,10 +205,10 @@ test('侧栏滚动与加载更早消息不改写首页阅读锚点，回到首�
   const anchor = await readAnchor(page);
   const anchorRow = home(page).locator(`[data-entry-id="${anchor.anchorEntryId}"]`);
   const offsetBefore = await anchorRow.evaluate((element) =>
-    element.getBoundingClientRect().top - element.closest('.message-scroll')!.getBoundingClientRect().top);
+    element.getBoundingClientRect().top - element.closest('.message-scroll > .scroll-area-viewport')!.getBoundingClientRect().top);
 
   await openSidebar(page);
-  const sidebarScroll = sidebar(page).locator('.message-scroll');
+  const sidebarScroll = sidebar(page).locator('.message-scroll > .scroll-area-viewport');
   await sidebarScroll.hover();
   await page.mouse.wheel(0, -5000);
   await expect.poll(() => sidebarScroll.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(2);
@@ -220,9 +221,10 @@ test('侧栏滚动与加载更早消息不改写首页阅读锚点，回到首�
   expect(await readAnchor(page)).toMatchObject(anchor);
 
   await returnToWork(page);
-  await expect.poll(() => anchorRow.evaluate((element) =>
-    element.getBoundingClientRect().top - element.closest('.message-scroll')!.getBoundingClientRect().top))
-    .toBeCloseTo(offsetBefore, 0);
+  // 滚动位置会取整到物理像素，半像素以内仍是同一锚点。
+  await expect.poll(() => anchorRow.evaluate((element, offset) =>
+    Math.abs(element.getBoundingClientRect().top - element.closest('.message-scroll > .scroll-area-viewport')!.getBoundingClientRect().top - offset),
+    offsetBefore)).toBeLessThanOrEqual(0.5);
   expect(await readAnchor(page)).toMatchObject(anchor);
 });
 
@@ -259,7 +261,7 @@ test('工作区与管理共用一个侧栏：切换面板时侧栏不跳、不�
 
   // 草稿与阅读位置随侧栏走：回到工作区原样。
   await draft.fill('切换面板前写的草稿');
-  const scroll = sidebar(page).locator('.message-scroll');
+  const scroll = sidebar(page).locator('.message-scroll > .scroll-area-viewport');
   await scroll.evaluate((element) => {
     element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight - 400);
     element.dispatchEvent(new Event('scroll'));
@@ -295,7 +297,7 @@ test('并排与浮层：切换只记在本机，刷新后保持；并排挤压�
 
   // 默认与页面并排：管理页止于侧栏左缘。
   const toOverlay = sidebar(page).getByRole('button', { name: '改为浮在页面上' });
-  await expect(toOverlay).toHaveAttribute('title', '改为浮在页面上');
+  await expectTooltip(toOverlay, '改为浮在页面上');
   await expect(sidebar(page)).not.toHaveClass(/floating/);
   let panel = (await sidebar(page).boundingBox())!;
   expect((await managementPage(page).boundingBox())!.x + (await managementPage(page).boundingBox())!.width)
@@ -309,7 +311,7 @@ test('并排与浮层：切换只记在本机，刷新后保持；并排挤压�
   const overlaid = (await managementPage(page).boundingBox())!;
   expect(overlaid.width).toBeCloseTo(unsqueezed.width, 0);
   expect(panel.x).toBeLessThan(overlaid.x + overlaid.width);
-  expect(Math.round(panel.width)).toBe(420);
+  expect(Math.round(panel.width)).toBe(440);
   await expect(draft).toHaveValue('切换浮层前写的草稿');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth))
     .toBe(false);

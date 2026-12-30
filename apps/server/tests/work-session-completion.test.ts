@@ -89,7 +89,7 @@ test('完成和验收不能绕过依赖、其他请求、版本、空说明或�
   } finally { await f.close(); }
 });
 
-test('已有后台运行的任务不能用手动完成代替原成果流程', { skip: process.platform !== 'darwin' }, async () => {
+test('已有后台运行的任务不能用手动完成代替原成果流程', async () => {
   const f = await fixture();
   try {
     const task = f.create(false);

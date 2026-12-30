@@ -103,13 +103,14 @@ test('双应用和真实Vite代理：独立会话、模型设置、工作文件�
         if (viteEnvironment[key] === undefined) delete process.env[key];
         else process.env[key] = viteEnvironment[key];
       }
-      loaded = await loadConfigFromFile({ command: 'serve', mode: 'development' }, fileURLToPath(new URL('../../web/vite.config.ts', import.meta.url)));
+      loaded = await loadConfigFromFile({ command: 'serve', mode: 'development' }, fileURLToPath(new URL('../../web/vite.config.ts', import.meta.url)),
+        undefined, undefined, undefined, 'native');
     } finally {
       // 仅恢复本测试显式更改的环境，其他测试环境不动。
       for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     }
     assert.ok(loaded);
-    vite = await createViteServer({ ...loaded.config, configFile: false, root: fileURLToPath(new URL('../../web/', import.meta.url)),
+    vite = await createViteServer({ ...loaded.config, configFile: false, cacheDir: join(root, 'vite-cache'), root: fileURLToPath(new URL('../../web/', import.meta.url)),
       optimizeDeps: { noDiscovery: true, include: [] },
       server: { ...loaded.config.server, middlewareMode: true, hmr: false },
     });

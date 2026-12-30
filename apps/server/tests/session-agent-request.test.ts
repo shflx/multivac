@@ -38,7 +38,7 @@ test('工作会话本轮请求采用智能体配置，收尾与重启恢复原�
   const close = async () => {
     app.server.closeAllConnections();
     await new Promise<void>(resolve => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
   };
   try {
     let base = await start();

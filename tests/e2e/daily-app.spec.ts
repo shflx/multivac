@@ -1036,12 +1036,17 @@ for (const mobile of [false, true]) {
     const files = page.getByRole('button', { name: '资料', exact: true });
     const editor = page.getByRole('textbox', { name: '便签内容' });
     const close = page.getByRole('button', { name: '关闭详情' });
+    await page.clock.install();
     await page.goto('/');
     await open(page);
     await meeting.click();
     await editor.fill('会议笔记');
+    // 网络回执可以先于下一帧到达。弹窗移除、触发按钮重新启用时就应归还焦点。
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
     await close.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await expect(editor).toHaveCount(0);
     await expect(meeting).toBeFocused();
+    await page.clock.resume();
     await meeting.click();
     await expect(editor).toHaveValue('会议笔记');
     await close.click();

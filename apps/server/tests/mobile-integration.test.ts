@@ -13,7 +13,7 @@ import QRCode from 'qrcode';
 import { mobileTranscript } from '../src/application/mobile-access-service.js';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { checkSchema } from '../src/modules/validation.js';
-import { mobileHmac } from '../src/storage/mobile-epoch.js';
+import { mobileHmac } from '../src/modules/mobile/authentication.js';
 import { openEventStream } from './fixtures/sse-client.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
 

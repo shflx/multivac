@@ -78,7 +78,7 @@ import { PrivateWechatStore } from '../storage/private-wechat-store.js';
 import { WechatNotificationAdapter } from '../modules/notifications/wechat/adapter.js';
 import { ReminderService } from '../application/reminder-service.js';
 import { stopProcessKind } from '../application/proposals/process-proposals.js';
-import { ManagedProcessService } from '../application/managed-process-service.js';
+import { ManagedProcessService, type ManagedStart } from '../application/managed-process-service.js';
 import { RunsService } from '../application/runs-service.js';
 import { parseSkillFrontmatter } from '../runtime/executors/pi-skill-parser.js';
 import { McpResourceService } from '../application/mcp-resource-service.js';
@@ -108,6 +108,8 @@ import { createAgentKind } from '../application/proposals/agent-proposals.js';
 import { join } from 'node:path';
 import { createE2eControls } from './e2e-control.js';
 import { fileURLToPath } from 'node:url';
+import { mobileRoot } from '../storage/mobile-epoch.js';
+import { FcmSecrets } from '../storage/fcm-secrets.js';
 import { MobileAccessService } from '../application/mobile-access-service.js';
 import { FcmRegistrationService } from '../application/fcm-registration-service.js';
 import { RemoteAccess, remoteConfigFromEnvironment } from '../adapters/http/remote-access.js';
@@ -195,6 +197,7 @@ import { FileModelAccessStore } from '../storage/file-model-access-store.js';
 import { createFakeHarness } from '../runtime/executors/fake-harness.js';
 import type { HarnessContext } from '../runtime/executors/harness.js';
 import { createHarness, selectedHarness } from '../runtime/executors/harness-registry.js';
+import { hasProcessHost } from '../host/commands.js';
 import { nativeTaskIsolation, nodeProcessSupervisors, nativeTerminalProcess, nativeCodexThreads, nativeClaudeActivity, nativeAntigravityActivity } from '../runtime/executors/process-runtime.js';
 import { resolveMultivacDataPaths } from '../storage/data-paths.js';
 import { resolveMultivacWorkPaths } from '../modules/sessions/work-paths.js';
@@ -293,8 +296,10 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     : systemTrash({ platform: process.platform, homeDir: homedir(), xdgDataHome: environment.XDG_DATA_HOME });
   const store = new SqliteAssistantStore(paths.databasePath);
   const webRoot = options.webRoot ?? fileURLToPath(new URL('../../../web/dist/', import.meta.url));
-  const mobileAccess = new MobileAccessService(store.mobile(instance.instanceId), remoteAccess, { dataDir: paths.dataDir, webRoot });
-  const push = new FcmRegistrationService(paths.dataDir, mobileAccess, store.notificationChannels);
+  const mobileAccess = new MobileAccessService(store.mobile(instance.instanceId), remoteAccess, {
+    loadRoot: (id, create) => mobileRoot(paths.dataDir, id, create), webRoot,
+  });
+  const push = new FcmRegistrationService(new FcmSecrets(paths.dataDir), mobileAccess, store.notificationChannels);
   mobileAccess.attachPush(push);
   const analysis = new AnalysisStore(join(paths.dataDir, 'analysis'));
   const noteSecurity = new NoteSecurityService(store.noteSecurity);
@@ -922,33 +927,35 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   });
   const readingConfig = readingRuntimeConfig(workConfig);
   const noteConfig = noteRuntimeConfig(workConfig);
+  // 测试服务与任务工具共用启动入口，保持所有权、租约与预算核对一致。
+  const startManagedTaskProcess = async (sessionId: string, input: ManagedStart) => {
+    taskScheduler.assertOwner();
+    const run = store.taskRuns.bySession(sessionId);
+    if (!run?.directory || run.stopConfirmed || run.stopIntent) throw new Error('当前没有可托管的任务执行。');
+    const budget = taskExecution.budget(run.rootTaskId ?? run.taskId);
+    const boundary = { taskId: run.taskId, runId: run.runId, sessionId, directory: run.directory.path,
+      maxMillis: Math.min(300000, budget.remainingMillis), maxBytes: Math.min(1024 * 1024, budget.remainingBytes) };
+    return managedProcesses.startWorkspace(input, boundary, run.commandId, {
+      start: (marker, bytes) => {
+        taskExecution.nativeLease(sessionId, input.requiredWhileRunning ? 'starting' : 'check', marker, bytes);
+        return { maxBytes: boundary.maxBytes, maxMillis: boundary.maxMillis };
+      },
+      check: () => { if (input.requiredWhileRunning) taskExecution.nativeLease(sessionId, 'check', 'managed-check', 0); },
+      progress: (marker, bytes) => {
+        if (input.requiredWhileRunning) return taskExecution.nativeLease(sessionId, 'progress', marker, bytes);
+        // 独立长期进程按声明生命周期存活，输出仍计入原 Run，不能改变任务状态或新运行。
+        tasks.facts(facts => { const original = facts.runs.get(run.runId)!; original.outputBytes = (original.outputBytes ?? 0) + bytes; facts.runs.save(original); });
+        return taskExecution.budget(run.rootTaskId ?? run.taskId).remainingBytes;
+      },
+      settle: marker => { if (input.requiredWhileRunning) taskExecution.nativeLease(sessionId, 'settled', marker, 0); },
+    });
+  };
   const taskTools: InternalToolService = new InternalToolService({
     nativeSearch: nativeSearch('task'),
     tools: [...WORK_SESSION_TASK_TOOLS, ...TASK_EXECUTION_TOOLS, ...webTools],
     services: { ...internalToolServices,
       taskGit: { inspect: (id, input, signal) => taskGit.inspect(id, input, signal), commit: (id, input, signal) => taskGit.commit(id, input, signal) },
-      managedStart: { startSession: async (sessionId, input) => {
-        taskScheduler.assertOwner();
-        const run = store.taskRuns.bySession(sessionId);
-        if (!run?.directory || run.stopConfirmed || run.stopIntent) throw new Error('当前没有可托管的任务执行。');
-        const budget = taskExecution.budget(run.rootTaskId ?? run.taskId);
-        const boundary = { taskId: run.taskId, runId: run.runId, sessionId, directory: run.directory.path,
-          maxMillis: Math.min(300000, budget.remainingMillis), maxBytes: Math.min(1024 * 1024, budget.remainingBytes) };
-        return managedProcesses.startWorkspace(input, boundary, run.commandId, {
-          start: (marker, bytes) => {
-            taskExecution.nativeLease(sessionId, input.requiredWhileRunning ? 'starting' : 'check', marker, bytes);
-            return { maxBytes: boundary.maxBytes, maxMillis: boundary.maxMillis };
-          },
-          check: () => { if (input.requiredWhileRunning) taskExecution.nativeLease(sessionId, 'check', 'managed-check', 0); },
-          progress: (marker, bytes) => {
-            if (input.requiredWhileRunning) return taskExecution.nativeLease(sessionId, 'progress', marker, bytes);
-            // 独立长期进程按声明生命周期存活，输出仍计入原 Run，不能改变任务状态或新运行。
-            tasks.facts(facts => { const original = facts.runs.get(run.runId)!; original.outputBytes = (original.outputBytes ?? 0) + bytes; facts.runs.save(original); });
-            return taskExecution.budget(run.rootTaskId ?? run.taskId).remainingBytes;
-          },
-          settle: marker => { if (input.requiredWhileRunning) taskExecution.nativeLease(sessionId, 'settled', marker, 0); },
-        });
-      } },
+      managedStart: { startSession: startManagedTaskProcess },
       taskRequests: { askSession: (id, commandId, question, scope) => { taskScheduler.assertOwner(); return humanRequests.askSession(id, commandId, question, scope); } },
       taskArtifacts: { executionTree: (id, offset, limit) => artifacts.executionTree(id, offset, limit), reportChild: (id, commandId, taskId, summary, title, path) => { taskScheduler.assertOwner(); artifacts.reportChild(id, commandId, taskId, summary, title, path); }, registerSession: (id, commandId, title, path) => { taskScheduler.assertOwner(); artifacts.registerSession(id, commandId, title, path); } },
     },
@@ -1398,7 +1405,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     },
     directoryOccupied: (directory) => managedProcesses.hasDirectoryLease(directory),
     confirmedStopped: (id) => !subagents.occupies(id) && adapter.capabilities.toolStopProof && adapter.taskToolsStopped(id) && !managedProcesses.hasUnfinished({ sessionId: id }, true) && taskGit.processesStopped(id) && mcp.stopped(id) && (!webAccess || webAccess.stopped(id)),
-    prepare: (task, runId, signal) => taskDirectories.prepare(task, runId, signal),
+    prepare: (task, runId, signal, record) => taskDirectories.prepare(task, runId, signal, record),
     prepareDependencies: (task, directory, signal) => taskDirectories.prepareDependencies(task, directory, signal),
     describeDependencies: describeNodeDependencies,
     createSession: (input) => workspaceSessionService.createTaskSession(input),
@@ -1712,7 +1719,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     transport: (service, context) => {
       if (service.transport.kind === 'legacy-sse') return false;
       // 各执行宿主使用同一传输准入；服务、账号、范围与逐次许可仍独立核对。
-      if (service.transport.kind === 'stdio') return process.platform !== 'win32'
+      if (service.transport.kind === 'stdio') return hasProcessHost()
         && (service.transport.cwd === null || service.transport.cwd === context.workingDirectory);
       const url = new URL(service.transport.url);
       return url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
@@ -1876,7 +1883,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
   const testRequestHandler = environment.MULTIVAC_E2E_CONTROL === '1' && fakeHarness && adapter === fakeHarness.adapter
     ? createFakeAssistantTestRequestHandler({
         ...createE2eControls({
-          focusCycle, terminals, store, tasks, taskExecution, managedProcesses, subagents, agents, toolAuthorization, proposals,
+          focusCycle, terminals, store, tasks, taskExecution, managedProcesses, startManagedTaskProcess, subagents, agents, toolAuthorization, proposals,
           workspaceSessions: workspaceSessionService, projects: projectService, workingDirectories, tempDirectoryCleaner,
           preferences: preferencesService, modelAccess: modelAccessService, modelSettings: modelSettingsService,
           fakeAccessBackend: fakeHarness.accessBackend, failedFakePrompts: fakeHarness.failedPrompts,
@@ -2033,6 +2040,7 @@ export function createMultivacApplication(environment: NodeJS.ProcessEnv = proce
     taskAttachments, terminals, managedProcesses, tasks, agents, taskExecution, taskScheduler, humanRequests, artifacts, inbox, reminders, schedules, mcp, mcpAccounts, mcpManagement, mcpResources,
     server,
     subagentQueries,
+    modelAccessService,
     remoteAccess,
     paths,
     workPaths,

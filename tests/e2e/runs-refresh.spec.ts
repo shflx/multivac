@@ -85,7 +85,8 @@ test('漏掉工作台推送时定期核对顶栏和任务页，暂停后移出�
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const section = page.getByRole('region', { name: '执行中', exact: true });
   await expect(page.getByRole('status', { name: /^空闲：/ })).toBeVisible();
-  await expect(section.getByText('没有执行中的任务')).toBeVisible();
+  await expect(section).toHaveCount(0);
+  await expect(page.getByText('还没有任务', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__runsWorkbenchConnected'))).toBe(true);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
   const task = await startTask(request);
@@ -152,8 +153,12 @@ test('首次读取不显示空状态，后台轮询保留已确认的空状态',
   let held = true;
   let release!: () => void;
   let gate = new Promise<void>(resolve => { release = resolve; });
+  let waiting = 0;
   await page.route('**/api/runs?**', async route => {
-    if (held) await gate;
+    if (held) {
+      waiting++;
+      try { await gate; } finally { waiting--; }
+    }
     await route.continue();
   });
   await page.clock.install();
@@ -161,7 +166,7 @@ test('首次读取不显示空状态，后台轮询保留已确认的空状态',
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const section = page.getByRole('region', { name: '执行中', exact: true });
-  const empty = section.getByText('没有执行中的任务');
+  const empty = page.getByText('还没有任务', { exact: true });
   try {
     // 未收到首次响应时不能把未知状态展示为空列表。
     await expect(section).toHaveAttribute('aria-busy', 'true');
@@ -170,19 +175,19 @@ test('首次读取不显示空状态，后台轮询保留已确认的空状态',
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
     held = false;
     release();
-    await expect(section).toHaveAttribute('aria-busy', 'false');
+    await expect(section).toHaveCount(0);
     await expect(empty).toBeVisible();
     for (let cycle = 0; cycle < 2; cycle++) {
       gate = new Promise<void>(resolve => { release = resolve; });
       held = true;
       await page.clock.fastForward(5500);
       // 保持轮询请求在途，核对空状态不会因刷新而消失。
-      await expect(section).toHaveAttribute('aria-busy', 'true');
-      await expect(section.locator('.task-group-count')).toHaveText('0');
+      await expect.poll(() => waiting).toBeGreaterThan(0);
+      await expect(section).toHaveCount(0);
       await expect(empty).toBeVisible();
       held = false;
       release();
-      await expect(section).toHaveAttribute('aria-busy', 'false');
+      await expect(section).toHaveCount(0);
       await expect(empty).toBeVisible();
     }
   } finally {

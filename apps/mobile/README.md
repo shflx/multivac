@@ -47,7 +47,7 @@ adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
 - **手机构建端**：在 Firebase 项目中添加包名 `app.multivac.mobile` 的 Android 应用。将下载的非空配置放到仓库 `apps/mobile/android/app/google-services.json`，构建用户可读即可（建议 `chmod 600`）。`google-services.json` 不进 Git，需要推送时自行配置；文件缺失或为空时，APK 不含推送。不要把服务账号私钥放进 APK。
 - **电脑服务端**：使用有权向该项目发送 FCM 消息的服务账号，下载其 JSON 私钥文件，保存为 `<数据目录>/private/fcm/service-account.json`。生产默认 `~/.multivac/private/fcm/service-account.json`，开发默认 `~/.multivac-dev/private/fcm/service-account.json`；显式 `MULTIVAC_DATA_DIR` 优先。不能用工作文件目录。两个配置文件都不要提交到 Git。
 
-以运行服务的用户操作，以下为生产示例（先替换源路径，开发环境改用 `.multivac-dev`）：
+在 macOS 或 Linux 上，以运行服务的用户执行以下命令。请先替换源路径，开发环境改用 `.multivac-dev`。
 
 ```sh
 data="${MULTIVAC_DATA_DIR:-$HOME/.multivac}"
@@ -56,7 +56,9 @@ chmod 700 "$data/private" "$data/private/fcm"
 install -m 600 /path/to/downloaded-key.json "$data/private/fcm/service-account.json"
 ```
 
-`private` 和 `fcm` 必须是真实目录，组及其他用户不可写。服务账号文件必须是普通文件、无符号链接或额外硬链接、权限严格为 `0600`、不超过 64 KiB。
+在 Windows 上，默认生产数据目录为 `%USERPROFILE%\.multivac`。在本地 NTFS 数据目录内创建 `private\fcm`，将文件复制进去并核对权限。目录和文件须归运行服务的用户所有，仅允许该用户、SYSTEM 和本机管理员访问，目录权限须向子目录和文件继承。
+
+各系统都要求 `private` 和 `fcm` 为真实目录。服务账号文件须为独立普通文件，无符号链接或额外硬链接，大小不超过 64 KiB。macOS 和 Linux 上的 `private` 和 `mobile` 目录权限须为 `0700`，`fcm` 目录不可由组或其他用户写入，服务账号文件权限须为 `0600`。
 
 重新启动电脑服务并打开已配对 APP，允许通知。电脑「通知渠道 → 手机推送 · 设备名」中点「发送新编号测试」，在手机核对编号后确认收到，再开启推送。每台手机单独设置，与微信互不影响。
 

@@ -1,4 +1,6 @@
-import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, fsyncSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { publishFileSync } from '../host/durable-files.js';
+import { privateDirectory, openPrivateOutput, readPrivateText } from '../host/private-storage.js';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { checkedIlinkBase } from '../modules/notifications/wechat/client.js';
@@ -12,10 +14,10 @@ export class PrivateWechatStore implements PrivateWechatBindingStore {
   load(): PrivateWechatBinding | null {
     try {
       const directory = lstatSync(this.root);
-      if (!directory.isDirectory() || directory.isSymbolicLink() || (directory.mode & 0o077)) throw new Error();
-      const stat = lstatSync(this.path());
-      if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077)) throw new Error();
-      const value = JSON.parse(readFileSync(this.path(), 'utf8')) as PrivateWechatBinding;
+      if (!directory.isDirectory() || directory.isSymbolicLink() ||
+        (process.platform !== 'win32' && (directory.mode & 0o077))) throw new Error();
+      privateDirectory(this.root);
+      const value = JSON.parse(readPrivateText(this.path())) as PrivateWechatBinding;
       if (!value || ![value.channelId, value.botId, value.userId, value.token].every(s => typeof s === 'string' && s.trim()) ||
         !Number.isSafeInteger(value.generation) || value.generation < 1 || checkedIlinkBase(value.apiBase) !== value.apiBase ||
         typeof value.cursor !== 'string' || !Array.isArray(value.seenIds) || !value.seenIds.every(id => typeof id === 'string') ||
@@ -29,18 +31,16 @@ export class PrivateWechatStore implements PrivateWechatBindingStore {
     }
   }
   save(value: PrivateWechatBinding): void {
-    mkdirSync(this.root, { recursive: true, mode: 0o700 });
+    privateDirectory(this.root);
     const stat = lstatSync(this.root);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('微信私有目录不可用。');
-    chmodSync(this.root, 0o700);
+    if (process.platform !== 'win32') chmodSync(this.root, 0o700);
     const temporary = join(this.root, `.binding-${randomUUID()}.tmp`);
-    const fd = openSync(temporary, 'wx', 0o600);
-    try { writeFileSync(fd, JSON.stringify(value)); fsyncSync(fd); }
-    finally { closeSync(fd); }
+    const fd = openPrivateOutput(temporary);
     try {
-      renameSync(temporary, this.path());
-      const directory = openSync(this.root, 'r');
-      try { fsyncSync(directory); } finally { closeSync(directory); }
+      try { writeFileSync(fd, JSON.stringify(value)); fsyncSync(fd); }
+      finally { closeSync(fd); }
+      publishFileSync(temporary, this.path(), 'replace');
     } finally { try { unlinkSync(temporary); } catch { /* 已原子移动。 */ } }
   }
   clear(): void {

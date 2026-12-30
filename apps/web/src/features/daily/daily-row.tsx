@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import type { DailyCommand, DailyItem } from '@multivac/contracts';
 import { newCommandId } from '../../data/command-id.js';
 import { Tooltip } from '../../components/tooltip.js';
@@ -36,6 +36,15 @@ export function DailyRow({ item, hasSession, onConvert, onPark, parkExpanded, hi
   const version = () => ({ commandId: newCommandId(), id: item.id, revision: item.revision });
   const sessionLabel = hasSession ? '打开会话' : '新建会话';
 
+  // 详情关闭、标题重新挂载后再聚焦，避免保存回执与浏览器帧的时序影响。
+  const restoreTitleFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (panel === null && restoreTitleFocus.current) {
+      restoreTitleFocus.current = false;
+      titleButton.current?.focus();
+    }
+  }, [panel]);
+
   const openDetail = () => {
     if (panel === 'saving') return;
     more.setOpen(false);
@@ -44,8 +53,8 @@ export function DailyRow({ item, hasSession, onConvert, onPark, parkExpanded, hi
   };
 
   const closeDetail = () => {
+    restoreTitleFocus.current = true;
     setPanel(null);
-    requestAnimationFrame(() => titleButton.current?.focus());
   };
 
   const closeMenu = () => {

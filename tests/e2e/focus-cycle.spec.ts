@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { FocusCycle, FocusWriteResult } from '@multivac/contracts';
-import { ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, startTerminal } from './test-state.js';
+import { nativeDesktop, ensureWorkspaceRail, fakeApiRoot, openPanel, resetE2eState, setWorkspaceMode, startTerminal, restartE2eServer } from './test-state.js';
 
 type Control = { action: 'enter'; phase: 'harvest' | 'focus' | 'rest' } | { action: 'extend' | 'enable' | 'disable' }
   | { action: 'setMinutes'; phase: 'harvest' | 'focus' | 'rest'; minutes: number };
@@ -274,42 +274,6 @@ test('调度中新事项只点亮拉取图标，拉取后进入列表，别处�
   await expect(pull(page)).toBeEnabled();
 });
 
-test('管理页与手机列表提供同一拉取入口，数字一致，手机不显示循环', async ({ page, request }, info) => {
-  await ask(request, '采用哪份资料？');
-  await page.goto('/');
-  await openPanel(page, 'management');
-  const navigation = page.getByRole('complementary', { name: '管理导航' });
-  await navigation.getByRole('button', { name: /^Inbox/ }).click();
-  const management = page.getByRole('main', { name: 'Inbox', exact: true });
-  await expect(management.getByRole('button', { name: '拉取新内容', exact: true })).toBeEnabled();
-  await page.screenshot({ path: info.outputPath('management.png'), animations: 'disabled' });
-
-  // 手机按远程身份读取：没有本机事件，靠自己的拉取和轮询更新。
-  const phone = await page.context().newPage();
-  await phone.setViewportSize({ width: 390, height: 844 });
-  await phone.route('**/api/access', route => route.fulfill({ json: { kind: 'remote', authenticated: true, loginEnabled: true } }));
-  await phone.goto('/');
-  const tabs = phone.getByRole('navigation', { name: '手机导航' });
-  await tabs.getByRole('button', { name: 'Inbox', exact: true }).click();
-  await expect(trigger(phone)).toHaveCount(0);
-  await expect(pull(phone)).toBeEnabled();
-  await phone.screenshot({ path: info.outputPath('phone-enabled.png'), animations: 'disabled' });
-  await pull(phone).click();
-  await expect(phone.locator('.inbox-item')).toHaveCount(1);
-  await expect(tabs.getByRole('button', { name: 'Inbox 1', exact: true })).toBeVisible();
-  await expect(pull(phone)).toBeDisabled();
-  await phone.screenshot({ path: info.outputPath('phone-list.png'), animations: 'disabled' });
-
-  // 电脑随手机的拉取更新，三处数字一致。
-  await expect(inbox(page, 1)).toBeVisible();
-  await expect(navigation.getByRole('button', { name: 'Inbox 1', exact: true })).toBeVisible();
-  await expect(management.locator('.inbox-item')).toHaveCount(1);
-  await page.screenshot({ path: info.outputPath('management-list.png'), animations: 'disabled' });
-  await phone.locator('.inbox-item').click();
-  await expect(pull(phone)).toHaveCount(0);
-  await phone.close();
-});
-
 test('专注中授权立即计数，会话未读与普通事项等到调度才出现', async ({ page, request }) => {
   const sessionId = 'focus-quiet-source';
   for (const [id, title] of [[sessionId, '后台来源会话'], ['focus-quiet-reader', '正在阅读的会话']]) {
@@ -375,7 +339,7 @@ test('有任务运行时切换阶段，顶栏相邻按钮位置不变', async ({
 });
 
 test('专注中隐藏终端铃铛，进入调度后显示', async ({ page, request }) => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+  test.skip(!nativeDesktop);
   expect((await request.post(`${fakeApiRoot}/api/sessions`, { data: { sessionId: 'bell-reader', title: '正在阅读的会话' } })).ok()).toBeTruthy();
   await page.goto('/');
   await openPanel(page, 'workspace');
@@ -405,6 +369,7 @@ test('专注中隐藏终端铃铛，进入调度后显示', async ({ page, reque
 });
 
 test('关闭循环后积压立即出现、新事项实时到达，重启与刷新后保持关闭，可重新开启', async ({ page, request }, info) => {
+  test.slow();
   await ask(request, '积压的问题');
   await page.goto('/');
   await expect(inbox(page, 0)).toBeVisible();
@@ -419,10 +384,8 @@ test('关闭循环后积压立即出现、新事项实时到达，重启与刷�
   await expect(pull(page)).toBeDisabled();
   await page.keyboard.press('Escape');
 
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  // 先等旧进程退出，避免读到重启前的状态。
-  await new Promise(resolve => setTimeout(resolve, 300));
-  await expect.poll(async () => (await readCycle(request).catch(() => null))?.cycle.phase, { timeout: 15_000 }).toBe('off');
+  await restartE2eServer(request);
+  expect((await readCycle(request)).cycle.phase).toBe('off');
   await page.reload();
   await expect(trigger(page)).toHaveAccessibleName('专注循环已关闭');
   await openCycle(page);

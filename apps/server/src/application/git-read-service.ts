@@ -1,3 +1,4 @@
+import { assertWindowsPath, checkLocalPath } from '../host/paths.js';
 import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -23,6 +24,38 @@ export interface GitReadOptions {
 }
 function fail(message: string): never { throw new TaskServiceError('INVALID_REQUEST', message); }
 
+/** Git 路径参数统一用正斜杠。拒绝元数据、盘符相对路径和设备文件。 */
+export function safeGitFile(path: string): boolean {
+  if (!path || isAbsolute(path) || /[\u0000-\u001f\\]/u.test(path)
+    || path.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')) return false;
+  if (process.platform === 'win32') {
+    try { assertWindowsPath(path, false); } catch { return false; }
+  }
+  return true;
+}
+
+/** 指针只从普通单链接文件限量读取，避免链接、管道或持续增长的文件。 */
+export async function readGitMetadata(path: string): Promise<string> {
+  checkLocalPath(path);
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    .catch(() => fail('Git 指针无效或关联元数据不可读，不跟随符号链接。'));
+  try {
+    const buffer = Buffer.alloc(8193);
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.nlink !== 1) fail('Git 指针或关联元数据不是常规文件。');
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > 8192) fail('Git 指针或关联元数据超过读取上限。');
+    return buffer.subarray(0, bytesRead).toString('utf8').trim();
+  } finally { await file.close(); }
+}
+
+function metadataTarget(root: string, path: string): string {
+  if (process.platform === 'win32') assertWindowsPath(path, false);
+  const target = resolve(root, path);
+  checkLocalPath(target);
+  return target;
+}
+
 /** 只定位当前工作目录的仓库，不向上搜索，也不读取其他工作树中的文件。 */
 export async function workingGitBoundary(directory: string, protectedPaths: readonly string[], allowed?: (path: string) => boolean): Promise<GitBoundary> {
   const denyProtected = async (path: string) => {
@@ -33,38 +66,29 @@ export async function workingGitBoundary(directory: string, protectedPaths: read
       if (roots.some(root => isPathWithin(root, path))) fail('Git 元数据位于受保护目录，未读取。');
     }
   };
+  checkLocalPath(directory);
   const root = await realpath(directory);
   await denyProtected(root);
   const entry = join(root, '.git');
+  checkLocalPath(entry);
   let stat;
   try { stat = await lstat(entry); } catch { return fail('当前工作目录不是 Git 仓库根目录或有效 worktree，不向上搜索其他目录。'); }
   if (stat.isSymbolicLink()) fail('Git 元数据不能使用符号链接。');
   if (stat.isDirectory()) return { directory: root, gitDirectory: entry, commonDirectory: entry };
   if (!stat.isFile()) fail('Git 元数据无效。');
-  const metadata = async (path: string): Promise<string> => {
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-      .catch(() => fail('Git 指针或关联元数据无效，不跟随符号链接。'));
-    try {
-      const buffer = Buffer.alloc(8193);
-      if (!(await file.stat()).isFile()) fail('Git 指针或关联元数据不是常规文件。');
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-      if (bytesRead > 8192) fail('Git 指针或关联元数据超过读取上限。');
-      return buffer.subarray(0, bytesRead).toString('utf8').trim();
-    } finally { await file.close(); }
-  };
-  const pointer = await metadata(entry);
+  const pointer = await readGitMetadata(entry);
   if (!pointer.startsWith('gitdir: ')) fail('Git 指针无效。');
-  const target = resolve(root, pointer.slice(8));
+  const target = metadataTarget(root, pointer.slice(8));
   await denyProtected(target);
   const gitDirectory = await realpath(target);
   await denyProtected(gitDirectory);
   if (gitDirectory !== target) fail('Git 元数据不能通过符号链接改指其他目录。');
-  const commonTarget = resolve(gitDirectory, await metadata(join(gitDirectory, 'commondir')));
+  const commonTarget = metadataTarget(gitDirectory, await readGitMetadata(join(gitDirectory, 'commondir')));
   await denyProtected(commonTarget);
   const commonDirectory = await realpath(commonTarget);
   await denyProtected(commonDirectory);
   if (dirname(gitDirectory) !== join(commonDirectory, 'worktrees') || !basename(gitDirectory)
-    || resolve(await metadata(join(gitDirectory, 'gitdir'))) !== entry) fail('worktree 与所属 Git 仓库的关联无效。');
+    || metadataTarget(gitDirectory, await readGitMetadata(join(gitDirectory, 'gitdir'))) !== entry) fail('worktree 与所属 Git 仓库的关联无效。');
   return { directory: root, gitDirectory, commonDirectory };
 }
 
@@ -73,8 +97,7 @@ export class GitReadService {
   constructor(private readonly options: GitReadOptions) {}
 
   private path(path: string): string {
-    if (!path || path.length > 1024 || isAbsolute(path) || /[\u0000-\u001f\\]/u.test(path)
-      || path.split('/').some(part => !part || part === '.' || part === '..' || part === '.git')) fail('Git 文件路径必须是仓库内的安全相对路径。');
+    if (!safeGitFile(path) || path.length > 1024) fail('Git 文件路径必须是仓库内的安全相对路径。');
     return path;
   }
   private async commit(git: ControlledGit, ref = 'HEAD'): Promise<string> {

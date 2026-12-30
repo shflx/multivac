@@ -1,9 +1,8 @@
 import type { NotificationChannel } from '@multivac/contracts';
-import type { DeviceGate, MobilePushService, Registration, Snapshot } from '../modules/mobile/ports.js';
+import type { DeviceGate, FcmSecretStore, MobilePushService, Registration, Snapshot } from '../modules/mobile/ports.js';
 import type { ChannelReadiness, ChannelSendContext } from '../modules/notifications/channel.js';
 import { FcmNotificationAdapter, googleAuth, type FcmAuth } from '../modules/notifications/fcm/adapter.js';
-import { FcmSecrets } from '../storage/fcm-secrets.js';
-import type { SqliteNotificationChannelRepository } from '../storage/sqlite-notification-channel-repository.js';
+import type { NotificationChannelRepository } from '../modules/notifications/repository.js';
 
 interface RegistrationGate extends DeviceGate {
   /** 服务端发现登记失效，保留手机分配的版本水位。 */
@@ -17,13 +16,12 @@ export class FcmRegistrationError extends Error {
 /** 设备身份和版本以 gate 为准；渠道配置、确认及队列由通知仓储管理。 */
 export class FcmRegistrationService implements MobilePushService {
   readonly adapter: FcmNotificationAdapter;
-  private readonly secrets: FcmSecrets;
   private readonly auth: FcmAuth | null;
   private readonly now: () => number;
   private closed = false;
-  constructor(dataDir: string, private readonly gate: RegistrationGate, private readonly repository: SqliteNotificationChannelRepository,
+  constructor(private readonly secrets: FcmSecretStore, private readonly gate: RegistrationGate,
+    private readonly repository: NotificationChannelRepository,
     options: { auth?: FcmAuth; request?: typeof fetch; now?: () => number } = {}) {
-    this.secrets = new FcmSecrets(dataDir);
     const account = this.secrets.account();
     this.auth = options.auth ?? (account && googleAuth(account));
     this.now = options.now ?? Date.now;

@@ -1,8 +1,9 @@
 import { expectNoteBody, replaceNoteBody } from './notes-helpers.js';
 import { expect, test, type Locator, type Page, type APIRequestContext } from '@playwright/test';
-import { fakeApiRoot, openPanel } from './test-state.js';
+import { fakeApiRoot, openPanel, restartE2eServer } from './test-state.js';
 import { chooseOption } from './select-helpers.js';
 import type { Editor } from '@tiptap/core';
+import type {} from '@tiptap/markdown';
 import { MODEL_SELECTION_FALLBACK_MS } from '../../apps/web/src/features/assistant/model-selection-refresh.js';
 
 const document = (page: Page) => page.locator('.notes-open-document:visible');
@@ -93,6 +94,7 @@ test('代码块工具栏、语言高亮和复制在编辑与历史预览中可�
   await expect(document(page).getByRole('button', { name: '已保存', exact: true })).toBeVisible();
   expect(await note(request, id)).toEqual(saved);
 
+  await document(page).getByRole('button', { name: '格式工具', exact: true }).click();
   await clickParagraphAfter(markdown(page).locator('p').first(), 5);
   await toggle.click();
   await expect(block.locator('pre code')).toHaveText(code);
@@ -285,6 +287,7 @@ test('含边界空格选区加粗和斜体保留选区，继续输入和保存�
     const suffix = '\n\n\n末段 **保留**。 \n';
     const id = await create(page, `格式空格-${label}-${crypto.randomUUID()}`, '前  选中文字  后' + suffix, false);
     const body = markdown(page), paragraph = body.locator('p').first();
+    await document(page).getByRole('button', { name: '格式工具', exact: true }).click();
     await clickParagraphAfter(paragraph, '前'.length);
     for (let i = 0; i < '  选中文字  '.length; i++) await body.press('Shift+ArrowRight');
     await document(page).getByRole('button', { name: label, exact: true }).click();
@@ -306,6 +309,7 @@ test('含边界空格选区加粗和斜体保留选区，继续输入和保存�
 test('转换拒绝保留正文草稿，返回编辑恢复焦点，后续合法输入清除转换提示', async ({ page }, testInfo) => {
   await openNotes(page);
   await create(page, `转换恢复-${crypto.randomUUID()}`, '原正文', false);
+  await document(page).getByRole('button', { name: '格式工具', exact: true }).click();
   const body = markdown(page);
   const draft = () => page.evaluate(() => {
     const id = sessionStorage.getItem('multivac:active-note');
@@ -385,15 +389,13 @@ test('选区引用提问后刷新恢复主对话，不恢复旧子层选择', as
 });
 
 test('服务重启后正文、版本和分层主题从数据库恢复', async ({ page, request }) => {
+  test.slow();
   await openNotes(page); const id = await create(page, `重启-${crypto.randomUUID()}`, '重启后保留正文。');
   const saved = await note(request, id);
   const root = await (await request.post(`${fakeApiRoot}/api/notes/${id}/companion`)).json() as { sessionId: string };
   const frozen = await (await request.post(`${fakeApiRoot}/api/notes/${id}/contexts`, { data: { commandId: crypto.randomUUID(), id: crypto.randomUUID(), sessionId: root.sessionId, revision: saved.revision, selection: { start: 0, end: 3, text: '重启后' } } })).json() as { id: string };
   const child = await (await request.post(`${fakeApiRoot}/api/notes/${id}/discussions`, { data: { commandId: crypto.randomUUID(), sessionId: crypto.randomUUID(), parentSessionId: root.sessionId, source: { kind: 'selection', snapshotId: frozen.id } } })).json() as { sessionId: string };
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  // 沿用现有重启用例的等待：避免202返回后、旧进程退出前读到旧服务的200。
-  await new Promise(resolve => setTimeout(resolve, 300));
-  await expect.poll(async () => { try { return (await request.get(`${fakeApiRoot}/api/notes/${id}`, { timeout: 1000 })).status(); } catch { return 0; } }, { timeout: 30000 }).toBe(200);
+  await restartE2eServer(request);
   expect(await note(request, id)).toEqual(saved);
   const restored = await (await request.get(`${fakeApiRoot}/api/notes/${id}/discussions`)).json() as { discussions: { sessionId: string; topic: { text: string } | null }[] };
   expect(restored.discussions.find(d => d.sessionId === child.sessionId)?.topic?.text).toBe('重启后');
@@ -548,7 +550,13 @@ test('选区浮条不挤动正文，支持键盘和关闭，专注模式引用�
   await expect(bar).not.toContainText('已选中');
   await page.screenshot({ path: testInfo.outputPath('notes-selection-bubble.png'), animations: 'disabled' });
   await editor.press('Tab');
-  await expect(bar.getByRole('button', { name: '引用给助手', exact: true })).toBeFocused();
+  const quote = bar.getByRole('button', { name: '引用给助手', exact: true });
+  await expect(quote).toBeFocused();
+  // 键盘聚焦先显示提示；逐层关闭提示和选区工具栏。
+  await expect(page.getByRole('tooltip')).toHaveText('引用给梳理助手');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect(quote).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(bar).toBeHidden();
   await expect(editor).toBeFocused();
@@ -966,6 +974,7 @@ test('另一窗口删除后，迟到保存回执不能写回已清理的本机�
 test('富文本直接输入、格式操作和撤销重做保存为 Markdown，刷新保留格式', async ({ page, request }, testInfo) => {
   await openNotes(page);
   const id = await create(page, '直接写作与格式', '保留这些文字。\n\n其他段落  保持空白。  \n', false);
+  await document(page).getByRole('button', { name: '格式工具', exact: true }).click();
   const body = markdown(page);
   await body.focus(); await body.press('ControlOrMeta+A'); await body.press('ArrowLeft');
   for (let index = 0; index < 4; index++) await body.press('Shift+ArrowRight');

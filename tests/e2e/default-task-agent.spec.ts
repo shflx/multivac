@@ -125,7 +125,7 @@ test('已删除父任务的智能体时，子任务表单显示并使用当前�
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   await page.getByRole('textbox', { name: '搜索任务', exact: true }).fill(parent.title);
-  await page.getByRole('button', { name: /^已完成/ }).click();
+  await page.getByRole('region', { name: '已完成', exact: true }).getByRole('button', { name: /^已完成/ }).click();
   await page.getByRole('button', { name: `查看任务：${parent.title}`, exact: true }).click();
   await expandTaskDetail(page);
   await page.getByRole('complementary', { name: '任务详情' }).getByRole('button', { name: '创建子任务', exact: true }).click();

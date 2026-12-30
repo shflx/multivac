@@ -37,7 +37,8 @@ export function FileDraftPreview({ draft, disabled }: { draft: ReturnType<typeof
           <Tooltip content="移除" side="top"><button type="button" className="conversation-file-action" disabled={disabled || item.status === 'uploading'} onClick={() => void draft.remove(item.id)} aria-label={`移除附件 ${item.name}`}><X aria-hidden="true" /></button></Tooltip>
         </div>;
       })}
-      {draft.items.length > 1 && <Tooltip content="从当前草稿移除全部文件，已发送消息中的原件保留" side="top"><button type="button" className="conversation-file-clear" disabled={disabled || uploading} onClick={() => draft.discard()}>清空附件</button></Tooltip>}
+      {/* 另一窗口已发送的草稿无法逐项删除，单个文件也需要能清空本地引用。 */}
+      {(draft.items.length > 1 || draft.error) && <Tooltip content="从当前草稿移除全部文件，已发送消息中的原件保留" side="top"><button type="button" className="conversation-file-clear" disabled={disabled || uploading} onClick={() => draft.discard()}>清空附件</button></Tooltip>}
     </div>
     {draft.error && <p className="conversation-file-error" role="alert">{draft.error}</p>}
   </div>;

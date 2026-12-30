@@ -13,7 +13,7 @@ import { SessionModelCommandResultSchema, SessionModelOptionsSchema, MobileChall
 import { mobileTranscript } from '../src/application/mobile-access-service.js';
 import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { checkSchema } from '../src/modules/validation.js';
-import { mobileHmac } from '../src/storage/mobile-epoch.js';
+import { mobileHmac } from '../src/modules/mobile/authentication.js';
 import { testApplicationEnvironment } from './fixtures/test-environment.js';
 
 test('仅 bridge 2 持钥设备可签票，公开身份无内部凭据，重签、注销、到期、暂停和轮换同步撤销', async t => {

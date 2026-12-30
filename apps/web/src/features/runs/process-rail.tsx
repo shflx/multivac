@@ -5,6 +5,7 @@ import { newCommandId } from '../../data/command-id.js';
 import { fetchJson } from '../../data/assistant-api.js';
 import { Tooltip } from '../../components/tooltip.js';
 import { TaskIconButton } from '../tasks/task-icon-button.js';
+import { HostCapabilitiesPanel } from './host-capabilities.js';
 import { useProcesses } from './runs-provider.js';
 import { durationLabel } from './run-presentation.js';
 
@@ -122,6 +123,7 @@ export function ProcessRailList({ stop, onOpen, onOpenTask, onOpenSession }: {
   return <section className="task-rail-section process-rail" aria-labelledby="task-rail-processes" aria-busy={loading} data-rail-section="processes" tabIndex={-1}>
     <header className="task-rail-heading">
       <h2 id="task-rail-processes"><Server aria-hidden="true" />运行中进程{data && <span className="task-rail-count">{data.total || '暂无'}</span>}</h2>
+      <HostCapabilitiesPanel />
     </header>
     {!data && !error && <p className="task-rail-muted loading-reveal" role="status">正在读取进程…</p>}
     {error && <p className="task-rail-alert" role="alert">{error}<button type="button" className="inline-link" onClick={() => void store.refresh()}>重试读取进程</button></p>}

@@ -1,4 +1,5 @@
 import type { AssistantMessageView, AssistantPublicEvent, AssistantSessionPageResponse } from '@multivac/contracts';
+import { mergeRunTraces } from './tool-executions.js';
 
 export type VisibleAssistantMessage = AssistantMessageView & {
   streamCursor?: number;
@@ -22,6 +23,23 @@ export interface StreamingHistorySnapshot {
   discardedStreamIds: string[];
 }
 
+/** 每页除最近运行外还带有该页消息的轨迹。补齐旧轨迹时，首个快照之后的事件仍由事件流处理。 */
+export function extendHistoryWindow(
+  snapshot: AssistantSessionPageResponse,
+  earlier: AssistantSessionPageResponse,
+  messages: AssistantMessageView[],
+): AssistantSessionPageResponse {
+  if (earlier.assistantSessionId !== snapshot.assistantSessionId || earlier.runtimeSessionId !== snapshot.runtimeSessionId) {
+    throw new Error('历史分页会话身份已变化。');
+  }
+  const cursor = Number(snapshot.eventCursor);
+  const traces = (earlier.runTraces ?? []).filter(trace => Number(trace.cursor) <= cursor);
+  return {
+    ...snapshot, messages, hasMore: earlier.hasMore, nextBefore: earlier.nextBefore,
+    runTraces: mergeRunTraces(snapshot.runTraces ?? [], traces),
+  };
+}
+
 /** 补齐连续历史后再校准正文；较早分页只补历史，保留首个快照的正文和事件水位。 */
 export async function loadStreamingHistory(
   current: readonly VisibleAssistantMessage[],
@@ -37,30 +55,28 @@ export async function loadStreamingHistory(
   const oldest = current.find((message) => message.streamCursor === undefined &&
     message.runtimeSessionId === latest.runtimeSessionId);
   let page = latest;
-  let messages = [...latest.messages];
-  const seen = new Set(messages.map((message) => message.id));
-  const completed = new Set(messages.map(messageIdentity));
+  const seen = new Set(latest.messages.map((message) => message.id));
+  const completed = new Set(latest.messages.map(messageIdentity));
   const visited = new Set<string>();
   while (isCurrent() && page.hasMore && page.nextBefore &&
       ((oldest && !seen.has(oldest.id)) || [...pending].some((id) => !completed.has(id)))) {
     if (visited.has(page.nextBefore)) throw new Error('历史分页未向前推进。');
     visited.add(page.nextBefore);
-    page = await readEarlier(page.nextBefore);
-    if (page.runtimeSessionId !== latest.runtimeSessionId) throw new Error('历史分页会话身份已变化。');
-    const earlier = page.messages.filter((message) => !seen.has(message.id));
-    for (const message of earlier) {
+    const earlier = await readEarlier(page.nextBefore);
+    const added = earlier.messages.filter((message) => !seen.has(message.id));
+    for (const message of added) {
       seen.add(message.id);
       completed.add(messageIdentity(message));
     }
-    messages = [...earlier, ...messages];
+    page = extendHistoryWindow(page, earlier, [...added, ...page.messages]);
   }
-  const requiredIndices = messages.flatMap((message, index) =>
+  const requiredIndices = page.messages.flatMap((message, index) =>
     message.id === oldest?.id || pending.has(messageIdentity(message)) ? [index] : []);
   const start = oldest && requiredIndices.length ? Math.min(...requiredIndices) : 0;
-  const covered = messages.slice(start);
+  const covered = page.messages.slice(start);
   const hasMore = start > 0 || page.hasMore;
   return {
-    page: { ...latest, messages: covered, hasMore,
+    page: { ...page, messages: covered, hasMore,
       nextBefore: hasMore ? covered[0]?.runtimeEntryId ?? page.nextBefore : null },
     // 只有遍历至历史起点仍无记录，才能确认该终态正文没有持久化替换。
     discardedStreamIds: !page.hasMore ? [...pending].filter((id) => !completed.has(id)) : [],

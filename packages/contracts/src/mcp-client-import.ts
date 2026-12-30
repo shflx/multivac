@@ -30,7 +30,7 @@ export function isMcpEnvironmentKey(key: string): boolean {
 }
 
 export function isMcpEnvironmentValue(key: string, value: unknown): value is string {
-  return isMcpEnvironmentKey(key) && !/^(PATH|HOME|NODE_OPTIONS|NODE_PATH|LD_.*|DYLD_.*|OPENSSL_CONF|TMPDIR)$/u.test(key)
+  return isMcpEnvironmentKey(key) && !/^(PATH|HOME|NODE_OPTIONS|NODE_PATH|LD_.*|DYLD_.*|OPENSSL_CONF|TMPDIR|TEMP|TMP|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMFILES|PROGRAMDATA|HOMEDRIVE|HOMEPATH)$/iu.test(key)
     && typeof value === 'string' && value.length <= 16000 && !value.includes('\0');
 }
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
+import { publishFile } from '../host/durable-files.js';
+import { mkdir, open, readFile, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Type } from 'typebox';
 import { checkSchema as Check } from '../modules/validation.js';
@@ -38,9 +39,7 @@ export class FileModelAccessStore implements ModelAccessStore {
       const handle = await open(temporary, 'wx', 0o600);
       try { await handle.writeFile(JSON.stringify(state)); await handle.sync(); } finally { await handle.close(); }
       beforeCommit?.();
-      await rename(temporary, this.path);
-      const parent = await open(directory, 'r');
-      try { await parent.sync(); } finally { await parent.close(); }
+      await publishFile(temporary, this.path, 'replace');
     } finally { await unlink(temporary).catch(() => {}); }
   }
 }

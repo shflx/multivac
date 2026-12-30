@@ -21,8 +21,13 @@ async function start(request: APIRequestContext, sessionId: string, commandId: s
 
 test('工作会话后台 bash 在回复结束后保留，任务页侧栏来源、日志、跳转和单进程停止共享事实', async ({ page, request }) => {
   await resetE2eState(request);
-  const sessionId = 'bash-ui-session'; await createSession(request, sessionId, '原型开发');
-  const process = await start(request, sessionId, 'bash-ui-start', 'UI 原型服务', 1);
+  const sessionId = crypto.randomUUID();
+  await createSession(request, sessionId, '原型开发');
+  // 监护器冷启动可能超过一秒。用启动回执划分阶段，随后验证服务寿命不受启动时限约束。
+  const startupSeconds = 5;
+  const process = await start(request, sessionId, crypto.randomUUID(), 'UI 原型服务', startupSeconds);
+  expect(process.state).toBe('running');
+  const checkAfter = performance.now() + startupSeconds * 1000;
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const row = page.locator(`.process-rail-row[data-process-id="${process.processId}"]`);
@@ -32,15 +37,22 @@ test('工作会话后台 bash 在回复结束后保留，任务页侧栏来源�
   await row.getByRole('button', { name: '查看「UI 原型服务」日志', exact: true }).click();
   const detail = page.getByRole('region', { name: '进程详情', exact: true });
   await expect(detail.locator('pre')).toContainText('bash-background-ready');
-  await page.waitForTimeout(1200);
-  await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/processes`)).json()).processes.find((item: { processId: string }) => item.processId === process.processId).port).toBeTruthy();
-  const observed = (await (await request.get(`${fakeApiRoot}/api/processes`)).json()).processes.find((item: { processId: string }) => item.processId === process.processId);
+  const snapshot = async () => {
+    const { processes } = await (await request.get(`${fakeApiRoot}/api/processes`)).json();
+    return processes.find((item: { processId: string }) => item.processId === process.processId);
+  };
+  await expect.poll(async () => {
+    if (performance.now() < checkAfter) return null;
+    const current = await snapshot();
+    return current?.state === 'running' ? current.port : null;
+  }, { timeout: startupSeconds * 1000 + 10_000 }).toBeTruthy();
+  const observed = await snapshot();
   expect((await request.get(`http://127.0.0.1:${observed.port}/`)).status()).toBe(200);
   await expect(detail.getByRole('heading')).toContainText(`:${observed.port}`);
   await detail.getByRole('button', { name: '打开来源会话', exact: true }).click();
   await expect(page.locator('.conversation-panel:visible')).toContainText('原型开发');
-  expect((await (await request.get(`${fakeApiRoot}/api/processes`)).json()).processes.find((item: { processId: string }) => item.processId === process.processId).state).toBe('running');
-  await send(request, sessionId, 'bash-ui-followup', '继续讨论');
+  expect((await snapshot()).state).toBe('running');
+  await send(request, sessionId, crypto.randomUUID(), '继续讨论');
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   // 离开再回到任务页时侧栏保留刚才打开的进程详情，可直接停止。

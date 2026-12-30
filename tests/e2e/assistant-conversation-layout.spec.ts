@@ -92,7 +92,7 @@ test('宽屏会话滚动区铺满会话栏：滚动条贴栏右缘，两侧空�
   await page.goto('/');
   await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
   const root = page.locator('.assistant-page');
-  const scroll = root.locator('.message-scroll');
+  const scroll = root.locator('.message-scroll > .scroll-area-viewport');
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
 
   // 滚动区（也就是原生滚动条所在的右缘）与会话栏等宽，不再浮在窗口中间的消息列旁。
@@ -142,7 +142,7 @@ test('360px 下运行中上翻阅读不被拉回，发送后恢复跟随', async
   await page.goto('/');
   const draft = page.getByLabel('Multivac 草稿');
   await expect(draft).toBeEditable();
-  const scroll = page.locator('.message-scroll');
+  const scroll = page.locator('.message-scroll > .scroll-area-viewport');
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBe(true);
   await draft.fill('开始一段较长的运行');
@@ -150,8 +150,10 @@ test('360px 下运行中上翻阅读不被拉回，发送后恢复跟随', async
   await expect(page.getByRole('button', { name: '取消当前处理' })).toBeVisible();
 
   // 贴近底部时新内容继续跟随。
-  await publishDelta(request, 'assistant:e2e:follow', '运行中的回复');
-  await publishDelta(request, 'assistant:e2e:follow', '\n跟随中的正文'.repeat(60));
+  const running = '运行中的回复' + '\n跟随中的正文'.repeat(60);
+  const more = '\n上翻期间追加'.repeat(20);
+  await publishDelta(request, 'assistant:e2e:follow', running);
+  await expect(scroll.locator('article.chat-row.assistant').filter({ hasText: '跟随中的正文' })).toHaveCount(1);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
 
   // 上翻阅读后，运行中的新内容不再把视图拉回底部。
@@ -159,12 +161,18 @@ test('360px 下运行中上翻阅读不被拉回，发送后恢复跟随', async
   await page.mouse.wheel(0, -600);
   await expect.poll(() => distanceToBottom(scroll)).toBeGreaterThan(100);
   const readingTop = await scroll.evaluate((element) => element.scrollTop);
-  await publishDelta(request, 'assistant:e2e:follow', '\n上翻期间追加'.repeat(20));
+  await publishDelta(request, 'assistant:e2e:follow', more);
   await expect(page.locator('article.chat-row.assistant').filter({ hasText: '上翻期间追加' })).toHaveCount(1);
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeCloseTo(readingTop, 0);
 
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`)).ok()).toBe(true);
   await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
+
+  // 结束上一轮合成流，避免它作为未落盘消息拼到下一轮之后。
+  expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/events/body`, {
+    data: { messageId: 'assistant:e2e:follow', delta: running + more, completed: true },
+  })).ok()).toBe(true);
+  await expect(scroll.locator('article.chat-row.assistant').filter({ hasText: '上翻期间追加' })).toHaveAttribute('data-entry-id', /.+/);
 
   // 自己发送后回到底部，并继续跟随后续内容。
   await draft.fill('发送后恢复跟随');
@@ -172,8 +180,15 @@ test('360px 下运行中上翻阅读不被拉回，发送后恢复跟随', async
   await expect(page.locator('article.chat-row.user').filter({ hasText: '发送后恢复跟随' })).toHaveCount(1);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
   await expect(page.getByRole('button', { name: '取消当前处理' })).toHaveCount(0);
-  await publishDelta(request, 'assistant:e2e:after-send', '\n发送后的新内容'.repeat(40));
-  await expect(page.locator('article.chat-row.assistant').filter({ hasText: '发送后的新内容' })).toHaveCount(1);
+  await publishDelta(request, 'assistant:e2e:after-send', '发送后的新内容');
+  await expect(scroll.locator('article.chat-row.assistant').filter({ hasText: '发送后的新内容' })).toHaveCount(1);
+  await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
+  // 长回复按本轮提问停住，手动跳到末尾后恢复持续跟随。
+  await publishDelta(request, 'assistant:e2e:after-send', '\n\n发送后的新内容'.repeat(40));
+  await expect.poll(() => distanceToBottom(scroll)).toBeGreaterThan(100);
+  await page.getByRole('button', { name: '跳到末尾' }).click();
+  await publishDelta(request, 'assistant:e2e:after-send', '\n继续贴底'.repeat(20));
+  await expect(scroll.locator('article.chat-row.assistant').filter({ hasText: '继续贴底' })).toHaveCount(1);
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
 });
 
@@ -184,12 +199,13 @@ test('轨迹内容与可视区尺寸变化时继续贴底，上翻后保留阅�
   expect((await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/arm`)).ok()).toBe(true);
   await draft.fill('多步工具场景：验证轨迹滚动');
   await draft.press('Enter');
-  const scroll = page.locator('.message-scroll');
+  const scroll = page.locator('.message-scroll > .scroll-area-viewport');
   const trace = page.locator('.run-trace').filter({ has: page.locator('[data-tool-call-id="tool-multi-read"]') });
   await expect(trace.locator('.run-trace-tool')).toHaveCount(2);
   await expect(trace).toHaveAttribute('open', '');
   await expect.poll(() => distanceToBottom(scroll)).toBeLessThanOrEqual(2);
-  await expect(scroll).toHaveCSS('mask-image', 'none');
+  // 统一滚动区只在仍有内容的一侧渐隐，贴底后末行必须完整可读。
+  await expect(scroll).toHaveCSS('--sa-y-end', '0px');
 
   // 单独改变轨迹高度，不产生正文更新，复现持续思考时的尺寸变化。
   const thought = trace.locator('.run-trace-thought').first();
@@ -201,6 +217,7 @@ test('轨迹内容与可视区尺寸变化时继续贴底，上翻后保留阅�
   await scroll.hover();
   await page.mouse.wheel(0, -500);
   await expect.poll(() => distanceToBottom(scroll)).toBeGreaterThan(100);
+  await expect(scroll).toHaveCSS('--sa-y-end', '24px');
   const readingTop = await scroll.evaluate((element) => element.scrollTop);
   await thought.evaluate((element) => { element.textContent += '\n继续增长的思考'.repeat(30); });
   await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeCloseTo(readingTop, 0);
@@ -234,7 +251,7 @@ test('轨迹内容与可视区尺寸变化时继续贴底，上翻后保留阅�
             ? [{ className: node.className, width: rect.width, available: area.width }] : [];
         });
       })).toEqual([]);
-      expect(await sidebar.locator('.message-scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await sidebar.locator('.message-scroll > .scroll-area-viewport').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     }
     await sidebar.locator('.multivac-sidebar-tool').first().click();
   }
@@ -268,8 +285,8 @@ for (const panel of ['workspace', 'management'] as const) {
     await expect(page.getByLabel('Multivac 草稿')).toBeEditable();
     await quoteFrom(page, 'entry-072', 20);
     await openPanel(page, panel);
-    await page.keyboard.press('ControlOrMeta+J');
     const sidebar = page.getByRole('complementary', { name: 'Multivac 侧栏' });
+    if (!await sidebar.isVisible()) await page.keyboard.press('ControlOrMeta+J');
     await expect(sidebar).toBeVisible();
     const draft = sidebar.getByLabel('Multivac 草稿');
     await expect(draft).toBeEditable();
@@ -282,7 +299,7 @@ for (const panel of ['workspace', 'management'] as const) {
     for (const dock of ['push', 'overlay']) {
       if (dock === 'overlay') await sidebar.getByLabel('改为浮在页面上').click();
       await expect.poll(() => sidebar.evaluate(root => {
-        const scroll = root.querySelector('.message-scroll')!;
+        const scroll = root.querySelector('.message-scroll > .scroll-area-viewport')!;
         const area = scroll.getBoundingClientRect();
         return [...root.querySelectorAll('.chat-row, .chat-content, .chat-content > p, .message-quote, .markdown-body, .markdown-code-block, .markdown-table-scroll')].flatMap(node => {
           const rect = node.getBoundingClientRect();
@@ -290,19 +307,19 @@ for (const panel of ['workspace', 'management'] as const) {
             ? [{ className: node.className, left: rect.left - area.left, right: rect.right - area.left, available: scroll.clientWidth }] : [];
         });
       })).toEqual([]);
-      // 正文只能使用两侧头像之间的区域，不能只检查是否超出侧栏外框。
+      // 用户头像隐藏后仍须保留两侧等宽的网格，长文不能侵占侧边留白。
       await expect.poll(() => sidebar.evaluate(root => {
         const assistantAvatar = root.querySelector('.chat-row.assistant .avatar')!.getBoundingClientRect();
-        const userAvatar = root.querySelector('.chat-row.user .avatar')!.getBoundingClientRect();
+        const row = root.querySelector('.chat-row.user')!.getBoundingClientRect();
         const left = assistantAvatar.right + 8;
-        const right = userAvatar.left - 8;
+        const right = row.right - assistantAvatar.width - 8;
         return [...root.querySelectorAll('.chat-content')].flatMap(content => {
           const rect = content.getBoundingClientRect();
           return rect.left < left - 1 || rect.right > right + 1
             ? [{ text: content.textContent?.slice(0, 30), left: rect.left, right: rect.right, allowedLeft: left, allowedRight: right }] : [];
         });
       })).toEqual([]);
-      expect(await sidebar.locator('.message-scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await sidebar.locator('.message-scroll > .scroll-area-viewport').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       // 宽代码与表格在各自区域滚动，不裁掉内容，也不撑宽整个对话。
       for (const selector of ['.markdown-body pre', '.markdown-table-scroll']) {
         const content = sidebar.locator(selector).last();

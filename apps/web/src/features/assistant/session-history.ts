@@ -1,7 +1,9 @@
 import type {
   AssistantCommandAnchor, AssistantExecutor, AssistantMessageView, AssistantPageState, AssistantSessionPageResponse,
 } from '@multivac/contracts';
-import { reconcileStreamingMessages, type StreamingHistorySnapshot, type VisibleAssistantMessage } from './streaming-messages.js';
+import {
+  extendHistoryWindow, reconcileStreamingMessages, type StreamingHistorySnapshot, type VisibleAssistantMessage,
+} from './streaming-messages.js';
 import {
   hydrateRunTraces, hydrateToolExecutions, mergeRunTraces, type RunTrace, type ToolExecution,
 } from './tool-executions.js';
@@ -109,16 +111,14 @@ export async function loadInitialWindow(
   let page = initialPage;
   if (!pageState.anchorEntryId) return page;
 
-  let messages = page.messages;
   let attempts = 0;
   while (
     isCurrent() &&
-    !messages.some((message) => message.runtimeEntryId === pageState.anchorEntryId) &&
+    !page.messages.some((message) => message.runtimeEntryId === pageState.anchorEntryId) &&
     page.hasMore && page.nextBefore && attempts < 10
   ) {
     const earlier = await readEarlier(page.nextBefore);
-    messages = mergeMessages(earlier.messages, messages);
-    page = { ...page, messages, hasMore: earlier.hasMore, nextBefore: earlier.nextBefore };
+    page = extendHistoryWindow(page, earlier, mergeMessages(earlier.messages, page.messages));
     attempts += 1;
   }
   return isCurrent() ? page : null;

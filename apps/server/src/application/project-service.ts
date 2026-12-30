@@ -1,7 +1,8 @@
+import { assertWindowsPath, checkLocalPath } from '../host/paths.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync, rmdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, parse, resolve } from 'node:path';
+import { isAbsolute, join, parse, relative, resolve } from 'node:path';
 import {
   DEFAULT_WORKSPACE_NAME,
   normalizeProjectName,
@@ -206,10 +207,10 @@ export class ProjectService {
     const directories: ProjectDirectory[] = [];
     for (const rawPath of paths) {
       const path = this.absolutePath(rawPath);
-      const directory = project.directories.find((item) => item.path === path)
+      const directory = project.directories.find((item) => relative(item.path, path) === '')
         ?? this.mountableDirectory(rawPath, project.projectId);
       const forms = pathForms(directory.path);
-      if (directories.some((item) => item.path === directory.path || overlapsAny(forms, pathForms(item.path), (left, right) => left === right))) {
+      if (directories.some((item) => item.path === directory.path || overlapsAny(forms, pathForms(item.path), (left, right) => relative(left, right) === ''))) {
         throw invalid(`同一个目录不能出现两次：${directory.path}`);
       }
       directories.push(directory);
@@ -239,7 +240,7 @@ export class ProjectService {
     const forms = pathForms(path);
     const { workRoot } = this.options.workPaths;
     const dataDir = resolve(this.options.dataDir);
-    const same = (target: string) => overlapsAny(forms, pathForms(target), (left, right) => left === right);
+    const same = (target: string) => overlapsAny(forms, pathForms(target), (left, right) => relative(left, right) === '');
     const inside = (parent: string) => overlapsAny(pathForms(parent), forms, isPathWithin);
     const contains = (child: string) => overlapsAny(forms, pathForms(child), isPathWithin);
 
@@ -270,11 +271,17 @@ export class ProjectService {
   private absolutePath(rawPath: string): string {
     const trimmed = rawPath.trim();
     if (!trimmed) throw invalid('目录不能为空。');
-    const expanded = trimmed === '~' ? this.homeDir
-      : trimmed.startsWith('~/') ? join(this.homeDir, trimmed.slice(2))
-        : trimmed;
-    if (!isAbsolute(expanded)) throw invalid(`目录必须是绝对路径，例如 /Users/me/code 或 ~/code：${trimmed}`);
-    return resolve(expanded);
+    const homeRelative = trimmed.startsWith('~/') || (process.platform === 'win32' && trimmed.startsWith('~\\'));
+    const expanded = trimmed === '~' ? this.homeDir : homeRelative ? join(this.homeDir, trimmed.slice(2)) : trimmed;
+    if (!isAbsolute(expanded)) throw invalid(`目录必须是绝对路径，例如 ~/code 或 D:\\code：${trimmed}`);
+    try {
+      if (process.platform === 'win32') assertWindowsPath(expanded);
+      const path = resolve(expanded);
+      checkLocalPath(path);
+      return path;
+    } catch {
+      throw invalid('Windows 项目须使用本地 NTFS 目录，请避免设备名、链接、别名或网络路径。');
+    }
   }
 
   /** 托管目录的位置：`projects/<项目名>/`；磁盘上已存在或已被其他项目记录使用时依次追加 `-2`、`-3`…… */

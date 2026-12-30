@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, rmSync, writeFileSync } from 'node:fs';
+import { openPrivateOutput, privateDirectory, readPrivateText } from '../host/private-storage.js';
+import { publishFileSync } from '../host/durable-files.js';
 import { dirname } from 'node:path';
 import { SpeechKeySchema } from '@multivac/contracts';
 import { Type } from 'typebox';
@@ -15,7 +17,7 @@ export class FileSpeechSettingsStore implements SpeechSettingsStore {
 
   read(): StoredSpeechSettings {
     try {
-      const data: unknown = JSON.parse(readFileSync(this.path, 'utf8'));
+      const data: unknown = JSON.parse(readPrivateText(this.path));
       if (!Check(PrivateSettingsSchema, data)) throw new Error('Invalid speech settings');
       return data;
     } catch (error) {
@@ -25,12 +27,13 @@ export class FileSpeechSettingsStore implements SpeechSettingsStore {
   }
 
   save(state: StoredSpeechSettings): void {
-    mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
+    privateDirectory(dirname(this.path));
     const temporaryPath = `${this.path}.${randomUUID()}.tmp`;
+    const descriptor = openPrivateOutput(temporaryPath);
     try {
-      writeFileSync(temporaryPath, `${JSON.stringify(state)}\n`, { mode: 0o600, flag: 'wx' });
-      chmodSync(temporaryPath, 0o600);
-      renameSync(temporaryPath, this.path);
+      try { writeFileSync(descriptor, `${JSON.stringify(state)}\n`, { flush: true }); }
+      finally { closeSync(descriptor); }
+      publishFileSync(temporaryPath, this.path, 'replace');
     } finally {
       rmSync(temporaryPath, { force: true });
     }

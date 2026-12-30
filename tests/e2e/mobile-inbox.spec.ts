@@ -113,7 +113,7 @@ test('手机 Inbox 保存修改草稿、刷新恢复、提交后保留回执且�
 test('本机 Inbox 空状态在桌面两种视口保持可关闭', async ({ page, instance }, info) => {
   await page.goto(instance.local);
   const desktopDrawer = page.getByRole('dialog', { name: 'Inbox', exact: true });
-  for (const [width, height] of [[1440, 900], [1280, 720]]) {
+  for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
     await page.setViewportSize({ width, height });
     const trigger = page.getByRole('button', { name: 'Inbox，0 项待处理', exact: true });
     // 从键盘打开时核对焦点返回。WebKit 的鼠标点击不会聚焦按钮。
@@ -153,4 +153,46 @@ test('手机决定响应丢失时只读核对，核对前禁用再次决定', as
   expect((await reading).ok()).toBe(true);
   expect(status).toBe(200);
   expect(decisions).toBe(1);
+});
+
+test('管理页与手机列表提供同一拉取入口，数字一致，手机不显示循环', async ({ page, request, instance }, info) => {
+  const question = '采用哪份资料？';
+  const { task } = await (await request.post(`${instance.local}/api/tasks`, {
+    data: { commandId: crypto.randomUUID(), title: '来源核对', goal: '核对资料' },
+  })).json();
+  const asked = await request.post(`${instance.local}/api/tasks/${task.taskId}/requests`, {
+    data: { commandId: crypto.randomUUID(), question },
+  });
+  expect(asked.ok()).toBeTruthy();
+  await page.goto(instance.local);
+  await openPanel(page, 'management');
+  const navigation = page.getByRole('complementary', { name: '管理导航' });
+  await navigation.getByRole('button', { name: /^Inbox/ }).click();
+  const management = page.getByRole('main', { name: 'Inbox', exact: true });
+  await expect(management.getByRole('button', { name: '拉取新内容', exact: true })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('management.png'), animations: 'disabled' });
+
+  // 手机通过真实配对访问同一服务，拉取后电脑端也应得到新计数。
+  const phone = await page.context().newPage();
+  await instance.connect(phone);
+  await pending(phone, 0).click();
+  await expect(phone.locator('.focus-cycle-button')).toHaveCount(0);
+  const pull = drawer(phone).getByRole('button', { name: '拉取新内容', exact: true });
+  await expect(pull).toBeEnabled();
+  await phone.screenshot({ path: info.outputPath('phone-enabled.png'), animations: 'disabled' });
+  await pull.click();
+  const item = drawer(phone).getByRole('button').filter({ hasText: question });
+  await expect(item).toHaveCount(1);
+  await expect(pending(phone, 1)).toBeVisible();
+  await expect(pull).toBeDisabled();
+  await phone.screenshot({ path: info.outputPath('phone-list.png'), animations: 'disabled' });
+
+  // 电脑随手机的拉取更新，三处数字一致。
+  await expect(page.getByRole('button', { name: 'Inbox，1 项待处理', exact: true })).toBeVisible();
+  await expect(navigation.getByRole('button', { name: 'Inbox 1', exact: true })).toBeVisible();
+  await expect(management.locator('.inbox-item')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('management-list.png'), animations: 'disabled' });
+  await item.click();
+  await expect(pull).toHaveCount(0);
+  await phone.close();
 });

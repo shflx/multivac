@@ -74,7 +74,7 @@ test('只读拒绝写入、bash、MCP、Skill、管理及嵌套；检索根目�
   for (const tool of ['read', 'grep', 'find', 'ls']) assert.equal((await judgeToolCall(tool, { path: '.' }, root, {}, () => [], { mode: 'read', writeScope: [] })).type, 'allow', tool);
 }));
 
-test('执行方式受控本地提交要求差异核对与运行检查，仅提交明确文件并保留无关暂存', { skip: process.platform !== 'darwin' }, async () => world(async ({ root, repository, guard, record }) => {
+test('执行方式受控本地提交要求差异核对与运行检查，仅提交明确文件并保留无关暂存', { skip: process.platform === 'win32' }, async () => world(async ({ root, repository, guard, record }) => {
   const { execFile } = await import('node:child_process'); const { promisify } = await import('node:util');
   const { writeFile } = await import('node:fs/promises');
   const { ControlledGitChannel } = await import('../src/application/controlled-git-channel.js');
@@ -82,6 +82,7 @@ test('执行方式受控本地提交要求差异核对与运行检查，仅提�
   const exec = promisify(execFile);
   const git = async (...args: string[]) => (await exec('/usr/bin/git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { env: { PATH: '/usr/bin:/bin', HOME: root, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })).stdout.trim();
   await git('init', '-b', 'test-delegation');
+  await git('config', '--local', 'user.name', 'Test'); await git('config', '--local', 'user.email', 'test@localhost');
   await writeFile(join(root, 'code.txt'), 'before'); await writeFile(join(root, 'other.txt'), 'before');
   await git('add', 'code.txt', 'other.txt'); await git('commit', '-m', 'baseline');
   const a = record('execute', 'execute', ['code.txt']); await guard.normalize(a); guard.admit(a); repository.save(a);

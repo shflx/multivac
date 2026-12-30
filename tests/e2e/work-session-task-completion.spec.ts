@@ -46,7 +46,8 @@ test('工作会话完成任务后面板实时更新，说明可验收、要求�
   await page.reload();
   await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: /^已完成/ }).click();
+  await page.getByRole('region', { name: '已完成', exact: true }).getByRole('button', { name: /^已完成/ }).click();
+  await expect(page.getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: `查看任务：${task.title}`, exact: true }).click();
   await detail.getByRole('button', { name: '查看来源会话', exact: true }).click();
   await expect(page.locator('.workspace-page .conversation-panel:visible')).toContainText('任务来源会话');

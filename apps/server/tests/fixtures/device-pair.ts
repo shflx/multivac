@@ -8,7 +8,7 @@ import { MobileQr, MobileChallenge, MobileSession, type MobileStart } from '@mul
 import QRCode from 'qrcode';
 import { mobileTranscript } from '../../src/application/mobile-access-service.js';
 import { checkSchema } from '../../src/modules/validation.js';
-import { mobileHmac } from '../../src/storage/mobile-epoch.js';
+import { mobileHmac } from '../../src/modules/mobile/authentication.js';
 
 export async function testWebRoot(root: string) {
   const webRoot = join(root, 'web');

@@ -76,11 +76,21 @@ test('多图保持顺序、预览切图与失效反馈', async ({ page }) => {
   const blue = await sharp({ create: { width: 40, height: 160, channels: 3, background: '#228be6' } }).png().toBuffer();
   await page.getByLabel('选择图片文件').setInputFiles([{ name: 'wide.png', mimeType: 'image/png', buffer: png }, { name: 'long.png', mimeType: 'image/png', buffer: blue }]);
   await expect(page.getByLabel('发送消息')).toBeEnabled();
+  // 先打开本地回显的图片，再交给服务端，让持久化消息替换回显。
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/assistant/turns', async route => { await pending; await route.continue(); }, { times: 1 });
   await page.getByLabel('发送消息').click();
   const pictures = page.locator('.chat-row.user .message-image img');
   await expect(pictures).toHaveCount(2);
   await page.getByRole('button', { name: '查看图片 图片 1' }).click();
-  await page.getByLabel('下一张图片').click();
+  try {
+    await page.getByLabel('下一张图片').click();
+    await expect(page.getByRole('dialog')).toContainText('2 / 2');
+    await expect(page.locator('.chat-row.user.pending')).toHaveCount(1);
+  } finally { release(); }
+  await expect(page.locator('.chat-row.user.pending')).toHaveCount(0);
+  await expect(pictures).toHaveCount(2);
   await expect(page.getByRole('dialog')).toContainText('2 / 2');
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByRole('dialog')).toContainText('1 / 2');

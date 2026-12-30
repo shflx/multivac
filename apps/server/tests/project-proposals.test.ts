@@ -202,7 +202,7 @@ test('新建项目：只生成与界面同一核对的确认卡，确认前什�
     assert.deepEqual(problems.map(({ proposal }) => proposal.problem), [
       `目录不存在：${join(code, 'missing')}`,
       '不能挂载根目录：它包含整台电脑的文件，请选择具体的项目目录。',
-      '目录必须是绝对路径，例如 /Users/me/code 或 ~/code：relative/path',
+      '目录必须是绝对路径，例如 ~/code 或 D:\\code：relative/path',
       '“默认工作区”是保留名称，请换一个项目名称。',
     ]);
     assert.equal(problems[0]!.outcome.result.summary, '已提出，但目前不能执行');

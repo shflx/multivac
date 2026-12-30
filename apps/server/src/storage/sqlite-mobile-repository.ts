@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { MobileDevice, type MobileStart } from '@multivac/contracts';
-import type { Registration, Snapshot } from '../modules/mobile/ports.js';
+import type { MobileRepository, Registration, Snapshot } from '../modules/mobile/ports.js';
 import { checkSchema } from '../modules/validation.js';
 import type { SqliteNotificationChannelRepository } from './sqlite-notification-channel-repository.js';
 
@@ -21,7 +21,7 @@ export const MOBILE_MIGRATION = `
 `;
 
 /** 由同一 store 注入通知仓储；跨表操作统一从渠道事务入口进入。 */
-export class SqliteMobileRepository {
+export class SqliteMobileRepository implements MobileRepository {
   constructor(private readonly db: DatabaseSync, private readonly channels: SqliteNotificationChannelRepository,
     readonly instanceId: string) {}
 

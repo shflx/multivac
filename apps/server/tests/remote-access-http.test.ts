@@ -36,8 +36,35 @@ async function fixture(fixedOrigin = true, useDefaultToken = false, mode: 'devel
   if (fixedOrigin) app.remoteAccess.configure({ ...app.remoteAccess.settings(), origin });
   const remote = () => ({ host, origin });
   const session = async () => (await pairDevice(port)).session();
-  return { app, port, session, remote, async close() { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await app.close(); await rm(root, { recursive: true, force: true }); } };
+  return { app, root, port, session, remote, async close() { app.server.closeAllConnections(); await new Promise<void>(resolve => app.server.close(() => resolve())); await app.close(); await rm(root, { recursive: true, force: true }); } };
 }
+
+test('隔离图表只读取已启用入口下的两个公开脚本，不能访问 API 或取得跨域身份', async () => {
+  const f = await fixture();
+  try {
+    const opaque = { origin: 'null', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'script' };
+    const path = '/assets/mermaid-frame-abcdef12.js';
+    const read = (url: string, headers = {}, method = 'GET') =>
+      http(f.port, url, method, undefined, { ...opaque, ...headers });
+    // 虚构的哈希应到达静态处理器并返回 404，不依赖本机已完成前端构建。
+    for (const host of [`127.0.0.1:${f.port}`, f.remote().host]) {
+      for (const kind of ['frame', 'bundle']) {
+        const asset = await read(`/assets/mermaid-${kind}-abcdef12.js`, { host });
+        assert.equal(asset.status, 404);
+        assert.equal(asset.headers['access-control-allow-origin'], undefined);
+      }
+    }
+    for (const url of ['/', '/assets/index-abcdef12.js', '/assets/mermaid-frame.js', path + '?x=1',
+      '/api/assistant/session', '/api/host/capabilities', '/api/terminals']) {
+      assert.equal((await read(url)).status, 403, url);
+    }
+    for (const headers of [{ host: 'unknown.example' }, { host: '127.0.0.1:1' }, { origin: 'https://unrelated.example' },
+      { 'sec-fetch-mode': 'cors' }, { 'sec-fetch-dest': 'empty' }]) {
+      assert.equal((await read(path, headers)).status, 403);
+    }
+    assert.equal((await read(path, {}, 'POST')).status, 403);
+  } finally { await f.close(); }
+});
 
 test('远程 HTTP：匿名拒绝、token 不签票、设备越界与正文替换拒绝、本机入口保持', async () => {
   const f = await fixture();
@@ -58,6 +85,7 @@ test('远程 HTTP：匿名拒绝、token 不签票、设备越界与正文替换
     assert.equal((await http(f.port, '/api/assistant/page-state', 'GET', undefined, headers)).status, 200);
     assert.equal((await http(f.port, '/api/assistant/model-selection', 'GET', undefined, headers)).status, 200);
     // 本机共享草稿引用其他对象时，远程读取不携带该来源，也不修改本机原状态。
+    assert.equal((await http(f.port, '/api/host/capabilities', 'GET', undefined, headers)).status, 403);
     const state = (await http(f.port, '/api/assistant/page-state')).body;
     const foreignQuote = { sourceKind: 'file', sourceSessionId: 'other', sourceFile: { root: '/fixture/foreign', path: 'sensitive.md' }, text: '本机文件引用' };
     assert.equal((await http(f.port, '/api/assistant/page-state', 'PUT', { draft: '', quote: foreignQuote, revision: state.revision, anchorEntryId: null, anchorOffsetPx: 0 })).status, 200);
@@ -233,7 +261,7 @@ test('语音设置限本机，远程登录后只开放状态和转写', async ()
   } finally { await f.close(); }
 });
 
-test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改意见', { skip: process.platform !== 'darwin' }, async () => {
+test('远程 Inbox 读取请求绑定的固定成果并经原服务保存修改意见', { skip: process.platform === 'win32' }, async () => {
   const f = await fixture();
   try {
     assert.equal((await http(f.port, '/api/inbox', 'GET', undefined, f.remote())).status, 401);
@@ -370,6 +398,8 @@ test('开发代理保留局域网身份：关闭时拒绝，启用后要求登�
   const vite = await createViteServer({
     root: fileURLToPath(new URL('../../web', import.meta.url)),
     configFile: fileURLToPath(new URL('../../web/vite.config.ts', import.meta.url)),
+    // 直接加载配置，让只读项目也能验证真实代理，不在依赖目录写配置副本。
+    configLoader: 'native', cacheDir: join(f.root, 'vite-cache'),
     // 本用例只验证 API 代理，无需启动前端依赖扫描。
     optimizeDeps: { noDiscovery: true, include: [] },
     server: {
@@ -537,7 +567,7 @@ test('远程HTTP/SSE：实时与回放/JSON补漏一致，退出/轮换/关闭�
   } finally { for (const stream of streams) stream.close(); await f.close(); }
 });
 
-test('已登录的远程轮次经现有工具创建和启动任务', { skip: process.platform !== 'darwin' }, async () => {
+test('已登录的远程轮次经现有工具创建和启动任务', { skip: process.platform === 'win32' }, async () => {
   const f = await fixture();
   try {
     const headers = await f.session();

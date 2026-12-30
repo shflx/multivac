@@ -1,7 +1,7 @@
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, chooseFileAction } from './test-state.js';
 
 // 此组必须在允许启动浏览器及本机测试服务的环境执行。
 test('正文/code/Markdown范围、键盘、历史、刷新与失效提示', async ({ page, request }, testInfo) => {
@@ -29,7 +29,7 @@ test('正文/code/Markdown范围、键盘、历史、刷新与失效提示', asy
   await expect(browser.locator('.location-line[data-line="205"]')).toBeInViewport();
   await target('other.ts', '8–10').click();
   await expect.poll(highlights).toEqual([8, 9, 10]);
-  await browser.getByRole('button', { name: '返回上一处阅读' }).click();
+  await chooseFileAction(browser, '返回上一处阅读');
   await expect.poll(highlights).toEqual(Array.from({ length: 14 }, (_, i) => 205 + i));
   await page.reload(); await openPanel(page, 'workspace');
   await expect.poll(highlights).toEqual(Array.from({ length: 14 }, (_, i) => 205 + i));

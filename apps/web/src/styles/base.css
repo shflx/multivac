@@ -361,6 +361,22 @@ body > .task-filter-menu { z-index: 1000; }
 .task-rail-detail { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
 /* 没有进程时只留一行标题与“暂无”，把空间让给定时安排。 */
 .process-rail:not(:has(.process-rail-list, [role="alert"], aside)) .task-rail-heading { margin-bottom: 0; }
+.process-rail .task-rail-heading { flex-wrap: wrap; }
+.host-capabilities { min-width: 0; font-size: var(--t-sm); }
+.host-capabilities[open] { flex: 1 0 100%; }
+.host-capabilities summary, .host-check button { display: inline-flex; gap: 5px; align-items: center; }
+.host-capabilities summary { padding-block: 5px; cursor: pointer; color: var(--muted); list-style: none; }
+.host-capabilities summary::-webkit-details-marker { display: none; }
+.host-capabilities svg { width: 15px; height: 15px; }
+.host-capabilities[open] summary svg { transform: rotate(90deg); }
+.host-check { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.host-check-heading, .host-check li div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; align-items: center; }
+.host-check-heading { font-weight: 600; }
+.host-check ul { padding: 0; margin: 8px 0; list-style: none; }
+.host-check li { padding-block: 6px; border-top: 1px solid var(--line-subtle); }
+.host-check p { color: var(--muted); margin: 4px 0 0; font-size: var(--t-xs); line-height: 1.55; overflow-wrap: anywhere; }
+.host-check .available { color: var(--success); }
+.host-check .unavailable, .host-check [role="alert"] { color: var(--warn); }
 .process-rail-list { display: grid; gap: 8px; }
 .process-rail-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
 .process-rail-open { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
@@ -5854,6 +5870,7 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
 
 /* 标题栏是工作目录说明的定位参照：说明按标题栏宽度排布，窄栏里也不越出本栏；禁用文字选中避免双击放大时误选标题。 */
 .conversation-header {
+  container: session-header / inline-size;
   position: relative;
   display: flex;
   flex: 0 0 auto;
@@ -6099,6 +6116,16 @@ body:has(> .subagent-session.framed) .shell-header:has(.run-popover, .shortcut-h
   flex: 0 0 auto;
   width: 12px;
   height: 12px;
+}
+
+/* 三栏中的子会话同时带有返回、目录、来源与工具菜单，优先保留可操作的图标。 */
+@container session-header (max-width: 480px) {
+  .conversation-name { gap: 4px; }
+  .session-meta { gap: 3px; }
+  .session-directory { min-width: 32px; }
+  .session-meta:has(.session-directory) { min-width: 40px; }
+  .session-meta:has(.session-directory):has(.stack-source) { min-width: 76px; }
+  .stack-source-trigger span { display: none; }
 }
 
 .stack-source-popover {

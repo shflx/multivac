@@ -1,3 +1,4 @@
+import { terminalUnavailable } from '../src/host/pty.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -50,7 +51,7 @@ test('解析背压阈值、1000行裁剪及通知不误计OSC结束BEL', async (
     const snapshot = await screen.snapshot(); assert.equal(snapshot.historyTrimmed, true); assert.equal(screen.terminal.buffer.normal.length, 1024);
   } finally { screen.dispose(); }
 });
-test('真实PTY参数边界、环境、exit 1与停止核对', { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, async () => {
+test('真实PTY参数边界、环境、exit 1与停止核对', { skip: terminalUnavailable() !== null || process.platform === 'win32' }, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'multivac-terminal-'));
   const env = terminalEnvironment({ PATH: '/bin', MULTIVAC_REMOTE_TOKEN: 'secret', OPENAI_API_KEY: 'secret', HELLO: 'ok' });
   assert.equal(env.OPENAI_API_KEY, undefined); assert.equal(env.MULTIVAC_REMOTE_TOKEN, undefined); assert.equal(env.HELLO, 'ok');
@@ -64,7 +65,7 @@ test('真实PTY参数边界、环境、exit 1与停止核对', { skip: process.p
     assert.equal(exit.exitCode, 1); assert.match(output, /a b'c/); assert.equal(await process.stop(), true);
   } finally { await process.stop(); process.dispose(); rmSync(directory, { recursive: true, force: true }); }
 });
-test('真实PTY：暂停读取时仍收尾已观察到的脱组后代，并保留信号退出', { skip: process.platform !== 'darwin' || process.arch !== 'arm64', timeout: 12000 }, async () => {
+test('真实PTY：暂停读取时仍收尾已观察到的脱组后代，并保留信号退出', { skip: terminalUnavailable() !== null || process.platform === 'win32', timeout: 12000 }, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'multivac-terminal-tree-'));
   const script = `const {spawn}=require('node:child_process');const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});console.log('CHILD:'+child.pid);setInterval(()=>process.stdout.write('output\\n'),100);`;
   const process = new TerminalProcess(directory, { kind: 'custom', executable: globalThis.process.execPath, argv: ['-e', script] }, size);

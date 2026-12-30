@@ -240,8 +240,11 @@ export function ImagePreview({ sources, start, close, portalRoot }: { sources: I
   </div>, portalRoot ?? document.body);
 }
 
-export function ImageGallery({ sources }: { sources: ImageSource[] }) {
+export interface ImageSelection { sources: ImageSource[]; start: number }
+
+export function ImageGallery({ sources, onPreview }: { sources: ImageSource[]; onPreview?: (selection: ImageSelection) => void }) {
   // 预览固定打开时的图片列表；迟到的任务回应可能拆组，不让正在查看的索引失效。
-  const [selected, setSelected] = useState<{ sources: ImageSource[]; start: number } | null>(null);
-  return <span className="message-images">{sources.map((source, index) => <ImageThumbnail key={`${source.url}:${index}`} source={source} open={() => setSelected({ sources, start: index })} />)}{selected && <ImagePreview sources={selected.sources} start={selected.start} close={() => setSelected(null)} />}</span>;
+  const [selected, setSelected] = useState<ImageSelection | null>(null);
+  const open = onPreview ?? setSelected;
+  return <span className="message-images">{sources.map((source, index) => <ImageThumbnail key={`${source.url}:${index}`} source={source} open={() => open({ sources, start: index })} />)}{selected && <ImagePreview sources={selected.sources} start={selected.start} close={() => setSelected(null)} />}</span>;
 }

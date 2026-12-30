@@ -11,7 +11,8 @@ import { fakeMobilePush } from '../../../packages/contracts/tests/mobile-fakes.j
 import { createMobileRequestHandler } from '../src/adapters/http/mobile-routes.js';
 import { RemoteAccess, type RequestAccess } from '../src/adapters/http/remote-access.js';
 import { MobileAccessService, mobileTranscript } from '../src/application/mobile-access-service.js';
-import { mobileHmac, mobileInput } from '../src/storage/mobile-epoch.js';
+import { mobileRoot } from '../src/storage/mobile-epoch.js';
+import { mobileHmac, mobileInput } from '../src/modules/mobile/authentication.js';
 import { MOBILE_MIGRATION, SqliteMobileRepository } from '../src/storage/sqlite-mobile-repository.js';
 import { SqliteNotificationChannelRepository } from '../src/storage/sqlite-notification-channel-repository.js';
 import { NOTIFICATION_CHANNEL_MIGRATION } from '../src/storage/notification-channel-schema.js';
@@ -55,7 +56,9 @@ async function fixture(t: TestContext) {
     const channels = new SqliteNotificationChannelRepository(db);
     const repository = new SqliteMobileRepository(db, channels, instanceId);
     const remote = new RemoteAccess({ token: value, enabled: true, origin: '', host: '0.0.0.0' }, clock, `multivac_remote_${instanceId}`);
-    const service = new MobileAccessService(repository, remote, { dataDir: dir, webRoot: dir, now: clock, monotonic: clock });
+    const service = new MobileAccessService(repository, remote, {
+      loadRoot: (id, create) => mobileRoot(dir, id, create), webRoot: dir, now: clock, monotonic: clock,
+    });
     const push = fakeMobilePush(service);
     const invalidated: string[] = [];
     push.invalidate = id => { invalidated.push(id); };

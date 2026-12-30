@@ -55,7 +55,8 @@ test('无细节明确提示未提供，已恢复的工具中间错误不显示�
 });
 
 test('超过最近 50 次运行后，加载更早历史仍能查看原失败原因', async ({ page }) => {
-  test.setTimeout(60_000);
+  // 逐次等待 55 个命令完成后才能触发分页，保留对每条回执和原失败原因的核对。
+  test.slow();
   const failed = await send(page, '认证失败原因场景：历史分页');
   for (let index = 0; index < 55; index += 1) {
     const response = await page.request.post('/api/assistant/turns', { data: {

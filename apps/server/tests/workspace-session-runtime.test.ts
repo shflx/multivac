@@ -16,7 +16,7 @@ import { createMultivacApplication } from '../src/bootstrap/application.js';
 import { FakeCoordinatorAdapter } from '../src/runtime/executors/fake-coordinator-adapter.js';
 import { isPathWithin } from '../src/modules/sessions/working-directory.js';
 import { openSessionEvents } from './fixtures/sse-client.js';
-import { testApplicationEnvironment, testDataDir, testWorkRoot } from './fixtures/test-environment.js';
+import { testApplicationEnvironment, testApplicationStopper, testDataDir, testWorkRoot } from './fixtures/test-environment.js';
 
 function httpJson(
   port: number,
@@ -157,7 +157,7 @@ test('两个工作会话可同时运行，事件按会话隔离，取消其中�
     release();
     stream?.close();
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -190,16 +190,7 @@ test('每个会话以记录中的工作目录创建与恢复运行时，重启�
     await new Promise<void>((resolve) => app.server.listen(0, '127.0.0.1', resolve));
     const address = app.server.address();
     assert.ok(address && typeof address === 'object');
-    let stopped = false;
-    return {
-      adapter, port: address.port,
-      stop: async () => {
-        if (stopped) return;
-        stopped = true;
-        await new Promise<void>((resolve) => app.server.close(() => resolve()));
-        app.close();
-      },
-    };
+    return { adapter, port: address.port, stop: testApplicationStopper(app) };
   };
   // 每次创建或恢复 Pi 会话时适配器收到的 cwd，按会话归集。
   const cwdCalls = (adapter: RestartableFakeAdapter) => adapter.calls.flatMap((call) => {
@@ -298,7 +289,7 @@ test('页面现场与选模按会话读写，不存在或已归档的会话返�
     assert.equal((await httpJson(port, '/api/sessions/state-a/page-state')).status, 404);
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -390,7 +381,7 @@ test('HTTP 归档后恢复：历史、工作目录与栈式关系不变，恢复
     assert.equal(global.body.error.code, 'INVALID_REQUEST');
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -444,7 +435,7 @@ test('HTTP 恢复前核对工作目录：挂载目录被移走或换成文件时
     assert.equal(readFileSync(join(mounted, 'main.ts'), 'utf8'), '代码');
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -495,7 +486,7 @@ test('重启后按会话中断上一进程遗留的回执，不影响其他会�
     assert.equal((await httpJson(address.port, '/api/sessions')).body.sessions[0].navigationRun.processing, false);
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -530,10 +521,14 @@ test('全局会话发送时附带焦点会话上下文：服务端读取标题�
     assert.equal(current.title, '梳理导航结构');
     assert.match(current.excerpt, /用户：先看顶栏的信息层级/u);
 
-    // 不带上下文时不附加任何上下文。
-    await sendGlobal('context-none', []);
-    const plain = adapter.calls.filter((call) => call.method === 'prompt').at(-1);
-    assert.ok(plain && !('context' in plain && plain.context));
+    // 没有焦点引用时仍应显式传递全局项目的空关联，不能沿用上一轮会话摘录。
+    const empty = await sendGlobal('context-none', []);
+    assert.equal(empty.status, 200);
+    const plain = adapter.calls.filter(call => call.method === 'prompt' && call.assistantSessionId === GLOBAL_ASSISTANT_SESSION_ID).at(-1);
+    assert.ok(plain?.method === 'prompt');
+    assert.equal(plain.context?.current, undefined);
+    assert.equal(plain.context?.inherited, undefined);
+    assert.equal(plain.context?.associatedProject, null);
 
     // 不存在、已归档、自身或全局会话都会在受理前被拒绝，不建立回执。
     const promptsBefore = adapter.calls.filter((call) => call.method === 'prompt').length;
@@ -555,7 +550,7 @@ test('全局会话发送时附带焦点会话上下文：服务端读取标题�
     assert.equal(adapter.calls.filter((call) => call.method === 'prompt').length, promptsBefore);
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -622,7 +617,7 @@ test('跨会话引用：服务端核对来源会话与消息归属，来源随�
     assert.equal((await sendQuote('cross-archived', quote)).status, 400);
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -737,7 +732,7 @@ test('栈式深入：子会话记录父会话与来源，首轮承接父会话�
     );
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
   }
 
   // 重启后栈式关系保留。
@@ -786,7 +781,7 @@ test('日常事项草稿只允许项目工作会话写入，拒绝同 ID 的不�
     assert.deepEqual((await httpJson(port, '/api/sessions/project-draft/page-state')).body.dailyItems, [label, { id: 'another', title: label.title }]);
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
-    app.close();
+    await app.close();
     await rm(root, { recursive: true, force: true });
   }
 });

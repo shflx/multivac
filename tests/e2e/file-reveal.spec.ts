@@ -10,10 +10,10 @@ test('系统定位只从真实菜单点击发出，固定目标且保留阅读�
   const root = (await created.json()).workingDirectory.path as string;
   writeFileSync(join(root, 'notes.txt'), '保留阅读位置\n'.repeat(200));
   const calls: Array<{ url: string; method: string }> = [];
-  // 浏览器回归不启动真实 Finder；桌面效果由本机人工验收单独核对。
+  // 浏览器回归只验证可信点击和请求参数，系统文件管理器由桌面端验收。
   await page.route('**/files/reveal?*', async route => {
     calls.push({ url: route.request().url(), method: route.request().method() });
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Finder 定位命令已退出；请在本机查看显示结果。' }) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: '文件管理器定位命令已退出，请在本机查看显示结果。' }) });
   });
   await page.goto('/'); await openPanel(page, 'workspace');
   const panel = page.locator(`.conversation-panel[data-session-id="${sessionId}"]`);

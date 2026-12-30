@@ -5,16 +5,20 @@ import { join } from 'node:path';
 import { MobileManifest, type MobileChallenge, type MobileDevices, type MobileErrorCode, type MobileFinish,
   type MobileOp, type MobilePair, type MobilePush, type MobileQr, type MobileStart } from '@multivac/contracts';
 import type { RemoteAccess, RemoteAccessConfig } from '../adapters/http/remote-access.js';
-import type { DeviceGate, MobilePushService, Registration, Snapshot } from '../modules/mobile/ports.js';
+import type { DeviceGate, MobilePushService, MobileRepository, Registration, Snapshot } from '../modules/mobile/ports.js';
 import { checkSchema } from '../modules/validation.js';
-import { mobileHmac, mobileRoot } from '../storage/mobile-epoch.js';
-import type { SqliteMobileRepository } from '../storage/sqlite-mobile-repository.js';
+import { mobileHmac } from '../modules/mobile/authentication.js';
 
 export class MobileError extends Error {
   constructor(readonly status: number, readonly code: MobileErrorCode) { super(code); }
 }
 
-type Options = { dataDir: string; webRoot: string; now?: () => number; monotonic?: () => number };
+type Options = {
+  loadRoot: (instanceId: string, create: boolean) => Buffer;
+  webRoot: string;
+  now?: () => number;
+  monotonic?: () => number;
+};
 type Pending = { start: MobileStart; generation: number; deadline: number };
 type Epoch = { root: Buffer; generation: number };
 
@@ -36,7 +40,7 @@ export class MobileAccessService implements DeviceGate {
   private push?: MobilePushService;
   private readonly revoked = new Set<string>();
 
-  constructor(private readonly repository: SqliteMobileRepository, private readonly remote: RemoteAccess,
+  constructor(private readonly repository: MobileRepository, private readonly remote: RemoteAccess,
     private readonly options: Options) {
     this.now = options.now ?? Date.now;
     this.monotonic = options.monotonic ?? (() => performance.now());
@@ -65,7 +69,7 @@ export class MobileAccessService implements DeviceGate {
       const { instanceId } = this.repository;
       const existing = this.repository.hasEpoch();
       if (existing || config.enabled) {
-        const root = mobileRoot(this.options.dataDir, instanceId, !existing);
+        const root = this.options.loadRoot(instanceId, !existing);
         const size = Buffer.byteLength(config.token);
         const tokenTag = config.token.trim() && size >= 32 && size <= 4096
           ? mobileHmac(root, 'mv/token/1', instanceId, config.token) : null;

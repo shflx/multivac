@@ -19,6 +19,7 @@ export interface NotificationChannelRepository {
   saveDelivery(record: NotificationDelivery): void;
   setDeviceMuted(id: string, muted: boolean, now: string): NotificationChannel;
   delivery(id: string): NotificationDelivery | null;
+  unacknowledged(id: string): boolean;
   createTest(id: string, version: number, now: string, source?: 'desktop' | 'device'): NotificationDelivery;
   confirmTest(id: string, version: number, deliveryId: string, now: string): NotificationChannel;
   syncInboxCount(count: number, arrived: boolean, now: string): void;

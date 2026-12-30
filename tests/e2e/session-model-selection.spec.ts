@@ -1,29 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { escapeFromManagement, fakeApiRoot, openModelSettings, openPanel, resetE2eState } from './test-state.js';
+import { selectDefaultFixtureModel, selectFixtureModel } from './model-helpers.js';
 import { chooseOption, selectTrigger, openOptions } from './select-helpers.js';
 
 const root = `${fakeApiRoot}/api/assistant/model-selection`;
-async function select(request: APIRequestContext, profileId: string) {
-  const snapshot = await (await request.get(root)).json();
-  const response = await request.post(`${root}/model`, { data: {
-    commandId: randomUUID(), sessionId: 'global-coordinator', revision: snapshot.selection.revision, profileId,
-  } });
-  expect(response.ok()).toBe(true); return response.json();
-}
 async function menu(page: Page) {
-  const trigger = page.getByRole('button', { name: '当前会话模型', exact: true });
+  const trigger = page.getByRole('button', { name: '当前会话模型与上下文', exact: true });
   await expect(trigger).toContainText('GPT Fixture'); await trigger.click();
   return page.locator('#assistant-model-menu');
 }
 test.beforeEach(async ({ request }) => {
   await resetE2eState(request);
-  // 重置会触发原会话自动换用。等夹具恢复后再读取显式选模用的 revision。
-  await expect.poll(async () => {
-    const { selection } = await (await request.get(root)).json();
-    return selection.profileId !== 'fixture-openai' || selection.availableThinkingLevels.length === 1;
-  }).toBe(true);
-  await select(request, 'fixture-openai');
+  await selectDefaultFixtureModel(request);
 });
 
 test('参考原型的四模型弹层保持完整分隔行、尺寸及选中状态，选择后保持打开', async ({ page }) => {
@@ -37,12 +26,13 @@ test('参考原型的四模型弹层保持完整分隔行、尺寸及选中状�
   await expect(popup).toHaveCSS('border-radius', '14px');
   const bounds = await popup.boundingBox();
   expect(bounds!.width).toBe(330);
-  expect(bounds!.height).toBeGreaterThan(338);
-  expect(bounds!.height).toBeLessThan(342);
+  // 两行 12px 文本各占 18px，配合上下 7px 内边距和 1px 分隔线。
+  expect(bounds!.height).toBeGreaterThan(353);
+  expect(bounds!.height).toBeLessThan(357);
   const rows = popup.locator('.model-option button');
   await expect(rows).toHaveCount(4);
   for (const row of await rows.all()) {
-    expect((await row.boundingBox())!.height).toBe(48);
+    expect((await row.boundingBox())!.height).toBe(51);
     await expect(row).toHaveCSS('border-bottom-width', '1px');
     await expect(row).toHaveCSS('border-radius', '0px');
   }
@@ -75,7 +65,7 @@ for (const width of [320, 390]) test(`${width}px 原型弹层长名称单行省�
   const bounds = await popup.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-  for (const row of await popup.locator('.model-option button').all()) expect((await row.boundingBox())!.height).toBe(48);
+  for (const row of await popup.locator('.model-option button').all()) expect((await row.boundingBox())!.height).toBe(51);
   await popup.getByRole('button', { name: '管理模型配置' }).click();
   await expect(page.getByRole('heading', { name: '模型管理入口已触发' })).toBeVisible();
 });
@@ -124,13 +114,13 @@ test('实际 fake endpoint 选择模型及 Pi 等级、归一化、刷新保持�
 });
 
 test('点击当前模型保持面板打开，不重复提交，仍可调整推理等级或选择其他模型', async ({ page, request }) => {
-  await select(request, 'fixture-anthropic');
+  await selectFixtureModel(request, 'fixture-anthropic');
   let writes = 0;
   page.on('request', (event) => {
     if (event.method() === 'POST' && event.url().includes('/model-selection/')) writes++;
   });
   await page.goto('/');
-  const trigger = page.getByRole('button', { name: '当前会话模型', exact: true });
+  const trigger = page.getByRole('button', { name: '当前会话模型与上下文', exact: true });
   await expect(trigger).toContainText('Claude Fixture');
   await trigger.click();
   const popup = page.locator('#assistant-model-menu');
@@ -172,7 +162,7 @@ test('不可用项可查看原因但不应用，管理返回保留草稿、阅�
   await page.goto('/');
   const draft = page.getByRole('textbox', { name: 'Multivac 草稿' });
   await draft.fill('模型管理返回现场'); await draft.focus();
-  const scrollSelector = '.message-scroll';
+  const scrollSelector = '.message-scroll > .scroll-area-viewport';
   const top = await page.locator(scrollSelector).evaluate((element) => { element.scrollTop = 80; return element.scrollTop; });
   const popup = await menu(page);
   await popup.getByRole('button', { name: /未认证 Fixture/ }).click();
@@ -246,7 +236,7 @@ test('认证变更轮询同步引用与 send 门禁，连接未测试不是缺 a
   const before = await (await request.get(`${fakeApiRoot}/api/model-access`)).json();
   await request.post(`${fakeApiRoot}/api/model-access/api-key`, { data: { commandId: randomUUID(), apiKey: 'selection-first-key',
     profileId: 'fixture-missing-auth', revision: before.revision, accessRevision: before.accessRevision } });
-  await select(request, 'fixture-missing-auth');
+  await selectFixtureModel(request, 'fixture-missing-auth');
   await expect(page.getByRole('button', { name: '当前会话模型' })).toContainText('未认证 Fixture');
   const access = await (await request.get(`${fakeApiRoot}/api/model-access`)).json();
   const revoked = await request.post(`${fakeApiRoot}/api/model-access/revoke-api-key`, { data: { commandId: randomUUID(),

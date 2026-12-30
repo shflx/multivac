@@ -1,3 +1,4 @@
+import { sameDirectory } from '../projects/project-directories.js';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -273,7 +274,7 @@ export function TerminalView({ record, visible, current, slotLabel = '', workspa
   </> : <Tooltip content="在原目录用原命令启动新进程"><button type="button" className="primary-button" disabled={busy} onClick={() => void action('reopen')}><RotateCcw aria-hidden="true" />重新打开终端</button></Tooltip>;
   const connectionNote = running && !detached ? (connection === 'connecting' ? '正在接回画面' : connection === 'disconnected' ? '连接已断开，正在重连' : '') : '';
   const ended = !running || Boolean(record.closedAt);
-  const showDirectory = !workspaceDirectoryPath || record.directory !== workspaceDirectoryPath;
+  const showDirectory = fullscreen || focused || !workspaceDirectoryPath || !sameDirectory(record.directory, workspaceDirectoryPath);
   const showStatus = !running || record.status !== 'running';
   const hasInlineMeta = showDirectory || showStatus || Boolean(connectionNote);
   const onHeaderDoubleClick = (event: MouseEvent<HTMLElement>) => {

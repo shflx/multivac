@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { enterReader, openReadingTab, saveReadingNote } from './reading-helpers.js';
 import type { Book, BookReference, ReadingNotesState } from '@multivac/contracts';
-import { openPanel, fakeApiRoot } from './test-state.js';
+import { fakeApiRoot } from './test-state.js';
 
 async function seed(request: APIRequestContext, title: string) {
   const text = '这是用于理解笔记的原文摘录。'.repeat(35) + title;
@@ -18,8 +19,7 @@ async function seed(request: APIRequestContext, title: string) {
 async function open(page: Page, title: string, mobile = false) {
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  if (mobile) await page.getByRole('button', { name: '读书', exact: true }).click();
-  else { await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click(); }
+  await enterReader(page);
   await page.getByRole('navigation', { name: '书架' }).getByRole('button', { name: new RegExp(title) }).click();
   await expect(page.getByLabel('页码', { exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '阅读笔记', exact: true }).click();
@@ -120,13 +120,15 @@ test('读取期间不显示空状态，失败就地重试，失效原文保留�
 
 
 test('三个新建入口只记录位置，字号变化后仍可返回，无引用笔记可交接', async ({ page, request }) => {
-  const title = 'notes-position-only';
+  // 同正文会复用原书和笔记。把标识放在末章，确保每轮从没有笔记的书开始。
+  const title = `notes-position-only-${crypto.randomUUID()}`;
   const book: Book = await (await request.post(`${fakeApiRoot}/api/reading/books`, { data: {
-    commandId: title, title, author: '', format: 'md', text: '# 第三章\n\n' + '这里的论证需要和前面关于信息筛选的观点比较。'.repeat(100) + '\n\n# 第四章\n\n下一章的正文。',
+    commandId: title, title, author: '', format: 'md',
+    text: '# 第三章\n\n' + '这里的论证需要和前面关于信息筛选的观点比较。'.repeat(100) + `\n\n# 第四章\n\n下一章的正文。\n\n${title}`,
   } })).json();
   await open(page, title);
   await page.getByLabel('页码', { exact: true }).fill('2');
-  await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await page.getByLabel('页码', { exact: true }).press('Enter');
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('2');
   const panel = page.getByRole('complementary', { name: '阅读笔记', exact: true });
   const read = async () => (await (await request.get(`${fakeApiRoot}/api/reading/books/${book.id}/notes`)).json()) as ReadingNotesState;
@@ -134,16 +136,13 @@ test('三个新建入口只记录位置，字号变化后仍可返回，无引�
     ['记下第一条笔记', '这里的论证和前面有些矛盾，读完这一章后再比较。'],
     ['为当前页写笔记', '阅读过程中想到的另一个观点。'],
     ['新建阅读笔记', '侧栏中新建的独立想法。'],
-  ]) {
+  ] as const) {
     await page.getByRole('button', { name: entry, exact: true }).click();
     const card = page.getByRole('dialog', { name: '阅读笔记草稿' });
     await expect(card.locator('blockquote')).toHaveCount(0);
     await expect(card).toContainText('第三章');
-    await page.getByLabel('笔记内容').fill(body!);
-    await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-    await expect(page.getByLabel('笔记内容')).toHaveCount(0);
-    const note = panel.locator('article').filter({ hasText: body! });
+    await saveReadingNote(page, body);
+    const note = panel.locator('article').filter({ hasText: body });
     await expect(note).toContainText('阅读时记下');
     await expect(note.locator('blockquote')).toHaveCount(0);
     await expect(note.getByRole('button', { name: '定位原文' })).toBeEnabled();
@@ -158,7 +157,7 @@ test('三个新建入口只记录位置，字号变化后仍可返回，无引�
   await page.getByRole('slider', { name: '字号', exact: true }).fill('32');
   await page.getByRole('button', { name: '关闭字号设置' }).click();
   await expect(page.getByLabel('页码', { exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await openReadingTab(page, '目录');
   await page.getByRole('navigation', { name: '目录' }).getByRole('button', { name: '第四章' }).click();
   const first = panel.locator('article').filter({ hasText: saved.notes[0]!.body });
   await first.getByRole('button', { name: '定位原文' }).click();
@@ -189,7 +188,7 @@ test('三个新建入口只记录位置，字号变化后仍可返回，无引�
     sourceKind: 'book', text: saved.notes[0]!.body, sourceBook: saved.notes[0]!.location,
   });
   await page.getByRole('button', { name: '定位书籍原文', exact: true }).click();
-  await expect(page.locator('.reading-toolbar h2')).toHaveText(`《${title}》`);
+  await expect(page.locator('.reading-toolbar h2')).toHaveText(`${title}`);
 });
 
 for (const mobile of [false, true]) {
@@ -206,6 +205,7 @@ for (const mobile of [false, true]) {
     await expect(page.getByRole('dialog', { name: '阅读笔记草稿' }).locator('blockquote')).toHaveCount(0);
     await expect(page.getByLabel('笔记内容')).toHaveValue(original.body);
     await expect(page.getByRole('button', { name: '定位草稿原文' })).toBeEnabled();
+    await expect(page.getByRole('dialog', { name: '阅读笔记草稿' }).getByRole('status')).toHaveText('草稿已保留');
     await expect(page.getByRole('button', { name: '保存笔记', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: '保存笔记', exact: true }).click();
     await expect(page.getByLabel('笔记内容')).toHaveCount(0);
@@ -214,9 +214,8 @@ for (const mobile of [false, true]) {
     expect(saved.body).toBe(original.body);
     expect(saved.reference).toBeUndefined();
     await page.reload();
-    if (mobile) await page.getByRole('button', { name: '读书', exact: true }).click();
-    else { await openPanel(page, 'management'); await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '读书', exact: true }).click(); }
-    await expect(page.locator('.reading-toolbar h2')).toHaveText(`《${title}》`);
+    await enterReader(page);
+    await expect(page.locator('.reading-toolbar h2')).toHaveText(`${title}`);
     await expect(page.getByLabel('页码', { exact: true })).toBeEnabled();
     if (!await panel.isVisible()) await page.getByRole('button', { name: '阅读笔记', exact: true }).click();
     const note = panel.locator('article').filter({ hasText: original.body });

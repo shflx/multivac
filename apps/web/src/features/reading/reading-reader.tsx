@@ -349,7 +349,8 @@ export function ReadingReader({ book, shelf, shelfActions, active, loadingConten
     }
   }
   function locateReference(reference: BookReference) { if (validBookReference(book, reference)) { void move(reference.start, true, reference.imageIds?.[0]); setLocated(reference); } else setError('原位置已失效，摘录仍保留。'); }
-  const currentChapterTitle = isPdf ? '' : book.chapters.find(c => c.id === page?.start.chapterId)?.title ?? '';
+  // 同一排版页可以跨章，标题与目录都跟随阅读位置，翻页才以新页的起点定位。
+  const currentChapterTitle = !flowPage ? '' : book.chapters.find(c => c.id === scene.position.chapterId)?.title ?? '';
   const progressPercent = totalPages > 0 && pageNumber > 0 ? Math.min(100, Math.max(0, Math.round((pageNumber / totalPages) * 100))) : 0;
   return <section ref={root} className="reading-reader" data-compact={layout.compact} onKeyDown={event => {
     if (event.key === 'Escape' && fontOpen) { event.preventDefault(); event.stopPropagation(); setFontOpen(false); fontButton.current?.focus(); return; }

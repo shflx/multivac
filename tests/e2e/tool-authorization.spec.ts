@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test';
 import type { ToolAuthorizationRequest } from '@multivac/contracts';
-import { fakeApiRoot, resetE2eState } from './test-state.js';
+import { fakeApiRoot, resetE2eState, restartE2eServer } from './test-state.js';
 
 /**
  * 目录外访问的授权：Fake 服务的越界写入场景走真实的目录边界判定、授权服务与 SQLite，
@@ -124,16 +124,8 @@ test('重启：等待中重启服务，请求显示为已失效，对它的批�
   test.setTimeout(60_000);
   const target = await startOutsideWrite(request);
 
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
+  await restartE2eServer(request);
   expect(await target.send).toBeNull();
-  // 服务脚本用同一数据目录重新拉起服务。
-  await expect.poll(async () => {
-    try {
-      return (await request.get(`${fakeApiRoot}/api/assistant/page-state`, { timeout: 1_000 })).status();
-    } catch {
-      return 0;
-    }
-  }, { timeout: 30_000 }).toBe(200);
 
   const [invalidated] = await listAuthorizations(request, target.sessionId);
   expect(invalidated!.requestId).toBe(target.request.requestId);

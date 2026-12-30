@@ -60,7 +60,7 @@ export class LocalEntryPolicy {
     }
   }
 
-  allows(request: IncomingMessage, requireOrigin = false): boolean {
+  private accepts(request: IncomingMessage, check: 'required' | 'optional' | 'asset-host'): boolean {
     if (!LOOPBACK_PEERS.has(request.socket.remoteAddress ?? '')) return false;
     const rawHeaders = request.rawHeaders;
     if (rawHeaders) {
@@ -84,9 +84,18 @@ export class LocalEntryPolicy {
     const registeredOrigins = this.entriesByHost.get(endpoint.origin);
     if (!direct && !registeredOrigins) return false;
     const origin = request.headers.origin;
-    if (origin === undefined) return !requireOrigin;
+    if (check === 'asset-host') return true;
+    if (origin === undefined) return check === 'optional';
     if (direct && origin === endpoint.origin) return true;
-    if (registeredOrigins?.has(origin)) return true;
-    return false;
+    return registeredOrigins?.has(origin) ?? false;
+  }
+
+  allows(request: IncomingMessage, requireOrigin = false): boolean {
+    return this.accepts(request, requireOrigin ? 'required' : 'optional');
+  }
+
+  /** 只验证公开资源的主机与对端，不用于 API 的本机身份判断。 */
+  allowsAssetHost(request: IncomingMessage): boolean {
+    return this.accepts(request, 'asset-host');
   }
 }

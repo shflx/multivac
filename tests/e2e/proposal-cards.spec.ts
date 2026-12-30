@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Proposal } from '@multivac/contracts';
-import { fakeApiRoot, openPanel, resetE2eState } from './test-state.js';
+import { fakeApiRoot, openPanel, resetE2eState, restartE2eServer } from './test-state.js';
 
 /**
  * 对话内的确认卡：E2E 服务注册了示例提议“给会话改名”（只在测试环境），Fake 按消息脚本调用
@@ -54,25 +54,6 @@ async function proposals(request: APIRequestContext): Promise<Proposal[]> {
 
 async function proposalOf(request: APIRequestContext, toolCallId: string): Promise<Proposal | undefined> {
   return (await proposals(request)).find((proposal) => proposal.toolCallId === toolCallId);
-}
-
-/**
- * 真实重启服务进程，等新进程可以回答查询。旧进程在返回 202 之后才退出，先等到服务不可用一次，
- * 再等它重新可用，才算是新进程。
- */
-async function restartServer(request: APIRequestContext): Promise<void> {
-  expect((await request.post(`${fakeApiRoot}/api/__e2e/restart`)).status()).toBe(202);
-  let wentDown = false;
-  await expect.poll(async () => {
-    try {
-      const response = await request.get(`${fakeApiRoot}/api/assistant/page-state`, { timeout: 1_000 });
-      if (!response.ok()) wentDown = true;
-      return response.ok() && wentDown ? 'restarted' : 'waiting';
-    } catch {
-      wentDown = true;
-      return 'waiting';
-    }
-  }, { timeout: 30_000, intervals: [50, 100, 250] }).toBe('restarted');
 }
 
 test.beforeEach(async ({ page, request }) => {
@@ -136,6 +117,7 @@ test('示例提议卡：出现在提出它的那一轮之后，刷新后仍待�
 });
 
 test('确认后执行：回执写明结果与对象，会话改名；下一轮 Multivac 收到结果；重启后待确认的卡照常可以确认', async ({ page, request }) => {
+  test.slow();
   const sessionId = await createSession(request, '写周报');
   const toolCallId = await propose(home(page), sessionId, '写周报（第 40 周）');
   const target = card(home(page), toolCallId);
@@ -163,7 +145,7 @@ test('确认后执行：回执写明结果与对象，会话改名；下一轮 M
   expect(await sessionTitle(request, sessionId)).toBe('写周报（第 40 周）');
 
   // 真实重启：已执行的仍是已执行，待确认的仍待确认，刷新后照常可以确认。
-  await restartServer(request);
+  await restartE2eServer(request);
   expect((await proposalOf(request, toolCallId))?.status).toBe('executed');
   expect((await proposalOf(request, second))?.status).toBe('pending');
   await page.reload();

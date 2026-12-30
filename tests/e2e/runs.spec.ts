@@ -13,6 +13,7 @@ test('执行中分组只显示活跃任务会话，排队归入待开始，暂�
   await page.goto('/'); await openPanel(page, 'management');
   await page.getByRole('complementary', { name: '管理导航' }).getByRole('button', { name: '任务', exact: true }).click();
   const section = page.getByRole('region', { name: '执行中', exact: true });
+  await expect(section.locator('.task-run-row')).toHaveCount(0);
   await expect(section).toHaveCount(0);
   await expect(page.getByRole('region', { name: '待开始', exact: true }).getByRole('button', { name: '查看任务：等待前置的任务', exact: true })).toBeVisible();
   // 空闲时顶栏只展示状态，不提供浮层。
@@ -34,6 +35,7 @@ test('执行中分组只显示活跃任务会话，排队归入待开始，暂�
   await section.getByRole('button', { name: `暂停：${task.title}`, exact: true }).click();
   await expect.poll(async () => (await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).runs[0].stopIntent).toBe('pause');
   await request.post(`${fakeApiRoot}/api/__e2e/assistant/prompt-completion/release`);
+  await expect(section.locator('.task-run-row')).toHaveCount(0);
   await expect(section).toHaveCount(0);
   await expect(page.getByRole('region', { name: '待开始', exact: true }).getByRole('button', { name: `查看任务：${task.title}`, exact: true })).toBeVisible();
   expect((await (await request.get(`${fakeApiRoot}/api/tasks/${task.taskId}`)).json()).task.status).toBe('paused');
